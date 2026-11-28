@@ -246,7 +246,7 @@ triage コメント投稿の**直後**に、同じ失敗を「識別署名」で
 - **起動**: `/incident-cycle <incident_issue_id>`（slash wrapper）または
   `kaji run .kaji/wf/official/incident.yaml <incident_issue_id>`。`requires_provider: github`。
 - **workflow**: `.kaji/wf/official/incident.yaml`。step 構成は investigate（調査・提案役 opus）→
-  review（実行型査読役。提案役と別モデルの codex gpt-6.1-sol。Codex では subagent を起動できないため
+  review（実行型査読役。提案役と別モデルの codex gpt-6.2-sol。Codex では subagent を起動できないため
   `incident-review` の経路 B（main-session self-review）で動く）→ cycle `incident-review`
   （`loop: [fix, verify]` / `max_iterations: 3` / `on_exhaust: ABORT`）→ report（最終提案）。
 - **調査結論とレビュー verdict は別軸**（#303 決定 D）: 調査結論は
@@ -487,7 +487,7 @@ custom は利用者が自由に作る場所なので、本節の原則と基準�
 2. **Claude の非定型 step は opus**: Opus 5.5 は公式に "For long-running agentic coding and knowledge work" と
    位置づけられている。kaji では implement の失敗が review → fix → verify の周回に直結するため、
    トークン単価ではなく完了 1 件あたりのコストで判断する（"Compare on cost per completed task, not per token"）。
-3. **Codex の検査は `gpt-6.1-sol`、定型 step（pr / close）は軽量モデル / medium**
+3. **Codex の検査は `gpt-6.2-sol`、定型 step（pr / close）は軽量モデル / medium**
    （`codex / gpt-6-luna` または `claude / sonnet`）。start は agent を起動しない exec_script step
    （`issue-start` → `kaji_harness.scripts.issue_start`。Issue #569）で、model を持たない。
 4. **長い step は timeout を明示する**: `.kaji/config.toml` の `default_timeout`（2400 秒）では opus / high の
@@ -499,26 +499,26 @@ dev-thorough（custom）は丁寧版の参考値として併記する。
 
 | step | 役割 | dev | dev-thorough（参考） |
 |------|------|-----|----------------------|
-| review-ready | Issue レビュー | codex / gpt-6.1-sol / high | 同左 |
+| review-ready | Issue レビュー | codex / gpt-6.2-sol / high | 同左 |
 | fix-ready | Issue 修正 | claude / opus / high | 同左 |
 | start | 定型（exec_script・agent なし） | なし（`skill: issue-start` のみ） | 同左 |
 | pr / close | 定型 | codex / gpt-6-luna / medium | 同左 |
 | design | 生成 | claude / opus / high | claude / opus / xhigh |
-| review-design | レビュー | codex / gpt-6.1-sol / high | codex / gpt-6-astra / high |
+| review-design | レビュー | codex / gpt-6.2-sol / high | codex / gpt-6.2-astra / high |
 | fix-design | 修正 | claude / opus / medium | claude / opus / xhigh |
-| verify-design | 確認 | codex / gpt-6.1-sol / medium | codex / gpt-6-astra / medium |
+| verify-design | 確認 | codex / gpt-6.2-sol / medium | codex / gpt-6.2-astra / medium |
 | implement | 生成 | claude / opus / high（3600s） | claude / opus / xhigh（6000s） |
-| review-code | レビュー | codex / gpt-6.1-sol / high | codex / gpt-6-astra / high |
+| review-code | レビュー | codex / gpt-6.2-sol / high | codex / gpt-6.2-astra / high |
 | fix-code | 修正 | claude / opus / high（3600s） | 同左 |
-| verify-code | 確認（実装の最終ゲート） | codex / gpt-6.1-sol / high | 同左 |
-| final-check | 確認 | codex / gpt-6.1-sol / medium | 同左 |
-| review | レビュー（review-poll の fallback） | codex / gpt-6.1-sol / high | 同左 |
+| verify-code | 確認（実装の最終ゲート） | codex / gpt-6.2-sol / high | 同左 |
+| final-check | 確認 | codex / gpt-6.2-sol / medium | 同左 |
+| review | レビュー（review-poll の fallback） | codex / gpt-6.2-sol / high | 同左 |
 | pr-fix | 修正 | claude / opus / high | 同左 |
-| pr-verify | 確認 | codex / gpt-6.1-sol / medium | codex / gpt-6.1-sol / high |
+| pr-verify | 確認 | codex / gpt-6.2-sol / medium | codex / gpt-6.2-sol / high |
 
 `official/docs.yaml` は doc-update / doc-review / doc-fix / doc-verify を design 系 4 step に対応させる。
 ただし doc-fix は成果物そのものを直す step なので high とする。定型 step は `claude / sonnet / medium`。
-`official/incident.yaml` は investigate / fix / report を Claude（opus）、review / verify を Codex（gpt-6.1-sol）に置く。
+`official/incident.yaml` は investigate / fix / report を Claude（opus）、review / verify を Codex（gpt-6.2-sol）に置く。
 
 ### 割り当てを変えるとき
 
