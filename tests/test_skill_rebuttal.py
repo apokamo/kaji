@@ -177,6 +177,16 @@ def test_rebuttal_final_check_rules(rebuttal: str) -> None:
     assert "step=final-check status=BACK" in section
 
 
+@pytest.mark.medium
+def test_rebuttal_head_match_is_scoped_to_immediate_verify(rebuttal: str) -> None:
+    """HEAD との一致は修正直後の確認だけに求め、final-check は ancestor と後続変更で判定する。"""
+    section = _section(rebuttal, "### 1.3 確認対象の版", "\n### ")
+    assert "修正の直後の確認" in section
+    assert "HEAD との一致は求めない" in section
+    assert "git merge-base --is-ancestor <修正後 SHA> HEAD" in section
+    assert "git diff <修正後 SHA>..HEAD" in section
+
+
 # ============================================================
 # 各 skill からの参照と手順
 # ============================================================
@@ -346,6 +356,7 @@ def test_final_check_limits_second_back(name: str) -> None:
         assert reason in text, (name, reason)
     assert "回数に数えない" in text
     assert "# rebuttal: final-check-back-count" in text
+    assert "HEAD の ancestor" in text, name
 
 
 @pytest.mark.medium

@@ -221,8 +221,11 @@ step id は公式 YAML（`.kaji/wf/official/dev.yaml` / `docs.yaml` / `incident.
     （`versions/report.<修正前 sha256>.md`。ハッシュだけでは新旧を比べられないため。レビュー指摘 4 で追加）
 
 確認側は差分の基点に `HEAD~1` を使わず、`git diff <修正前 SHA>..<修正後 SHA>` を見る（同じ SHA なら差分なし）。
-修正後 SHA が HEAD と異なる場合は「報告と実物の不一致」とする。現行の `issue-verify-code` Step 1-4 と
-`pr-verify` Step 1-4 の `git diff HEAD~1` はこの規則に置き換える。Issue 本文は現在の本文に変更後の文があり、
+修正の直後の確認（verify 系・再レビュー）では、修正後 SHA が HEAD と異なる場合は「報告と実物の不一致」とする。
+final-check が前回の差し戻しへの対応を判定する場合は、差し戻し先 step の後に review・実装・修正の commit が
+入るのが正規の流れのため HEAD との一致は求めず、修正後 SHA が HEAD の ancestor であることと、
+`git diff <修正後 SHA>..HEAD` で同じ箇所が元に戻っていないことを確かめる（PR #598 の Codex 指摘で追加）。
+現行の `issue-verify-code` Step 1-4 と `pr-verify` Step 1-4 の `git diff HEAD~1` はこの規則に置き換える。Issue 本文は現在の本文に変更後の文があり、
 変更前の文が消えていることを確かめる。incident artifact は現在の `sha256sum` を修正後の値と照合し、修正前本文の写しの `sha256sum` を修正前の値と照合したうえで、写しと現在の本文を比べる。
 版・比較元を書いていない場合（未記録）と、書いた修正前の版を今は参照できない場合（参照不能）は区別し、
 エラー表のそれぞれの行に従う。
