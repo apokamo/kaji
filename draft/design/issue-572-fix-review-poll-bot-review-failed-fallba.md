@@ -139,13 +139,21 @@ assert result.approval is None
 `commit_sha == H`（full SHA 一致）を要求し、`security_applies` は使わない（null sha は「現在 head の失敗確定」の根拠に
 ならないため）。新規は ★。
 
+**`completed` の SHA 必須条件（入力検証。不変）**: `ReviewStateEntry._validate_completed`
+（`kaji_harness/scripts/codex_review_poll.py:109`）は `status="completed"` かつ `commit_sha=null` の entry を parse 時に拒否する。
+この state は `_classify_state` に到達せず、`classify` が `InvalidReviewState` として即時 `done_fallback`
+（`BACK_FALLBACK`。`:497`）を返す（既存テスト `TestParseReviewState::test_unusable_state_is_invalid` の
+`security_completed_without_sha` / `security_completed_null_without_sha`）。したがって下表で `completed` を含む条件は
+すべて `commit_sha` が非 null（`H` または古い head の full SHA）であり、sha=null を取りうるのは `completed` 以外の status
+（`failed`・未観測 status 等）だけである。
+
 | # | 条件 | 結果 |
 |---|------|------|
 | 1 | code が sha=`H`・`completed`・findings=true | `done_retry`（不変） |
-| 2 | security が head 向け・`completed`・findings=true | `done_retry`（不変） |
+| 2 | security が head 向け・`completed`・findings=true | `done_retry`（不変。`completed` は SHA 必須なので実際には sha=`H`） |
 | 3★ | code が sha=`H`・`failed`（findings は不問） | `done_fallback` |
 | 4★ | security が sha=`H`・`failed`（findings は不問） | `done_fallback` |
-| 5 | security が `completed`・null で sha≠`H` | `done_fallback`（不変） |
+| 5 | security が `completed`・null で sha≠`H` | `done_fallback`（不変。`completed` は SHA 必須なので sha は古い head の full SHA） |
 | 6 | code が sha=`H` で completed/指摘なし でない | None（不変。未観測 status・古い head・null sha を含む） |
 | 7 | security が head 向けで未完了 | None（不変。sha=`H` の `failed` は ★4 で先に終わるので、未観測 status と sha=null の `failed` が該当） |
 | 8 以降 | null 経路の bot comment / head bot review / fresh `+1` / PASS 候補 | 不変 |
@@ -165,9 +173,10 @@ assert result.approval is None
 | `H`・completed/指摘なし | 古い head・failed | 既存の PASS 判定へ（security は無視） | `security_applies` の既存定義 |
 | null sha・failed | 先行条件なし | 非 terminal | AI の仮定（下記） |
 | `H`・未観測 status（`in_progress` 等） | 先行条件なし | 非 terminal | 不変 |
-| 古い head・failed / null sha・failed / `H`・未観測 status | `H` または null sha・completed/findings=true | RETRY | #2（他方が先に確定） |
+| 古い head・failed / null sha・failed / `H`・未観測 status | `H`・completed/findings=true | RETRY | #2（他方が先に確定） |
 | 同上 | `H`・failed | fallback | ★4 |
-| 同上 | 古い head または null sha・completed/findings=null | fallback | #5（#557 の例外が引き続き適用） |
+| 同上 | 古い head・completed/findings=null | fallback | #5（#557 の例外が引き続き適用） |
+| 任意 | null sha・completed（findings は true / false / null のいずれも） | fallback（即時） | 判定表の対象外。parse 時の入力検証エラー → `InvalidReviewState` → `classify` が即時 `done_fallback`（不変。上記「`completed` の SHA 必須条件」） |
 
 `classify` は state 経路の判定を `eyes` 判定より先に行う（`:480-498`）ので、`eyes` が残っていても ★3/★4 は初回 poll で
 terminal になり、`run_polling` は `done_fallback` を即時に返す（timeout を待たない）。
@@ -250,6 +259,9 @@ bug.md の escape clause を適用する。Issue 本文 OB の実 run log（#568
   - 他方が先に確定する組合せ: code ∈ {null sha・failed, `H`・queued, 古い head・failed} × security `H`・completed/findings=true → `done_retry`、
     同 × security `H`・failed → `done_fallback`、古い head code failed × 古い head security completed/null → `done_fallback`（#557 の #5）
   - 既存 `test_unobserved_status_is_not_terminal`（`in_progress` / `queued`）が不変で通る
+  - 既存 `TestParseReviewState::test_unusable_state_is_invalid` の `security_completed_without_sha` /
+    `security_completed_null_without_sha`（SHA が null の `completed` は入力検証エラー → 即時 fallback）が不変で通る。
+    本 Issue は入力検証を変更しないので新規テストは追加しない
 - **verdict 写像**: `emit_verdict` で `done_fallback` → `BACK_FALLBACK`、既定 reason に failed の記述があること（`TestVerdictReasons`）。
 
 #### Medium テスト（`TestRunPollingStatePath`、既存 `_FakeGh` / `_FakeClock`）
