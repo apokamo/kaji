@@ -306,7 +306,7 @@ nested workflow・外部 agent・実 bot 待機を含まない。いずれも im
 | 情報源 | URL/パス | 根拠（引用/要約） |
 |--------|----------|-------------------|
 | PR #571 の bot summary（実 payload） | https://github.com/apokamo/kaji/pull/571#issuecomment-6874317180 | code_review `status:"failed"`・`has_any_findings:true`・sha `476c7b5…`、security `completed`/null。表示「We couldn’t complete this review. Comment `@codex review` to try again.」= 再トリガーなしに完了しない終了状態 |
-| #568 の停止記録 | https://github.com/apokamo/kaji/issues/568#issuecomment-6874666971 | review-poll が `IN_PROGRESS_TIMEOUT_SEC (1800s) exceeded` で ABORT し series が停止 |
+| #568 の停止記録 | https://github.com/apokamo/kaji/issues/568#issuecomment-6874666971 | review-poll の ABORT を記録。`IN_PROGRESS_TIMEOUT_SEC (1800s) exceeded` と series 停止は Issue #572 本文 OB のログ抜粋を参照 |
 | Issue #572 本文・readiness review | https://github.com/apokamo/kaji/issues/572 | 重要判断（保守者 2026-11-15「この場合、手動レビューにフォールバックするはず」）、EB、main `8a65c43` での `in_progress` / 模擬時計 1810s `done_abort` の再現 |
 | 判定ロジック | `kaji_harness/scripts/codex_review_poll.py:346-436`（`_classify_state`）、`:438-502`（`classify`）、`:986-1154`（`run_polling`） | `completed` 以外は None → `eyes` で `in_progress` → 1800s で `done_abort` |
 | workflow 契約 | `.kaji/wf/official/dev.yaml`、`.kaji/wf/custom/dev/dev-thorough.yaml`、`docs/dev/workflow_guide.md:135` | `review-poll` の `BACK_FALLBACK: review`。auto-review が使えないときは `review` skill へ fallback |

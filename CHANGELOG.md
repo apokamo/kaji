@@ -11,13 +11,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **`kaji pr review-poll` falls back at once when the bot review fails**
   (#572). When the bot's `codex-review-state:v1` reports a `code_review` or
   `security_review` as `status: "failed"` for the current PR head (full SHA
-  match), review-poll now returns `BACK_FALLBACK` on the first poll and the
-  workflow moves to the independent `review` step. Before, a remaining bot
-  `eyes` reaction kept the poll in progress until `IN_PROGRESS_TIMEOUT_SEC`
-  (1800 s) and the run ended with `ABORT`, stopping sequential series. A
-  failed review is never treated as PASS or RETRY (its `has_any_findings` is
-  ignored); a `completed` review with findings still wins with `RETRY`, and
-  states for other heads are still ignored.
+  match), review-poll now returns `BACK_FALLBACK` as soon as it observes the
+  failure, and the workflow moves to the independent `review` step. Before, a
+  remaining bot `eyes` reaction kept the poll in progress until
+  `IN_PROGRESS_TIMEOUT_SEC` (1800 s) and the run ended with `ABORT`, stopping
+  sequential series. The poll ignores `has_any_findings` on a failed review.
+  A `completed` review with findings on the current head still takes
+  priority with `RETRY`, and `failed` states for older heads do not trigger
+  fallback.
 
 ## [0.26.0] - 2026-11-28
 

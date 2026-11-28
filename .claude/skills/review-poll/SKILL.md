@@ -68,7 +68,7 @@ SHA を持つ bot シグナルの主は、trusted bot の review summary comment
 |------|---------|
 | state marker はあるが、版が `v1` でない / 2 個以上ある / JSON が壊れている / 検証に失敗（`completed` なのに `commit_sha` が null、`code_review` が `completed` なのに `has_any_findings` が null 等）/ 最新の summary が複数で選べない | **即時** `BACK_FALLBACK`（timeout を待たない） |
 | `code_review.commit_sha == head_sha`（full SHA 一致）・`status == "completed"`・`has_any_findings == true`（`security_review` が null でも） | `RETRY` |
-| head 向けの `security_review`（`status` が null でなく、`commit_sha` が head か null）が `completed`・`has_any_findings == true` | `RETRY` |
+| `security_review.commit_sha == head_sha`（full SHA 一致）・`status == "completed"`・`has_any_findings == true` | `RETRY` |
 | 上の RETRY 2 行に当たらず、`code_review` または `security_review` が `commit_sha == head_sha`（full SHA 一致）・`status == "failed"`（bot が review を完了できなかった。`has_any_findings` は見ない） | **即時** `BACK_FALLBACK`（`eyes` が残っていても待たない。Issue #572） |
 | `security_review` が `completed`・`has_any_findings == null` で、`commit_sha` が head 以外 | **即時** `BACK_FALLBACK` |
 | `security_review` が head の `completed`・`has_any_findings == null`（null 経路）で、trusted bot による summary 以外の Issue comment が 1 件以上ある | **即時** `BACK_FALLBACK`（`+1` を待たない） |
