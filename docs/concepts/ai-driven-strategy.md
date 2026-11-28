@@ -52,7 +52,7 @@ review feedback handling is closed as a convergence-guaranteed cycle.
 | `issue-fix-ready` | **Gate fix**: updates the issue body based on RETRY feedback from `issue-review-ready` |
 | `review-poll` | **PR review entry**: polls codex auto-review results and decides PASS / RETRY / fallback (`/review`) |
 | `pr-fix` | **PR review handling**: chooses between fixing and rebutting PR review comments |
-| `pr-verify` | **PR review convergence**: verifies only the validity of fixes and forbids new findings, closing the cycle |
+| `pr-verify` | **PR review convergence**: checks how existing findings were addressed and flags regressions introduced by the fixes |
 
 ## Human intervention points
 

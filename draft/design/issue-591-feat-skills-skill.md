@@ -412,7 +412,7 @@ resolve-thread ブロック実行）は shell を変えないため、そのま�
 
 | ドキュメント | 影響の有無 | 理由 |
 |-------------|-----------|------|
-| docs/adr/ | なし | 技術選定・アーキテクチャの決定を伴わない |
+| docs/adr/001-review-cycle-pattern.md | あり | 当初の決定を残し、現行の退行の扱いを定めるスキル横断ルールへ案内する |
 | docs/ARCHITECTURE.md | なし | 実行時構成は不変 |
 | docs/dev/shared_skill_rules.md | あり | 責務境界の原則と共通参照ドキュメント表（方針 8）|
 | docs/dev/workflow_overview.md | あり | 分岐対象外 skill の理由の文言（L46）|
@@ -420,6 +420,9 @@ resolve-thread ブロック実行）は shell を変えないため、そのま�
 | docs/dev/workflow_guide.md | あり | verify-change の範囲、final-check の 2 回目以降の制限 |
 | docs/dev/docs_maintenance_workflow.md | あり | `i-doc-verify` の「新規指摘不可」の旧表現を、`rebuttal.md` の退行の扱いに揃える |
 | docs/dev/workflow_completion_criteria.md | あり | fix/verify 系で type 別追加確認を行わない理由（「新規指摘を行わない」原則）を、`rebuttal.md` の退行の扱いに揃える |
+| docs/README.md | あり | スキル横断ルールの索引を反論と修正による退行の扱いに揃える |
+| docs/guides/git-commit-flow.md / docs/guides/git-worktree.md | あり | PR の修正確認で既出指摘への対応と修正による退行を確認することを明記する |
+| docs/concepts/ai-driven-strategy.md / docs/concepts/ai-driven-strategy.ja.md | あり | `pr-verify` の責務を英日両方で現行の扱いに揃える |
 | .claude/skills/review/SKILL.md | あり | `pr-fix` の入力契約（方針 2a）のため、PR レビューの `Changes Requested` に残件表を持たせる |
 | docs/dev/skill-authoring.md | なし | skill の書き方の規約自体は変えない（共有ファイル参照は既存の慣行）|
 | docs/reference/ | なし | Python 規約・API 不変 |

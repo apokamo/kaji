@@ -45,7 +45,7 @@ Issue 起票 → 着手前ゲート → 設計 → レビュー → 実装 → �
 | `issue-fix-ready` | **ゲート修正**: `issue-review-ready` が RETRY を返した指摘に基づき Issue 本文を修正 |
 | `review-poll` | **PR レビュー入口**: codex auto-review の結果を polling し、PASS / RETRY / fallback（`/review`）を判定 |
 | `pr-fix` | **PR レビュー対応**: PR レビューコメントに対する修正と反論の使い分けを行う |
-| `pr-verify` | **PR レビュー収束**: 修正の妥当性のみを確認し、新規指摘は禁止することでサイクルを閉じる |
+| `pr-verify` | **PR レビュー収束**: 既出指摘への対応を確認し、修正による退行を判定に含める |
 
 ## 人間の介入ポイント
 
