@@ -181,6 +181,38 @@ For unreleased development builds, install from Git:
 uv tool install git+https://github.com/apokamo/kaji.git
 ```
 
+### Update kaji
+
+To update an existing installation, use `uv tool upgrade`, then check the
+version:
+
+```bash
+uv tool upgrade kaji
+kaji --version
+```
+
+Running `uv tool install kaji` again does not update an existing installation.
+It exits 0 and prints `Installed 1 executable: kaji`, but the old version stays.
+
+If you installed a pinned version (for example `uv tool install kaji==0.23.0`),
+`uv tool upgrade kaji` prints `Nothing to upgrade`. Reinstall the latest
+version instead:
+
+```bash
+uv tool install kaji@latest
+kaji --version
+```
+
+Keep the global `kaji` up to date even if you run workflows with another
+`kaji`, such as one in a project `.venv`. With the interactive terminal runner,
+agent steps publish their verdict with `kaji verdict publish`, using the first
+`kaji` on the PATH of the agent's command shell. That shell can load your shell
+profile and put `~/.local/bin` (where `uv tool` installs `kaji`) first on the
+PATH. An older global `kaji` then fails, for example with
+`invalid choice: 'verdict'`, and the step cannot publish its verdict. Keep the
+global `kaji` at the same version as, or a newer version than, the `kaji` that
+runs the workflow. `which -a kaji` lists the `kaji` executables on your PATH.
+
 ### Configure your repository
 
 In the repository where you want to run kaji, add `.kaji/config.toml`.

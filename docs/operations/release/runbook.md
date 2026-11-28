@@ -63,7 +63,10 @@ skill 側で以下を guide する:
 6. `git push --atomic "$GITHUB_REMOTE" main vX.Y.Z`（main と tag を 1 トランザクションで push）
 7. `gh release create vX.Y.Z --notes "<CHANGELOG 抜粋>"`
 8. GitHub Actions `publish-pypi.yml` の起動と `pypi` environment approval を確認
-9. PyPI 公開後、`uv tool install kaji && kaji --help` をクリーン環境で確認
+9. PyPI 公開後、公開した版を指定して `uvx kaji@X.Y.Z --version` を実行し、出力が `kaji X.Y.Z` で
+   あることを確認する（既存の kaji のインストールに左右されない。公開直後に index のキャッシュで版が
+   見つからない場合は `uvx --refresh kaji@X.Y.Z --version` で再確認する）。`uv tool install kaji` は
+   インストール済みの環境では古い版のまま成功するため、確認に使わない
 10. managed starter ごとに `kaji starter tracking-plan` を実行し、未完了の open tracking Issue が
     なければ新規作成（`CREATE`）、あれば同じ Issue に追随タスクを追加（`APPEND`）して Release
     状態表へリンクし、`/update-starter <tracking_issue_id>` へ handoff（複数の未完了 Issue が
