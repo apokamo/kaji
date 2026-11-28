@@ -72,7 +72,7 @@
 | `issue-fix-design` | `step=review-design` または `step=verify-design` |
 | `issue-fix-code` | `step=review-code` または `step=verify-code`（verify-code の退行は判定外のため残件表に載らない）|
 | `i-doc-fix` | `step=doc-review` または `step=doc-verify` |
-| `pr-fix` | PR 上の最新の Changes Requested。`pr-verify` の結果コメントが最新なら、その残件表。スレッドに属さない退行は全体サマリーの処置表で答える（スレッド返信はしない）。残件表を持たない外部レビュー（人・外部 bot）は、本文の指摘と inline comment に順に `指摘 N` を振り、その対応付けを処置表に載せて入力とする |
+| `pr-fix` | PR 上の最新の Changes Requested。`pr-verify` の結果コメントが最新なら、その残件表。スレッドに属さない退行は全体サマリーの処置表で答える（スレッド返信はしない）。残件表を持たない外部レビュー（人・外部 bot）は、最新の Changes Requested のレビュー ID を特定し、その本文の指摘と、`pull_request_review_id` がそのレビュー ID と一致する inline comment（スレッドの根コメント）に順に `指摘 N` を振り、その対応付けを処置表に載せて入力とする |
 | `incident-fix` | `step=review` または `step=verify`。残件表の全 ID（`退行 N` を含む）を抽出する |
 | `issue-small-change-execute`（fix-change） | 直近の review 系 `RETRY` 報告 1 件（`review-change` / `verify-change`）|
 

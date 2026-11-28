@@ -252,3 +252,125 @@ def test_design_back_count_broken_json_aborts(tmp_path: Path) -> None:
     proc = _run("issue-design", "design-back-count", "BACK_COUNT", None, tmp_path, raw="not json")
     assert proc.returncode != 0
     assert "status: ABORT" in proc.stdout
+
+
+def test_design_repost_of_unmarked_back_after_pass_is_selected(tmp_path: Path) -> None:
+    """fail-safe ABORT の (ii): 直近の design PASS より後の marker 無しコメントを再投稿すると、それが選ばれる。"""
+    bodies = [
+        _marker("final-check", "BACK_DESIGN") + " 1 回目",
+        _marker("design", "PASS"),
+        "marker 無しの差し戻し 2 回目",
+    ]
+    assert _result(_run("issue-design", "design-back-count", "BACK_COUNT", bodies, tmp_path)) == "0"
+    bodies.append(_marker("final-check", "BACK_DESIGN") + " 2 回目の再投稿")
+    assert _result(_run("issue-design", "design-back-count", "BACK_COUNT", bodies, tmp_path)) == "1"
+    proc = _run("issue-design", "design-back-select", "LAST_BACK", bodies, tmp_path)
+    assert proc.returncode == 0, proc.stderr + proc.stdout
+    assert "2 回目の再投稿" in proc.stdout
+    assert "1 回目" not in proc.stdout
+
+
+# ============================================================
+# pr-fix: 外部レビューの指摘をレビュー ID で対応付ける
+# ============================================================
+
+_FAKE_KAJI = """#!/usr/bin/env bash
+# kaji pr <reviews|review-comments> <pr_id> --jq <expr> を fixture JSON への jq に置き換える
+set -eu
+case "$2" in
+  reviews) data="$FIXTURE_DIR/reviews.json" ;;
+  review-comments) data="$FIXTURE_DIR/review-comments.json" ;;
+  *) echo "unexpected: $*" >&2; exit 2 ;;
+esac
+[ "$4" = "--jq" ] || { echo "unexpected: $*" >&2; exit 2; }
+jq -c -r "$5" "$data"
+"""
+
+
+def _run_pr_fix(
+    reviews: object, comments: object, tmp_path: Path
+) -> subprocess.CompletedProcess[str]:
+    assert shutil.which("jq"), "jq is required"
+    text = (_SKILLS / "pr-fix" / "SKILL.md").read_text(encoding="utf-8")
+    blocks = [
+        b
+        for b in extract_shell_blocks(text)
+        if b.lstrip().startswith("# rebuttal: pr-fix-external-review")
+    ]
+    assert len(blocks) == 1, len(blocks)
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    fake = bin_dir / "kaji"
+    fake.write_text(_FAKE_KAJI, encoding="utf-8")
+    fake.chmod(0o755)
+    (tmp_path / "reviews.json").write_text(json.dumps(reviews), encoding="utf-8")
+    (tmp_path / "review-comments.json").write_text(json.dumps(comments), encoding="utf-8")
+    script = blocks[0].replace("[pr_id]", "7")
+    script += '\nprintf "RESULT=%s\\n" "$REVIEW_ID"\n'
+    env = {
+        "PATH": f"{bin_dir}:/usr/bin:/bin",
+        "FIXTURE_DIR": str(tmp_path),
+    }
+    return subprocess.run(
+        ["bash", "-c", script], capture_output=True, text=True, timeout=30, check=False, env=env
+    )
+
+
+def _review(review_id: int, state: str, body: str) -> dict[str, object]:
+    return {
+        "id": review_id,
+        "user": {"login": "alice"},
+        "state": state,
+        "submitted_at": f"2026-11-0{review_id % 9 + 1}T00:00:00Z",
+        "body": body,
+    }
+
+
+def _comment(comment_id: int, review_id: int, body: str, reply_to: int | None = None) -> dict:
+    return {
+        "id": comment_id,
+        "pull_request_review_id": review_id,
+        "in_reply_to_id": reply_to,
+        "path": "a.py",
+        "line": 1,
+        "body": body,
+        "user": {"login": "alice"},
+    }
+
+
+def test_pr_fix_maps_only_latest_changes_requested_review(tmp_path: Path) -> None:
+    """同じレビュアーの 2 件の Changes Requested のうち、最新のレビューに属する根コメントだけを拾う。"""
+    reviews = [
+        _review(101, "CHANGES_REQUESTED", "古いレビュー本文"),
+        _review(102, "COMMENTED", "途中のコメント"),
+        _review(103, "CHANGES_REQUESTED", "新しいレビュー本文"),
+        _review(104, "COMMENTED", "後のコメントだけのレビュー"),
+    ]
+    comments = [
+        _comment(1, 101, "古いレビューの inline"),
+        _comment(2, 103, "新しいレビューの inline A"),
+        _comment(3, 104, "別レビューの inline"),
+        _comment(4, 103, "新しいレビュー内の返信", reply_to=2),
+        _comment(5, 103, "新しいレビューの inline B"),
+    ]
+    proc = _run_pr_fix(reviews, comments, tmp_path)
+    assert _result(proc) == "103"
+    assert "新しいレビュー本文" in proc.stdout
+    assert "新しいレビューの inline A" in proc.stdout
+    assert "新しいレビューの inline B" in proc.stdout
+    assert proc.stdout.index("inline A") < proc.stdout.index("inline B")
+    for other in ("古いレビュー本文", "古いレビューの inline", "別レビューの inline", "返信"):
+        assert other not in proc.stdout
+
+
+def test_pr_fix_aborts_without_changes_requested(tmp_path: Path) -> None:
+    proc = _run_pr_fix([_review(101, "APPROVED", "ok")], [], tmp_path)
+    assert proc.returncode != 0
+    assert "status: ABORT" in proc.stdout
+
+
+def test_pr_fix_aborts_on_fetch_failure(tmp_path: Path) -> None:
+    (tmp_path / "pre").mkdir()
+    proc = _run_pr_fix({"broken": True}, [], tmp_path / "pre")
+    assert proc.returncode != 0
+    assert "status: ABORT" in proc.stdout

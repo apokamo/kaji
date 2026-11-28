@@ -247,6 +247,22 @@ def test_pr_fix_maps_external_review_to_finding_ids() -> None:
     assert "残件表を持たない外部レビューの対応付け" in text
     assert "inline comment" in text
     assert "入力の対応付け" in text
+    # レビュー ID で inline comment の所属を結び付ける（同じレビュアーの複数レビューを区別する）
+    assert "pull_request_review_id: .pull_request_review_id" in text
+    assert "kaji pr reviews [pr_id] --jq '.[] | {id: .id," in text
+    assert "# rebuttal: pr-fix-external-review" in text
+
+
+@pytest.mark.medium
+def test_design_fail_safe_does_not_suggest_reposting_consumed_back() -> None:
+    text = _skill("issue-design")
+    start = text.index("**fail-safe ABORT（設計書あり + 設計後コミットあり + マーカーなし）**")
+    section = text[start : text.index("> **マーカー単一情報源と誤検出防止**", start)]
+    assert "直近の `design PASS` より後に差し戻しコメントが無い" in section
+    assert "どの判定コメントも再投稿しない" in section
+    assert "処理済みの差し戻しなので再投稿しない" in section
+    assert "marker の無い差し戻しコメントがある場合のみ" in section
+    assert "直近の BACK 判定コメントを" not in section
 
 
 @pytest.mark.medium

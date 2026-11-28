@@ -280,7 +280,14 @@ fi
 | ✗ または（✓ ∧ 観測 2 ✗） | | | 初回起動（または近接ケース） → **Step 2** 以降の通常フロー |
 | `BACK_COUNT` が空文字（パイプライン失敗） | | | fail-loud ABORT（観測 3 の (e) handler で処理済み） |
 
-**fail-safe ABORT（設計書あり + 設計後コミットあり + マーカーなし）**: 「設計書と設計後コミットが揃っているのに design 再入マーカーが 1 件も無い」曖昧状態では、初回起動扱いで Step 2 に進むと既存設計書を上書きしうる。消費済みの `final-check BACK_DESIGN`（後に `design PASS` がある差し戻し）しか無い場合もここに入る。処理済みの差し戻しを Step 1.7 で再適用せず、初回フローで上書きもしない。この帰結を「上書き事故」から「一時停止」に変えるため ABORT する（決定 5・ADR 008 帰結。これは後方互換策ではなく恒久的な安全設計であり、producer のマーカー付与失敗時の backstop を兼ねる）。該当時は次のブロックを stdout に出力して skill を終了する（`[step]` / `[status]` は直近の BACK verdict の発行元・status に置換。不明なら `review-code` / `BACK`）:
+**fail-safe ABORT（設計書あり + 設計後コミットあり + マーカーなし）**: 「設計書と設計後コミットが揃っているのに design 再入マーカーが 1 件も無い」曖昧状態では、初回起動扱いで Step 2 に進むと既存設計書を上書きしうる。消費済みの `final-check BACK_DESIGN`（後に `design PASS` がある差し戻し）しか無い場合もここに入る。処理済みの差し戻しを Step 1.7 で再適用せず、初回フローで上書きもしない。この帰結を「上書き事故」から「一時停止」に変えるため ABORT する（決定 5・ADR 008 帰結。これは後方互換策ではなく恒久的な安全設計であり、producer のマーカー付与失敗時の backstop を兼ねる）。該当時は次のブロックを stdout に出力して skill を終了する。
+
+復旧の案内は、直近の `design PASS` marker コメントより後に差し戻しコメントがあるかで分ける。処理済みの指摘を再投稿すると、新しい marker として数えられ Step 1.7 がそれを再適用するため、再投稿を案内してよいのは (ii) だけである:
+
+- **(i) 直近の `design PASS` より後に差し戻しコメントが無い**（消費済みの差し戻ししか無い場合を含む）: 差し戻しは処理済み。どの判定コメントも再投稿しない。新しい差し戻しが必要なら発行元 step（`final-check` 等）を再実行して新しい判定を出させ、不要なら design の次の step から workflow を再開する
+- **(ii) 直近の `design PASS` より後に、marker の無い差し戻しコメントがある**（producer のマーカー付与失敗）: そのコメントだけを、発行元 step と status を付けて再投稿する（`[step]` / `[status]` は そのコメントの発行元・status に置換）
+
+ブロックの suggestion は (i) / (ii) を条件付きで両方示す。報告では、Issue コメントを確認してどちらに当たるかも書く:
 
 ```bash
 cat <<'VERDICT_BLOCK'
@@ -295,8 +302,11 @@ evidence: |
   後に design PASS がある final-check BACK_DESIGN は消費済みとして除く）が 0 件だった。
   初回起動扱いで Step 2 に進むと既存設計書を上書きするため停止する。
 suggestion: |
-  直近の BACK 判定コメントを
-  `kaji issue comment [issue_id] --verdict-step [step] --verdict-status BACK --body <再投稿内容>`
+  (i) 直近の design PASS より後に差し戻しコメントが無い場合: 処理済みの差し戻しなので再投稿しない。
+  新しい差し戻しが必要なら発行元 step（final-check 等）を再実行して新しい判定を出させ、
+  不要なら design の次の step から workflow を再開してください。
+  (ii) 直近の design PASS より後に marker の無い差し戻しコメントがある場合のみ: そのコメントを
+  `kaji issue comment [issue_id] --verdict-step [step] --verdict-status [status] --body <再投稿内容>`
   で verdict マーカー付きに再投稿してから `/issue-design [issue_id]` を再実行してください。
 ---END_VERDICT---
 VERDICT_BLOCK
