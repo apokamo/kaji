@@ -7,6 +7,7 @@ Herdr pane with ``HERDR_ENV=1`` and an explicit ``HERDR_PANE_ID``.
 
 from __future__ import annotations
 
+import errno
 import json
 import logging
 import os
@@ -105,6 +106,22 @@ class _HerdrResponseEnvelope(BaseModel):
     model_config = ConfigDict(extra="ignore", strict=True)
 
     result: _HerdrResultEnvelope
+
+
+class _HerdrErrorDetail(BaseModel):
+    """Validated ``error`` object of a failed Herdr CLI request (Issue #579)."""
+
+    model_config = ConfigDict(extra="ignore", strict=True)
+
+    code: str = Field(min_length=1)
+
+
+class _HerdrErrorResponseEnvelope(BaseModel):
+    """Validated outer envelope of a failed Herdr CLI request's stderr (Issue #579)."""
+
+    model_config = ConfigDict(extra="ignore", strict=True)
+
+    error: _HerdrErrorDetail
 
 
 class UntrackedSessionEntry(BaseModel):
@@ -569,17 +586,15 @@ def _is_herdr_pane_not_found(error: CLIExecutionError) -> bool:
 
     Herdr 0.9.5 は存在しない pane に exit 1 と
     ``{"error":{"code":"pane_not_found",...},"id":"cli:pane:..."}`` を stderr で返し、
-    ``_run_herdr`` はそれを ``CLIExecutionError.stderr`` に入れる。JSON でない・形が違う応答は
+    ``_run_herdr`` はそれを ``CLIExecutionError.stderr`` に入れる。応答は成功応答と同じく
+    Pydantic の envelope（``_HerdrErrorResponseEnvelope``）で検証し、JSON でない・形が違う応答は
     ``False``。
     """
     try:
-        response = json.loads(error.stderr)
-    except ValueError:
+        response = _HerdrErrorResponseEnvelope.model_validate_json(error.stderr)
+    except ValidationError:
         return False
-    if not isinstance(response, dict):
-        return False
-    detail = response.get("error")
-    return isinstance(detail, dict) and detail.get("code") == "pane_not_found"
+    return response.error.code == "pane_not_found"
 
 
 def _confirm_herdr_pane_absent(herdr: str, pane_id: str) -> bool | None:
@@ -666,7 +681,9 @@ def _raise_agent_pane_vanished(
         include_diagnostic=True,
         layout=layout,
     )
-    interrupted = _terminal_log_ends_with_agent_interrupt(terminal_log)
+    # 中断表示の判定は Codex の終了表示だけを対象にする（設計「制約・前提条件」）。他 agent の
+    # step では子コマンド等が Codex 形式の表示を出しても中断と扱わず ``dispatch_failure`` に残す。
+    interrupted = step.agent == "codex" and _terminal_log_ends_with_agent_interrupt(terminal_log)
     detail = _AGENT_PANE_INTERRUPTED_DETAIL if interrupted else _AGENT_PANE_VANISHED_DETAIL
     state, _error = interactive_terminal_recorder.read_recorder_state(terminal_log)
     if state in ("incomplete", "unknown"):
@@ -2182,6 +2199,13 @@ def _transcript_metadata(terminal_log: Path) -> dict[str, object]:
     return metadata
 
 
+def _os_error_name(error: OSError) -> str:
+    """``OSError`` を errno 名（不明なら例外型名）で返す。path 等の実行環境の値は載せない。"""
+    if error.errno is not None and error.errno in errno.errorcode:
+        return errno.errorcode[error.errno]
+    return type(error).__name__
+
+
 def _write_herdr_metadata(
     destination: Path,
     *,
@@ -2227,13 +2251,19 @@ def _write_herdr_metadata(
     if process_info is not None:
         metadata["process_info"] = process_info
     if terminal_log is not None and include_diagnostic:
-        diagnostic = read_terminal_diagnostic(terminal_log)
-        metadata["terminal_diagnostic"] = {
-            "kind": diagnostic.kind,
-            "matched_pattern": diagnostic.matched_pattern,
-            "clean_excerpt": diagnostic.clean_excerpt,
-            "clean_tail": diagnostic.clean_tail,
-        }
+        try:
+            diagnostic = read_terminal_diagnostic(terminal_log)
+        except OSError as error:
+            # Issue #579: transcript が読めなくても metadata と実 step の失敗記録は残す。
+            # 診断の 4 値（``TerminalDiagnostic.kind``）とは別の key に読取失敗の errno 名を置く。
+            metadata["terminal_diagnostic_error"] = _os_error_name(error)
+        else:
+            metadata["terminal_diagnostic"] = {
+                "kind": diagnostic.kind,
+                "matched_pattern": diagnostic.matched_pattern,
+                "clean_excerpt": diagnostic.clean_excerpt,
+                "clean_tail": diagnostic.clean_tail,
+            }
     if close_error is not None:
         metadata["close_error"] = close_error
     if layout is not None:

@@ -85,7 +85,9 @@ _AGENT_USAGE_ITEM = (
 )
 _AGENT_USAGE = rf"Token usage:(?:[ \t]+{_AGENT_USAGE_ITEM})+"
 _AGENT_RESUME_HINT = r"To continue this session, run:?[ \t]+codex resume [0-9A-Za-z-]+"
-_AGENT_SHUTDOWN_TAIL_RE = re.compile(rf"\s*(?:{_AGENT_USAGE})?\s*(?:{_AGENT_RESUME_HINT})?\s*")
+# 空白は直前の要素と組にし、possessive（``*+``）で取り直さない。省略可能な要素の前後の空白を
+# 複数の ``\s*`` が分け合うと、不一致の入力で空白長の 3 乗に比例して backtrack する（Issue #579）。
+_AGENT_SHUTDOWN_TAIL_RE = re.compile(rf"\s*+(?:{_AGENT_USAGE}\s*+)?(?:{_AGENT_RESUME_HINT}\s*+)?")
 # Issue #238: pane scoped user options (`set-option -p`) are used as the kaji
 
 
@@ -258,7 +260,8 @@ def transcript_ends_with_agent_interrupt(text: str) -> bool:
     ANSI/制御文字を除いた全文に対し、次をすべて満たすときだけ ``True`` を返す。
 
     1. ``■ Conversation interrupted`` の最後の出現より後に ``Shutting down...`` がある
-    2. その間の空でない行が、中断表示の続き（マーカー行の残りと、最初の空行までの行）か、
+    2. その間の空でない行が、中断表示の続き（マーカー行の残りと、最初の空行までの行。マーカー行の
+       残りが空でも空行に数えない）か、
        入力欄の再描画（先頭の空白を除くと ``›`` で始まる行）だけである（許可リスト）
     3. その区間にターン項目の記号（``•`` / ``■`` / ``⚠``）、原因行（``_ERROR_LINE_RE``）、
        transient provider pattern、高確信の sensitive marker が無い
@@ -293,10 +296,12 @@ def transcript_ends_with_agent_interrupt(text: str) -> bool:
 def _is_interrupt_segment(segment: str) -> bool:
     """中断マーカーと終了表示の間が中断表示の続きと入力欄の再描画だけかを返す。"""
     in_interrupt_notice = True
-    for line in segment.splitlines():
+    for index, line in enumerate(segment.splitlines()):
         stripped = line.strip()
         if not stripped:
-            in_interrupt_notice = False
+            # 先頭の要素はマーカー行の残り。マーカーの直後で折り返すと空になるが、空行ではない。
+            if index > 0:
+                in_interrupt_notice = False
             continue
         if not in_interrupt_notice and not stripped.startswith(_AGENT_PROMPT_REDRAW_PREFIX):
             return False

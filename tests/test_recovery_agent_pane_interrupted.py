@@ -25,6 +25,7 @@ from kaji_harness.providers.base import Comment
 from kaji_harness.providers.github import GitHubProvider
 from kaji_harness.providers.models import Issue
 from kaji_harness.recovery.classify import classify_failure
+from kaji_harness.recovery.gates import RetryPlanner
 from kaji_harness.recovery.handler import RecoveryHandler
 from kaji_harness.recovery.incident import occurrences_path
 from kaji_harness.recovery.models import RECOVERY_FILE, read_recovery_json
@@ -97,14 +98,14 @@ class _IncidentProvider:
         return []
 
 
-def _workflow() -> Workflow:
+def _workflow(step_id: str = _STEP_ID) -> Workflow:
     return Workflow(
         name="single",
         description="one interactive agent step",
         execution_policy="auto",
         steps=[
             Step(
-                id=_STEP_ID,
+                id=step_id,
                 skill="staging-deploy-plan",
                 agent="codex",
                 on={"PASS": "end", "RETRY": "end", "ABORT": "end", "BACK": "end"},
@@ -138,10 +139,16 @@ def _write_terminal_log(transcript: bytes) -> Callable[..., None]:
     return _side_effect
 
 
-def _run_vanishing_step(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, transcript: bytes) -> Path:
+def _run_vanishing_step(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    transcript: bytes,
+    *,
+    step_id: str = _STEP_ID,
+) -> Path:
     monkeypatch.setenv("CODEX_HOME", str(tmp_path / "empty-codex-home"))
     runner = WorkflowRunner(
-        workflow=_workflow(),
+        workflow=_workflow(step_id),
         issue_number=_ISSUE,
         project_root=tmp_path,
         artifacts_dir=tmp_path / ".kaji-artifacts",
@@ -267,3 +274,63 @@ def test_vanish_without_interrupt_is_recorded_as_dispatch_failure(
     assert occurrences.read_text(encoding="utf-8").strip()
     persisted = read_recovery_json(run_dir / RECOVERY_FILE)
     assert persisted.incident_suppressed is False
+
+
+@pytest.mark.parametrize(
+    ("step_id", "transcript", "exception_type", "cause"),
+    [
+        ("refresh-token", _INTERRUPTED_LOG, "AgentPaneInterruptedError", "agent_pane_interrupted"),
+        ("refresh-token", _NOT_INTERRUPTED_LOG, "CLIExecutionError", "dispatch_failure"),
+        (
+            "check-overloaded-queue",
+            _INTERRUPTED_LOG,
+            "AgentPaneInterruptedError",
+            "agent_pane_interrupted",
+        ),
+        ("check-overloaded-queue", _NOT_INTERRUPTED_LOG, "CLIExecutionError", "dispatch_failure"),
+    ],
+)
+def test_step_id_is_not_a_failure_signal_for_resume_gates_and_classification(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    step_id: str,
+    transcript: bytes,
+    exception_type: str,
+    cause: str,
+) -> None:
+    """指摘 1（Issue #579 review）: 実 step ID は記録に残し、障害の文字列判定には使わない。
+
+    ``refresh-token`` は sensitive marker（``token``）、``check-overloaded-queue`` は transient
+    pattern（``overloaded``）を ID に含む。runner が生成した artifact を、手動再開の
+    ``RetryPlanner``（``kaji recover --retry-failed-step`` / ``kaji run-series --resume`` が共有）と
+    triage の分類に通し、ID が gate・自動再開候補の判定を変えないことを確かめる。
+    """
+    run_dir = _run_vanishing_step(tmp_path, monkeypatch, transcript, step_id=step_id)
+
+    failure = _events(run_dir, "failure_event")
+    assert failure[0]["step_id"] == step_id
+    assert failure[0]["exception_type"] == exception_type
+    result = json.loads(
+        (run_dir / "steps" / step_id / "attempt-001" / "result.json").read_text(encoding="utf-8")
+    )
+    # 記録（result.json の error と fingerprint の入力）は実 step ID を保つ。
+    assert f"Step '{step_id}'" in result["error"]
+
+    snapshot = collect_snapshot(
+        run_dir=run_dir,
+        artifacts_dir=tmp_path / ".kaji-artifacts",
+        issue_id=_ISSUE,
+        provider_available=True,
+    )
+    assert snapshot.attempt_error == result["error"]
+    classification = classify_failure(snapshot)
+    assert classification.cause == cause
+    assert classification.recoverability_hint == "no"
+
+    plan = RetryPlanner(
+        workflow=_workflow(step_id),
+        artifacts_dir=tmp_path / ".kaji-artifacts",
+        issue_id=_ISSUE,
+        pane_inspector=lambda _pane: "absent",  # type: ignore[arg-type,return-value]
+    ).plan()
+    assert "sensitive_failure_pattern" not in [gate.name for gate in plan.gates]

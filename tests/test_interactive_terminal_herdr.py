@@ -2646,6 +2646,7 @@ class TestAgentPaneVanishedBeforeVerdict:
         sleep: object = None,
         terminal_log: bytes | None = None,
         state: str | None = "complete",
+        agent: str = "codex",
     ) -> tuple[dict[str, object], object]:
         prompt_path = tmp_path / "prompt.txt"
         prompt_path.write_text("do work", encoding="utf-8")
@@ -2654,7 +2655,7 @@ class TestAgentPaneVanishedBeforeVerdict:
             if state is not None:
                 _write_state(tmp_path / "terminal.log", state)
         monkeypatch.setenv("CODEX_HOME", str(tmp_path / "empty-codex-home"))
-        step = Step(id="staging-deploy-plan", skill="staging-deploy-plan", agent="codex")
+        step = Step(id="staging-deploy-plan", skill="staging-deploy-plan", agent=agent)
         mocks: dict[str, object] = {}
         with (
             patch(
@@ -2750,6 +2751,58 @@ class TestAgentPaneVanishedBeforeVerdict:
         assert "interactive_terminal" not in str(outcome)
         metadata = self._metadata(tmp_path)
         assert "terminal_diagnostic" in metadata
+        assert metadata["transcript_recorder_state"] == "complete"
+
+    @pytest.mark.parametrize("agent", ["claude", "antigravity"])
+    def test_codex_interrupt_output_in_other_agent_step_is_not_interrupt(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, agent: str
+    ) -> None:
+        # 指摘 3（Issue #579 review）: 中断の判定は Codex の step に限る。他 agent の step で
+        # 子コマンド等が Codex 形式の終了表示を出しても dispatch_failure 側（起票対象）に残す。
+        _mocks, outcome = self._run(
+            tmp_path,
+            monkeypatch,
+            process_info=_process_info_not_found(),
+            pane_get=_pane_get_not_found(),
+            terminal_log=_codex_interrupted_log(),
+            agent=agent,
+        )
+
+        assert type(outcome) is CLIExecutionError
+        assert outcome.step_id == "staging-deploy-plan"
+        assert "pane_not_found confirmed by pane get" in str(outcome)
+        assert "terminal_diagnostic" in self._metadata(tmp_path)
+
+    def test_unreadable_transcript_keeps_metadata_and_step_failure(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # 指摘 2（Issue #579 review）: pane get が消失を返したときに terminal.log が読めなくても、
+        # 読取失敗を metadata に残し、実 step ID と session 解決を持つ CLIExecutionError にする。
+        terminal_log = tmp_path / "terminal.log"
+        original_read_text = Path.read_text
+
+        def deny_terminal_log(self: Path, *args: object, **kwargs: object) -> str:
+            if self == terminal_log:
+                raise PermissionError(13, "Permission denied", str(self))
+            return original_read_text(self, *args, **kwargs)  # type: ignore[arg-type]
+
+        monkeypatch.setattr(Path, "read_text", deny_terminal_log)
+        _mocks, outcome = self._run(
+            tmp_path,
+            monkeypatch,
+            process_info=_process_info_not_found(),
+            pane_get=_pane_get_not_found(),
+            terminal_log=_codex_interrupted_log(),
+        )
+
+        assert type(outcome) is CLIExecutionError
+        assert outcome.step_id == "staging-deploy-plan"
+        assert outcome.session_resolution == SessionResolution("resolved-session")
+        assert "pane_not_found confirmed by pane get" in str(outcome)
+        metadata = self._metadata(tmp_path)
+        assert metadata["terminal_diagnostic_error"] == "EACCES"
+        assert "terminal_diagnostic" not in metadata
+        assert metadata["transcript_available"] is True
         assert metadata["transcript_recorder_state"] == "complete"
 
     def test_interrupt_tail_with_incomplete_recorder_is_not_interrupt(
@@ -2857,10 +2910,20 @@ class TestAgentPaneVanishedBeforeVerdict:
         assert outcome is original
         assert not (tmp_path / "pane-metadata.json").exists()
 
+    @pytest.mark.parametrize(
+        "stderr",
+        [
+            "Herdr server unavailable",
+            '{"error":{"code":"internal","message":"boom"},"id":"cli:pane:process_info"}',
+            '{"error":"pane_not_found","id":"cli:pane:process_info"}',
+        ],
+    )
     def test_non_pane_not_found_process_info_error_is_reraised(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stderr: str
     ) -> None:
-        original = CLIExecutionError("interactive_terminal", 1, "Herdr server unavailable")
+        # 指摘 6（Issue #579 review）: 非 JSON・別の error code・違う形のエラー応答は Pydantic の
+        # envelope 検証で pane_not_found と認めず、元の例外をそのまま送出する。
+        original = CLIExecutionError("interactive_terminal", 1, stderr)
         mocks, outcome = self._run(
             tmp_path, monkeypatch, process_info=original, pane_get=_pane_get_not_found()
         )
@@ -2936,6 +2999,11 @@ class TestIsHerdrPaneNotFound:
             "pane not found",
             "[]",
             '{"error":"pane_not_found"}',
+            '{"error":{"code":""},"id":"cli:pane:get"}',
+            '{"error":{"code":404},"id":"cli:pane:get"}',
+            '{"error":{"message":"pane not found"},"id":"cli:pane:get"}',
+            '{"result":{"type":"pane_info"}}',
+            '{"error":{"code":"pane_not_found"',
             "",
         ],
     )

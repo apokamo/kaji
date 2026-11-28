@@ -1616,3 +1616,71 @@ class TestTranscriptEndsWithAgentInterrupt:
             "Token usage: total=400 output=100 error: stream closed\n"
         )
         assert not transcript_ends_with_agent_interrupt(text)
+
+    def test_notice_wrapped_right_after_marker_is_interrupt(self) -> None:
+        # 指摘 4（Issue #579 review）: マーカーの直後で折り返すと、マーカー行の残りは空になる。
+        # それを最初の空行に数えず、続く折り返し行を中断表示の続きとして受理する。
+        text = (
+            "• Reading the skill instructions\n\n"
+            "■ Conversation interrupted\n"
+            "- use /feedback if something went wrong\n"
+            "› Shutting down...\nToken usage: total=10 output=2\n"
+            f"To continue this session, run: codex resume {_CODEX_SESSION}\n"
+        )
+        assert transcript_ends_with_agent_interrupt(text)
+
+    def test_notice_wrapped_right_after_marker_with_ansi_is_interrupt(self) -> None:
+        text = (
+            _ansi("■ Conversation interrupted") + "\r\n"
+            + _ansi("- use /feedback if something went wrong") + "\r\n"
+            + _ansi("› Shutting down...") + "\r\n"
+        )  # fmt: skip
+        assert transcript_ends_with_agent_interrupt(text)
+
+    def test_failure_after_true_blank_following_wrapped_marker_is_not_interrupt(self) -> None:
+        text = (
+            "■ Conversation interrupted\n"
+            "- use /feedback if something went wrong\n\n"
+            "stream disconnected before completion\n"
+            "› Shutting down...\nToken usage: total=10\n"
+        )
+        assert not transcript_ends_with_agent_interrupt(text)
+
+    def test_failure_after_blank_right_after_marker_is_not_interrupt(self) -> None:
+        text = (
+            "■ Conversation interrupted\n\n"
+            "upstream returned an unexpected response\n"
+            "› Shutting down...\nToken usage: total=10\n"
+        )
+        assert not transcript_ends_with_agent_interrupt(text)
+
+    @pytest.mark.parametrize(
+        "tail",
+        [
+            "",
+            "\r\n",
+            "\nToken usage: total=1\n",
+            "\nTo continue this session, run codex resume abc\n",
+            "\nToken usage: total=1 \n  \nTo continue this session, run: codex resume abc  \n\n",
+            "Token usage: total=1To continue this session, run: codex resume a",
+        ],
+    )
+    def test_shutdown_tail_accepts_optional_usage_and_resume_hint(self, tail: str) -> None:
+        text = "■ Conversation interrupted - use /feedback\n› Shutting down..." + tail
+        assert transcript_ends_with_agent_interrupt(text)
+
+    @pytest.mark.parametrize(
+        "tail",
+        [
+            "\nTo continue this session, run: codex resume abc\nToken usage: total=1\n",
+            " " * 5000 + "x",
+            "\nToken usage: total=1" + " " * 5000 + "x",
+            "\n" + "\t \n" * 2500 + "To continue this session, run: codex resume abc x",
+        ],
+    )
+    def test_shutdown_tail_mismatch_with_long_whitespace_is_rejected(self, tail: str) -> None:
+        # 指摘 5（Issue #579 review）: 省略可能な要素の前後の空白を複数の ``\s*`` が分け合うと、
+        # 不一致の入力で空白長の 3 乗に比例して backtrack した（空白 800 文字で約 0.22 秒、
+        # 5000 文字では数十秒）。空白を要素と組にした照合は線形で、結果だけを確かめる。
+        text = "■ Conversation interrupted - use /feedback\n› Shutting down..." + tail
+        assert not transcript_ends_with_agent_interrupt(text)

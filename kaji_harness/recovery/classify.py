@@ -109,7 +109,8 @@ def _classify_dispatch(
             recoverability_hint="no",
         )
     candidate = exception_type == "StepTimeoutError" or (
-        exception_type == "CLIExecutionError" and is_transient_error_text(snapshot.attempt_error)
+        exception_type == "CLIExecutionError"
+        and is_transient_error_text(snapshot.attempt_error_signal_text)
     )
     return FailureClassification(
         cause="dispatch_failure",
