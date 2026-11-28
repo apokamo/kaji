@@ -38,6 +38,7 @@ $ARGUMENTS = <issue_id>
 | `issue_id` | str | 正規化済み Issue ID（GitHub 数値） |
 | `issue_ref` | str | 人間可読の Issue 参照 |
 | `provider_type` | str | `github`（現行唯一の provider）。Step 0 のガード判定に使用 |
+| `default_branch` | str | default branch 名（`main` 等）。Step 3.5 の一時ディレクトリ解決（`_shared/skill-tmp-resolve.md`）に使用 |
 
 ### 解決ルール
 
@@ -218,19 +219,32 @@ Step 2 の判定に従い、確認済みのインライン指摘のレビュー�
 | 別スレッドで混在 | スレッド T1 の A = 解消、スレッド T2 の B = 要再修正 | T1 の根コメント ID で 1 回だけ。T2 は開いたまま |
 | 一部受け入れ・再反論 | T の A = 一部受け入れ（または再反論） | なし |
 
+**一時ディレクトリの解決**: 解決対象のスレッドが 1 件以上あるときだけ、実行の前に
+[`_shared/skill-tmp-resolve.md`](../_shared/skill-tmp-resolve.md) の手順で stderr の保存先
+`[skill_tmp_dir]` を **1 回だけ** 解決し、各スレッドのブロックで使い回す（0 件なら解決しない）。
+解決に失敗した（非 0 終了・stdout 空）場合は resolve-thread を実行せず、解決対象の各スレッドを
+「失敗: 一時ディレクトリを解決できない」として Step 4 の表と Step 5 の完了報告に転記する（verdict は変えない）。
+
 **実行**: 解決対象のスレッドごとに **1 回だけ**、根コメント ID で実行する。
+Bash の呼び出しごとにシェル状態は消えるため、stderr の保存先はこのブロック内で作る（ブロックをまたいで変数を渡さない）。
 
 ```bash
+err_file=$(mktemp "[skill_tmp_dir]/resolve-thread-stderr.XXXXXX") \
+  || { echo "[root_comment_id]: 失敗 (stderr の保存先を作成できない)"; exit 1; }
 if out=$(kaji pr resolve-thread [pr_id] --comment [root_comment_id] 2>"$err_file"); then
-  echo "[root_comment_id]: $(echo "$out" | jq -r .result)"   # resolved / already_resolved
+  echo "[root_comment_id]: $(printf '%s\n' "$out" | jq -r .result) (rc=0)"   # resolved / already_resolved
 else
-  echo "[root_comment_id]: 失敗 (rc=$?): $(head -n 3 "$err_file")"
+  rc=$?
+  echo "[root_comment_id]: 失敗 (rc=$rc): $(head -n 3 "$err_file" | tr '\n' ' ')"
 fi
+rm -f "$err_file"
 ```
 
-- 成功時の stdout は JSON 1 行（`result` が `resolved` = 今回解決 / `already_resolved` = 解決済みで書き込みなし）。
-- 失敗時（rc≠0。2 = コメントが PR のスレッドに無い、3 = 権限不足・API 失敗等）: verdict は変えない。
+- 成功時（rc=0）は CLI の JSON 1 行の `result` を出す（`resolved` = 今回解決 / `already_resolved` = 解決済みで書き込みなし）。
+- 失敗時（rc≠0。2 = コメントが PR のスレッドに無い、3 = 権限不足・API 失敗等）は CLI の終了コードと
+  stderr の先頭 3 行（空白で連結した 1 行）を出す: verdict は変えない。
   根コメント ID と stderr の要旨を控え、Step 4 の表と Step 5 の完了報告に転記する。再試行やループはしない。
+- `失敗 (stderr の保存先を作成できない)` のときは CLI を起動していない。失敗時と同様に転記し、verdict は変えない。
 
 ### Step 4: 確認結果の投稿と PR レビュー状態の更新
 
