@@ -38,6 +38,9 @@ _EXPLICIT_SHELL_BLOCK_RE = re.compile(
 )
 _PREAMBLE_ASSIGN = "MAIN_REPO='[main_repo]'"
 _PREAMBLE_CD = 'cd -- "$MAIN_REPO" || {'
+_DEFAULT_BRANCH_HEREDOC = (
+    "DEFAULT_BRANCH=$(cat <<'KAJI_DEFAULT_BRANCH_EOF'\n[default_branch]\nKAJI_DEFAULT_BRANCH_EOF\n)"
+)
 _ISSUE = "593"
 _FEAT_NAME = f"kaji-fix-{_ISSUE}"
 
@@ -171,9 +174,10 @@ def test_step_2_block_selects_default_branch_checkout_and_enters_it() -> None:
     assert block.count("worktree list --porcelain -z") == 1
     assert "read -r -d ''" in block
     assert '"branch refs/heads/$DEFAULT_BRANCH"' in block
-    assert "DEFAULT_BRANCH='[default_branch]'" in block
+    assert _DEFAULT_BRANCH_HEREDOC in block
     assert "kaji-list-exit" in block
-    assert 'echo "MAIN_REPO=$MAIN_REPO"' in block
+    assert "printf 'MAIN_REPO=%s\\n' \"$MAIN_REPO\"" in block
+    assert 'echo "MAIN_REPO' not in block
     assert block.rstrip().endswith('cd -- "$MAIN_REPO"')
     assert "mapfile" not in block
 
@@ -190,6 +194,18 @@ def test_step_4_block_rechecks_before_removing() -> None:
         'git -C "$MAIN_REPO" worktree remove "$MAIN_REPO/../kaji-[prefix]-[issue_id]"'
     )
     assert start_dir < listing < remove
+
+
+@pytest.mark.medium
+def test_step_4_block_embeds_default_branch_without_quoting() -> None:
+    block = _step_4_block()
+    assert _DEFAULT_BRANCH_HEREDOC in block
+    assert "DEFAULT_BRANCH='" not in block
+    assert 'git check-ref-format "refs/heads/$DEFAULT_BRANCH"' in block
+    # 末尾の改行を落とさないよう、番兵付きで物理パスを得る
+    assert "pwd -P && printf ." in block
+    assert "prunable" in block
+    assert "--git-common-dir" in block
 
 
 @pytest.mark.medium
@@ -323,13 +339,18 @@ def repo(outside_project_tmp_path: Path) -> _Repo:
     return _make_repo(outside_project_tmp_path)
 
 
-def _render(block: str, *, main_repo: str | None = None) -> str:
+def _render(block: str, *, main_repo: str | None = None, branch: str | None = "main") -> str:
+    """プレースホルダを置換する。``branch=None`` は ``[default_branch]`` を未置換のまま残す。
+
+    ``[default_branch]`` は SKILL の指示どおり実値をそのまま（エスケープせず）置く。
+    """
     script = block
     if main_repo is not None:
         script = script.replace("'[main_repo]'", shlex.quote(main_repo))
+    if branch is not None:
+        script = script.replace("[default_branch]", branch)
     return (
-        script.replace("[default_branch]", "main")
-        .replace("[git_remote]", "origin")
+        script.replace("[git_remote]", "origin")
         .replace("[prefix]", "fix")
         .replace("[issue_id]", _ISSUE)
     )
@@ -360,7 +381,7 @@ def _pwd_after(stdout: str) -> str:
 
 
 def _registered(repo: _Repo) -> str:
-    return _git(repo.main, "worktree", "list", "--porcelain")
+    return _git(repo.bare, "worktree", "list", "--porcelain")
 
 
 def _assert_step_2_aborted(proc: subprocess.CompletedProcess[str], cwd: Path) -> None:
@@ -581,3 +602,147 @@ def test_main_repo_with_shell_metacharacters_is_embedded_as_data(
     proc = _run(script, repo.main)
     assert proc.returncode == 0, proc.stdout + proc.stderr
     assert _pwd_after(proc.stdout) == repo.main_real
+
+
+# ---- review-code 指摘 1: 物理パスを文字を失わずに検証・記録する ----
+
+
+def _replace_main_with_symlink(repo: _Repo, target_name: str) -> None:
+    """main checkout を ``target_name`` に移し、元の場所をそこへのシンボリックリンクにする。
+
+    worktree の登録（``.bare/worktrees/main/gitdir``）はリンク経由で有効なまま残るため、
+    porcelain は元のパス（リンク）を返し、prunable にもならない。
+    """
+    target = repo.root / target_name
+    repo.main.rename(target)
+    repo.main.symlink_to(target)
+
+
+@pytest.mark.large
+@pytest.mark.large_local
+@pytest.mark.parametrize("target_name", ["actual\n", "act'ual"])
+def test_step_2_aborts_when_symlink_resolves_to_unsafe_path(repo: _Repo, target_name: str) -> None:
+    _replace_main_with_symlink(repo, target_name)
+    # 末尾の改行が落ちると別のディレクトリ actual を指してしまう（review-code の再現）
+    (repo.root / "actual").mkdir()
+    assert "prunable" not in _registered(repo)
+
+    proc = _run(_render(_step_2_block()), repo.feat)
+
+    _assert_step_2_aborted(proc, repo.feat)
+    assert "resolved main checkout path" in proc.stdout
+
+
+@pytest.mark.large
+@pytest.mark.large_local
+def test_step_4_aborts_when_main_moved_to_path_with_trailing_newline(repo: _Repo) -> None:
+    step_2 = _run(_render(_step_2_block()), repo.feat)
+    assert _main_repo_lines(step_2.stdout) == [f"MAIN_REPO={repo.main_real}"]
+    _git(repo.main, "checkout", "-q", "--detach")
+    _git(repo.bare, "worktree", "add", "-q", str(repo.root / "main\n"), "main")
+
+    proc = _run(_render(_step_4_block(), main_repo=repo.main_real), repo.main)
+
+    _assert_step_4_aborted(proc, repo)
+
+
+@pytest.mark.large
+@pytest.mark.large_local
+def test_step_2_records_path_verbatim_under_xpg_echo(outside_project_tmp_path: Path) -> None:
+    repo = _make_repo(outside_project_tmp_path, main_name="ma\\tin")
+    assert "\\t" in repo.main_real
+
+    proc = _run("shopt -s xpg_echo\n" + _render(_step_2_block()), repo.feat)
+
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert _main_repo_lines(proc.stdout) == [f"MAIN_REPO={repo.main_real}"]
+
+
+# ---- review-code 指摘 2: 起動元と同じリポジトリの有効な checkout であることを確かめる ----
+
+
+def _move_main_without_git(repo: _Repo) -> None:
+    """linked main を Git の登録を更新せずに移し、元の場所を空ディレクトリにする。"""
+    repo.main.rename(repo.root / "moved")
+    repo.main.mkdir()
+
+
+def _init_foreign_repo(path: Path) -> None:
+    _git(path, "init", "-q", "-b", "main")
+    (path / "other.txt").write_text("other\n", encoding="utf-8")
+    _git(path, "add", "other.txt")
+    _git(path, "commit", "-q", "-m", "other")
+
+
+@pytest.mark.large
+@pytest.mark.large_local
+def test_step_2_aborts_on_prunable_main_registration(repo: _Repo) -> None:
+    _move_main_without_git(repo)
+    assert "prunable" in _registered(repo)
+
+    proc = _run(_render(_step_2_block()), repo.feat)
+
+    _assert_step_2_aborted(proc, repo.feat)
+    assert "prunable" in proc.stdout
+
+
+@pytest.mark.large
+@pytest.mark.large_local
+def test_blocks_abort_when_foreign_repo_occupies_old_main_path(repo: _Repo) -> None:
+    _move_main_without_git(repo)
+    _init_foreign_repo(repo.main)
+    assert "prunable" not in _registered(repo)
+
+    step_2 = _run(_render(_step_2_block()), repo.feat)
+    _assert_step_2_aborted(step_2, repo.feat)
+    assert "does not belong to the repository" in step_2.stdout
+
+    # 起動元（古い登録先）の別 repo から一覧を取っても、削除対象と別の repo なら削除しない
+    step_4 = _run(_render(_step_4_block(), main_repo=repo.main_real), repo.main)
+    _assert_step_4_aborted(step_4, repo)
+    assert "feature worktree is not a working tree" in step_4.stdout
+
+
+# ---- review-code 指摘 3: default branch を値として安全に渡す ----
+
+_QUOTED_BRANCH = "release'o"
+
+
+@pytest.mark.medium
+@pytest.mark.parametrize("which", ["step_2", "step_4"])
+def test_blocks_parse_with_quoted_default_branch(which: str) -> None:
+    block = {"step_2": _step_2_block, "step_4": _step_4_block}[which]()
+    script = _render(block, main_repo="/tmp/main", branch=_QUOTED_BRANCH)
+
+    syntax = subprocess.run(["bash", "-n", "-c", script], capture_output=True, text=True)
+
+    assert syntax.returncode == 0, syntax.stderr
+
+
+@pytest.mark.large
+@pytest.mark.large_local
+def test_blocks_select_checkout_of_quoted_default_branch(repo: _Repo) -> None:
+    _git(repo.root, "check-ref-format", "--branch", _QUOTED_BRANCH)
+    rel = repo.root / "rel"
+    _git(repo.bare, "worktree", "add", "-q", "-b", _QUOTED_BRANCH, str(rel), "main")
+    rel_real = os.path.realpath(rel)
+
+    step_2 = _run(_render(_step_2_block(), branch=_QUOTED_BRANCH), repo.feat)
+    assert step_2.returncode == 0, step_2.stdout + step_2.stderr
+    assert _main_repo_lines(step_2.stdout) == [f"MAIN_REPO={rel_real}"]
+    assert _pwd_after(step_2.stdout) == rel_real
+
+    step_4 = _run(_render(_step_4_block(), main_repo=rel_real, branch=_QUOTED_BRANCH), rel)
+    assert step_4.returncode == 0, step_4.stdout + step_4.stderr
+    assert not repo.feat.exists()
+
+
+@pytest.mark.large
+@pytest.mark.large_local
+def test_blocks_abort_on_unreplaced_default_branch(repo: _Repo) -> None:
+    step_2 = _run(_render(_step_2_block(), branch=None), repo.feat)
+    _assert_step_2_aborted(step_2, repo.feat)
+    assert "invalid default branch name" in step_2.stdout
+
+    step_4 = _run(_render(_step_4_block(), main_repo=repo.main_real, branch=None), repo.main)
+    _assert_step_4_aborted(step_4, repo)

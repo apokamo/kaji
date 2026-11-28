@@ -349,44 +349,75 @@ checkout（ちょうど 1 件）とする（Step 5.6 と同じ方法）。`git w
 > worktree 内から実行すると main repo を取得できない。
 
 Bash tool は呼び出しごとに新しいシェルを起動するため、main checkout の決定・検証・記録・`cd` を
-次の 1 ブロックで行う。`[default_branch]` を実値に置き換え、1 回の Bash 呼び出しで実行する。
-一覧は `-z`（NUL 区切り）で 1 回だけ取得し、git の終了状態を同じストリームの末尾レコード
-（`kaji-list-exit`）で受け取る。
+次の 1 ブロックで行う。前提: Git 2.36 以上（`git worktree list -z`）と Bash（`read -d ''`・配列・プロセス置換）。
+`[default_branch]` を、引用符で囲まれた here-document の中の行に実値のまま置き換え（`'` などを
+エスケープしない）、1 回の Bash 呼び出しで実行する。一覧は `-z`（NUL 区切り）で 1 回だけ取得し、git の
+終了状態を同じストリームの末尾レコード（`kaji-list-exit`）で受け取る。
 
 ```bash
 # kaji-close-main-repo
-DEFAULT_BRANCH='[default_branch]'
+DEFAULT_BRANCH=$(cat <<'KAJI_DEFAULT_BRANCH_EOF'
+[default_branch]
+KAJI_DEFAULT_BRANCH_EOF
+)
+git check-ref-format "refs/heads/$DEFAULT_BRANCH" \
+  || { printf 'ABORT: invalid default branch name: %s\n' "$DEFAULT_BRANCH"; exit 1; }
 NL='
 '
-# 一覧の取得は 1 回だけ。git の終了状態を NUL 区切りの末尾レコードとして同じストリームで受け取る
-MAINS=()
-LIST_EXIT=""
+# $(...) は末尾の改行を落とすため、番兵の "." を付けて取得し、番兵と出力末尾の改行 1 つだけを外す
+phys() { # $IN の物理パスを PHYS に得る
+  PHYS=$(CDPATH= cd -P -- "$IN" && pwd -P && printf .) || return 1
+  PHYS=${PHYS%.}; PHYS=${PHYS%"$NL"}
+}
+git_path() { # git -C "$IN" rev-parse --path-format=absolute "$OPT" の値を GP に得る
+  GP=$(git -C "$IN" rev-parse --path-format=absolute "$OPT" && printf .) || return 1
+  GP=${GP%.}; GP=${GP%"$NL"}
+}
+safe_path() { # $IN が絶対パスで、改行と ' を含まない
+  case $IN in *"$NL"* | *"'"*) return 1 ;; /*) return 0 ;; *) return 1 ;; esac
+}
+# 一覧の取得は 1 回だけ。git の終了状態を NUL 区切りの末尾レコードとして同じストリームで受け取る。
+# prunable は branch より後に来るため、worktree ごとに番号を振って記録する
+WTS=(); PRUNE=(); MAIN_IDX=(); N=-1; LIST_EXIT=""
 while IFS= read -r -d '' rec; do
   case $rec in
-    'worktree '*) wt=${rec#worktree } ;;
-    "branch refs/heads/$DEFAULT_BRANCH") MAINS+=("$wt") ;;
+    'worktree '*) N=$((N + 1)); WTS[N]=${rec#worktree } ;;
+    "branch refs/heads/$DEFAULT_BRANCH") [ "$N" -ge 0 ] && MAIN_IDX+=("$N") ;;
+    prunable | 'prunable '*) [ "$N" -ge 0 ] && PRUNE[N]=1 ;;
     'kaji-list-exit '*) LIST_EXIT=${rec#kaji-list-exit } ;;
   esac
 done < <(git worktree list --porcelain -z; printf 'kaji-list-exit %s\0' "$?")
 [ "$LIST_EXIT" = 0 ] \
-  || { echo "ABORT: git worktree list failed (exit ${LIST_EXIT:-unknown})"; exit 1; }
-[ "${#MAINS[@]}" -eq 1 ] \
-  || { echo "ABORT: expected exactly one checkout of $DEFAULT_BRANCH, found ${#MAINS[@]}"; exit 1; }
-case ${MAINS[0]} in
-  *"$NL"* | *"'"*) echo "ABORT: main checkout path contains a newline or single quote"; exit 1 ;;
-esac
-MAIN_REPO=$(CDPATH= cd -P -- "${MAINS[0]}" && pwd -P) \
-  || { echo "ABORT: cannot resolve main checkout"; exit 1; }
-case $MAIN_REPO in
-  /*) ;;
-  *) echo "ABORT: not absolute: $MAIN_REPO"; exit 1 ;;
-esac
-echo "MAIN_REPO=$MAIN_REPO"
+  || { printf 'ABORT: git worktree list failed (exit %s)\n' "${LIST_EXIT:-unknown}"; exit 1; }
+[ "${#MAIN_IDX[@]}" -eq 1 ] \
+  || { printf 'ABORT: expected exactly one checkout of %s, found %s\n' "$DEFAULT_BRANCH" "${#MAIN_IDX[@]}"; exit 1; }
+I=${MAIN_IDX[0]}
+[ -z "${PRUNE[I]}" ] \
+  || { echo "ABORT: the main checkout registration is prunable (stale)"; exit 1; }
+CANDIDATE=${WTS[I]}
+IN=$CANDIDATE; safe_path \
+  || { echo "ABORT: main checkout path contains a newline or single quote, or is not absolute"; exit 1; }
+phys || { echo "ABORT: cannot resolve main checkout"; exit 1; }
+MAIN_REPO=$PHYS
+IN=$MAIN_REPO; safe_path && [ "$MAIN_REPO" -ef "$CANDIDATE" ] \
+  || { echo "ABORT: resolved main checkout path contains a newline or single quote, or does not match"; exit 1; }
+# 選択先が起動元と同じリポジトリの、default branch を checkout した worktree の最上位であること
+IN=.; OPT=--git-common-dir; git_path && START_COMMON=$GP \
+  || { echo "ABORT: cannot determine the repository of the working directory"; exit 1; }
+IN=$MAIN_REPO; git_path && [ "$GP" -ef "$START_COMMON" ] \
+  || { echo "ABORT: main checkout does not belong to the repository of the working directory"; exit 1; }
+OPT=--show-toplevel; git_path && [ "$GP" -ef "$MAIN_REPO" ] \
+  || { echo "ABORT: main checkout is not the top of a working tree"; exit 1; }
+[ "$(git -C "$MAIN_REPO" symbolic-ref -q HEAD)" = "refs/heads/$DEFAULT_BRANCH" ] \
+  || { echo "ABORT: main checkout does not have the default branch checked out"; exit 1; }
+printf 'MAIN_REPO=%s\n' "$MAIN_REPO"
 cd -- "$MAIN_REPO"
 ```
 
-このブロックが非 0 で終わった場合（`[default_branch]` の checkout が 0 件・複数件、`git worktree list` の
-失敗、改行または `'` を含むパス）は **ABORT** し、Step 2.5 以降へ進まない（merge 前なので副作用はない）。
+このブロックが非 0 で終わった場合（default branch 名が不正・未置換、`[default_branch]` の checkout が 0 件・
+複数件、`git worktree list` の失敗、登録が prunable、解決の前または後のパスが改行・`'` を含む、選択先が
+起動元と別のリポジトリ・worktree の最上位でない・default branch を checkout していない）は **ABORT** し、
+Step 2.5 以降へ進まない（merge 前なので副作用はない）。
 
 > **結果を記録**: 出力された `MAIN_REPO=` の値を `[main_repo]` として記録する。後のブロックから
 > シェル変数 `$MAIN_REPO` を参照しない。`[main_repo]` を使うブロックでは、1 行目の `MAIN_REPO='[main_repo]'`
@@ -402,10 +433,13 @@ Step 2 とは別の Bash 呼び出しで、`[main_repo]` を Step 2 の出力で
 ```bash
 # kaji-close-start-dir
 MAIN_REPO='[main_repo]'
-START_DIR=$(pwd -P) || { echo "ABORT: cannot determine the working directory"; exit 1; }
+# $(...) は末尾の改行を落とすため、番兵の "." を付けて取得する
+START_DIR=$(pwd -P && printf .) || { echo "ABORT: cannot determine the working directory"; exit 1; }
+START_DIR=${START_DIR%.}; START_DIR=${START_DIR%'
+'}
 [ "$START_DIR" = "$MAIN_REPO" ] \
-  || { echo "ABORT: Bash calls do not start in the main checkout: $START_DIR (expected $MAIN_REPO)"; exit 1; }
-echo "START_DIR=$START_DIR"
+  || { printf 'ABORT: Bash calls do not start in the main checkout: %s (expected %s)\n' "$START_DIR" "$MAIN_REPO"; exit 1; }
+printf 'START_DIR=%s\n' "$START_DIR"
 ```
 
 このブロックが ABORT したら、実行環境の作業ディレクトリ指定（tool の cwd 引数など）で `[main_repo]` を
@@ -692,43 +726,77 @@ kaji pr merge [branch_name]
 
 ### Step 4: worktree削除
 
-`[main_repo]` を Step 2 で記録した値に、`[default_branch]` / `[prefix]` / `[issue_id]` を実値に置き換え、
-1 回の Bash 呼び出しで実行する。削除の直前に、起動元が main checkout であること、default branch の
-checkout がちょうど 1 件でその物理パスが記録値と一致することを確かめ直し、`git -C` で削除する:
+`[main_repo]` を Step 2 で記録した値に、`[default_branch]`（here-document の中の行。Step 2 と同じく
+エスケープしない）/ `[prefix]` / `[issue_id]` を実値に置き換え、1 回の Bash 呼び出しで実行する。削除の直前に、
+起動元が main checkout であること、default branch の checkout がちょうど 1 件で prunable でなく、その物理パスが
+記録値と文字を失わずに一致すること、main checkout と削除する feature worktree が同じリポジトリに属することを
+確かめ直し、`git -C` で削除する:
 
 ```bash
 MAIN_REPO='[main_repo]'
-DEFAULT_BRANCH='[default_branch]'
-case $MAIN_REPO in
-  /*) ;;
-  *) echo "ABORT: main checkout is not recorded or not absolute: $MAIN_REPO"; exit 1 ;;
-esac
+DEFAULT_BRANCH=$(cat <<'KAJI_DEFAULT_BRANCH_EOF'
+[default_branch]
+KAJI_DEFAULT_BRANCH_EOF
+)
+FEAT="$MAIN_REPO/../kaji-[prefix]-[issue_id]"
+NL='
+'
+# $(...) は末尾の改行を落とすため、番兵の "." を付けて取得し、番兵と出力末尾の改行 1 つだけを外す
+phys() { # $IN の物理パスを PHYS に得る
+  PHYS=$(CDPATH= cd -P -- "$IN" && pwd -P && printf .) || return 1
+  PHYS=${PHYS%.}; PHYS=${PHYS%"$NL"}
+}
+git_path() { # git -C "$IN" rev-parse --path-format=absolute "$OPT" の値を GP に得る
+  GP=$(git -C "$IN" rev-parse --path-format=absolute "$OPT" && printf .) || return 1
+  GP=${GP%.}; GP=${GP%"$NL"}
+}
+safe_path() { # $IN が絶対パスで、改行と ' を含まない
+  case $IN in *"$NL"* | *"'"*) return 1 ;; /*) return 0 ;; *) return 1 ;; esac
+}
+IN=$MAIN_REPO; safe_path \
+  || { printf 'ABORT: main checkout is not recorded, not absolute, or contains a newline: %s\n' "$MAIN_REPO"; exit 1; }
+git check-ref-format "refs/heads/$DEFAULT_BRANCH" \
+  || { printf 'ABORT: invalid default branch name: %s\n' "$DEFAULT_BRANCH"; exit 1; }
 # 削除後に次の呼び出しを起動できるよう、起動元が main checkout であることを削除前に確かめる
-START_DIR=$(pwd -P) || { echo "ABORT: cannot determine the working directory"; exit 1; }
-[ "$START_DIR" = "$MAIN_REPO" ] \
-  || { echo "ABORT: this call did not start in the main checkout: $START_DIR"; exit 1; }
-MAINS=()
-LIST_EXIT=""
+IN=.; phys || { echo "ABORT: cannot determine the working directory"; exit 1; }
+[ "$PHYS" = "$MAIN_REPO" ] \
+  || { printf 'ABORT: this call did not start in the main checkout: %s\n' "$PHYS"; exit 1; }
+WTS=(); PRUNE=(); MAIN_IDX=(); N=-1; LIST_EXIT=""
 while IFS= read -r -d '' rec; do
   case $rec in
-    'worktree '*) wt=${rec#worktree } ;;
-    "branch refs/heads/$DEFAULT_BRANCH") MAINS+=("$wt") ;;
+    'worktree '*) N=$((N + 1)); WTS[N]=${rec#worktree } ;;
+    "branch refs/heads/$DEFAULT_BRANCH") [ "$N" -ge 0 ] && MAIN_IDX+=("$N") ;;
+    prunable | 'prunable '*) [ "$N" -ge 0 ] && PRUNE[N]=1 ;;
     'kaji-list-exit '*) LIST_EXIT=${rec#kaji-list-exit } ;;
   esac
 done < <(git -C "$MAIN_REPO" worktree list --porcelain -z; printf 'kaji-list-exit %s\0' "$?")
 [ "$LIST_EXIT" = 0 ] \
-  || { echo "ABORT: git worktree list failed (exit ${LIST_EXIT:-unknown})"; exit 1; }
-[ "${#MAINS[@]}" -eq 1 ] \
-  || { echo "ABORT: expected exactly one checkout of $DEFAULT_BRANCH, found ${#MAINS[@]}"; exit 1; }
-CURRENT=$(CDPATH= cd -P -- "${MAINS[0]}" && pwd -P) \
-  || { echo "ABORT: cannot resolve main checkout"; exit 1; }
-[ "$CURRENT" = "$MAIN_REPO" ] \
-  || { echo "ABORT: recorded main checkout does not match the current one: $MAIN_REPO != $CURRENT"; exit 1; }
+  || { printf 'ABORT: git worktree list failed (exit %s)\n' "${LIST_EXIT:-unknown}"; exit 1; }
+[ "${#MAIN_IDX[@]}" -eq 1 ] \
+  || { printf 'ABORT: expected exactly one checkout of %s, found %s\n' "$DEFAULT_BRANCH" "${#MAIN_IDX[@]}"; exit 1; }
+I=${MAIN_IDX[0]}
+[ -z "${PRUNE[I]}" ] \
+  || { echo "ABORT: the main checkout registration is prunable (stale)"; exit 1; }
+IN=${WTS[I]}; safe_path \
+  || { echo "ABORT: current main checkout path contains a newline or single quote, or is not absolute"; exit 1; }
+phys || { echo "ABORT: cannot resolve main checkout"; exit 1; }
+IN=$PHYS; safe_path && [ "$PHYS" = "$MAIN_REPO" ] \
+  || { printf 'ABORT: recorded main checkout does not match the current one: %s != %s\n' "$MAIN_REPO" "$PHYS"; exit 1; }
+[ "$(git -C "$MAIN_REPO" symbolic-ref -q HEAD)" = "refs/heads/$DEFAULT_BRANCH" ] \
+  || { echo "ABORT: main checkout does not have the default branch checked out"; exit 1; }
+# main checkout と削除対象が同じリポジトリの worktree であること（古い登録先を別の repo が使う場合を拒否）
+IN=$MAIN_REPO; OPT=--git-common-dir; git_path && MAIN_COMMON=$GP \
+  || { echo "ABORT: cannot determine the repository of the main checkout"; exit 1; }
+IN=$FEAT; OPT=--show-toplevel; git_path && [ "$GP" -ef "$FEAT" ] \
+  && OPT=--git-common-dir && git_path && [ "$GP" -ef "$MAIN_COMMON" ] \
+  || { echo "ABORT: feature worktree is not a working tree of the main checkout's repository"; exit 1; }
 git -C "$MAIN_REPO" worktree remove "$MAIN_REPO/../kaji-[prefix]-[issue_id]"
 ```
 
-> `[main_repo]` は Step 2 で記録した値。未記録・未置換・相対パス、起動元が `[main_repo]` でない、一覧の取得失敗、
-> checkout が 0 件・複数件、記録値と現在の checkout の不一致のいずれかなら、このブロックは削除せず非 0 で終わる。
+> `[main_repo]` は Step 2 で記録した値。未記録・未置換・相対パス・改行を含む、default branch 名が不正、起動元が
+> `[main_repo]` でない、一覧の取得失敗、checkout が 0 件・複数件・prunable、記録値と現在の checkout の不一致
+> （改行や `'` を含むパスを含む）、default branch を checkout していない、feature worktree が main checkout と
+> 別のリポジトリのいずれかなら、このブロックは削除せず非 0 で終わる。
 > その場合は **ABORT** し、evidence に「PR は merge 済み・worktree は未削除」と停止理由を書く。suggestion は
 > 「`git worktree list --porcelain` で default branch の checkout を 1 件に戻したうえで Step 2 のブロックを
 > 再実行し、得た値を `[main_repo]` として Step 4 から再開する（Step 3 の merge は再実行しない）」とする。
