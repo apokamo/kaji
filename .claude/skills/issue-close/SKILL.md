@@ -77,6 +77,8 @@ Step 1〜6 を順に実行する（`kaji pr merge` / worktree 削除 / branch �
 ## 共通: ワークフロー完了後の確認項目の移管
 
 親 Issue を close する直前に、provider に関係なく本手順を実行する。
+本手順は Step 4 の worktree 削除より後（Step 5.4）に実行するため、各 bash ブロックは先頭の
+`MAIN_REPO='[main_repo]'`（Step 2 で記録した値に置き換える）で main checkout に `cd` してから実行する。
 正本は
 [`docs/dev/workflow_completion_criteria.md`](../../../docs/dev/workflow_completion_criteria.md)
 § follow-up Issue への移管、確認できる時期の書式の正本は同ファイル § 確認できる時期の書き方、
@@ -104,7 +106,8 @@ Step 1〜6 を順に実行する（`kaji pr merge` / worktree 削除 / branch �
 
 未チェック項目が 1 件以上ある場合は、§ 2 の検索より前に
 [`_shared/skill-tmp-resolve.md`](../_shared/skill-tmp-resolve.md) で一時ファイルの置き場
-`[skill_tmp_dir]` を 1 回だけ解決し、§ 2〜§ 4 の一時ファイルはすべてその配下に置く。
+`[skill_tmp_dir]` を 1 回だけ解決し（同ファイルのブロックは前に `MAIN_REPO='[main_repo]'; cd -- "$MAIN_REPO" &&` を
+付けて 1 回の Bash 呼び出しで実行する。Step 5.4 参照）、§ 2〜§ 4 の一時ファイルはすべてその配下に置く。
 解決に失敗した場合（終了コードが非 0、または出力が空）は `ABORT` とし、親 Issue の close を実行しない。
 
 ### 2. 親マーカーと既存 Issue の確認
@@ -142,6 +145,8 @@ ID を得たら文脈変数 `follow_up_issue_id` に記録し、後続ブロッ�
 - マーカーがない場合: open Issue を完全一致タイトルで検索する
 
 ```bash
+MAIN_REPO='[main_repo]'
+cd -- "$MAIN_REPO" || { echo "ABORT: cannot enter main checkout: $MAIN_REPO"; exit 1; }
 FOLLOW_UP_ID='[follow_up_issue_id]'
 case $FOLLOW_UP_ID in
   '' | *[!0123456789]*)
@@ -161,6 +166,8 @@ esac
 ```
 
 ```bash
+MAIN_REPO='[main_repo]'
+cd -- "$MAIN_REPO" || { echo "ABORT: cannot enter main checkout: $MAIN_REPO"; exit 1; }
 PARENT_TITLE=$(kaji issue view [issue_id] --json title -q '.title')
 FOLLOW_UP_TITLE="[follow-up] $PARENT_TITLE ([issue_ref])"
 kaji issue list --state open --limit 1000 --json number,title > "[skill_tmp_dir]/kaji-open-issues.json"
@@ -213,6 +220,8 @@ jq -r --arg title "$FOLLOW_UP_TITLE" \
 作成後に出力される `follow_up_issue_id=<ID>` の値を文脈変数 `follow_up_issue_id` に記録し、§ 4 で使う。
 
 ```bash
+MAIN_REPO='[main_repo]'
+cd -- "$MAIN_REPO" || { echo "ABORT: cannot enter main checkout: $MAIN_REPO"; exit 1; }
 PARENT_TITLE=$(kaji issue view [issue_id] --json title -q '.title')
 [ -n "$PARENT_TITLE" ] || {
   echo "ABORT: parent Issue title is empty"
@@ -251,6 +260,8 @@ kaji issue edit "$FOLLOW_UP_ID" --commit \
 を出して exit 0 で何もしない（skill は TOML を読まない。正本: `docs/cli-guides/watch.md`）。
 
 ```bash
+MAIN_REPO='[main_repo]'
+cd -- "$MAIN_REPO" || { echo "ABORT: cannot enter main checkout: $MAIN_REPO"; exit 1; }
 python -m kaji_harness.scripts.watch_labels mark-follow-up '[follow_up_issue_id]' || {
   echo "ABORT: watch_labels mark-follow-up failed; parent Issue remains open"
   exit 1
@@ -269,6 +280,8 @@ exit 2（契約ラベルの不足）/ 3（GitHub の書き込み失敗）のと�
 （前の Bash 呼び出しの `FOLLOW_UP_ID` は残っていない）。
 
 ```bash
+MAIN_REPO='[main_repo]'
+cd -- "$MAIN_REPO" || { echo "ABORT: cannot enter main checkout: $MAIN_REPO"; exit 1; }
 FOLLOW_UP_ID='[follow_up_issue_id]'
 case $FOLLOW_UP_ID in
   '' | *[!0123456789]*)
@@ -328,20 +341,116 @@ kaji issue view [issue_id] --json body -q '.body'
 
 ### Step 2: メインリポジトリのパスを特定
 
-`git worktree list` の最初の行が常に main worktree（bare repository のルート）を示す:
-
-```bash
-MAIN_REPO=$(git worktree list | head -1 | cut -d' ' -f1)
-```
+main checkout は `git worktree list --porcelain` のうち `branch refs/heads/[default_branch]` を持つ
+checkout（ちょうど 1 件）とする（Step 5.6 と同じ方法）。`git worktree list` の先頭行は bare 構成では
+`.bare`（checkout ではない）になるため使わない。
 
 > **注意**: `git rev-parse --show-toplevel` は現在の worktree のルートを返すため、
-> worktree 内から実行すると main repo を取得できない。必ず `git worktree list` を使うこと。
+> worktree 内から実行すると main repo を取得できない。
 
-worktree 内にいる場合は main repo に移動:
+Bash tool は呼び出しごとに新しいシェルを起動するため、main checkout の決定・検証・記録・`cd` を
+次の 1 ブロックで行う。前提: Git 2.36 以上（`git worktree list -z`）と Bash（`read -d ''`・配列・プロセス置換）。
+`[default_branch]` を、引用符で囲まれた here-document の中の行に実値のまま置き換え（`'` などを
+エスケープしない）、1 回の Bash 呼び出しで実行する。here-document の終端 `KAJI:DEFAULT_BRANCH:EOF` は
+Git の ref 名に使えない `:` を含むため、有効なブランチ名がどれであっても終端と一致しない（終端を変えるときも
+ref 名に使えない文字を含める）。値は変換せずに検証する。`$(...)` は末尾の改行をすべて落とすため、番兵を付けて受け取り、here-document が足した改行 1 つだけを外す（末尾に改行を持つ値は `main` などに変わらず、`git check-ref-format` で ABORT する）。一覧は `-z`（NUL 区切り）で 1 回だけ取得し、git の
+終了状態を同じストリームの末尾レコード（`kaji-list-exit`）で受け取る。
 
 ```bash
-cd "$MAIN_REPO"
+# kaji-close-main-repo
+NL='
+'
+# here-document は値の行の後に改行 1 つを足し、$(...) は末尾の改行をすべて落とす。番兵の "." を付けて
+# 受け取り、番兵と here-document が足した改行 1 つだけを外す（値は変換せずに検証する）
+DEFAULT_BRANCH=$(cat <<'KAJI:DEFAULT_BRANCH:EOF' && printf .
+[default_branch]
+KAJI:DEFAULT_BRANCH:EOF
+)
+DEFAULT_BRANCH=${DEFAULT_BRANCH%.}; DEFAULT_BRANCH=${DEFAULT_BRANCH%"$NL"}
+git check-ref-format "refs/heads/$DEFAULT_BRANCH" \
+  || { printf 'ABORT: invalid default branch name: %s\n' "$DEFAULT_BRANCH"; exit 1; }
+# $(...) は末尾の改行を落とすため、番兵の "." を付けて取得し、番兵と出力末尾の改行 1 つだけを外す
+phys() { # $IN の物理パスを PHYS に得る
+  PHYS=$(CDPATH= cd -P -- "$IN" && pwd -P && printf .) || return 1
+  PHYS=${PHYS%.}; PHYS=${PHYS%"$NL"}
+}
+git_path() { # git -C "$IN" rev-parse --path-format=absolute "$OPT" の値を GP に得る
+  GP=$(git -C "$IN" rev-parse --path-format=absolute "$OPT" && printf .) || return 1
+  GP=${GP%.}; GP=${GP%"$NL"}
+}
+safe_path() { # $IN が絶対パスで、改行と ' を含まない
+  case $IN in *"$NL"* | *"'"*) return 1 ;; /*) return 0 ;; *) return 1 ;; esac
+}
+# 一覧の取得は 1 回だけ。git の終了状態を NUL 区切りの末尾レコードとして同じストリームで受け取る。
+# prunable は branch より後に来るため、worktree ごとに番号を振って記録する
+WTS=(); PRUNE=(); MAIN_IDX=(); N=-1; LIST_EXIT=""
+while IFS= read -r -d '' rec; do
+  case $rec in
+    'worktree '*) N=$((N + 1)); WTS[N]=${rec#worktree } ;;
+    "branch refs/heads/$DEFAULT_BRANCH") [ "$N" -ge 0 ] && MAIN_IDX+=("$N") ;;
+    prunable | 'prunable '*) [ "$N" -ge 0 ] && PRUNE[N]=1 ;;
+    'kaji-list-exit '*) LIST_EXIT=${rec#kaji-list-exit } ;;
+  esac
+done < <(git worktree list --porcelain -z; printf 'kaji-list-exit %s\0' "$?")
+[ "$LIST_EXIT" = 0 ] \
+  || { printf 'ABORT: git worktree list failed (exit %s)\n' "${LIST_EXIT:-unknown}"; exit 1; }
+[ "${#MAIN_IDX[@]}" -eq 1 ] \
+  || { printf 'ABORT: expected exactly one checkout of %s, found %s\n' "$DEFAULT_BRANCH" "${#MAIN_IDX[@]}"; exit 1; }
+I=${MAIN_IDX[0]}
+[ -z "${PRUNE[I]}" ] \
+  || { echo "ABORT: the main checkout registration is prunable (stale)"; exit 1; }
+CANDIDATE=${WTS[I]}
+IN=$CANDIDATE; safe_path \
+  || { echo "ABORT: main checkout path contains a newline or single quote, or is not absolute"; exit 1; }
+phys || { echo "ABORT: cannot resolve main checkout"; exit 1; }
+MAIN_REPO=$PHYS
+IN=$MAIN_REPO; safe_path && [ "$MAIN_REPO" -ef "$CANDIDATE" ] \
+  || { echo "ABORT: resolved main checkout path contains a newline or single quote, or does not match"; exit 1; }
+# 選択先が起動元と同じリポジトリの、default branch を checkout した worktree の最上位であること
+IN=.; OPT=--git-common-dir; git_path && START_COMMON=$GP \
+  || { echo "ABORT: cannot determine the repository of the working directory"; exit 1; }
+IN=$MAIN_REPO; git_path && [ "$GP" -ef "$START_COMMON" ] \
+  || { echo "ABORT: main checkout does not belong to the repository of the working directory"; exit 1; }
+OPT=--show-toplevel; git_path && [ "$GP" -ef "$MAIN_REPO" ] \
+  || { echo "ABORT: main checkout is not the top of a working tree"; exit 1; }
+[ "$(git -C "$MAIN_REPO" symbolic-ref -q HEAD)" = "refs/heads/$DEFAULT_BRANCH" ] \
+  || { echo "ABORT: main checkout does not have the default branch checked out"; exit 1; }
+printf 'MAIN_REPO=%s\n' "$MAIN_REPO"
+cd -- "$MAIN_REPO"
 ```
+
+このブロックが非 0 で終わった場合（default branch 名が不正・未置換、`[default_branch]` の checkout が 0 件・
+複数件、`git worktree list` の失敗、登録が prunable、解決の前または後のパスが改行・`'` を含む、選択先が
+起動元と別のリポジトリ・worktree の最上位でない・default branch を checkout していない）は **ABORT** し、
+Step 2.5 以降へ進まない（merge 前なので副作用はない）。
+
+> **結果を記録**: 出力された `MAIN_REPO=` の値を `[main_repo]` として記録する。後のブロックから
+> シェル変数 `$MAIN_REPO` を参照しない。`[main_repo]` を使うブロックでは、1 行目の `MAIN_REPO='[main_repo]'`
+> のシングルクォートの中に 1 回だけ実値を埋め込む（上のブロックが `'` と改行を含むパスを拒否するため、
+> 空白や `"` `$` などを含んでもデータのまま渡る）。
+
+### Step 2.1: 起動元の確認
+
+Step 4 で feature worktree を削除した後も後続の Bash 呼び出しを起動できるよう、merge の前に、
+独立した Bash 呼び出しの起動元（作業ディレクトリ）が `[main_repo]` であることを確かめる。
+Step 2 とは別の Bash 呼び出しで、`[main_repo]` を Step 2 の出力で置き換えて実行する:
+
+```bash
+# kaji-close-start-dir
+MAIN_REPO='[main_repo]'
+# $(...) は末尾の改行を落とすため、番兵の "." を付けて取得する
+START_DIR=$(pwd -P && printf .) || { echo "ABORT: cannot determine the working directory"; exit 1; }
+START_DIR=${START_DIR%.}; START_DIR=${START_DIR%'
+'}
+[ "$START_DIR" = "$MAIN_REPO" ] \
+  || { printf 'ABORT: Bash calls do not start in the main checkout: %s (expected %s)\n' "$START_DIR" "$MAIN_REPO"; exit 1; }
+printf 'START_DIR=%s\n' "$START_DIR"
+```
+
+このブロックが ABORT したら、実行環境の作業ディレクトリ指定（tool の cwd 引数など）で `[main_repo]` を
+指定して、もう一度このブロックを実行する。それでも ABORT するなら、merge（Step 3）の前に issue-close 全体を
+**ABORT** し、suggestion に「main checkout を作業ディレクトリにして issue-close を起動し直す」と書く。
+以降のすべての Bash 呼び出しは、同じ起動元（`[main_repo]`）から実行する。
 
 ### Step 2.5: review-poll 承認証跡の照合
 
@@ -622,11 +731,83 @@ kaji pr merge [branch_name]
 
 ### Step 4: worktree削除
 
+`[main_repo]` を Step 2 で記録した値に、`[default_branch]`（here-document の中の行。Step 2 と同じく
+エスケープせず、終端と変換せずに検証する受け取り方も Step 2 と同じ）/ `[prefix]` / `[issue_id]` を実値に置き換え、1 回の Bash 呼び出しで実行する。削除の直前に、
+起動元が main checkout であること、default branch の checkout がちょうど 1 件で prunable でなく、その物理パスが
+記録値と文字を失わずに一致すること、main checkout と削除する feature worktree が同じリポジトリに属することを
+確かめ直し、`git -C` で削除する:
+
 ```bash
-git worktree remove "$MAIN_REPO/../kaji-[prefix]-[issue_id]"
+MAIN_REPO='[main_repo]'
+NL='
+'
+# here-document は値の行の後に改行 1 つを足し、$(...) は末尾の改行をすべて落とす。番兵の "." を付けて
+# 受け取り、番兵と here-document が足した改行 1 つだけを外す（値は変換せずに検証する）
+DEFAULT_BRANCH=$(cat <<'KAJI:DEFAULT_BRANCH:EOF' && printf .
+[default_branch]
+KAJI:DEFAULT_BRANCH:EOF
+)
+DEFAULT_BRANCH=${DEFAULT_BRANCH%.}; DEFAULT_BRANCH=${DEFAULT_BRANCH%"$NL"}
+FEAT="$MAIN_REPO/../kaji-[prefix]-[issue_id]"
+# $(...) は末尾の改行を落とすため、番兵の "." を付けて取得し、番兵と出力末尾の改行 1 つだけを外す
+phys() { # $IN の物理パスを PHYS に得る
+  PHYS=$(CDPATH= cd -P -- "$IN" && pwd -P && printf .) || return 1
+  PHYS=${PHYS%.}; PHYS=${PHYS%"$NL"}
+}
+git_path() { # git -C "$IN" rev-parse --path-format=absolute "$OPT" の値を GP に得る
+  GP=$(git -C "$IN" rev-parse --path-format=absolute "$OPT" && printf .) || return 1
+  GP=${GP%.}; GP=${GP%"$NL"}
+}
+safe_path() { # $IN が絶対パスで、改行と ' を含まない
+  case $IN in *"$NL"* | *"'"*) return 1 ;; /*) return 0 ;; *) return 1 ;; esac
+}
+IN=$MAIN_REPO; safe_path \
+  || { printf 'ABORT: main checkout is not recorded, not absolute, or contains a newline: %s\n' "$MAIN_REPO"; exit 1; }
+git check-ref-format "refs/heads/$DEFAULT_BRANCH" \
+  || { printf 'ABORT: invalid default branch name: %s\n' "$DEFAULT_BRANCH"; exit 1; }
+# 削除後に次の呼び出しを起動できるよう、起動元が main checkout であることを削除前に確かめる
+IN=.; phys || { echo "ABORT: cannot determine the working directory"; exit 1; }
+[ "$PHYS" = "$MAIN_REPO" ] \
+  || { printf 'ABORT: this call did not start in the main checkout: %s\n' "$PHYS"; exit 1; }
+WTS=(); PRUNE=(); MAIN_IDX=(); N=-1; LIST_EXIT=""
+while IFS= read -r -d '' rec; do
+  case $rec in
+    'worktree '*) N=$((N + 1)); WTS[N]=${rec#worktree } ;;
+    "branch refs/heads/$DEFAULT_BRANCH") [ "$N" -ge 0 ] && MAIN_IDX+=("$N") ;;
+    prunable | 'prunable '*) [ "$N" -ge 0 ] && PRUNE[N]=1 ;;
+    'kaji-list-exit '*) LIST_EXIT=${rec#kaji-list-exit } ;;
+  esac
+done < <(git -C "$MAIN_REPO" worktree list --porcelain -z; printf 'kaji-list-exit %s\0' "$?")
+[ "$LIST_EXIT" = 0 ] \
+  || { printf 'ABORT: git worktree list failed (exit %s)\n' "${LIST_EXIT:-unknown}"; exit 1; }
+[ "${#MAIN_IDX[@]}" -eq 1 ] \
+  || { printf 'ABORT: expected exactly one checkout of %s, found %s\n' "$DEFAULT_BRANCH" "${#MAIN_IDX[@]}"; exit 1; }
+I=${MAIN_IDX[0]}
+[ -z "${PRUNE[I]}" ] \
+  || { echo "ABORT: the main checkout registration is prunable (stale)"; exit 1; }
+IN=${WTS[I]}; safe_path \
+  || { echo "ABORT: current main checkout path contains a newline or single quote, or is not absolute"; exit 1; }
+phys || { echo "ABORT: cannot resolve main checkout"; exit 1; }
+IN=$PHYS; safe_path && [ "$PHYS" = "$MAIN_REPO" ] \
+  || { printf 'ABORT: recorded main checkout does not match the current one: %s != %s\n' "$MAIN_REPO" "$PHYS"; exit 1; }
+[ "$(git -C "$MAIN_REPO" symbolic-ref -q HEAD)" = "refs/heads/$DEFAULT_BRANCH" ] \
+  || { echo "ABORT: main checkout does not have the default branch checked out"; exit 1; }
+# main checkout と削除対象が同じリポジトリの worktree であること（古い登録先を別の repo が使う場合を拒否）
+IN=$MAIN_REPO; OPT=--git-common-dir; git_path && MAIN_COMMON=$GP \
+  || { echo "ABORT: cannot determine the repository of the main checkout"; exit 1; }
+IN=$FEAT; OPT=--show-toplevel; git_path && [ "$GP" -ef "$FEAT" ] \
+  && OPT=--git-common-dir && git_path && [ "$GP" -ef "$MAIN_COMMON" ] \
+  || { echo "ABORT: feature worktree is not a working tree of the main checkout's repository"; exit 1; }
+git -C "$MAIN_REPO" worktree remove "$MAIN_REPO/../kaji-[prefix]-[issue_id]"
 ```
 
-> `$MAIN_REPO` は Step 2 で取得済み。
+> `[main_repo]` は Step 2 で記録した値。未記録・未置換・相対パス・改行を含む、default branch 名が不正、起動元が
+> `[main_repo]` でない、一覧の取得失敗、checkout が 0 件・複数件・prunable、記録値と現在の checkout の不一致
+> （改行や `'` を含むパスを含む）、default branch を checkout していない、feature worktree が main checkout と
+> 別のリポジトリのいずれかなら、このブロックは削除せず非 0 で終わる。
+> その場合は **ABORT** し、evidence に「PR は merge 済み・worktree は未削除」と停止理由を書く。suggestion は
+> 「`git worktree list --porcelain` で default branch の checkout を 1 件に戻したうえで Step 2 のブロックを
+> 再実行し、得た値を `[main_repo]` として Step 4 から再開する（Step 3 の merge は再実行しない）」とする。
 
 > **結果を記録**: `worktree_result` = 「削除済み」。この値は Step 6 で使用する。
 
@@ -638,6 +819,8 @@ worktree 削除後にローカル・リモートブランチを削除する。
 ブランチが既に存在しない場合はスキップする。
 
 ```bash
+MAIN_REPO='[main_repo]'
+cd -- "$MAIN_REPO" || { echo "ABORT: cannot enter main checkout: $MAIN_REPO"; exit 1; }
 # 1. fetch して [git_remote]/[default_branch] を更新
 git fetch [git_remote]
 
@@ -678,6 +861,8 @@ git fetch --prune [git_remote]
 ### Step 5: mainを最新化
 
 ```bash
+MAIN_REPO='[main_repo]'
+cd -- "$MAIN_REPO" || { echo "ABORT: cannot enter main checkout: $MAIN_REPO"; exit 1; }
 git pull [git_remote] [default_branch]
 ```
 
@@ -685,12 +870,17 @@ git pull [git_remote] [default_branch]
 
 ### Step 5.4: ワークフロー完了後の確認項目を移管
 
-「共通: ワークフロー完了後の確認項目の移管」を実行する。失敗時は `ABORT` とし、
+「共通: ワークフロー完了後の確認項目の移管」を実行する。各ブロックは先頭で `[main_repo]` に `cd` する。
+[`_shared/skill-tmp-resolve.md`](../_shared/skill-tmp-resolve.md) のブロックは、前に
+`MAIN_REPO='[main_repo]'; cd -- "$MAIN_REPO" &&` を付けて 1 回の Bash 呼び出しで実行する
+（Step 4 で削除した worktree を作業ディレクトリにしない）。失敗時は `ABORT` とし、
 Step 5.5 へ進まない。
 
 ### Step 5.5: Issue クローズ
 
 ```bash
+MAIN_REPO='[main_repo]'
+cd -- "$MAIN_REPO" || { echo "ABORT: cannot enter main checkout: $MAIN_REPO"; exit 1; }
 kaji issue close [issue_id] --reason completed
 ```
 
@@ -705,6 +895,8 @@ Step 5.5 で Issue をクローズできた場合だけ、決定的な script �
 `[watch]` を宣言していない repo では `watch labels: skipped (no [watch])` を出して exit 0 で何もしない。
 
 ```bash
+MAIN_REPO='[main_repo]'
+cd -- "$MAIN_REPO" || { echo "ABORT: cannot enter main checkout: $MAIN_REPO"; exit 1; }
 python -m kaji_harness.scripts.watch_labels mark-done [issue_id]
 ```
 
@@ -727,7 +919,9 @@ Step 5.5 で Issue をクローズできた場合だけ、その Issue の一時
 Step 5.5 までに ABORT した場合は実行しない（調査用に残す）。
 
 - 基点は `git worktree list --porcelain` のうち `branch refs/heads/[default_branch]` を持つ checkout
-  （ちょうど 1 件）。Step 2 の `$MAIN_REPO` は使わない（bare 構成では `.bare` になるため）
+  （ちょうど 1 件）。ブロックの先頭（マーカー行の直後）で `MAIN_REPO='[main_repo]'` に `cd` して起動時の cwd を
+  揃えるが、削除の基点は内側の掃除処理が Step 2 と同じ方法で独立に求める（POSIX sh で自己完結させるため
+  `[main_repo]` は基点に使わない）
 - harness 経由では、実行中の close step 自身の `$KAJI_TMP_DIR` と、Issue dir からそこへ至る親 dir を残し、
   それ以外を削除する。手動起動（`KAJI_TMP_DIR` 未設定）では Issue dir ごと削除する
 - 安全条件を満たさない場合は何も削除しない: `issue_id` が数字以外、default branch の checkout を 1 件に
@@ -737,13 +931,15 @@ Step 5.5 までに ABORT した場合は実行しない（調査用に残す）�
 - 一部を削除した後で辿る dir を列挙できなくなった場合は、その dir を一部削除失敗として報告する
 - 削除の失敗・スキップで close 全体を **ABORT にしない**。結果を記録して Step 6 へ進む
 
-ブロックの冒頭 3 行のプレースホルダーを実値に置き換えて実行する。`[close_via_harness]` は、プロンプトに
+ブロック冒頭の `[main_repo]`（Step 2 で記録した値）と、続く 3 行のプレースホルダーを実値に置き換えて実行する。`[close_via_harness]` は、プロンプトに
 `[verdict_path]` がある（Step 2.5.1 と同じ判定）なら `1`、ない手動起動なら `0` にする。
-cwd は main checkout など repo 内の既存 dir にする（Step 4 で削除した worktree 内では git が失敗し、
-スキップになる）。本体は POSIX sh で実行する（GNU / BSD 両対応。`realpath` / `readlink -f` を使わない）。
+ブロックは先頭で `[main_repo]` に移動してから掃除処理を実行する（Step 4 で削除した worktree を cwd にしない。
+移動できない場合だけは、下記の「ABORT にしない」の例外として **ABORT** する）。本体は POSIX sh で実行する（GNU / BSD 両対応。`realpath` / `readlink -f` を使わない）。
 
 ```sh
 # kaji-issue-tmp-cleanup
+MAIN_REPO='[main_repo]'
+cd -- "$MAIN_REPO" || { echo "ABORT: cannot enter main checkout: $MAIN_REPO"; exit 1; }
 ISSUE_ID='[issue_id]' \
 DEFAULT_BRANCH='[default_branch]' \
 CLOSE_VIA_HARNESS='[close_via_harness]' \
@@ -866,6 +1062,8 @@ Step 3〜5.6 の結果を使って、**stdout への報告**と **Issue タイ�
 ABORT のときはコメントを投稿せず、verdict を stdout に出力して終了する:
 
 ```bash
+MAIN_REPO='[main_repo]'
+cd -- "$MAIN_REPO" || { echo "ABORT: cannot enter main checkout: $MAIN_REPO"; exit 1; }
 kaji issue comment [issue_id] --commit \
   --verdict-step close --verdict-status PASS \
   --body-file - <<'COMMENT_EOF'
@@ -950,6 +1148,6 @@ suggestion: |
 | status | 条件 |
 |--------|------|
 | PASS | クローズ完了 |
-| ABORT | review-poll 承認証跡の欠落・不変条件違反・現在の PR との不一致・照合した SHA の欠落・不正・`[review_poll_mode]` の未記録・`--match-head-commit` による merge 拒否、follow-up 作成・再利用・親マーカー追記の失敗（マーカー参照先が close 済みの場合を含む）、クローズ失敗（`kaji issue close` 失敗を含む）、または `watch_labels`（`mark-follow-up` / `mark-done`）の exit 2 / 3 |
+| ABORT | review-poll 承認証跡の欠落・不変条件違反・現在の PR との不一致・照合した SHA の欠落・不正・`[review_poll_mode]` の未記録・`--match-head-commit` による merge 拒否、follow-up 作成・再利用・親マーカー追記の失敗（マーカー参照先が close 済みの場合を含む）、クローズ失敗（`kaji issue close` 失敗を含む）、`watch_labels`（`mark-follow-up` / `mark-done`）の exit 2 / 3、または main checkout の特定失敗（`[default_branch]` の checkout が 0 件・複数件、`git worktree list` の失敗（一覧取得が非 0 で終わる場合を含む）、改行または `'` を含むパス、`[main_repo]` の未記録・不正・現在の checkout との不一致、Step 2.1 / Step 4 で起動元が `[main_repo]` でない、Step 4 より後のブロックで `[main_repo]` に `cd` できない） |
 
 Step 5.6 の一時ディレクトリ削除の結果（スキップ・一部削除失敗を含む）は status に影響しない。
