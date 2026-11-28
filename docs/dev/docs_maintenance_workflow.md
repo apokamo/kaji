@@ -46,7 +46,7 @@ flowchart TB
 | docs 更新 | `/i-doc-update` | docs 修正、参照整合確認、リンクチェック |
 | docs レビュー | `/i-doc-review` | 事実整合性・実装整合性・運用整合性レビュー（新規指摘可） |
 | docs 修正 | `/i-doc-fix` | レビュー指摘への対応（新規指摘なし） |
-| docs 再確認 | `/i-doc-verify` | 修正確認（新規指摘不可） |
+| docs 再確認 | `/i-doc-verify` | 修正確認（新規指摘は修正による退行のみ判定に含める。`_shared/rebuttal.md`） |
 | 最終チェック | `/i-doc-final-check` | docs-only として PR に進めるか最終判定（`make verify-docs`） |
 | PR 作成 | `/i-pr` | push、`kaji pr create`（`--no-ff` merge 前提） |
 | 完了 | `/issue-close` | PR merge、worktree cleanup、Issue close（※手動実行） |

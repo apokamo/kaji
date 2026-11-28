@@ -171,6 +171,56 @@ quickref の「状況 → 正本」表に従い、まず必要なセクション
 - 完了条件確認時: `docs/dev/workflow_completion_criteria.md` の該当節
 - workflow 全体や戻り先が不明な場合だけ: `docs/dev/development_workflow.md` の該当節
 
+### Step 2.8: final-check の差し戻しからの再入
+
+`i-dev-final-check` の `BACK_IMPLEMENT` から再入した場合は、差し戻しの指摘に処置表で答える
+（正本: [_shared/rebuttal.md](../_shared/rebuttal.md) § 1・§ 6）。差し戻しが開いているか
+（最新の `step=final-check status=BACK_IMPLEMENT` marker の後に `step=implement status=PASS` marker が無いか）を判定する。
+
+```bash
+# rebuttal: implement-reentry
+# body 1 行目全体を CLI の marker 文法（kaji_harness/providers/markers.py）で照合する（後ろに文字が続く行は marker でない）。
+# metadata のキーが重複する行も、CLI の parse_kaji_verdict_marker と同じく marker でない。
+# 取得（kaji issue view）と jq は別々に終了状態を見る。どちらかが失敗したら REENTRY は空のまま（下で ABORT）
+REENTRY=""
+if COMMENTS_JSON=$(kaji issue view [issue_id] --json comments); then
+    REENTRY=$(printf '%s\n' "$COMMENTS_JSON" | jq -r '
+      def marker: split("\n")[0] | rtrimstr("\r")
+        | capture("^<!-- kaji-verdict: step=(?<step>[a-z][a-z0-9_-]*) status=(?<status>PASS|RETRY|ABORT|BACK|BACK_[A-Z0-9_]+)(?<meta>(?: [a-z][a-z0-9_]*=[A-Za-z0-9][A-Za-z0-9._/-]*)*) -->$")?
+        | select([.meta | scan(" ([a-z][a-z0-9_]*)=") | .[0]] | length == (unique | length));
+      [.comments[].body | marker]
+      | to_entries
+      | (map(select(.value.step == "final-check" and .value.status == "BACK_IMPLEMENT")) | last | .key // -1) as $back
+      | (map(select(.value.step == "implement" and .value.status == "PASS")) | last | .key // -1) as $done
+      | if $back < 0 then "none" elif $back > $done then "open" else "closed" end
+') || REENTRY=""
+fi
+if [ -z "$REENTRY" ]; then
+    cat <<'VERDICT_BLOCK'
+---VERDICT---
+status: ABORT
+reason: |
+  final-check の差し戻しからの再入を判定できない（kaji issue view / jq の失敗）。
+evidence: |
+  kaji issue view [issue_id] --json comments | jq ... の評価に失敗し REENTRY が空文字になった。
+  差し戻しが開いているか不明のまま通常フローへ進むと、処置表（_shared/rebuttal.md § 1）を作らずに進んでしまう。
+suggestion: |
+  kaji CLI と GitHub API の接続を確認し、/issue-implement を再実行する。
+---END_VERDICT---
+VERDICT_BLOCK
+    exit 1
+fi
+# open → final-check の差し戻しが開いている（処置表を作る）。none / closed → 通常の実装
+```
+
+- **`open`**: 最新の `step=final-check status=BACK_IMPLEMENT` コメントの残件表を入力に、処置表を作る。
+  `反論` の行は実装しない。処置表は Step 9 の完了報告に載せる。
+- **`none` / `closed`**: 通常の実装として進める（処置表は不要）。
+- **期限前 checkpoint を挟む場合**: Step 1.5 の checkpoint（`step=implement status=RETRY|ABORT`）は消費 marker ではなく、
+  `implement PASS` が無い限り差し戻しは開いたままである。checkpoint コメントにはその時点の処置表（未着手の行を含む）を載せる。
+  次の attempt は Step 1.5 手順 2 の checkpoint 引継ぎと同時に、最新の checkpoint の処置表を引き継いで続け、処置表を作り直さない。
+  完了報告（`implement PASS`）には最終的な処置表の全行を載せる（final-check はこの報告を読む）。
+
 ### Step 3: テスト実装（Red）
 
 > Step 3〜8.5 の各境界で Step 1.5 の残時間確認を行う（`attempt_deadline_utc` がある場合）。
@@ -253,6 +303,7 @@ prefix は Issue type に合わせ、無関係な変更を stage しない。
 ### Step 9: 実装完了報告
 
 Pre-Handoff Review が完了した後、この時点で初めて [templates/implement-report.md](templates/implement-report.md) を Read する。保持した pytest / ruff / format / mypy の出力、変更ファイル、Pre-Handoff Review、完了条件を埋めて投稿する。
+Step 2.8 で差し戻しが `open` だった場合は、処置表（全行）も載せる。
 
 実装完了報告には `--verdict-step implement --verdict-status <STATUS>` を **常に**付ける。Baseline / Pre-Handoff の証跡コメントには付けない。
 

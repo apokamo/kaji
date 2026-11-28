@@ -52,6 +52,17 @@ kaji issue comment [issue_id] --commit \
 - 最終 verdict: Yes / With fixes / No
 - 最新コメント: (リンクまたは投稿日時)
 
+### 処置表（final-check の差し戻しから再入した場合のみ）
+
+(SKILL.md Step 2.8 で `open` の場合。書式は `_shared/rebuttal.md` § 1.1。該当しなければこの節を削除する)
+
+- 入力: <final-check BACK_IMPLEMENT コメントの URL>
+- 版: 修正前 <SHA> → 修正後 <SHA>
+
+| 指摘 | 処置 | 理由 | 証跡 |
+|------|------|------|------|
+| 指摘 1: (要旨) | 同意 / 反論 | (理由) | (変えた場所と版 / 証跡・代わりの案・残るリスク) |
+
 ### 完了条件の段階確認
 
 - [ ] (条件1): ✅ 実装で対応済み / ❌ 未充足

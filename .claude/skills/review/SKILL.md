@@ -57,6 +57,7 @@ $ARGUMENTS = <issue_id>
 ## 共通ルール
 
 - [_shared/report-unrelated-issues.md](../_shared/report-unrelated-issues.md) — 作業中に発見した無関係な問題の報告ルール
+- [_shared/rebuttal.md](../_shared/rebuttal.md) — `RETRY` の報告に載せる残件表の書式（§ 1.2）
 
 ## 必須情報源 / 任意情報源
 
@@ -262,11 +263,19 @@ kaji pr review [pr_id] --request-changes --body-file - <<'EOF'
 
 ### 指摘事項 (Must Fix)
 
-- [ ] **point 1**: (具体的修正内容) — 根拠: (一次情報)
+- [ ] **指摘 1**: (具体的修正内容) — 根拠: (一次情報)
+
+### 残件表
+
+<!-- Must Fix の各項目を `指摘 N` の 1 行にする。inline comment で指摘した項目は根拠にそのコメント ID を書く。`/pr-fix` はこの表だけを入力にする（_shared/rebuttal.md § 1.2） -->
+
+| ID | 要旨 | 根拠 | 由来 |
+|----|------|------|------|
+| 指摘 1 | (求める修正) | (path:行 と commit SHA。inline comment ID) | `初回` |
 
 ### 改善提案 (Should Fix)
 
-- **point N**: (具体的修正内容)
+- (具体的修正内容)
 
 ### 判定
 

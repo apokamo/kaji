@@ -35,6 +35,7 @@ $ARGUMENTS = <issue_id>
 ## 共通ルール
 
 - [_shared/report-unrelated-issues.md](../_shared/report-unrelated-issues.md) — 作業中に発見した無関係な問題の報告ルール
+- [_shared/rebuttal.md](../_shared/rebuttal.md) — 処置表・反論の条件・残件表の受け渡し（反論の扱いの正本）
 
 ## 実行手順
 
@@ -104,21 +105,21 @@ $ARGUMENTS = <issue_id>
    | `state: "not_found"` | ABORT。`step=review-ready` marker 付きの判定コメントが無い（marker の無い旧形式の「## レディネスレビュー」コメントは入力にしない）。`/issue-review-ready [issue_id]` の再実行を案内する |
    | `state: "malformed"` | ABORT。最新の review-ready marker が不正。古い RETRY は使わない。`first_line` を理由に記載し、review-ready の再実行を案内する |
    | `state: "ok"` かつ `status` が `RETRY` 以外 | ABORT。直すべき RETRY が無い（最新の判定が PASS / ABORT 等） |
-   | `state: "ok"` かつ `status` が `RETRY` | `body` の 2 行目以降から RETRY の指摘事項を抽出し、Step 2 へ進む |
+   | `state: "ok"` かつ `status` が `RETRY` | `body` の 2 行目以降の残件表を入力として抽出し、Step 2 へ進む |
+
+   入力は [_shared/rebuttal.md](../_shared/rebuttal.md) § 1.2 のとおり、`step=review-ready` の marker 付き
+   `RETRY` コメントのうち最新の 1 件の残件表だけとする（それより前の報告は読まない）。
 
 ### Step 2: 対応方針の検討
 
-各指摘事項について **1つずつ** 検討する。
+残件表の行ごとに **1つずつ** `同意` か `反論` を決め、[_shared/rebuttal.md](../_shared/rebuttal.md) に従い処置表を作る。
 
-- **A: 修正する (Agree)**
-  - 指摘が正しく、Issue 本文の改善につながる場合
-  - 不足している 1 次情報を補う: 対象ファイルパス、`docs/` パス、関連 Issue/PR 番号、CLI 出力、ログ等
-  - 主観的表現を客観的・検証可能な記述に置き換える
-
-- **B: 反論する (Disagree)**
-  - 指摘が誤解に基づいている場合
-  - 現状の記述で review-ready の観点を実質的に満たしている場合
-  - **必須**: 反論する場合は明確な論理的根拠を用意する
+- 処置表の書式・版・子 ID の分割: § 1.1 / § 1.2。版は変えた行ごとの変更前の文と変更後の文、変えたラベルで書く
+- 反論してよい条件: § 2（条件に当たらない反論はしない）
+- `反論` の行に書くこと: § 3
+- `同意` の修正では、不足している 1 次情報（対象ファイルパス、`docs/` パス、関連 Issue/PR 番号、CLI 出力、ログ等）を
+  補い、主観的表現を客観的・検証可能な記述に置き換える
+- 人の判断が要る指摘（未決の one-way door を含む）は反論にせず `ABORT` で返す
 
 ### Step 3: Issue 本文の修正
 
@@ -130,7 +131,8 @@ kaji issue edit [issue_id] --commit --body "[updated-body]"
 
 **注意事項**:
 - 既存の本文構造（概要・目的・完了条件）を維持する
-- 指摘に対応する箇所のみ修正する。無関係なセクションは変更しない
+- `同意` の行に対応する箇所のみ修正する。`反論` の行と無関係なセクションは変更しない
+- すべての行が `反論` の場合は Issue 本文を編集しない
 - 1 次情報の追加では、推測で埋めず事実確認してから記載する
 
 #### workflow 内判定可能性（観点 14）の修正
@@ -148,7 +150,7 @@ kaji issue edit [issue_id] --commit --body "[updated-body]"
 
 ### Step 4: Issue コメント投稿
 
-修正内容と反論を Issue コメントに記録する。
+処置表を Issue コメントに記録する。
 
 **verdict マーカーの無条件付与（必須）**: 判定コメントには **常に** `--verdict-step fix-ready --verdict-status <STATUS>` を付ける。`<STATUS>` は本 skill が「Verdict 出力」で返す status（`PASS` / `ABORT`）に置き換える。CLI が body 1 行目に `<!-- kaji-verdict: step=fix-ready status=<STATUS> -->` を付け、`kaji issue resolve-verdict --step fix-ready` と runner の comment fallback はこの marker で発行元 step を特定する。PASS でも省略しない（条件付きの付与は禁止。[docs/dev/shared_skill_rules.md § verdict マーカー契約](../../../docs/dev/shared_skill_rules.md#verdict-マーカー契約producer-consumer)）。投稿前に判定を確定してから status を決める。
 
@@ -158,15 +160,15 @@ kaji issue comment [issue_id] --commit \
   --body-file - <<'EOF'
 ## レディネス指摘への対応報告
 
-### 対応済み
+### 処置表
 
-- **[観点名]**: (指摘内容の要約)
-  - 修正内容: (どう修正したか)
+- 入力: <入力にした残件表のコメント URL>
+- 版: 変えた行ごとの変更前の文 → 変更後の文、変えたラベル（本文を編集しなかった場合は「変更なし」）
 
-### 見送り・反論
-
-- **[観点名]**: (指摘内容の要約)
-  - 理由: (なぜ対応しなかったか。根拠となるロジック)
+| 指摘 | 処置 | 理由 | 証跡 |
+|------|------|------|------|
+| 指摘 1: [観点名] (要旨) | 同意 | (なぜ直すか) | (変えた本文の項目・ラベル) |
+| 指摘 2: [観点名] (要旨) | 反論 | 条件 N | 証跡: … 代わりの案: … 残るリスク: … |
 
 ### 次のステップ
 
@@ -184,8 +186,8 @@ EOF
 | 項目 | 値 |
 |------|-----|
 | Issue | [issue_ref] |
-| 対応済み | N 件 |
-| 見送り | M 件 |
+| 同意 | N 件 |
+| 反論 | M 件 |
 
 ### 次のステップ
 
@@ -202,7 +204,7 @@ status: PASS
 reason: |
   指摘対応完了
 evidence: |
-  全指摘事項に対応済み
+  残件表の全行を処置表に載せた（同意は修正、反論は _shared/rebuttal.md に従う）
 suggestion: |
 ---END_VERDICT---
 ```

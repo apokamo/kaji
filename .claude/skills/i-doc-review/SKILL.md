@@ -87,7 +87,8 @@ cd [worktree_dir] && python3 scripts/check_doc_links.py [changed-markdown-files.
 
 ### Step 4: 結果を Issue にコメント
 
-Must Fix / Should Fix を整理して Issue にコメントする。
+Must Fix / Should Fix を整理して Issue にコメントする。`RETRY` の場合は Must Fix を `指摘 N` の行にした残件表
+（[_shared/rebuttal.md](../_shared/rebuttal.md) § 1.2）を必ず載せる。次の `i-doc-fix` はこの表だけを入力にする。
 
 **verdict マーカーの無条件付与（必須）**: 判定コメントには **常に** `--verdict-step doc-review --verdict-status <STATUS>` を付ける。`<STATUS>` は本 skill が「Verdict 出力」で返す status（`PASS` / `RETRY` / `ABORT`）に置き換える。CLI が body 1 行目に `<!-- kaji-verdict: step=doc-review status=<STATUS> -->` を付け、`kaji issue resolve-verdict --step doc-review` と runner の comment fallback はこの marker で発行元 step を特定する。PASS でも省略しない（条件付きの付与は禁止。[docs/dev/shared_skill_rules.md § verdict マーカー契約](../../../docs/dev/shared_skill_rules.md#verdict-マーカー契約producer-consumer)）。投稿前に判定を確定してから status を決める。末尾の `---VERDICT---` ブロックの status も `<STATUS>` と同じ値にする。
 
@@ -103,7 +104,15 @@ kaji issue comment [issue_id] --commit \
 
 ## 指摘事項 (Must Fix)
 
-- [ ] **[対象ファイル:行]**: (指摘内容と根拠)
+- [ ] **指摘 1 — [対象ファイル:行]**: (指摘内容と根拠)
+
+## 残件表
+
+<!-- Changes Requested（RETRY）の場合は必ず載せる。Must Fix の各項目を `指摘 N` の 1 行にし、次の修正側はこの表だけを入力にする（_shared/rebuttal.md § 1.2） -->
+
+| ID | 要旨 | 根拠 | 由来 |
+|----|------|------|------|
+| 指摘 1 | (求める修正) | (path:行 と commit SHA) | `初回` |
 
 ## 改善提案 (Should Fix)
 

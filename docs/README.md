@@ -28,7 +28,7 @@ kaji のドキュメント一覧。[Diataxis フレームワーク](https://diat
 | [Baseline Check](dev/baseline-check.md) | dev workflow の変更前 pytest artifact・停止基準・regression 比較の正本 |
 | [実装クイックリファレンス](dev/implement-quickref.md) | `/issue-implement` の最小規律と状況別の正本 pointer |
 | [ドキュメント更新基準](dev/documentation_update_criteria.md) | コード変更ごとに docs 更新要否を判断するフレームワーク |
-| [スキル横断ルール](dev/shared_skill_rules.md) | review / fix / verify サイクルの責務分離と新規指摘禁止ルール |
+| [スキル横断ルール](dev/shared_skill_rules.md) | review / fix / verify サイクルの責務分離、反論と修正による退行の扱い |
 | [GitHub ラベル運用](dev/labels.md) | `.github/labels.yml` 管理・追加削除手順・bot 所有ラベルとの境界 |
 | [ワークフロー作成](dev/workflow-authoring.md) | .kaji/wf/official/**/*.yaml・.kaji/wf/custom/**/*.yaml の step / cycle / verdict 遷移の書き方 |
 | [スキル作成](dev/skill-authoring.md) | `.claude/skills/` 配下スキルファイルの構造と verdict 規約 |

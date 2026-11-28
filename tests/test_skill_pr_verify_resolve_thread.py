@@ -49,17 +49,8 @@ def test_has_thread_resolution_step(text: str) -> None:
     assert "### Step 3.5: 確認済みスレッドの解決" in text
 
 
-@pytest.mark.medium
-def test_thread_aggregation_rules(text: str) -> None:
-    # 根コメント ID でスレッドごとにグループ化する
-    assert "根コメント ID" in text
-    assert "in_reply_to_id" in text
-    # 1 件でも未解消・再反論・一部受け入れが残るスレッドは resolve しない
-    for keyword in ("要再修正", "再反論", "一部受け入れ"):
-        assert keyword in text
-    assert "開いたまま" in text
-    # 解決対象スレッドごとに 1 回だけ実行する
-    assert "1 回だけ" in text
+# スレッド集約の規則（結果区分の語）は tests/test_skill_rebuttal.py::
+# test_pr_verify_thread_aggregation_uses_result_words が Step 3.5 の節の中で検査する（Issue #591）。
 
 
 @pytest.mark.medium

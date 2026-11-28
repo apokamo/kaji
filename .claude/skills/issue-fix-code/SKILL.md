@@ -61,6 +61,7 @@ $ARGUMENTS = <issue_id>
 ## 共通ルール
 
 - [_shared/report-unrelated-issues.md](../_shared/report-unrelated-issues.md) — 作業中に発見した無関係な問題の報告ルール
+- [_shared/rebuttal.md](../_shared/rebuttal.md) — 処置表・反論の条件・残件表の受け渡し（反論の扱いの正本）
 
 ## 実行手順
 
@@ -68,39 +69,61 @@ $ARGUMENTS = <issue_id>
 
 1. [_shared/worktree-resolve.md](../_shared/worktree-resolve.md) の手順に従い、Worktree の絶対パスを取得。
 
-2. **レビュー結果の取得**:
-   1. コンテキスト変数 `previous_verdict` が存在する場合はそれを確認（ハーネス経由）
-   2. 存在しない場合は Issue コメントから最新のレビュー結果を取得（手動実行時）
+2. **入力（残件表）の取得**: [_shared/rebuttal.md](../_shared/rebuttal.md) § 1.2 に従い、body 1 行目が
+   `step=review-code` または `step=verify-code` の marker 付き `RETRY` コメントのうち **最新の 1 件** の
+   残件表だけを入力にする（それより前の報告は読まない。verify-code の退行は判定外のため残件表に載らない）。
+   `previous_verdict`（ハーネス経由）は参考にとどめ、入力の正本はこのコメントとする。
 
-3. **レビュー内容の取得**:
-   ```bash
-   kaji issue view [issue_id] --comments
-   ```
-   最新の「コードレビュー結果」を取得。
+```bash
+# rebuttal: fix-input
+# body 1 行目全体を CLI の marker 文法（kaji_harness/providers/markers.py）で照合する（後ろに文字が続く行は marker でない）。
+# metadata のキーが重複する行も、CLI の parse_kaji_verdict_marker と同じく marker でない。
+# 取得（kaji issue view）と jq は別々に終了状態を見る。どちらかが失敗したら INPUT は空のまま（下で ABORT）
+INPUT=""
+if COMMENTS_JSON=$(kaji issue view [issue_id] --json comments); then
+    INPUT=$(printf '%s\n' "$COMMENTS_JSON" | jq -r '
+      def marker: split("\n")[0] | rtrimstr("\r")
+        | capture("^<!-- kaji-verdict: step=(?<step>[a-z][a-z0-9_-]*) status=(?<status>PASS|RETRY|ABORT|BACK|BACK_[A-Z0-9_]+)(?<meta>(?: [a-z][a-z0-9_]*=[A-Za-z0-9][A-Za-z0-9._/-]*)*) -->$")?
+        | select([.meta | scan(" ([a-z][a-z0-9_]*)=") | .[0]] | length == (unique | length));
+      [.comments[] | select(.body | marker | (.step == "review-code" or .step == "verify-code") and .status == "RETRY")]
+      | if length == 0 then "NONE" else (last | .body) end
+') || INPUT=""
+fi
+if [ -z "$INPUT" ] || [ "$INPUT" = "NONE" ]; then
+    cat <<'VERDICT_BLOCK'
+---VERDICT---
+status: ABORT
+reason: |
+  修正の入力（review-code / verify-code の RETRY コメント）を特定できない。
+evidence: |
+  kaji issue view [issue_id] --json comments | jq ... が失敗した、または該当する marker 付き RETRY コメントが無い。
+suggestion: |
+  kaji CLI と GitHub API の接続、および review-code / verify-code の RETRY コメントの有無を確認し、再実行する。
+---END_VERDICT---
+VERDICT_BLOCK
+    exit 1
+fi
+```
 
-4. **現状把握**:
+   修正開始時の HEAD を修正前 SHA として控える（処置表の版。§ 1.1）。
+
+3. **現状把握**:
+
    指摘されている該当コード周辺を確認。
 
 ### Step 2: 対応方針の検討
 
-各指摘事項について、以下の基準で**1つずつ**検討してください。
+残件表の行ごとに**1つずつ** `同意` か `反論` を決め、[_shared/rebuttal.md](../_shared/rebuttal.md) に従い処置表を作る。
 
-- **A: 対応する (Agree)**
-  - 指摘が正しく、修正により品質・安全性が向上する場合。
-  - **改善提案 (Should Fix) の場合**:
-    - メリットが明確な場合は積極的に採用
-    - 大規模なリファクタリングを伴う場合や高リスクな場合は見送り可
-
-- **B: 対応しない/反論する (Disagree/Discuss)**
-  - 指摘が誤解に基づいている場合
-  - 修正による副作用やコストがメリットを上回る場合
-  - AGENTS.md / CLAUDE.md の方針や既存の設計思想と矛盾する場合
-  - **必須**: 反論する場合は、明確な論理的根拠を用意
+- 処置表の書式・版・子 ID の分割: § 1.1 / § 1.2
+- 反論してよい条件: § 2（条件に当たらない反論はしない）
+- `反論` の行に書くこと: § 3
+- 人の判断が要る指摘（未決の one-way door を含む）は反論にせず `ABORT` で返す
 
 ### Step 3: 修正の実行
 
 1. **コード修正**:
-   採用した指摘事項に基づきコードを修正
+   `同意` の行だけコードを修正する。`反論` の行は修正しない
 
 2. **品質チェック（コミット前必須）**:
 
@@ -133,6 +156,8 @@ $ARGUMENTS = <issue_id>
 cd [worktree_dir] && git add . && git commit -m "fix: address review feedback for [issue_ref]"
 ```
 
+すべての行が `反論` で差分が無い場合は commit を作らない（処置表の版は修正前と修正後に同じ SHA を書く）。
+
 ### Step 5: 結果報告
 
 Issueにコメントします:
@@ -147,15 +172,15 @@ kaji issue comment [issue_id] --commit \
 
 レビューありがとうございます。以下の通り検討・対応を行いました。
 
-## 対応済み
+### 処置表
 
-- **(指摘内容の要約)**
-  - 修正内容: (どう修正したか、ファイル名など)
+- 入力: <入力にした残件表のコメント URL>
+- 版: 修正前 <SHA> → 修正後 <SHA>
 
-## 見送り・反論
-
-- **(指摘内容の要約)**
-  - 理由: (なぜ対応しなかったか。根拠となるロジック)
+| 指摘 | 処置 | 理由 | 証跡 |
+|------|------|------|------|
+| 指摘 1: (要旨) | 同意 | (なぜ直すか) | (path:line、commit SHA) |
+| 指摘 2: (要旨) | 反論 | 条件 N | 証跡: … 代わりの案: … 残るリスク: … |
 
 ## 品質チェック結果
 
@@ -178,8 +203,8 @@ EOF
 | 項目 | 値 |
 |------|-----|
 | Issue | [issue_ref] |
-| 対応済み | N 件 |
-| 見送り | M 件 |
+| 同意 | N 件 |
+| 反論 | M 件 |
 
 ### 次のステップ
 
@@ -195,7 +220,7 @@ status: PASS
 reason: |
   修正完了
 evidence: |
-  全指摘事項に対応済み
+  残件表の全行を処置表に載せた（同意は修正、反論は _shared/rebuttal.md に従う）
 suggestion: |
 ---END_VERDICT---
 

@@ -23,10 +23,16 @@ workflow 固有の最終判定は `i-dev-final-check` または `i-doc-final-che
 | 責務 | 担当スキル |
 |------|-----------|
 | 新規指摘 | `issue-review-design`, `issue-review-code`, `i-doc-review` |
-| 修正確認のみ（新規指摘不可） | `issue-verify-design`, `issue-verify-code`, `i-doc-verify` |
+| 修正確認（新規指摘は修正による退行に限る。扱いは skill ごと） | `issue-verify-design`, `issue-verify-code`, `i-doc-verify`, `pr-verify`, `incident-verify` |
 | dev-small の独立レビュー・最終確認 | `issue-small-change-review`（`review-change` は新規指摘、`verify-change` は修正確認。ただし全体レビューが未完了の範囲には新規指摘可） |
 
-`fix/verify` 系（`issue-fix-*` / `issue-verify-*` / `pr-fix` / `pr-verify` / `i-doc-fix` / `i-doc-verify`）はレビューサイクルの収束保証のため、新規指摘を行わない原則を共有する。
+`fix/verify` 系（`issue-fix-*` / `issue-verify-*` / `pr-fix` / `pr-verify` / `i-doc-fix` / `i-doc-verify` / `incident-fix` / `incident-verify`）は
+レビューサイクルの収束保証のため、反論の扱いを [`_shared/rebuttal.md`](../../.claude/skills/_shared/rebuttal.md) に揃える。
+修正側は処置表（`同意` / `反論`）で答え、確認側は処置表の行ごとに共通の結果区分で採否を決める。
+確認側の新規指摘は修正による退行に限り、判定に含めるかは `rebuttal.md` § 5 の表に従う
+（`issue-verify-code` だけ記録・報告にとどめる）。前回の指摘とも修正とも関係のない発見は判定に含めず報告だけにする。
+ただし `verify-change` の全体レビュー・HEAD 時点の検査と、fix-ready の後の `issue-review-ready` の再レビューは範囲を狭めない。
+最終確認（`i-dev-final-check` / `i-doc-final-check`）の 2 回目以降の `BACK` 系は、理由を `rebuttal.md` § 6 の 3 つに限る。
 
 ## 共通参照ドキュメント
 
@@ -34,6 +40,7 @@ workflow 固有の最終判定は `i-dev-final-check` または `i-doc-final-che
 |-----------|------|------|
 | worktree パス解決 | `.claude/skills/_shared/worktree-resolve.md` | Issue 本文 NOTE ブロックから worktree パスを取得 |
 | 無関係な問題の報告 | `.claude/skills/_shared/report-unrelated-issues.md` | 作業中に発見した無関係な問題の報告手順 |
+| レビュー指摘への反論 | `.claude/skills/_shared/rebuttal.md` | 処置表・反論してよい条件・結果区分・修正による退行・最終確認の差し戻しの決まり |
 | 設計書の昇格 | `.claude/skills/_shared/promote-design.md` | draft 設計書から恒久ドキュメントへの昇格手順 |
 | 重要判断と provenance | `.claude/skills/_shared/critical-decision-checklist.md` | 人間決定・AI 仮定・one-way door の分類と停止条件 |
 
@@ -108,7 +115,8 @@ cross-skill 契約（BACK 再入検出など）は SKILL.md の散文ではな�
     自身の verdict marker へ meta を付けない。key は `^[a-z][a-z0-9_]*$`、value は
     `^[A-Za-z0-9][A-Za-z0-9._/-]*$`。meta 無し marker は従来どおり有効
 - **consumer（`issue-design` Step 1.6 / 1.7）**: このマーカーのみを参照する。body
-  1 行目を厳密照合し（`test()` の `^`、`m` フラグなし）、design を戻し先とする status
+  1 行目全体を CLI の marker 文法で厳密照合し（`capture` の `^...-->$`、`m` フラグなし。
+  metadata キーの重複は `parse_kaji_verdict_marker` と同じく拒否）、design を戻し先とする status
   集合 `{BACK, BACK_DESIGN}` を design 再入として数える。旧来の判定見出しゲート・
   regex は残さない（ADR 008 決定 1）。
 - **resolve-verdict consumer**: `kaji issue resolve-verdict <issue_id> --step <step>

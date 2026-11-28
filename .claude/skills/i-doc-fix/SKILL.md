@@ -43,19 +43,24 @@ $ARGUMENTS = <issue_id>
 
 1. [docs/dev/documentation_update_criteria.md](../../../docs/dev/documentation_update_criteria.md)
 2. [docs/dev/shared_skill_rules.md](../../../docs/dev/shared_skill_rules.md)
+3. [_shared/rebuttal.md](../_shared/rebuttal.md) — 処置表・反論の条件・残件表の受け渡し（反論の扱いの正本）
 
 ## 実行手順
 
-1. `previous_verdict` または Issue コメントから最新レビュー結果を取得
-2. Must Fix を 1 件ずつ検討
-3. docs のみ修正
+1. 入力（残件表）を取得する: [_shared/rebuttal.md](../_shared/rebuttal.md) § 1.2 に従い、body 1 行目が
+   `step=doc-review` または `step=doc-verify` の marker 付き `RETRY` コメントのうち **最新の 1 件** の残件表だけを
+   入力にする（それより前の報告は読まない。`previous_verdict` は参考にとどめる）。修正開始時の HEAD を修正前 SHA として控える
+2. 残件表の行ごとに 1 件ずつ `同意` か `反論` を決め、[_shared/rebuttal.md](../_shared/rebuttal.md) に従い処置表を作る
+   （書式・版・子 ID は § 1.1 / § 1.2、反論してよい条件は § 2、`反論` の行に書くことは § 3）。
+   人の判断が要る指摘（未決の one-way door を含む）は反論にせず `ABORT` で返す
+3. `同意` の行だけ docs を修正する（`反論` の行は修正しない）
 4. 実装 / CLI / AGENTS.md / CLAUDE.md / 関連 docs との整合を再確認
 5. 修正対象ファイルに絞って以下を実行:
    ```bash
    cd [worktree_dir] && python3 scripts/check_doc_links.py [changed-markdown-files...]
    ```
-6. docs のみコミット
-7. 対応内容を Issue にコメント
+6. docs のみコミット（すべての行が `反論` で差分が無い場合は commit を作らない。処置表の版は同じ SHA を書く）
+7. 処置表を Issue にコメント
 
    **verdict マーカーの無条件付与（必須）**: 判定コメントには **常に** `--verdict-step doc-fix --verdict-status <STATUS>` を付ける。`<STATUS>` は本 skill が「Verdict 出力」で返す status（`PASS` / `ABORT`）に置き換える。CLI が body 1 行目に `<!-- kaji-verdict: step=doc-fix status=<STATUS> -->` を付け、`kaji issue resolve-verdict --step doc-fix` と runner の comment fallback はこの marker で発行元 step を特定する。PASS でも省略しない（条件付きの付与は禁止。[docs/dev/shared_skill_rules.md § verdict マーカー契約](../../../docs/dev/shared_skill_rules.md#verdict-マーカー契約producer-consumer)）。投稿前に判定を確定してから status を決める。末尾の `---VERDICT---` ブロックの status も `<STATUS>` と同じ値にする。
 
@@ -65,14 +70,15 @@ $ARGUMENTS = <issue_id>
      --body-file - <<'EOF'
    # docs レビュー指摘への対応報告
 
-   ## 対応済み
+   ### 処置表
 
-   - **[指摘項目]**: (指摘内容の要約)
-     - 修正: (どう修正したか。対象ファイル)
+   - 入力: <入力にした残件表のコメント URL>
+   - 版: 修正前 <SHA> → 修正後 <SHA>
 
-   ## 議論/見送り
-
-   - **[指摘項目]**: (見送った理由と根拠。なければ「なし」)
+   | 指摘 | 処置 | 理由 | 証跡 |
+   |------|------|------|------|
+   | 指摘 1: (要旨) | 同意 | (なぜ直すか) | (対象ファイル、commit SHA) |
+   | 指摘 2: (要旨) | 反論 | 条件 N | 証跡: … 代わりの案: … 残るリスク: … |
 
    ## リンクチェック結果
 
@@ -102,7 +108,7 @@ status: PASS
 reason: |
   docs review の指摘に対応した
 evidence: |
-  Must Fix 項目を修正し、関連する docs と実装の整合を再確認した
+  処置表の同意行を修正し、関連する docs と実装の整合を再確認した
 suggestion: |
 ---END_VERDICT---
 ```

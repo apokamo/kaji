@@ -157,7 +157,7 @@ worktree のライフサイクルはスキルで管理される:
   worktree を reset / 削除せずに検証して再利用し、未完了の symlink・NOTE・報告だけを行う。パス / branch の
   不一致や既存 symlink の参照先違いは ABORT（上書き・削除しない）
 - `/pr-fix [issue-number]`: PR レビュー指摘対応を **同じ worktree** で実行
-- `/pr-verify [issue-number]`: 指摘修正の収束確認を行う（新規指摘は禁止）
+- `/pr-verify [issue-number]`: 既出指摘への対応と、修正による退行を確認
 - `/issue-close [issue-number]`: `.venv` symlink 削除、worktree 削除、ブランチ削除、PR マージ、Issue の一時作業ディレクトリ（`tmp/kaji/<issue_id>/`）削除
 
 手動で worktree を削除する場合は、`.venv` シンボリックリンクを先に削除する必要がある（untracked file があると `git worktree remove` が失敗する）:

@@ -80,7 +80,7 @@ dev workflow のフローそのものは type に依存しないが、各スキ�
 | implement | `_shared/implement-by-type/feat.md` を適用（標準 TDD） | `_shared/implement-by-type/bug.md` を適用（再現テスト先行） | `_shared/implement-by-type/refactor.md` を適用（計測 → safety net → 改修 → 再計測） |
 | review-code | IF 契約の忠実性 | 再現テストの Red→Green 証跡・同根欠陥の波及修正 | 振る舞い非変更の保証・改善指標の達成 |
 
-**fix/verify 系スキル（`issue-fix-*` / `issue-verify-*` / `pr-fix` / `pr-verify`）には type 分岐を入れない**。レビューサイクルの収束保証（`issue-verify-code/SKILL.md` の「新規指摘は行わない」原則）を損なうため。
+**fix/verify 系スキル（`issue-fix-*` / `issue-verify-*` / `pr-fix` / `pr-verify`）には type 分岐を入れない**。レビューサイクルの収束保証（[`_shared/rebuttal.md`](../../.claude/skills/_shared/rebuttal.md) の修正による退行の扱い）を損なうため。
 
 **type:docs は dev workflow の対象外**。docs-only workflow（`/i-doc-update` 起点）を使用する。
 
@@ -268,7 +268,7 @@ PR 作成後（`/i-pr` が PR 番号を追記）:
 | `/issue-design` | `draft/design/` に設計書作成 |
 | `/issue-review-design` | 設計レビュー（新規指摘可） |
 | `/issue-fix-design` | 設計修正 |
-| `/issue-verify-design` | 設計再確認（新規指摘不可） |
+| `/issue-verify-design` | 設計再確認（新規指摘は修正による退行のみ判定に含める。`_shared/rebuttal.md`） |
 
 ### 実装フェーズ
 
@@ -277,4 +277,4 @@ PR 作成後（`/i-pr` が PR 番号を追記）:
 | `/issue-implement` | TDD で実装 + `make check` |
 | `/issue-review-code` | コードレビュー（新規指摘可） |
 | `/issue-fix-code` | コード修正 |
-| `/issue-verify-code` | コード再確認（新規指摘不可） |
+| `/issue-verify-code` | コード再確認（新規指摘なし。修正による退行は記録のみ。`_shared/rebuttal.md`） |

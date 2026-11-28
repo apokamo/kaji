@@ -66,6 +66,7 @@ $ARGUMENTS = <issue_id>
 ## 共通ルール
 
 - [_shared/report-unrelated-issues.md](../_shared/report-unrelated-issues.md) — 作業中に発見した無関係な問題の報告ルール
+- [_shared/rebuttal.md](../_shared/rebuttal.md) — `RETRY` の報告に載せる残件表の書式（§ 1.2）
 - [_shared/critical-decision-checklist.md](../_shared/critical-decision-checklist.md) — 人間の重要判断、AI の仮定、one-way door の分類と停止条件の正本。レビュー前に必ず読み込む
 
 ## 実行手順
@@ -151,6 +152,12 @@ kaji issue comment [issue_id] --commit \
 | Python公式ドキュメント | https://docs.python.org/... | 「〜を使用することで...」（該当箇所の引用） |
 | Pydantic 2 Migration | https://docs.pydantic.dev/... | 〜が推奨されている（要約） |
 \`\`\`
+
+## 残件表
+
+| ID | 要旨 | 根拠 | 由来 |
+|----|------|------|------|
+| 指摘 1 | 設計書に一次情報（Primary Sources）と重要判断 provenance を追記する（不足している項目を具体的に書く） | (設計書の path と commit SHA) | `初回` |
 
 ## 判定
 
@@ -327,9 +334,17 @@ kaji issue comment [issue_id] --commit \
 
 ## 指摘事項 (Must Fix)
 
-- [ ] **項目**: 指摘内容
+- [ ] **指摘 1 — 項目**: 指摘内容
   - (要件の欠落、論理的な矛盾、不明確なインターフェースなど)
   - **一次情報との関連**: （該当する場合）
+
+## 残件表
+
+<!-- Changes Requested（RETRY）の場合は必ず載せる。Must Fix の各項目を `指摘 N` の 1 行にし、次の修正側はこの表だけを入力にする（_shared/rebuttal.md § 1.2） -->
+
+| ID | 要旨 | 根拠 | 由来 |
+|----|------|------|------|
+| 指摘 1 | (求める修正) | (設計書の節・行と commit SHA) | `初回` |
 
 ## 改善提案 (Should Fix)
 
