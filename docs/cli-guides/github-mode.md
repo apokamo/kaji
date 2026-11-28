@@ -193,7 +193,9 @@ kaji run-series .kaji/series/<id>.yaml --dry-run
 kaji run-series .kaji/series/<id>.yaml
 ```
 
-Each member runs through the existing `kaji run` command. The next member starts only when the child
+Each member runs through the existing `kaji run` command, launched with the same Python and the same
+`kaji_harness` source as the running `run-series` (not the `kaji` found on `PATH`; if the running
+Python cannot be determined, `run-series` exits 3 before writing any state). The next member starts only when the child
 exits zero and `gh issue view` reports `closed` with state reason `completed`. Resume an interrupted
 or stopped series with `--resume`; a changed definition fingerprint or a live orphan child is
 rejected. Runtime state and the advisory lock live under `<artifacts_dir>/_series/<id>/`.

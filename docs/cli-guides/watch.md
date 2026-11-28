@@ -53,7 +53,7 @@ All subcommands accept `--workdir DIR`. There is no `stop`.
 | `status` | no | Facts, current label, target, hold reason, triage tab and suppression per Issue. Writes nothing to GitHub or artifacts. |
 | `once` | yes (not with `--dry-run`) | One poll under the lock (exit 2 `watch is running` when held). `--dry-run` computes targets, diffs and events and prints JSON without writing anything (GitHub, state files, Herdr, notifications). Outside Herdr `--dry-run` reports `"herdr": "unavailable"` and omits `pane_idle` candidates. |
 | `record` | no | Appends a triage outcome to `records.jsonl`. `--outcome handoff` also sends a `handoff` notification. Automatic recovery outcomes are counted against their limit under the `records.jsonl` lock and print the recorded line as JSON. |
-| `retry` | yes | `aborted` events only. Resolves the event `workflow` (the YAML `name:`) to the single `.kaji/wf/**.yaml` whose top-level `name:` matches exactly (0 or several matches: exit 2, nothing recorded), records `retry-sent` under the limit, then opens the Herdr tab `kaji-retry-<issue>` running `kaji recover <workflow.yaml> <issue> --retry-failed-step --run-id <run_id>` and sends a `retry` notification. Prints `{"record", "tab_id", "pane_id", "command"}`. The safety gates are decided by `kaji recover` ([failure recovery](failure-recovery.md)). |
+| `retry` | yes | `aborted` events only. Resolves the event `workflow` (the YAML `name:`) to the single `.kaji/wf/**.yaml` whose top-level `name:` matches exactly (0 or several matches: exit 2, nothing recorded), records `retry-sent` under the limit, then opens the Herdr tab `kaji-retry-<issue>` running `kaji recover <workflow.yaml> <issue> --retry-failed-step --run-id <run_id>` and sends a `retry` notification. The tab does not inherit the caller's `PATH` or venv, so the command does not start with a bare `kaji`: it starts with the running Python's absolute path and the source root of the running kaji (`<python> -P -c '<bootstrap>' <kaji source root> recover ...`), and the arguments from `recover` onward are as shown. If the running Python cannot be determined, it exits 2 before recording anything. Prints `{"record", "tab_id", "pane_id", "command"}`. The safety gates are decided by `kaji recover` ([failure recovery](failure-recovery.md)). |
 | `events` | no | Lists events and records. |
 | `recoveries` | no | Lists automatic recovery records in record order (`--issue` filters). |
 
@@ -252,7 +252,10 @@ python -m kaji_harness.scripts.run_watched execute --draft <draft-id>
   overwriting a file with different content) → `kaji validate-series` and
   `kaji run-series --dry-run` → commit of the YAML only and `git push <remote> <sha>:refs/heads/<default>`
   (no force) → `state:planned` on each member → the `kaji-series-<id>` Herdr tab running
-  `kaji run-series <yaml>` → `kaji watch start`. Issue state (open/closed and the `state:*`
+  `kaji run-series <yaml>` → `kaji watch start`. The validation commands and the tab command use the
+  same Python and kaji source as `execute` itself, not the `kaji` on `PATH` (the tab command starts
+  with that Python's absolute path; if it cannot be determined, `execute` exits 2 before stage 1).
+  Issue state (open/closed and the `state:*`
   and `wf:*` labels saved by `plan`) is re-checked before each side effect; any change other
   than our own `state:planned` stops with exit 2.
 - Every stage is decided by comparing external state, with receipts saved to the draft before

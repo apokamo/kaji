@@ -8,6 +8,21 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **`kaji watch retry`, `/run-watched` and `run-series` launch the running
+  kaji, not the `kaji` on `PATH`** (#590). The `kaji recover` command that
+  `kaji watch retry` runs in the `kaji-retry-<issue>` tab, the
+  `validate-series` / `run-series --dry-run` checks and the
+  `kaji-series-<id>` tab command of `run_watched execute`, and each
+  `kaji run` member that `run-series` starts used to begin with a bare
+  `kaji`. New Herdr tabs do not inherit the caller's `PATH` or venv, so they
+  ran whichever `kaji` came first on `PATH` (for example a global tool of
+  another version) or failed when none was there. These commands now start
+  with the running Python (`sys.executable`) and load `kaji_harness` from
+  the same source root as the parent process; the arguments from the
+  subcommand onward are unchanged. If the running Python cannot be
+  determined, `kaji watch retry` and `run_watched execute` exit 2 and
+  `run-series` exits 3 before recording or launching anything.
+
 - **`kaji pr review-poll` falls back at once when the bot review fails**
   (#572). When the bot's `codex-review-state:v1` reports a `code_review` or
   `security_review` as `status: "failed"` for the current PR head (full SHA

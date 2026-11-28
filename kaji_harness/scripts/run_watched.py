@@ -40,6 +40,7 @@ from ..errors import (
 )
 from ..providers import Issue
 from ..runstate.query import collect_status, list_series
+from ..self_command import SelfCommandError, kaji_argv, kaji_command_prefix
 from ..series.generator import generate_series_yaml
 from ..series.models import SeriesConfig, SeriesMember
 from ..watch.herdr import SERIES_TAB_PREFIX, CliHerdrClient, HerdrClient, find_tab, foreground_has
@@ -541,6 +542,8 @@ class ExecuteDeps:
         default_branch: 既定 branch。
         run_command: ``kaji validate-series`` 等を実行し exit code を返す。
         watch_start: ``kaji watch start`` 相当（出力する 1 行を返す）。
+        kaji_prefix: 動いている kaji を起動する argv の先頭部分（``kaji_command_prefix()``。
+            Issue #590）。validate と launch はこれにサブコマンド以降を足す。
     """
 
     preflight: Callable[[], None]
@@ -552,6 +555,7 @@ class ExecuteDeps:
     default_branch: str
     run_command: Callable[[list[str]], int]
     watch_start: Callable[[], str]
+    kaji_prefix: Sequence[str]
 
 
 def _yaml_content(draft: Draft) -> str:
@@ -693,8 +697,8 @@ class _Executor:
     # 段 3
     def validate(self, path: Path) -> None:
         for argv in (
-            ["kaji", "validate-series", str(path)],
-            ["kaji", "run-series", str(path), "--dry-run"],
+            kaji_argv(self.deps.kaji_prefix, "validate-series", str(path)),
+            kaji_argv(self.deps.kaji_prefix, "run-series", str(path), "--dry-run"),
         ):
             if self.deps.run_command(argv) != 0:
                 raise self.fail(2, f"{shlex.join(argv)} failed")
@@ -780,7 +784,7 @@ class _Executor:
     def launch(self, path: Path) -> None:
         herdr = self.deps.herdr
         label = f"{SERIES_TAB_PREFIX}{self.draft.series_id}"
-        command = shlex.join(["kaji", "run-series", self.draft.yaml_path])
+        command = shlex.join(kaji_argv(self.deps.kaji_prefix, "run-series", self.draft.yaml_path))
         tab = find_tab(herdr.list_tabs(), label)
         pane_id: str | None = None
         tab_pane = tab.pane_id if tab is not None else None
@@ -918,6 +922,8 @@ def main(argv: list[str] | None = None) -> int:
             )
             print(json.dumps(document, ensure_ascii=False))
             return code
+        # 段 1 より前に解決する（失敗しても YAML・commit・label・タブ・receipt を作らない。Issue #590）
+        kaji_prefix = kaji_command_prefix()
         context = check_watch_preconditions(config, require_herdr=True)
         herdr = CliHerdrClient(context.herdr_bin or "herdr")
         github = config.provider.github if config.provider is not None else None
@@ -937,10 +943,17 @@ def main(argv: list[str] | None = None) -> int:
             default_branch=github.default_branch if github is not None else "main",
             run_command=_run_command,
             watch_start=_watch_start,
+            kaji_prefix=kaji_prefix,
         )
         print(json.dumps(run_execute(deps, args.draft), ensure_ascii=False))
         return 0
-    except (ConfigNotFoundError, ConfigLoadError, WatchPreconditionError, ValueError) as exc:
+    except (
+        ConfigNotFoundError,
+        ConfigLoadError,
+        WatchPreconditionError,
+        SelfCommandError,
+        ValueError,
+    ) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 2
     except RunWatchedError as exc:

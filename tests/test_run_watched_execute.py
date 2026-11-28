@@ -5,6 +5,7 @@ tmp の git repo（bare の remote 付き）で git は実物を使い、GitHub 
 
 from __future__ import annotations
 
+import shlex
 import subprocess
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -25,7 +26,9 @@ from kaji_harness.scripts.run_watched import (
     run_execute,
     run_plan,
 )
+from kaji_harness.self_command import SelfCommandError, kaji_command_prefix
 from kaji_harness.watch.herdr import TabRef
+from tests.self_command_helpers import kaji_tail
 
 pytestmark = pytest.mark.medium
 
@@ -142,6 +145,7 @@ class Env:
     validate_rc: int = 0
     watch_calls: int = 0
     preflight_error: Exception | None = None
+    commands: list[list[str]] = field(default_factory=list)
 
     def deps(self) -> ExecuteDeps:
         def _preflight() -> None:
@@ -152,6 +156,10 @@ class Env:
             self.watch_calls += 1
             return "watch started (pane p_w)"
 
+        def _run_command(argv: list[str]) -> int:
+            self.commands.append(argv)
+            return self.validate_rc
+
         return ExecuteDeps(
             preflight=_preflight,
             provider=self.provider,
@@ -160,8 +168,9 @@ class Env:
             repo_root=self.repo,
             git_remote="origin",
             default_branch="main",
-            run_command=lambda argv: self.validate_rc,
+            run_command=_run_command,
             watch_start=_watch,
+            kaji_prefix=kaji_command_prefix(),
         )
 
     def plan(self) -> str:
@@ -223,9 +232,10 @@ def _assert_converged(env: Env, draft_id: str) -> None:
     assert [issue for issue, labels in env.provider.add_calls if labels] == ["101", "102"]
     assert env.herdr.created == ["kaji-series-rw-101-102-2611150301"]
     assert len(env.herdr.runs) == 1
-    assert (
-        env.herdr.runs[0][1] == f"kaji run-series {load_draft(env.artifacts, draft_id).yaml_path}"
-    )
+    # 先頭は動いている Python の絶対パス、サブコマンド以降は修正前と同じ（Issue #590）
+    line = shlex.split(env.herdr.runs[0][1])
+    assert Path(line[0]).is_absolute()
+    assert kaji_tail(line) == ["run-series", load_draft(env.artifacts, draft_id).yaml_path]
 
 
 # ---------------------------------------------------------------------------
@@ -643,6 +653,16 @@ def test_validation_failure_changes_no_labels_or_tabs(env: Env) -> None:
     assert env.herdr.created == [] and env.herdr.runs == []
 
 
+def test_validate_runs_running_kaji_with_unchanged_tail(env: Env) -> None:
+    draft_id = env.plan()
+    run_execute(env.deps(), draft_id)
+    path = str(_yaml(env, draft_id))
+    assert [kaji_tail(argv) for argv in env.commands] == [
+        ["validate-series", path],
+        ["run-series", path, "--dry-run"],
+    ]
+
+
 def test_precondition_failure_leaves_no_side_effects(env: Env) -> None:
     draft_id = env.plan()
     env.preflight_error = WatchPreconditionError("herdr", "outside Herdr")
@@ -683,6 +703,32 @@ def test_cli_execute_without_watch_declaration_exits_2(
     )
     assert code == 2
     assert "[watch] is not declared" in capsys.readouterr().err
+    assert not (outside_project_tmp_path / ".kaji" / "series").exists()
+
+
+def test_cli_execute_without_python_exits_2_before_side_effects(
+    outside_project_tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from tests.runstate_helpers import write_config
+
+    def _raise() -> list[str]:
+        raise SelfCommandError("cannot launch kaji as a child process: injected")
+
+    write_config(outside_project_tmp_path)
+    monkeypatch.setattr(run_watched, "kaji_command_prefix", _raise)
+    preflight_calls: list[object] = []
+    monkeypatch.setattr(
+        run_watched, "check_watch_preconditions", lambda *a, **k: preflight_calls.append(a)
+    )
+    code = run_watched.main(
+        ["--workdir", str(outside_project_tmp_path), "execute", "--draft", "d-x"]
+    )
+    assert code == 2
+    assert "Error: cannot launch kaji as a child process: injected" in capsys.readouterr().err
+    # 段 1 より前で止まる: preflight も YAML・receipt も作らない
+    assert preflight_calls == []
     assert not (outside_project_tmp_path / ".kaji" / "series").exists()
 
 

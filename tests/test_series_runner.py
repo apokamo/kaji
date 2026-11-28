@@ -15,6 +15,7 @@ from kaji_harness.errors import SeriesAbortedError, SeriesInputError
 from kaji_harness.providers import Issue
 from kaji_harness.series import SeriesConfig, SeriesRunner, SeriesState
 from kaji_harness.series.runner import _default_pid_alive
+from tests.self_command_helpers import kaji_tail
 
 pytestmark = pytest.mark.medium
 
@@ -92,7 +93,7 @@ def _runner(
     def launch(argv: list[str], cwd: Path) -> FakeProcess:
         assert cwd == tmp_path
         calls.append(argv)
-        issue = int(argv[3])
+        issue = int(kaji_tail(argv)[2])
         provider.issues[issue] = _issue(issue, "closed", "completed")
         return FakeProcess(pid=1000 + issue, returncode=next(returns))
 
@@ -116,7 +117,7 @@ def test_runner_executes_in_order_and_persists_pid_before_wait(
 
     def launch(argv: list[str], _cwd: Path) -> FakeProcess:
         calls.append(argv)
-        issue = int(argv[3])
+        issue = int(kaji_tail(argv)[2])
         provider.issues[issue] = _issue(issue, "closed", "completed")
         process = FakeProcess(pid=1000 + issue)
 
@@ -137,7 +138,7 @@ def test_runner_executes_in_order_and_persists_pid_before_wait(
     )
     holder["runner"] = runner
     assert runner.run() == 0
-    assert [argv[3] for argv in calls] == ["10", "11"]
+    assert [kaji_tail(argv)[2] for argv in calls] == ["10", "11"]
     assert observed_running_pids == [1010, 1011]
     state = SeriesState.load(runner.state_path)
     assert state.status == "completed"
@@ -154,7 +155,7 @@ def test_runner_records_discovered_child_run_id(tmp_path: Path) -> None:
     calls: list[list[str]] = []
 
     def launch(argv: list[str], _cwd: Path) -> FakeProcess:
-        issue = int(argv[3])
+        issue = int(kaji_tail(argv)[2])
         calls.append(argv)
         provider.issues[issue] = _issue(issue, "closed", "completed")
         process = FakeProcess(pid=1000 + issue)
@@ -187,7 +188,7 @@ def test_runner_stops_after_child_failure(
     runner = _runner(tmp_path, provider, calls, exit_codes=[1])
     with pytest.raises(SeriesAbortedError, match="exit:1"):
         runner.run()
-    assert [argv[3] for argv in calls] == ["10"]
+    assert [kaji_tail(argv)[2] for argv in calls] == ["10"]
     state = SeriesState.load(runner.state_path)
     assert state.status == "stopped"
     assert state.members[0].status == "failed"
@@ -204,7 +205,7 @@ def test_runner_stops_after_gate_mismatch(
 
     def launch(argv: list[str], _cwd: Path) -> FakeProcess:
         calls.append(argv)
-        issue = int(argv[3])
+        issue = int(kaji_tail(argv)[2])
         provider.issues[issue] = _issue(issue, "closed", "duplicate")
         return FakeProcess(pid=1000 + issue)
 
@@ -217,7 +218,7 @@ def test_runner_stops_after_gate_mismatch(
     )
     with pytest.raises(SeriesAbortedError, match="mismatch:closed/duplicate"):
         runner.run()
-    assert [argv[3] for argv in calls] == ["10"]
+    assert [kaji_tail(argv)[2] for argv in calls] == ["10"]
     output = capsys.readouterr().out
     assert "member 10 exited code=0" in output
     assert "stopped: member 10 gate failed: mismatch:closed/duplicate" in output
@@ -296,7 +297,7 @@ def test_resume_skips_completed_member(tmp_path: Path) -> None:
     state.members[0].gate = "closed_completed"
     state.save(runner.state_path)
     assert runner.run(resume=True) == 0
-    assert [argv[3] for argv in calls] == ["11"]
+    assert [kaji_tail(argv)[2] for argv in calls] == ["11"]
 
 
 def test_resume_rejects_fingerprint_change(tmp_path: Path) -> None:
@@ -370,7 +371,7 @@ def test_resume_reconciles_dead_child_that_completed(tmp_path: Path) -> None:
     state.members[0].child_pid = 1234
     state.save(runner.state_path)
     assert runner.run(resume=True) == 0
-    assert [argv[3] for argv in calls] == ["11"]
+    assert [kaji_tail(argv)[2] for argv in calls] == ["11"]
 
 
 def test_resume_dead_child_without_run_stops_instead_of_restarting(tmp_path: Path) -> None:
@@ -404,7 +405,7 @@ def test_epic_and_standalone_fixtures_share_ordered_execution_semantics(
 
     def launch(argv: list[str], _cwd: Path) -> FakeProcess:
         calls.append(argv)
-        issue = int(argv[3])
+        issue = int(kaji_tail(argv)[2])
         provider.issues[issue] = _issue(issue, "closed", "completed")
         return FakeProcess(pid=1000 + issue)
 
@@ -416,8 +417,8 @@ def test_epic_and_standalone_fixtures_share_ordered_execution_semantics(
         member_launcher=launch,
     )
     assert runner.run() == 0
-    assert calls == [
-        ["kaji", "run", member.workflow, str(member.issue)] for member in config.members
+    assert [kaji_tail(argv) for argv in calls] == [
+        ["run", member.workflow, str(member.issue)] for member in config.members
     ]
 
 
@@ -434,7 +435,7 @@ def test_epic_and_standalone_fixtures_stop_and_resume_from_failure(
 
     def fail_midway(argv: list[str], _cwd: Path) -> FakeProcess:
         first_calls.append(argv)
-        issue = int(argv[3])
+        issue = int(kaji_tail(argv)[2])
         returncode = next(return_codes)
         if returncode == 0:
             provider.issues[issue] = _issue(issue, "closed", "completed")
@@ -449,10 +450,8 @@ def test_epic_and_standalone_fixtures_stop_and_resume_from_failure(
     )
     with pytest.raises(SeriesAbortedError, match="member 285 failed: exit:1"):
         runner.run()
-    expected_argv = [
-        ["kaji", "run", member.workflow, str(member.issue)] for member in config.members
-    ]
-    assert first_calls == expected_argv[:3]
+    expected_argv = [["run", member.workflow, str(member.issue)] for member in config.members]
+    assert [kaji_tail(argv) for argv in first_calls] == expected_argv[:3]
     stopped = SeriesState.load(runner.state_path)
     assert [member.status for member in stopped.members] == [
         "completed",
@@ -466,7 +465,7 @@ def test_epic_and_standalone_fixtures_stop_and_resume_from_failure(
 
     def complete_remaining(argv: list[str], _cwd: Path) -> FakeProcess:
         resume_calls.append(argv)
-        issue = int(argv[3])
+        issue = int(kaji_tail(argv)[2])
         provider.issues[issue] = _issue(issue, "closed", "completed")
         return FakeProcess(pid=2000 + issue)
 
@@ -486,3 +485,30 @@ def test_epic_and_standalone_fixtures_stop_and_resume_from_failure(
     final = SeriesState.load(resumed.state_path)
     assert final.status == "stopped"
     assert [member.status for member in final.members][2:] == ["failed", "pending", "pending"]
+
+
+def test_quiet_member_argv_keeps_tail_and_appends_quiet(tmp_path: Path) -> None:
+    """Issue #590: 先頭だけが動いている kaji に置き換わり、サブコマンド以降は修正前と同じ。"""
+    provider = FakeProvider({10: _issue(10), 11: _issue(11)})
+    calls: list[list[str]] = []
+
+    def launch(argv: list[str], _cwd: Path) -> FakeProcess:
+        calls.append(argv)
+        issue = int(kaji_tail(argv)[2])
+        provider.issues[issue] = _issue(issue, "closed", "completed")
+        return FakeProcess(pid=1000 + issue)
+
+    runner = SeriesRunner(
+        config=_config(),
+        repo_root=tmp_path,
+        artifacts_dir=tmp_path / "artifacts",
+        provider=provider,  # type: ignore[arg-type]
+        quiet=True,
+        member_launcher=launch,
+    )
+    assert runner.run() == 0
+    workflows = [member.workflow for member in _config().members]
+    assert [kaji_tail(argv) for argv in calls] == [
+        ["run", workflows[0], "10", "--quiet"],
+        ["run", workflows[1], "11", "--quiet"],
+    ]

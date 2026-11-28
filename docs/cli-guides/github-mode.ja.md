@@ -134,7 +134,8 @@ kaji run-series .kaji/series/<id>.yaml --dry-run
 kaji run-series .kaji/series/<id>.yaml
 ```
 
-各 member は既存の `kaji run` で実行され、child の exit 0 と Issue の
+各 member は既存の `kaji run` で実行される。child は PATH 上の `kaji` ではなく、動いている `run-series` と同じ
+Python・同じ `kaji_harness` のソースで起動する（実行中の Python を特定できなければ、state を書く前に exit 3）。child の exit 0 と Issue の
 `closed/completed` が揃った場合だけ次へ進む。停止・中断後は `--resume` を使う。定義 fingerprint
 の変更や生存中の遺留 child は安全側に拒否する。実行 state と lock は
 `<artifacts_dir>/_series/<id>/` に保存される。
