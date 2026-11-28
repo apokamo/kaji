@@ -48,11 +48,17 @@ marker 付き `RETRY` コメントのうち **最新の 1 件** の残件表だ�
 kaji issue view [issue_id] --comments
 ```
 
-修正開始時の artifact の `sha256sum`（修正前の版）を控える:
+修正開始時の artifact の `sha256sum`（修正前の版）を控え、修正前の本文を sha256 名で写しておく
+（`incident-verify` が修正前と修正後の本文を比べるため。ハッシュだけでは比べられない）:
 
 ```bash
-sha256sum "$ART/[issue_id]/investigation/report.md"
+REPORT="$ART/[issue_id]/investigation/report.md"
+PRE_SHA=$(sha256sum "$REPORT" | cut -d' ' -f1)
+mkdir -p "$ART/[issue_id]/investigation/versions"
+cp "$REPORT" "$ART/[issue_id]/investigation/versions/report.$PRE_SHA.md"
 ```
+
+控えた写しは上書き・削除しない（sha256 名のため同じ本文なら同じ path になる）。
 
 ### Step 2: 指摘への対応
 
@@ -79,6 +85,7 @@ artifact を変更しない（修正前と修正後に同じ sha256 を書く）
 
 - 入力: <入力にした残件表のコメント URL>
 - 版: artifact `$ART/[issue_id]/investigation/report.md` の修正前 sha256 <hex> → 修正後 sha256 <hex>
+- 修正前本文の写し: `$ART/[issue_id]/investigation/versions/report.<修正前 sha256>.md`
 
 | 指摘 | 処置 | 理由 | 証跡 |
 |------|------|------|------|

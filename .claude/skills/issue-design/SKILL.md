@@ -220,11 +220,24 @@ NON_DESIGN=$(git -C [worktree_dir] log --oneline [git_remote]/[default_branch]..
 #    `.comments` プロパティに持つ（各要素は GitHub REST API の Issue Comments
 #    リソース。`body` / `created_at` 等のフィールドあり）。gh 互換の `--json`
 #    フィールド指定形（https://cli.github.com/manual/gh_issue_view ）を使う。
+#
+#    (f) 消費済みの final-check 差し戻しを除外: `step=final-check status=BACK_DESIGN` の
+#        後に `step=design status=PASS` がある場合、その差し戻しは消費済み（処理済み）で
+#        数えない（_shared/rebuttal.md § 6）。bare `BACK`（review-code / implement 発）の
+#        数え方は従来どおり変えない
+```
+
+観測 3 の判定（上の (a)〜(f) を実装する）:
+
+```bash
+# rebuttal: design-back-count
 BACK_COUNT=$(kaji issue view [issue_id] --json comments \
-  | jq '[
-      .comments[]
-      | select(.body | test("^<!-- kaji-verdict: step=[a-z][a-z0-9_-]* status=(BACK|BACK_DESIGN) -->"))
-    ] | length')
+  | jq '[.comments[].body] | to_entries
+    | (map(select(.value | test("^<!-- kaji-verdict: step=design status=PASS -->"))) | last | .key // -1) as $done
+    | [ .[]
+        | select(.value | test("^<!-- kaji-verdict: step=[a-z][a-z0-9_-]* status=(BACK|BACK_DESIGN) -->"))
+        | select(((.value | test("^<!-- kaji-verdict: step=final-check status=BACK_DESIGN -->")) and .key < $done) | not)
+      ] | length')
 
 # (e) fail-loud handler: kaji / jq 失敗時は BACK_COUNT が空文字。silent
 #     に初回フローへ進めず、workflow runner が読める ABORT verdict ブロック
@@ -267,7 +280,7 @@ fi
 | ✗ または（✓ ∧ 観測 2 ✗） | | | 初回起動（または近接ケース） → **Step 2** 以降の通常フロー |
 | `BACK_COUNT` が空文字（パイプライン失敗） | | | fail-loud ABORT（観測 3 の (e) handler で処理済み） |
 
-**fail-safe ABORT（設計書あり + 設計後コミットあり + マーカーなし）**: 「設計書と設計後コミットが揃っているのに design 再入マーカーが 1 件も無い」曖昧状態では、初回起動扱いで Step 2 に進むと既存設計書を上書きしうる。この帰結を「上書き事故」から「一時停止」に変えるため ABORT する（決定 5・ADR 008 帰結。これは後方互換策ではなく恒久的な安全設計であり、producer のマーカー付与失敗時の backstop を兼ねる）。該当時は次のブロックを stdout に出力して skill を終了する（`[step]` / `[status]` は直近の BACK verdict の発行元・status に置換。不明なら `review-code` / `BACK`）:
+**fail-safe ABORT（設計書あり + 設計後コミットあり + マーカーなし）**: 「設計書と設計後コミットが揃っているのに design 再入マーカーが 1 件も無い」曖昧状態では、初回起動扱いで Step 2 に進むと既存設計書を上書きしうる。消費済みの `final-check BACK_DESIGN`（後に `design PASS` がある差し戻し）しか無い場合もここに入る。処理済みの差し戻しを Step 1.7 で再適用せず、初回フローで上書きもしない。この帰結を「上書き事故」から「一時停止」に変えるため ABORT する（決定 5・ADR 008 帰結。これは後方互換策ではなく恒久的な安全設計であり、producer のマーカー付与失敗時の backstop を兼ねる）。該当時は次のブロックを stdout に出力して skill を終了する（`[step]` / `[status]` は直近の BACK verdict の発行元・status に置換。不明なら `review-code` / `BACK`）:
 
 ```bash
 cat <<'VERDICT_BLOCK'
@@ -278,8 +291,9 @@ reason: |
   kaji-verdict BACK/BACK_DESIGN marker was found among issue comments.
 evidence: |
   観測 1（設計書あり）と観測 2（設計後コミットあり）が真だが、観測 3 の
-  design 再入マーカー（<!-- kaji-verdict: ... status=(BACK|BACK_DESIGN) -->）が
-  0 件だった。初回起動扱いで Step 2 に進むと既存設計書を上書きするため停止する。
+  開いている design 再入マーカー（<!-- kaji-verdict: ... status=(BACK|BACK_DESIGN) -->。
+  後に design PASS がある final-check BACK_DESIGN は消費済みとして除く）が 0 件だった。
+  初回起動扱いで Step 2 に進むと既存設計書を上書きするため停止する。
 suggestion: |
   直近の BACK 判定コメントを
   `kaji issue comment [issue_id] --verdict-step [step] --verdict-status BACK --body <再投稿内容>`
@@ -304,14 +318,34 @@ Step 1.6 で BACK 経由再起動と判定された場合のみ実行する。`P
 #### サブステップ
 
 1. **既存設計書の読込**: `[worktree_dir]/draft/design/issue-[issue_id]-*.md` を `Read` で読む
-2. **直近 BACK verdict の特定**: Step 1.6 と同じ verdict マーカーフィルタを用いて、body 1 行目に `<!-- kaji-verdict: step=<step> status=(BACK|BACK_DESIGN) -->` を持つ comment のうち **配列末尾（直近）のもの** を選び、その 2 行目以降（判定コメント本体）から指摘リストを抽出する。発行元 step（マーカーの `step=` 値。`review-code` / `final-check` / `implement` 等）は問わない。抽出コマンド例:
+2. **直近 BACK verdict の特定**: Step 1.6 と同じ verdict マーカーフィルタ（消費済みの `final-check BACK_DESIGN` の除外 (f) を含む）を用いて、body 1 行目に `<!-- kaji-verdict: step=<step> status=(BACK|BACK_DESIGN) -->` を持つ comment のうち **配列末尾（直近）のもの** を選び、その 2 行目以降（判定コメント本体）から指摘リストを抽出する。発行元 step（マーカーの `step=` 値。`review-code` / `final-check` / `implement` 等）は問わない。抽出コマンド例:
 
 ```bash
-kaji issue view [issue_id] --json comments \
-  | jq -r '[
-      .comments[]
-      | select(.body | test("^<!-- kaji-verdict: step=[a-z][a-z0-9_-]* status=(BACK|BACK_DESIGN) -->"))
-    ] | last | .body'
+# rebuttal: design-back-select
+LAST_BACK=$(kaji issue view [issue_id] --json comments \
+  | jq -r '[.comments[].body] | to_entries
+    | (map(select(.value | test("^<!-- kaji-verdict: step=design status=PASS -->"))) | last | .key // -1) as $done
+    | [ .[]
+        | select(.value | test("^<!-- kaji-verdict: step=[a-z][a-z0-9_-]* status=(BACK|BACK_DESIGN) -->"))
+        | select(((.value | test("^<!-- kaji-verdict: step=final-check status=BACK_DESIGN -->")) and .key < $done) | not)
+      ] | if length == 0 then "NONE" else (last | .value) end')
+# 空文字（パイプライン失敗）または NONE（Step 1.6 の判定と食い違い）なら処理済みの指摘を拾わないよう ABORT
+if [ -z "$LAST_BACK" ] || [ "$LAST_BACK" = "NONE" ]; then
+    cat <<'VERDICT_BLOCK'
+---VERDICT---
+status: ABORT
+reason: |
+  直近の開いている design 差し戻し（BACK / BACK_DESIGN）を特定できない。
+evidence: |
+  kaji issue view [issue_id] --json comments | jq ... が失敗した、または開いている差し戻しが無かった
+  （後に design PASS がある final-check BACK_DESIGN は消費済みとして除く）。
+suggestion: |
+  kaji CLI と GitHub API の接続、および差し戻しコメントの marker を確認し、/issue-design [issue_id] を再実行する。
+---END_VERDICT---
+VERDICT_BLOCK
+    exit 1
+fi
+printf '%s\n' "$LAST_BACK"
 ```
 3. **指摘の分類**: 各指摘を「設計起因」「実装起因」に分類する
    - **設計起因**: 設計書の不備が原因の指摘（IF 設計の漏れ、テスト戦略の未定義、一次情報不足、影響ドキュメント漏れ等）

@@ -211,6 +211,55 @@ def test_incident_fix_uses_child_ids() -> None:
     assert "一部対応" not in text
 
 
+INITIAL_REVIEW_SKILLS = (
+    "issue-review-ready",
+    "issue-review-design",
+    "issue-review-code",
+    "i-doc-review",
+    "incident-review",
+    "review",
+    "issue-small-change-review",
+)
+
+
+@pytest.mark.medium
+@pytest.mark.parametrize("name", INITIAL_REVIEW_SKILLS)
+def test_initial_review_skill_outputs_remaining_table(name: str) -> None:
+    """初回レビューの RETRY 報告も残件表を持ち、修正側の入力と揃う（rebuttal.md § 1.2）。"""
+    text = _skill(name)
+    assert "残件表" in text
+    assert "| ID | 要旨 | 根拠 | 由来 |" in text or "`| ID | 要旨 | 根拠 | 由来 |`" in text
+
+
+@pytest.mark.medium
+def test_review_design_early_return_has_remaining_table() -> None:
+    text = _skill("issue-review-design")
+    start = text.index("#### 一次情報または provenance の記載不備")
+    end = text.index("**この時点でレビュー終了。", start)
+    section = text[start:end]
+    assert "## 残件表" in section
+    assert "| 指摘 1 |" in section
+
+
+@pytest.mark.medium
+def test_pr_fix_maps_external_review_to_finding_ids() -> None:
+    text = _skill("pr-fix")
+    assert "残件表を持たない外部レビューの対応付け" in text
+    assert "inline comment" in text
+    assert "入力の対応付け" in text
+
+
+@pytest.mark.medium
+def test_incident_fix_keeps_pre_fix_copy_and_verify_compares() -> None:
+    fix = _skill("incident-fix")
+    verify = _skill("incident-verify")
+    assert "versions/report.$PRE_SHA.md" in fix
+    assert "修正前本文の写し" in fix
+    assert "修正前本文の写し" in verify
+    assert "diff -u" in verify
+    assert "**参照不能**" in verify and "**未記録**" in verify
+
+
 @pytest.mark.medium
 @pytest.mark.parametrize("name", VERIFY_SKILLS)
 def test_verify_skill_uses_result_words_and_regression_rule(name: str) -> None:
@@ -321,6 +370,15 @@ def test_small_change_review_keeps_full_review_and_head_checks() -> None:
         assert condition in text, condition
     assert "軽量経路で満たせない完了条件" in text
     assert "修正差分起因の問題" not in text
+
+
+@pytest.mark.medium
+def test_small_change_review_judges_disposition_table_in_full_review_path() -> None:
+    """全体レビューへ分岐しても処置表の行ごとの判定を行う（指摘を元の ID で返す）。"""
+    text = _skill("issue-small-change-review")
+    assert "**処置表の判定（どちらの経路でも必須）**" in text
+    assert "全体レビューへ進む場合も" in text
+    assert "元の ID" in text
 
 
 # ============================================================

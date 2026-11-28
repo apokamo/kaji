@@ -198,3 +198,57 @@ def test_fix_design_broken_json_aborts(tmp_path: Path) -> None:
     proc = _run("issue-fix-design", "fix-input", "INPUT", None, tmp_path, raw="not json")
     assert proc.returncode != 0
     assert "status: ABORT" in proc.stdout
+
+
+# ============================================================
+# 設計の再入（消費済みの final-check BACK_DESIGN を再適用しない）
+# ============================================================
+
+
+def test_design_consumed_back_design_is_not_counted(tmp_path: Path) -> None:
+    bodies = [_marker("final-check", "BACK_DESIGN"), _marker("design", "PASS")]
+    assert _result(_run("issue-design", "design-back-count", "BACK_COUNT", bodies, tmp_path)) == "0"
+    proc = _run("issue-design", "design-back-select", "LAST_BACK", bodies, tmp_path)
+    assert proc.returncode != 0
+    assert "status: ABORT" in proc.stdout
+
+
+def test_design_open_back_design_is_selected(tmp_path: Path) -> None:
+    bodies = [
+        _marker("final-check", "BACK_DESIGN"),
+        _marker("design", "PASS"),
+        _marker("final-check", "BACK_DESIGN") + " 2 回目",
+    ]
+    assert _result(_run("issue-design", "design-back-count", "BACK_COUNT", bodies, tmp_path)) == "1"
+    proc = _run("issue-design", "design-back-select", "LAST_BACK", bodies, tmp_path)
+    assert proc.returncode == 0, proc.stderr + proc.stdout
+    assert "2 回目" in proc.stdout
+
+
+def test_design_bare_back_counting_is_unchanged(tmp_path: Path) -> None:
+    bodies = [
+        _marker("review-code", "BACK"),
+        _marker("design", "PASS"),
+        _marker("final-check", "BACK_DESIGN"),
+        _marker("design", "PASS"),
+    ]
+    assert _result(_run("issue-design", "design-back-count", "BACK_COUNT", bodies, tmp_path)) == "1"
+    proc = _run("issue-design", "design-back-select", "LAST_BACK", bodies, tmp_path)
+    assert proc.returncode == 0, proc.stderr + proc.stdout
+    assert "本文 review-code BACK" in proc.stdout
+    assert "本文 final-check BACK_DESIGN" not in proc.stdout
+
+
+def test_design_back_count_ignores_other_statuses(tmp_path: Path) -> None:
+    bodies = [
+        _marker("final-check", "BACK_IMPLEMENT"),
+        _marker("review-poll", "BACK_FALLBACK"),
+        "引用 <!-- kaji-verdict: step=final-check status=BACK_DESIGN -->",
+    ]
+    assert _result(_run("issue-design", "design-back-count", "BACK_COUNT", bodies, tmp_path)) == "0"
+
+
+def test_design_back_count_broken_json_aborts(tmp_path: Path) -> None:
+    proc = _run("issue-design", "design-back-count", "BACK_COUNT", None, tmp_path, raw="not json")
+    assert proc.returncode != 0
+    assert "status: ABORT" in proc.stdout

@@ -64,6 +64,7 @@ $ARGUMENTS = <issue_id>
 ## 共通ルール
 
 - [_shared/report-unrelated-issues.md](../_shared/report-unrelated-issues.md) — 作業中に発見した無関係な問題の報告ルール
+- [_shared/rebuttal.md](../_shared/rebuttal.md) — `RETRY` の報告に載せる残件表の書式（§ 1.2）
 
 ## 実行手順
 
@@ -251,8 +252,16 @@ kaji issue comment [issue_id] --commit \
 
 ## 指摘事項 (Must Fix)
 
-- [ ] **ファイル名:行数**: 具体的な指摘内容
+- [ ] **指摘 1 — ファイル名:行数**: 具体的な指摘内容
 - [ ] ...
+
+## 残件表
+
+<!-- Changes Requested（RETRY）の場合は必ず載せる。Must Fix の各項目を `指摘 N` の 1 行にし、次の修正側はこの表だけを入力にする（_shared/rebuttal.md § 1.2） -->
+
+| ID | 要旨 | 根拠 | 由来 |
+|----|------|------|------|
+| 指摘 1 | (求める修正) | (path:行 と commit SHA) | `初回` |
 
 ## 改善提案 (Should Fix)
 

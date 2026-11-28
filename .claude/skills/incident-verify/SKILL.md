@@ -51,6 +51,17 @@ kaji issue view [issue_id] --comments
 `step=verify` の `RETRY` コメントの残件表。`指摘 N` / `退行 N` / 子 ID を含む全 ID）を突き合わせる
 （[_shared/rebuttal.md](../_shared/rebuttal.md) § 1.2）。処置表の版の行にある artifact の修正後 `sha256sum` を、
 現在の `sha256sum "$ART/[issue_id]/investigation/report.md"` と照合し、食い違えば「報告と実物の不一致」とする。
+続けて、処置表の「修正前本文の写し」（`$ART/[issue_id]/investigation/versions/report.<修正前 sha256>.md`）の
+`sha256sum` を修正前の値と照合し、一致すれば写しと現在の本文を比べる（修正で変わった箇所の特定と、
+修正による退行の判定に使う）:
+
+```bash
+diff -u "$ART/[issue_id]/investigation/versions/report.<修正前 sha256>.md" "$ART/[issue_id]/investigation/report.md"
+```
+
+写しの記録が処置表に無い場合は § 1.4 の **未記録** として該当行を `未解消 / 残存` とする。記録はあるが写しが無い、
+または写しの sha256 が修正前の値と食い違う場合は § 1.4 の **参照不能** として扱う（比較による退行の判定をせず、
+報告に「修正前の版を参照できない: 退行の確認対象外」と記録する）。
 処置表・版が欠けている場合は § 1.4 に従い該当行を `未解消 / 残存` とする。
 
 **さらに、調査 artifact 本体（`$ART/[issue_id]/investigation/report.md`）を必ず再読込する**。
