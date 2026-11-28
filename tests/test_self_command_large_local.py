@@ -6,7 +6,7 @@ GitHub API にアクセスする経路は使わない。
 
 from __future__ import annotations
 
-import re
+import ast
 import shutil
 import subprocess
 from importlib.metadata import version
@@ -30,6 +30,35 @@ pytestmark = [pytest.mark.large, pytest.mark.large_local]
 CHECKOUT = Path(__file__).resolve().parents[1]
 FIXTURE_WORKFLOW = ".kaji/wf/official/fixture-590.yaml"
 FIXTURE_ISSUE = 590
+
+
+def _loaded_kaji_init_paths(verbose_stderr: str) -> set[Path]:
+    """``python -v`` の stderr から読み込まれた ``kaji_harness/__init__.py`` のパスを集める。
+
+    パスに空白が含まれても壊れないよう、行単位で次の 2 形式だけを解析する。
+    - ``# <pyc> matches <source>``（キャッシュ利用時。source は行末まで）
+    - ``# code object from '<source>'``（キャッシュ未使用時。repr 形式）
+    """
+    found: set[Path] = set()
+    for line in verbose_stderr.splitlines():
+        if not line.startswith("# "):
+            continue
+        if " matches " in line:
+            candidate = line.rsplit(" matches ", 1)[1]
+        elif line.startswith("# code object from "):
+            literal = line.removeprefix("# code object from ")
+            try:
+                candidate = ast.literal_eval(literal)
+            except (ValueError, SyntaxError):
+                continue
+            if not isinstance(candidate, str):
+                continue
+        else:
+            continue
+        path = Path(candidate)
+        if path.parts[-2:] == ("kaji_harness", "__init__.py"):
+            found.add(path)
+    return found
 
 
 @pytest.fixture
@@ -178,8 +207,8 @@ def test_child_loads_the_checkout_under_test_not_cwd_shadow(
     )
     assert result.returncode == 0, result.stderr[-2000:]
     assert result.stdout.strip() == f"kaji {version('kaji')}"
-    loaded = set(re.findall(r"(/\S*/kaji_harness/__init__\.py)", result.stderr))
-    assert loaded == {str(CHECKOUT / "kaji_harness" / "__init__.py")}
+    assert _loaded_kaji_init_paths(result.stderr) == {CHECKOUT / "kaji_harness" / "__init__.py"}
+    assert str(shadow / "kaji_harness") not in result.stderr
 
 
 def test_child_imports_from_the_import_root_given_by_parent(
@@ -204,3 +233,17 @@ def test_child_imports_from_the_import_root_given_by_parent(
     )
     assert result.returncode == 0, result.stderr
     assert Path(result.stdout.strip()) == package / "cli_main.py"
+
+
+def test_loaded_kaji_init_paths_handles_spaces_in_both_verbose_formats() -> None:
+    source = "/tmp/checkout with spaces/kaji_harness/__init__.py"
+    pyc = "/tmp/checkout with spaces/kaji_harness/__pycache__/__init__.cpython-312.pyc"
+    stderr = "\n".join(
+        [
+            f"# {pyc} matches {source}",
+            f"# code object from {source!r}",
+            "# /tmp/x/other/__pycache__/m.pyc matches /tmp/x/other/m.py",
+            "import 'kaji_harness' # <SourceFileLoader object at 0x0>",
+        ]
+    )
+    assert _loaded_kaji_init_paths(stderr) == {Path(source)}
