@@ -201,7 +201,7 @@ skill ごとの入力元（現行の「最新の『設計レビュー結果』�
 | `issue-fix-design` | `step=review-design` または `step=verify-design` |
 | `issue-fix-code` | `step=review-code` または `step=verify-code`（verify-code の退行は判定外のため残件表に載らない）|
 | `i-doc-fix` | `step=doc-review` または `step=doc-verify` |
-| `pr-fix` | PR 上の最新の Changes Requested。`pr-verify` の結果コメントが最新なら、その残件表。スレッドに属さない退行は残件表の行として本文に載り、`pr-fix` は全体サマリーの処置表で答える（スレッド返信はしない）|
+| `pr-fix` | PR 上の最新の Changes Requested。`pr-verify` の結果コメントが最新なら、その残件表。スレッドに属さない退行は残件表の行として本文に載り、`pr-fix` は全体サマリーの処置表で答える（スレッド返信はしない）。残件表を持たない外部レビュー（人・外部 bot）は、レビュー ID で本文と inline comment（スレッドの根コメント）を結び付けて `指摘 N` を振る。`kaji pr reviews` / `review-comments` は最初の 1 ページ（既定 30 件）だけを返すため、どちらかが 30 件以上なら一部だけで選ばず `ABORT` する（CLI の全ページ取得は実行時コードの変更になるため本 Issue の範囲外。別 Issue で扱う）|
 | `incident-fix` | `step=review` または `step=verify`（現行どおり）。抽出対象を `指摘 N` だけでなく残件表の全 ID（`退行 N` を含む）にする |
 | `issue-small-change-execute`（fix-change） | 直近の review 系 `RETRY` 報告 1 件（現行どおり。`review-change` / `verify-change`）|
 
@@ -408,6 +408,9 @@ resolve-thread ブロック実行）は shell を変えないため、そのま�
 | docs/dev/workflow_overview.md | あり | 分岐対象外 skill の理由の文言（L46）|
 | docs/dev/development_workflow.md | あり | コマンド一覧（設計・実装フェーズ）の `issue-verify-design` / `issue-verify-code` の「新規指摘不可」を、`rebuttal.md` の退行の扱いへの参照に揃える（verify-design は「修正による退行のみ判定に含める」、verify-code は「新規指摘なし。退行は記録のみ」）|
 | docs/dev/workflow_guide.md | あり | verify-change の範囲、final-check の 2 回目以降の制限 |
+| docs/dev/docs_maintenance_workflow.md | あり | `i-doc-verify` の「新規指摘不可」の旧表現を、`rebuttal.md` の退行の扱いに揃える |
+| docs/dev/workflow_completion_criteria.md | あり | fix/verify 系で type 別追加確認を行わない理由（「新規指摘を行わない」原則）を、`rebuttal.md` の退行の扱いに揃える |
+| .claude/skills/review/SKILL.md | あり | `pr-fix` の入力契約（方針 2a）のため、PR レビューの `Changes Requested` に残件表を持たせる |
 | docs/dev/skill-authoring.md | なし | skill の書き方の規約自体は変えない（共有ファイル参照は既存の慣行）|
 | docs/reference/ | なし | Python 規約・API 不変 |
 | docs/cli-guides/ | なし | CLI 不変 |

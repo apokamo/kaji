@@ -275,8 +275,8 @@ def test_design_repost_of_unmarked_back_after_pass_is_selected(tmp_path: Path) -
 # ============================================================
 
 _FAKE_KAJI = """#!/usr/bin/env bash
-# kaji pr <reviews|review-comments> <pr_id> --jq <expr> を、全ページを連結した fixture 配列への jq に置き換える
-# （CLI は全ページを 1 つの配列にしてから --jq を適用する。ページ分割は tests/test_cli_main.py で検証）
+# kaji pr <reviews|review-comments> <pr_id> --jq <expr> を、fixture 配列の最初のページへの jq に置き換える
+# （CLI は gh api を --paginate なしで呼ぶため、GitHub API の既定の 1 ページ 30 件だけに --jq を適用する）
 set -eu
 case "$2" in
   reviews) data="$FIXTURE_DIR/reviews.json" ;;
@@ -285,7 +285,7 @@ case "$2" in
 esac
 [ "$1" = "pr" ] && [ "$3" = "7" ] && [ "$4" = "--jq" ] || { echo "unexpected: $*" >&2; exit 2; }
 if [ "${FAIL_ON:-}" = "$2" ]; then echo "HTTP 502" >&2; exit 1; fi
-jq -c -r "$5" "$data"
+jq -c -r ".[:30] | ($5)" "$data"
 """
 
 
@@ -362,30 +362,52 @@ def test_pr_fix_maps_only_latest_changes_requested_review(tmp_path: Path) -> Non
         assert other not in proc.stdout
 
 
-def test_pr_fix_selects_latest_review_beyond_first_30(tmp_path: Path) -> None:
-    """31 件目以降（API の 2 ページ目相当）に最新の Changes Requested があっても、古いレビューを選ばない。"""
-    reviews = [_review(2, "CHANGES_REQUESTED", "古いレビュー本文")]
-    reviews += [_review(i, "COMMENTED", f"コメント {i}") for i in range(3, 31)]
-    reviews += [_review(31, "APPROVED", "途中の承認"), _review(32, "CHANGES_REQUESTED", "最新本文")]
-    comments = [_comment(1, 2, "古いレビューの inline"), _comment(40, 32, "最新の inline")]
+def test_pr_fix_maps_when_both_lists_fit_in_first_page(tmp_path: Path) -> None:
+    """レビュー・inline comment がともに 29 件なら 1 ページに収まり、最新レビューと根コメントを選ぶ。"""
+    reviews = [_review(1, "CHANGES_REQUESTED", "古いレビュー本文")]
+    reviews += [_review(i, "COMMENTED", f"コメント {i}") for i in range(2, 29)]
+    reviews += [_review(29, "CHANGES_REQUESTED", "最新本文")]
+    comments = [_comment(i, 1, f"古いレビューの inline {i}") for i in range(1, 27)]
+    comments += [_comment(28, 29, "最新の inline B"), _comment(27, 29, "最新の inline A")]
+    comments += [_comment(29, 29, "最新の返信", reply_to=27)]
+    assert len(reviews) == 29 and len(comments) == 29
     proc = _run_pr_fix(reviews, comments, tmp_path)
-    assert _result(proc) == "32"
+    assert _result(proc) == "29"
     assert "最新本文" in proc.stdout
-    assert "最新の inline" in proc.stdout
-    assert "古いレビュー" not in proc.stdout
-
-
-def test_pr_fix_keeps_root_comments_beyond_first_30(tmp_path: Path) -> None:
-    """最新レビューの根コメントが 31 件目以降にあっても漏らさず、id 順に並べる。"""
-    reviews = [_review(1, "COMMENTED", "前のコメント"), _review(2, "CHANGES_REQUESTED", "本文")]
-    comments = [_comment(i, 1, f"前のレビューの inline {i}") for i in range(1, 30)]
-    comments += [_comment(31, 2, "最新の inline B"), _comment(30, 2, "最新の inline A")]
-    comments += [_comment(32, 2, "最新の返信", reply_to=31)]
-    proc = _run_pr_fix(reviews, comments, tmp_path)
-    assert _result(proc) == "2"
     assert proc.stdout.index("最新の inline A") < proc.stdout.index("最新の inline B")
-    assert "前のレビューの inline" not in proc.stdout
-    assert "最新の返信" not in proc.stdout
+    for other in ("古いレビュー本文", "古いレビューの inline", "最新の返信"):
+        assert other not in proc.stdout
+
+
+@pytest.mark.parametrize("count", [30, 32])
+def test_pr_fix_aborts_when_reviews_fill_first_page(tmp_path: Path, count: int) -> None:
+    """レビューが 30 件以上（1 ページ目が埋まる）なら、最新を確かめられないため古いレビューを選ばず ABORT する。"""
+    reviews = [_review(1, "CHANGES_REQUESTED", "古いレビュー本文")]
+    reviews += [_review(i, "COMMENTED", f"コメント {i}") for i in range(2, count)]
+    reviews += [_review(count, "CHANGES_REQUESTED", "最新本文")]
+    assert len(reviews) == count
+    comments = [_comment(1, 1, "古いレビューの inline"), _comment(2, count, "最新の inline")]
+    proc = _run_pr_fix(reviews, comments, tmp_path)
+    assert proc.returncode != 0
+    assert "status: ABORT" in proc.stdout
+    assert "30 件" in proc.stdout
+    for leaked in ("古いレビュー", "最新本文", "最新の inline", "RESULT="):
+        assert leaked not in proc.stdout
+
+
+@pytest.mark.parametrize("count", [30, 33])
+def test_pr_fix_aborts_when_review_comments_fill_first_page(tmp_path: Path, count: int) -> None:
+    """inline comment が 30 件以上なら、根コメントの漏れを確かめられないため一部だけで番号を振らず ABORT する。"""
+    reviews = [_review(1, "COMMENTED", "前のコメント"), _review(2, "CHANGES_REQUESTED", "最新本文")]
+    comments = [_comment(i, 1, f"前のレビューの inline {i}") for i in range(1, count - 1)]
+    comments += [_comment(count - 1, 2, "最新の inline A"), _comment(count, 2, "最新の inline B")]
+    assert len(comments) == count
+    proc = _run_pr_fix(reviews, comments, tmp_path)
+    assert proc.returncode != 0
+    assert "status: ABORT" in proc.stdout
+    assert "30 件" in proc.stdout
+    for leaked in ("最新本文", "最新の inline", "前のレビューの inline", "RESULT="):
+        assert leaked not in proc.stdout
 
 
 def test_pr_fix_aborts_without_changes_requested(tmp_path: Path) -> None:

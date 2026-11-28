@@ -111,7 +111,6 @@ kaji は GitHub project 直下の `.github/labels.yml` を label の正本とし
 `provider.type = "github"` 配下では `kaji issue` / `kaji pr` は skill 互換 contract で動作する。
 
 - `kaji pr create` / `view` / `list` / `comment` / `review` / `merge` / `review-comments` / `reviews` / `reply-to-comment` / `resolve-thread` / `review-poll` は GitHub でも同じ呼び出し方が通る
-- `kaji pr review-comments <pr>` / `kaji pr reviews <pr>` は全ページを取得し（`gh api --paginate --slurp`）、1 つの配列にまとめる。`--json` / `--jq` はその配列全体に `jq` コマンドで適用するため、指定する場合は `jq` が必要
 - `kaji pr resolve-thread <pr> --comment <comment_id>` は、インラインレビューコメント `<comment_id>`（`kaji pr review-comments` の REST `id`。`reply-to-comment --to` と同じ ID。スレッドの根コメントでも返信でもよい）が属するレビュースレッドを解決する。GraphQL の `reviewThreads` でスレッドを特定し（スレッドと各スレッドのコメントの全ページを辿る）、`resolveReviewThread` を呼ぶ。repo は `[provider.github] repo` を使い、`--repo` は受け付けない
   - **stdout**（成功時のみ）: `{"comment_id": "4432690863", "thread_id": "PRRT_...", "result": "resolved"}` のような JSON 1 行。`result` は `resolved`（今回解決した）か `already_resolved`
   - **冪等**: 解決済みのスレッドは mutation を送らず `already_resolved` で成功する

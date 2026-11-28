@@ -193,55 +193,15 @@ def _forward_pr_api_list(
             "Run 'gh repo view --json nameWithOwner' in a checked-out repo first.\n"
         )
         return EXIT_RUNTIME_ERROR
+    cmd = ["gh", "api", f"repos/{repo}/pulls/{pr_id}/{path_suffix}"]
     effective_jq = _compose_json_and_jq(json_fields, jq_expr)
-    if effective_jq is not None and shutil.which("jq") is None:
-        sys.stderr.write("Error: 'jq' is required for --json / --jq on this command.\n")
-        return EXIT_RUNTIME_ERROR
-    # 一覧 API は既定 30 件/ページ。--paginate --slurp で全ページを取り、1 つの配列に平坦化する。
-    # gh は --slurp と --jq を併用できないため、jq は平坦化後の配列全体に jq コマンドで適用する
-    # （ページごとに適用すると length / last などの集約が壊れる）。
-    cmd = ["gh", "api", "--paginate", "--slurp", f"repos/{repo}/pulls/{pr_id}/{path_suffix}"]
+    if effective_jq is not None:
+        cmd.extend(["--jq", effective_jq])
     try:
-        proc = subprocess.run(cmd, stdout=subprocess.PIPE, text=True, check=False)
+        return subprocess.run(cmd, check=False).returncode
     except OSError as exc:
         sys.stderr.write(f"Error: failed to invoke 'gh': {exc}\n")
         return EXIT_RUNTIME_ERROR
-    if proc.returncode != 0:
-        return proc.returncode
-    try:
-        items = _flatten_api_pages(proc.stdout)
-    except ValueError as exc:
-        sys.stderr.write(f"Error: unexpected response from 'gh api {cmd[-1]}': {exc}\n")
-        return EXIT_RUNTIME_ERROR
-    merged = json.dumps(items, ensure_ascii=False)
-    if effective_jq is None:
-        sys.stdout.write(merged + "\n")
-        sys.stdout.flush()
-        return EXIT_OK
-    try:
-        # -r / -c: gh api --jq と同じく文字列は生、それ以外は 1 行の JSON で出す
-        return subprocess.run(
-            ["jq", "-r", "-c", effective_jq], input=merged, text=True, check=False
-        ).returncode
-    except OSError as exc:
-        sys.stderr.write(f"Error: failed to invoke 'jq': {exc}\n")
-        return EXIT_RUNTIME_ERROR
-
-
-def _flatten_api_pages(stdout: str) -> list[object]:
-    """``gh api --paginate --slurp`` の出力（ページの配列）を 1 つの配列に平坦化する。"""
-    try:
-        pages = json.loads(stdout)
-    except json.JSONDecodeError as exc:
-        raise ValueError(f"invalid JSON ({exc.msg})") from exc
-    if not isinstance(pages, list):
-        raise ValueError(f"expected a list of pages, got {type(pages).__name__}")
-    items: list[object] = []
-    for page in pages:
-        if not isinstance(page, list):
-            raise ValueError(f"expected each page to be a list, got {type(page).__name__}")
-        items.extend(page)
-    return items
 
 
 def _forward_pr_reply_to_comment(
