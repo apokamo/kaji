@@ -708,10 +708,16 @@ Step 5.5 で Issue をクローズできた場合だけ、決定的な script �
 python -m kaji_harness.scripts.watch_labels mark-done [issue_id]
 ```
 
-exit 2 / 3 のときは `ABORT` とする。close は済んでいるので、報告に「`python -m
-kaji_harness.scripts.watch_labels mark-done [issue_id]` の再実行で `mark-done` だけをやり直せる」と書く。
+exit 2 / 3 のときは `ABORT` とする。Step 6a の契約どおり Issue コメントは投稿せず、stdout に出す ABORT の
+verdict block（下記「Verdict 出力」の ABORT 例）に次を書く。close は済んでいるので、`mark-done` だけを
+やり直せば足りる。
 
-> **結果を記録**: `watch_labels_result` = 「skipped」/「mark-done 済み」/「失敗（要再実行）」。Step 6 で使用する。
+- `evidence`: `watch_labels_result: 失敗（要再実行）` と `mark-done exit code: <2 または 3>`
+- `suggestion`: `python -m kaji_harness.scripts.watch_labels mark-done [issue_id]` の再実行で `mark-done` だけをやり直せること
+
+> **結果を記録**: `watch_labels_result` = 「skipped」/「mark-done 済み」/「失敗（要再実行）」。失敗時は `mark-done` の
+> exit code も記録する。PASS 経路（skipped / mark-done 済み）では Step 6a / 6b の表の「watch ラベル」行に、
+> ABORT 経路（失敗（要再実行））では ABORT の verdict block に使用する。
 
 ### Step 5.6: Issue の一時作業ディレクトリ削除
 
@@ -874,6 +880,7 @@ kaji issue comment [issue_id] --commit \
 | main | [pull_result] |
 | follow-up Issue | [follow_up_result] |
 | Issue | [close_result] |
+| watch ラベル | [watch_labels_result] |
 | 一時ディレクトリ | [tmp_cleanup_result] |
 
 (末尾に、下記「Verdict 出力」で返す内容と同じ verdict block を `---VERDICT---` / `---END_VERDICT---` で囲んで付ける)
@@ -900,6 +907,7 @@ COMMENT_EOF
 | main | [pull_result] |
 | follow-up Issue | [follow_up_result] |
 | Issue 状態 | [close_result] |
+| watch ラベル | [watch_labels_result] |
 | 一時ディレクトリ | [tmp_cleanup_result] |
 ```
 
@@ -913,8 +921,25 @@ status: PASS
 reason: |
   クローズ完了
 evidence: |
-  事後確認の移管要否を確認し、必要な follow-up Issue の作成または再利用と親マーカー追記を完了した。PR マージ・worktree 削除・main 最新化・Issue クローズ済み。一時ディレクトリ: [tmp_cleanup_result]
+  事後確認の移管要否を確認し、必要な follow-up Issue の作成または再利用と親マーカー追記を完了した。PR マージ・worktree 削除・main 最新化・Issue クローズ済み。watch ラベル: [watch_labels_result]。一時ディレクトリ: [tmp_cleanup_result]
 suggestion: |
+---END_VERDICT---
+```
+
+`watch_labels` の `mark-done` が exit 2 / 3 で失敗した場合（Step 5.5.1）は、Issue コメントを投稿せず、
+次の形の ABORT verdict を stdout に出力する（`[mark_done_exit_code]` は実際の exit code に置き換える）:
+
+```
+---VERDICT---
+status: ABORT
+reason: |
+  state:done の付与（watch_labels mark-done）に失敗した。Issue のクローズは済んでいる
+evidence: |
+  watch_labels_result: 失敗（要再実行）
+  mark-done exit code: [mark_done_exit_code]
+  PR マージ・worktree 削除・main 最新化・Issue クローズ済み
+suggestion: |
+  python -m kaji_harness.scripts.watch_labels mark-done [issue_id] を再実行して mark-done だけをやり直す
 ---END_VERDICT---
 ```
 

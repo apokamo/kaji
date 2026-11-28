@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from .config import (
     cmd_config_artifacts_dir,
+    cmd_config_default_branch,
     cmd_config_design_dir,
     cmd_config_provider_type,
 )
@@ -47,6 +48,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "config":
         if args.config_command == "provider-type":
             return cmd_config_provider_type(args)
+        if args.config_command == "default-branch":
+            return cmd_config_default_branch(args)
         if args.config_command == "artifacts-dir":
             return cmd_config_artifacts_dir(args)
         if args.config_command == "design-dir":

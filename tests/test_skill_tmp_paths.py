@@ -35,6 +35,7 @@ _TMP_USERS = [
     "i-doc-final-check/SKILL.md",
     "issue-design/SKILL.md",
     "_shared/implement-by-type/refactor.md",
+    "pr-verify/SKILL.md",
 ]
 _ISSUE = "548"
 _FENCE_RE = re.compile(r"^\s*```")
