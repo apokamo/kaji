@@ -68,8 +68,11 @@ $ herdr pane process-info --pane w9:p999
   囲む `try` は `except KeyboardInterrupt` だけを持つ。shell に戻った状態を
   `_PROCESS_EXIT_CONFIRMATIONS = 3` 回（間隔 `_VERDICT_POLL_INTERVAL_SECONDS = 2`）見る前に pane 自体が
   消えると、`_run_herdr` が投げる `CLIExecutionError("interactive_terminal", 1, <herdr の JSON>)` が
-  そのまま runner まで上がる。runner の `_record_dispatch_failure` はその例外の `step_id`
-  （`interactive_terminal`）のまま記録し、`session_resolution` も無く、metadata は書かれない
+  そのまま runner まで上がる。runner の `_record_dispatch_failure` は `failure_event.step_id` と
+  `result.json` の `step_id` には runner 側の実際の `step.id` を渡す。旧 ID `interactive_terminal` が残るのは
+  例外自身（`CLIExecutionError.step_id`）と、そのメッセージ `Step 'interactive_terminal' CLI exited ...` を
+  写した `result.json.error` / `workflow_end.error` である。加えて `session_resolution` が無いため
+  `result.json` の `session_id` は resume 入力の fallback になり、`pane-metadata.json` は書かれない
 - **いつから**: kamo2#2292 の調査（§ ③）によれば 0.20.1 から同じ形。kaji 0.24.0・v0.25.0・main でも同じ
 - **同根の他の壊れ箇所**: 同じ `_get_herdr_process_info` を呼ぶ箇所を調べた
   - `inspect_agent_pane` / `pane_foreground`: `CLIExecutionError` を捕まえて `unknown` / `absent` にしている。問題なし
@@ -95,6 +98,7 @@ $ herdr pane process-info --pane w9:p999
 |---|---|---|---|---|---|---|
 | 消失を確認 ∧ `terminal.log` が中断で終わる | `AgentPaneInterruptedError`（新設。`CLIExecutionError` のサブクラス） | 実際の `step.id` | `_resolve_abnormal_exit_session(..., pane_alive=False)` | `include_diagnostic=True` で書く | `agent_pane_interrupted`（新設） | 記録しない |
 | 消失を確認 ∧ 中断で終わらない | `CLIExecutionError` | 実際の `step.id` | 同上 | 同上 | `dispatch_failure`（従来どおり） | 記録する |
+| 消失を確認 ∧ 確認後の再確認で `verdict.yaml` がある | 送出しない（正常に `CLIResult` を返す。方針 2.5） | — | verdict 経路と同じ | close なしで書く | — | — |
 | `process-info` が `pane_not_found` ∧ `pane get` で pane がある | 送出しない（次の poll へ） | — | — | — | — | — |
 | `process-info` / `pane get` が `pane_not_found` 以外で失敗 | 元の `process-info` の `CLIExecutionError` を再送出（現状どおり） | `interactive_terminal` | なし | 書かない | 現状どおり | 現状どおり |
 | shell に戻る（`confirmed_shell_only` × 3） | 変更なし | 変更なし | 変更なし | 変更なし | 変更なし | 変更なし |
@@ -121,8 +125,9 @@ agent pane disappeared after the agent was interrupted (e.g. Codex "Conversation
 - 中断: `Herdr agent pane disappeared after the agent was interrupted, before writing verdict.yaml`
   （recorder state が `incomplete` / `unknown` なら `_recorded_exit_detail` と同じく
   `; transcript may be incomplete (recorder state: ...)` を付ける）。transcript の文字列は載せない
-- 中断でない: `_recorded_exit_detail(terminal_log, prefix="Herdr agent pane disappeared before writing verdict.yaml")`
-  の detail（shell に戻ったときと同じ組み立て。`no_pattern` のときは `summary` にも渡す）
+- 中断でない: `Herdr agent pane disappeared before writing verdict.yaml (pane_not_found confirmed by pane get)`
+  （recorder state の付記は中断と同じ）。transcript 由来の文字列（`_recorded_exit_detail` の transient pattern・
+  sensitive marker・原因行の要約）は**載せない**。理由と、診断の出力先は方針 3 を参照
 
 ### 使用例
 
@@ -140,6 +145,8 @@ except CLIExecutionError as error:
         shell_only_observations = 0
         time.sleep(_VERDICT_POLL_INTERVAL_SECONDS)
         continue
+    if verdict_path.is_file():                  # 消失確認の間に verdict が公開された（方針 2.5）
+        return _verdict_result_without_close(...)
     _raise_agent_pane_vanished(...)            # 後処理して例外を送出（戻らない）
 ```
 
@@ -181,21 +188,43 @@ transcript_ends_with_agent_interrupt(text: str) -> bool
 ### 1. 中断で終わる transcript の判定（`interactive_terminal_common.py`）
 
 `transcript_ends_with_agent_interrupt(text: str) -> bool`（純関数）と、`terminal_log` を読んで同関数に
-渡す薄いラッパ（ファイルが無い・読めない場合は `False`）を置く。
+渡すラッパ `terminal_log_ends_with_agent_interrupt(terminal_log: Path) -> bool` を置く。
 
-判定（ANSI/制御文字を既存の `_strip_ansi` で除いた全文 `clean` に対して）:
+**ラッパの前提（recorder の完了状態）**: `interactive_terminal_recorder.read_recorder_state(terminal_log)` が
+`complete` のときだけ純関数を呼ぶ。`recording` / `incomplete` / `unknown`、ファイルが無い・読めない場合は
+`False`（中断と判定しない = `dispatch_failure` 側）。recorder は子プロセスの relay を終えた後にだけ
+`complete` を書く（`interactive_terminal_recorder.py` の `state.mark_complete()`）ので、`complete` 以外では
+transcript の末尾が確定せず、「末尾が中断で終わる」と言えないため。実障害 run `261115171806` は
+`terminal.log.state` = `complete`（調査報告の引用 2）。
+
+**純関数の判定**（ANSI/制御文字を既存の `_strip_ansi` で除いた全文 `clean` に対して）:
 
 1. 中断マーカー `■ Conversation interrupted` の **最後の** 出現位置 `I` を探す。無ければ `False`
 2. `I` より後で、終了表示 `Shutting down...` の最後の出現位置 `S` を探す。無ければ `False`
-3. `S` の後ろの文字列が、空白と次の終了案内だけで構成されていれば `True`、それ以外は `False`
+3. **中断と終了が同じ出来事であること**: 区間 `clean[I + len(マーカー) : S]` が次のどれも含まないこと。
+   含めば `False`
+   - Codex のターン項目の記号 `•`（U+2022。agent のメッセージ、`• Ran ...` のツール実行、
+     `• Working (... esc to interrupt)` の進行表示はすべてこの記号で始まる）= 中断の後に別のターンが動いた
+   - 別の `■`（エラー項目）や `⚠`（警告項目。#296 の capacity 表示 `⚠ Selected model is at capacity` の形）
+     = 中断の後に別の障害表示が出た
+4. **障害の形跡が無いこと**: `clean[I:]` に transient provider pattern（`find_transient_pattern`）と
+   高確信の sensitive marker（`find_high_confidence_sensitive_pattern`）が無いこと。あれば `False`
+   （記号を伴わずに障害文言だけが描画される形への保険。判定関数は既存の `cli.py` のものを再利用する）
+5. `S` の後ろの文字列が、空白と次の終了案内だけで構成されていれば `True`、それ以外は `False`
    - `Token usage:` で始まる 1 行分（改行まで）
    - `To continue this session, run` の後に任意の `:`、続けて `codex resume <session-id>`
      （session ID は英数字と `-`）
 
+3 で許すのは、中断表示の続き（`- tell the model what to do differently ...` / `- use /feedback ...`）と
+Codex の入力欄の再描画（`› Ask Codex to do anything <model> · <cwd> · ... · Full Access ·…`）だけになる。
+run `260822045554` の実例ではこの区間に `•` / `■` / `⚠` は出ない（入力欄の区切りは U+00B7 の `·`）。
+中断の後に会話を続け、別のターンで capacity エラーから終了した場合は、区間に `•`（新しいターン）や
+`⚠`（capacity）が入り、4 の transient pattern にも当たるので `False` になる。
+
 マーカーは `■` 付きで照合する。agent が Issue 本文やログを読むと `Conversation interrupted` の語が
 transcript の途中に出る（本 Issue の review-ready run `261128140031` attempt-001 では 11 回出現し、
 末尾は verdict 公開の出力）。末尾に固定し、`■` 付きのマーカーと終了表示の順序を要求することで、
-引用による誤検出を避ける。`I` と `S` の間（Codex の入力欄の再描画など）は制約しない。
+引用による誤検出を避ける。どの条件も外れたら「中断でない」になり起票される（安全側）。
 
 ### 2. 待ちループの消失確認（`interactive_terminal_herdr.py`）
 
@@ -207,11 +236,28 @@ transcript の途中に出る（本 Issue の review-ready run `261128140031` at
   それ以外の失敗（`pane_not_found` 以外の `CLIExecutionError` / `OSError`）なら `None`（確認不能）
 - ループでの扱い:
   - `process-info` が `pane_not_found` 以外で失敗 → 元の例外を再送出（現状どおり）
-  - `pane_not_found` かつ確認結果 `True` → 消失の後処理へ
+  - `pane_not_found` かつ確認結果 `True` → verdict の再確認（方針 2.5）→ 無ければ消失の後処理へ
   - `pane_not_found` かつ確認結果 `False` → 消失として扱わず、`shell_only_observations` を 0 に戻して
     次の poll へ（deadline 到達で既存の timeout 経路に入る）
   - `pane_not_found` かつ確認結果 `None` → 元の `process-info` の例外を再送出（判定できないものを
     推測で分類しない。現状と同じ結果）
+
+### 2.5. 消失確定前の verdict 再確認
+
+現行ループは各 poll の先頭で一度だけ `verdict_path.is_file()` を見てから `process-info` を呼ぶ。agent が
+その間に verdict を公開して終了し、pane が消えることがある（verdict 公開 → agent 終了 → shell exit）。
+消失を `pane get` で確かめた **後** に、もう一度 `verdict_path.is_file()` を確かめる（deadline 到達の
+有無によらない）。
+
+- ある → 失敗にしない。ループ先頭の verdict 経路と同じ session の決め方（`session_id or launch_session_id`、
+  codex なら `_extract_codex_session_id`）で `CLIResult` を返す。pane は消失を確認済みなので
+  `_finish_verdict_pane`（close・session token の再報告・未追跡 holder の記録）は呼ばない。
+  `pane-metadata.json` は verdict 経路と同じ項目で、`close_error=None`・`session_marker=None`・
+  `untracked=None` として書く（存在しない pane を未追跡 holder として登録しないため）
+- 無い → 方針 3 の消失の後処理へ
+
+verdict 経路の session 決定と metadata 書き込みは、ループ先頭の経路と共通の helper に切り出してよい
+（close 系の処理を呼ぶかどうかだけが違う）。ループ先頭の経路の挙動は変えない。
 
 ### 3. 消失時の後処理
 
@@ -223,12 +269,29 @@ helper（例: `_raise_agent_pane_vanished`）にまとめ、shell に戻る経�
    （`_track_abnormal_exit_holder`）も行わない（holder の pane が無い）
 3. `_write_herdr_metadata(..., process_info=<直前に取れた process_info または None>, terminal_log=terminal_log, include_diagnostic=True, layout=launch)`
 4. 中断判定が `True` → `AgentPaneInterruptedError(step.id, 1, <中断の文言>, session_resolution=resolved)`
-5. 中断判定が `False` → `detail, kind = _recorded_exit_detail(terminal_log, prefix="Herdr agent pane disappeared before writing verdict.yaml")`、
-   `CLIExecutionError(step.id, 1, detail, session_resolution=resolved, summary=detail if kind == "no_pattern" else None)`
+5. 中断判定が `False` → `CLIExecutionError(step.id, 1, <中断でない文言>, session_resolution=resolved)`
+   （`summary` は渡さない。`stderr[:200]` で文言全体がメッセージに入る長さにする）
 
-中断の文言に transcript の文字列を載せないのは、`Token usage:` のような語が retry ゲートの
-`sensitive_failure_pattern`（`\btoken\b`）に当たり、手動再開が cause 以外の理由で止まるのを避けるため。
-transcript は `pane-metadata.json` の `terminal_diagnostic` に残る。
+**例外文言に transcript を載せない理由（中断・中断でないの両方）**: 例外のメッセージは
+`result.json.error` / `workflow_end.error` に写り、再開判定の入力になる。
+
+- `classify.py` `_classify_dispatch` は `CLIExecutionError` の `attempt_error` に transient pattern
+  （`at capacity` 等）があると `recoverability_hint="candidate"`（自動再開の候補）にする
+- `gates.py` の retry / series resume は `snapshot.failure_error_text` が `SENSITIVE_FAILURE_PATTERNS`
+  （`\btoken\b`、`invalid token` 等）に当たると `sensitive_failure_pattern` で拒否する
+
+現行の消失（修正前）の文言は Herdr の JSON（`pane_not_found`）なので、どちらにも当たらず
+`dispatch_failure` / `recoverability_hint="no"` / sensitive gate 非該当になる。`_recorded_exit_detail` の
+診断文を載せると、transcript 次第でこれが変わる（capacity の形跡で `candidate` に、認証エラーの形跡で
+sensitive gate に）。中断の場合も `Token usage:` が sensitive gate に当たり、人間決定（手動再開を cause で
+拒否しない）を cause 以外のゲートで崩しうる。そこで両方とも固定文 + recorder state の付記だけにし、
+**再開判定の入力（例外文言）は修正前の消失と同じ判定結果を保つ**。
+
+transcript の診断は `pane-metadata.json` の `terminal_diagnostic`（`kind` / `matched_pattern` /
+`clean_excerpt` / `clean_tail`）に残す（`include_diagnostic=True`）。`pane-metadata.json` は classifier と
+再開ゲートの入力ではない（`TerminalDiagnostic` の docstring と `_terminal_exit_detail` の docstring が
+「classification / sensitive gate の入力には使わない」と定める）。shell に戻る経路は従来どおり
+`_recorded_exit_detail` を使い、その判定は変えない（完了条件 8）。
 
 ### 4. 例外型と分類
 
@@ -253,8 +316,9 @@ transcript は `pane-metadata.json` の `terminal_diagnostic` に残る。
 | cause の名前と抑止理由の文言 | `agent_pane_interrupted`。文言は「インターフェース」節のとおり | AI の仮定。Issue が「設計で決める可逆な判断」と委任。既存値（`user_interrupted` は kaji の pane の Ctrl-C）と区別でき、人の操作なしの中断も含む中立な語にした。検査先: review-design | 全 cause 集合・表への反映先を「インターフェース」の表で列挙 |
 | 分類の信号 | `CLIExecutionError` のサブクラス `AgentPaneInterruptedError` を送出し、型名で分類する | AI の仮定。根拠: classifier の入力は `failure_event.exception_type` の型名だけで、`HerdrSessionRequiredError` → `user_precondition_error` の前例がある。文字列一致に依存しない既存原則（failure-recovery.ja.md）。検査先: review-design / review-code | 型名を artifact 契約面として docs に記載 |
 | 消失確認でのエラー処理 | `pane get` が `pane_not_found` なら消失、成功なら継続、それ以外の失敗なら元の例外を再送出 | AI の仮定。根拠: Issue「期待する動き」2（`pane get` で確かめる）と完了条件 3。判定不能を推測で分類しない最小侵襲。検査先: review-design | 判定は JSON の `error.code`。応答形は Herdr 0.9.5 で確認 |
-| 中断の判定規則 | 末尾固定: `■ Conversation interrupted` の最後の出現 → その後の `Shutting down...` → 終了案内（`Token usage:` / `codex resume`）と空白だけ | 人間決定の詳細化: Issue「期待する動き」3 と完了条件 4・5。末尾固定と `■` の要求は AI の仮定（根拠: run `261128140031` で語が途中に 11 回出現）。検査先: review-design / review-code | `I` と `S` の間は制約しない。Codex 以外は対象外 |
-| 中断の例外文言に transcript を載せない | 固定文 + recorder state のみ | AI の仮定。根拠: `Token usage` が `sensitive_failure_pattern` に当たると手動再開が止まり、人間決定（拒否しない）と食い違う。検査先: review-code | transcript は `pane-metadata.json` の診断に残す |
+| 中断の判定規則 | recorder state が `complete` のときだけ、末尾固定: `■ Conversation interrupted` の最後の出現 → 間に `•` / `■` / `⚠` を挟まない `Shutting down...` → 終了案内（`Token usage:` / `codex resume`）と空白だけ。中断以降に transient / sensitive pattern が無い | 人間決定の詳細化: Issue「期待する動き」3 と完了条件 4・5。末尾固定・`■` の要求・区間の制約・`complete` の要求は AI の仮定（根拠: run `261128140031` で語が途中に 11 回出現、#296 の capacity + 終了表示同居の fixture、recorder の `mark_complete` の位置）。検査先: review-design / review-code | 外れたら中断でない（起票）。Codex 以外は対象外 |
+| 例外文言に transcript を載せない（中断・中断でないの両方） | 固定文 + recorder state のみ。診断は `pane-metadata.json` | AI の仮定。根拠: 例外文言が classifier の transient 判定と再開ゲートの sensitive 判定の入力になり、載せると修正前の消失と再開判定が変わる（review-design 指摘 3 の確認結果）。検査先: review-code | 再開判定は修正前の消失と同じ（`dispatch_failure` / `no` / sensitive 非該当）を保つ |
+| 消失確定前の verdict 再確認 | 消失を確かめた後に `verdict.yaml` を再確認し、あれば正常終了 | AI の仮定。根拠: verdict 公開 → agent 終了 → pane 消失が poll の間に起きうる。公開済み verdict を失敗にしない。検査先: review-code | close 系は呼ばず、metadata は close なしで書く |
 | 消失時の pane close / 未追跡 holder 記録 | 行わない | AI の仮定。根拠: 消失を `pane get` で確認済みで、閉じる対象も holder も無い。検査先: review-code | `close_error=None`、`untracked=None` で metadata を書く |
 | 中断でない消失の分類 | `dispatch_failure` のまま（incident 記録の対象） | 人間決定: 完了条件 7 | 例外の step ID・session 解決・metadata は中断時と同じく付ける |
 
@@ -286,6 +350,18 @@ bug.md の escape clause を使う。Issue 本文「再現 A」と kamo2#2292 �
   - 負: `Conversation interrupted` が途中に何度も出るが、末尾は別の出力で終わる（run `261128140031` の形）
   - 負: `■ Conversation interrupted` の後に `Shutting down...` が無い / `Shutting down...` の後に終了案内
     以外の出力が続く / 空文字・中断マーカー無し
+  - 負（過去の中断と別の終了）: 中断 → `• <agent のメッセージ>`（新しいターン）→ `Shutting down...` →
+    `Token usage:` で終わる
+  - 負（過去の中断の後の障害）: 中断 → `tests/test_interactive_terminal_common.py` の
+    `_ansi_noisy_capacity_line()`（#296 の実障害由来。`⚠ ... at capacity ... › Shutting down... Token usage: ...` を
+    1 文字ずつ truecolor ANSI で包んだ 1 行）で終わる。`⚠` と transient pattern の両方で `False`
+  - 負: 中断と終了の間に `■` の別のエラー項目が入る
+- **ラッパ（recorder state）**: 正の transcript でも state が `recording` / `incomplete ENOSPC` / state ファイル無し
+  なら `False`、`complete` なら `True`（`tmp_path` に `terminal.log` と `terminal.log.state` を置くので Medium）
+- **例外文言と再開判定**: 中断でない消失の例外文言を `classify_failure` と retry plan のゲートに通したとき、
+  transcript に capacity 表示があっても `recoverability_hint="no"`、`invalid token` があっても
+  `sensitive_failure_pattern` に当たらない（修正前の Herdr JSON の文言と同じ判定）。中断の例外文言も
+  sensitive gate に当たらない
 - **分類**: `classify_failure` が `failure_event(kind=dispatch_exception, exception_type="AgentPaneInterruptedError")`
   を `agent_pane_interrupted`（`synthetic=True` / `source="external"` / `recoverability_hint="no"`）にする。
   `CLIExecutionError` は従来どおり `dispatch_failure`
@@ -312,12 +388,34 @@ bug.md の escape clause を使う。Issue 本文「再現 A」と kamo2#2292 �
 - 一時的な `pane_not_found`: `process-info` が 1 回 `pane_not_found`、`pane get` は pane を返す、次の poll で
   verdict が現れる → 正常に `CLIResult` を返し、metadata の後処理に入らない（完了条件 3）
 - `pane get` が確認不能（`pane_not_found` 以外の失敗）→ 元の `process-info` の例外が再送出される
+- verdict 公開との競合: ループ先頭の verdict 確認では無く、`process-info` の `pane_not_found` を返す patch の
+  side effect で `verdict.yaml` を書き、`pane get` も `pane_not_found` → 例外にならず `CLIResult` が返る。
+  `_close_owned_herdr_pane` / `_report_session_token_if_owned` / 未追跡 holder 記録を呼ばず、
+  `pane-metadata.json` に `close_error` が無い
+- 中断でない消失 + capacity / 認証エラーの transcript: 例外文言に transcript 由来の文字列が無く、
+  `pane-metadata.json` の `terminal_diagnostic` に `provider_error` の診断が残る
 - 既存の shell に戻る経路のテストは変更せずに通る（完了条件 8）
 - **handler**: `tests/test_recovery_handler.py` の既存の起票抑止テスト（`user_interrupted` 等）と同じ形で、
   `failure_event(exception_type="AgentPaneInterruptedError")` の run が `incident_suppressed=True`・
   `decision=comment_only` になり、incident 記録（起票・`occurrences.jsonl` 追記）が行われない。
   `CLIExecutionError` の消失 run は従来どおり記録される（完了条件 4・7）
 - **report**: triage コメントに `_CAUSE_DESCRIPTIONS["agent_pane_interrupted"]` が出る
+- **実障害のログ形から起票抑止まで（結合）**: 例外型名を手で与えず、runner が生成した artifact を triage に
+  通す。`tests/test_recovery_runner_events.py` の `_make_runner` / `_single_step_workflow` と同じ方式で
+  `WorkflowRunner` を 1 step の Herdr interactive 設定で動かし、Herdr の関数（`_preflight_herdr` /
+  `_launch_herdr_pane` / `_mark_herdr_pane` / `_get_herdr_process_info` / `_get_herdr_pane` 等）だけを patch する。
+  `_run_herdr_pane_command` の side effect で attempt dir に実障害 run `261115171806` 相当の ANSI 付き
+  `terminal.log` と `terminal.log.state` = `complete` を書く。`process-info` と `pane get` は Herdr 0.9.5 の
+  実応答 JSON の `pane_not_found` を返す。run 終了後に、その run dir から `collect_snapshot` →
+  `classify_failure` → `RecoveryHandler` の incident 記録経路（既存の handler テストと同じ offline provider）を
+  通し、次を確かめる
+  - `run.log` の `failure_event` が `kind=dispatch_exception` / `step_id=<実 step>` /
+    `exception_type=AgentPaneInterruptedError`、`result.json` の `step_id` が実 step、`error` に
+    `interactive_terminal` を含まない
+  - cause が `agent_pane_interrupted`、`incident_suppressed=True`、`run.log` に `incident_suppressed`、
+    `incidents/occurrences.jsonl` に追記が無い、decision が `comment_only`
+  - 対照: 同じ構成で `terminal.log` を中断で終わらない形にすると cause が `dispatch_failure` になり、
+    occurrence が記録される（完了条件 7 の結合側）
 
 ### Large テスト
 
@@ -327,9 +425,11 @@ bug.md の escape clause を使う。Issue 本文「再現 A」と kamo2#2292 �
 1. **独自ロジックの有無**: 追加ロジック（消失確認・中断判定・分類）はすべて kaji 内部にあり、Herdr との
    契約（呼ぶ CLI の引数・応答形）は変えない。新しい Herdr 呼び出しは既存の `_get_herdr_pane`（`pane get`）だけ
 2. **既存での捕捉**: Herdr の `pane_not_found` 応答形は本設計の作業中に Herdr 0.9.5 で確かめ（「再現手順」）、
-   その形を Small / Medium の fixture に固定する。runner → triage → incident の結合は既存の
-   `tests/test_recovery_e2e_large_local.py` / `tests/test_recovery_incident_large_local.py` が持つ経路で、
-   本変更は cause の値と集合を足すだけ
+   その形を Small / Medium の fixture に固定する。runner → triage → incident の結合は、本設計で追加する
+   Medium の結合テスト（上記「実障害のログ形から起票抑止まで」）で実ログ形から検証する。既存の
+   `tests/test_recovery_incident_large_local.py` が捕捉するのは stub `gh` との subprocess 疎通（incident の
+   検索・起票の CLI 引数）だけで、本変更はその境界（provider 呼び出しの形）を変えない。起票抑止では
+   provider が呼ばれないこと自体を Medium で確かめる
 3. **追加しても情報が増えない**: 実 Herdr を使う恒久テストは agent の中断と shell の exit という人の操作を
    要し、CI で決定的に再現できない。patch した Medium テスト以上の回帰検出情報は得られない
 4. **説明可能性**: 実機での確認は Issue の「ワークフロー完了後の確認項目」（close 後に再現 A を実行）として
@@ -368,6 +468,9 @@ fresh 環境の反復を含まない。実 Herdr での確認は Issue 本文で
 | runner の失敗記録 | `kaji_harness/runner.py` `_record_dispatch_failure` | `failure_event.exception_type=type(exc).__name__`、`session_resolution` を `result.json` の `session_id` に写す、`step_id` は runner の `step.id` |
 | cause 集合 | `kaji_harness/recovery/models.py` `FAILURE_CAUSES` / `INCIDENT_EXEMPT_CAUSES` / `INCIDENT_SUPPRESSION_REASONS`、`recovery/gates.py` `REFUSING_CAUSES`、`recovery/handler.py` `_COMMENT_ONLY_CAUSES`（Issue #403 のコメント） | 反映先と、`comment_only` を選ぶ理由 |
 | retry ゲートの sensitive pattern | `kaji_harness/recovery/gates.py` `SENSITIVE_FAILURE_PATTERNS`（`\btoken\b` を含む） | 中断の例外文言に transcript を載せない理由 |
+| recorder の完了状態 | `kaji_harness/interactive_terminal_recorder.py`（`_relay` の後の `state.mark_complete()`、`read_recorder_state`） | `complete` は子プロセスの relay 終了後にだけ書かれる。それ以外では transcript 末尾が確定しない |
+| 過去の中断の後の障害の負例 | `tests/test_interactive_terminal_common.py` `_ansi_noisy_capacity_line`（#296 の実障害由来） | capacity・`Shutting down...`・`Token usage:` が ANSI で 1 行に同居する形 |
+| 再開判定の入力 | `kaji_harness/recovery/classify.py` `_classify_dispatch`（`is_transient_error_text(snapshot.attempt_error)`）、`kaji_harness/recovery/gates.py` `_failure_gates`（`is_sensitive_failure_text(snapshot.failure_error_text)`）、`interactive_terminal_common.py` `TerminalDiagnostic` docstring | 例外文言は再開判定に入り、`pane-metadata.json` の診断は入らない |
 | 中断表示の実例 | `.kaji-artifacts/404/runs/260822045554/steps/review-ready/attempt-001/terminal.log`（main checkout） | Codex の中断 → `Shutting down... To continue this session, run codex resume <id>` の別バージョンの形 |
 | 誤検出の実例 | `.kaji-artifacts/579/runs/261128140031/steps/review-ready/attempt-001/terminal.log`（main checkout） | `Conversation interrupted` が transcript の途中に 11 回出現し、末尾は verdict 公開の出力 |
 | テスト規約 | `docs/dev/testing-convention.md` | サイズ定義と、恒久テストを追加しない場合の 4 条件 |
