@@ -288,3 +288,23 @@ def test_stderr_summary_omits_scheduled_at_when_not_resuming() -> None:
     )
     assert "resume_scheduled_at:" not in summary
     assert "decision:       comment_only" in summary
+
+
+def test_triage_comment_renders_agent_pane_interrupted_cause() -> None:
+    # Issue #579
+    decision = _decision(
+        decision="comment_only",
+        recoverable=False,
+        resume_command=None,
+        resume_scheduled_at=None,
+        classification=FailureClassification(
+            cause="agent_pane_interrupted",
+            synthetic=True,
+            source="external",
+            recoverability_hint="no",
+        ),
+    )
+    body = render_triage_comment(decision=decision, issue_ref="#579")
+    assert "| classification | `agent_pane_interrupted` |" in body
+    assert _CAUSE_DESCRIPTIONS["agent_pane_interrupted"] in body
+    assert "incident 起票の対象外" in _CAUSE_DESCRIPTIONS["agent_pane_interrupted"]

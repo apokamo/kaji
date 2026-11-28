@@ -545,3 +545,46 @@ def test_classifier_never_emits_reserved_external_upstream_anomaly() -> None:
             _snapshot(failure_event=event, failed_step="s", attempt_result_present=True)
         )
         assert c.cause != "external_upstream_anomaly"
+
+
+# --- Issue #579: agent の中断後の agent pane 消失 ---------------------------------------
+
+
+def test_agent_pane_interrupted_error_is_exempt_cause() -> None:
+    c = classify_failure(
+        _snapshot(
+            failure_event=FailureEvent(
+                kind="dispatch_exception",
+                step_id="staging-deploy-plan",
+                exception_type="AgentPaneInterruptedError",
+            ),
+            failed_step="staging-deploy-plan",
+            attempt_error=(
+                "Step 'staging-deploy-plan' CLI exited with code 1: Herdr agent pane disappeared "
+                "after the agent was interrupted, before writing verdict.yaml"
+            ),
+        )
+    )
+    assert c.cause == "agent_pane_interrupted"
+    assert c.synthetic is True
+    assert c.source == "external"
+    assert c.recoverability_hint == "no"
+
+
+def test_agent_pane_vanished_cli_execution_error_stays_dispatch_failure() -> None:
+    c = classify_failure(
+        _snapshot(
+            failure_event=FailureEvent(
+                kind="dispatch_exception",
+                step_id="staging-deploy-plan",
+                exception_type="CLIExecutionError",
+            ),
+            failed_step="staging-deploy-plan",
+            attempt_error=(
+                "Step 'staging-deploy-plan' CLI exited with code 1: Herdr agent pane disappeared "
+                "before writing verdict.yaml (pane_not_found confirmed by pane get)"
+            ),
+        )
+    )
+    assert c.cause == "dispatch_failure"
+    assert c.recoverability_hint == "no"

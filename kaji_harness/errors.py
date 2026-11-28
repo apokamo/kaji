@@ -165,6 +165,20 @@ class CLIExecutionError(HarnessError):
         super().__init__(f"Step '{step_id}' CLI exited with code {returncode}: {detail}")
 
 
+class AgentPaneInterruptedError(CLIExecutionError):
+    """agent が中断された後に Herdr の agent pane が消えた（Issue #579）。
+
+    verdict 待ちのあいだに pane の消失を ``pane get`` で確かめ、``terminal.log`` が agent の
+    中断表示（Codex の ``Conversation interrupted`` → ``Shutting down...``）で終わる場合に
+    送出する。failure triage は ``run.log`` の **型名文字列** で ``agent_pane_interrupted`` に
+    分類し、incident 記録の対象外にする（手動再開は拒否しない）。クラス名は artifact 互換の
+    契約面。
+
+    基底は ``CLIExecutionError`` を維持する。runner の dispatch ``except`` タプル・
+    ``session_resolution`` の ``result.json`` への写し・終了コードの扱いがそのまま保たれる。
+    """
+
+
 class CLINotFoundError(HarnessError):
     """CLI コマンドが見つからない（FileNotFoundError をラップ）。"""
 

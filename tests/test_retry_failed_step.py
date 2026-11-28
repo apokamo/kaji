@@ -21,7 +21,7 @@ from kaji_harness.commands.exit_codes import (
 from kaji_harness.commands.main import main
 from kaji_harness.providers.base import Comment
 from kaji_harness.providers.github import GitHubProvider
-from kaji_harness.recovery.gates import GateHit, RetryPlanner, prepare_retry
+from kaji_harness.recovery.gates import REFUSING_CAUSES, GateHit, RetryPlanner, prepare_retry
 from kaji_harness.runstate.launch import LaunchLock, write_launch_record
 from kaji_harness.runstate.process import ProcessRecord, current_process_record
 from kaji_harness.workflow import load_workflow
@@ -278,6 +278,31 @@ class TestPlannerGates:
     ) -> None:
         _failed_run(repo, kind=kind, exception=exception, end_status=end_status)
         assert _names(_planner(repo).plan().gates) == [gate]
+
+    @pytest.mark.parametrize(
+        ("exception", "detail"),
+        [
+            (
+                "AgentPaneInterruptedError",
+                "Herdr agent pane disappeared after the agent was interrupted, "
+                "before writing verdict.yaml",
+            ),
+            (
+                "CLIExecutionError",
+                "Herdr agent pane disappeared before writing verdict.yaml "
+                "(pane_not_found confirmed by pane get)",
+            ),
+        ],
+    )
+    def test_agent_pane_vanished_is_not_refused(
+        self, repo: Path, exception: str, detail: str
+    ) -> None:
+        # Issue #579: agent_pane_interrupted は REFUSING_CAUSES に入らず、固定文の例外文言は
+        # sensitive gate にも当たらない（手動再開を cause で拒否しない人間決定）。
+        assert "agent_pane_interrupted" not in REFUSING_CAUSES
+        error = f"Step 'implement' CLI exited with code 1: {detail}"
+        _failed_run(repo, exception=exception, error=error)
+        assert _planner(repo).plan().gates == []
 
     def test_sensitive_failure_pattern(self, repo: Path) -> None:
         _failed_run(repo, exception="CLIExecutionError", error="HTTP 401 Unauthorized")

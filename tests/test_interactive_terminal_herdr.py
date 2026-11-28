@@ -10,11 +10,13 @@ import sys
 from collections.abc import Iterator
 from pathlib import Path
 from typing import cast
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 
+from kaji_harness.cli import is_transient_error_text
 from kaji_harness.errors import (
+    AgentPaneInterruptedError,
     CLIExecutionError,
     CLINotFoundError,
     HerdrSessionRequiredError,
@@ -33,6 +35,7 @@ from kaji_harness.interactive_terminal_herdr import (
     _close_owned_herdr_pane,
     _get_herdr_process_info,
     _herdr_launcher_started_path,
+    _is_herdr_pane_not_found,
     _launch_herdr_pane,
     _list_managed_herdr_panes,
     _mark_herdr_pane,
@@ -47,11 +50,13 @@ from kaji_harness.interactive_terminal_herdr import (
     _run_herdr_json,
     _run_herdr_pane_command,
     _select_herdr_launch_placement,
+    _terminal_log_ends_with_agent_interrupt,
     _wait_for_herdr_launcher_start,
     _write_herdr_metadata,
     execute_interactive_terminal_herdr,
 )
-from kaji_harness.models import Step
+from kaji_harness.models import CLIResult, Step
+from kaji_harness.recovery.gates import is_sensitive_failure_text
 
 
 @pytest.mark.small
@@ -2577,3 +2582,362 @@ class TestHerdrCompletesOnlyAfterAtomicPublish:
         assert polls_after_publish == []
         finish.assert_called_once()
         assert verdict_path.read_text(encoding="utf-8") == content
+
+
+# --- Issue #579: verdict 待ちでの agent pane 消失 ---------------------------------------------
+
+_HERDR_MODULE = "kaji_harness.interactive_terminal_herdr"
+# Herdr 0.9.5 の実応答（存在しない pane。exit 1、JSON は stderr）。
+_PROCESS_INFO_NOT_FOUND = (
+    '{"error":{"code":"pane_not_found","message":"pane not found"},"id":"cli:pane:process_info"}'
+)
+_PANE_GET_NOT_FOUND = (
+    '{"error":{"code":"pane_not_found","message":"pane w1:p2 not found"},"id":"cli:pane:get"}'
+)
+_ACTIVE_PROCESS_INFO = {
+    "shell_pid": 100,
+    "foreground_processes": [{"pid": 200, "name": "python3"}],
+}
+
+
+def _process_info_not_found() -> CLIExecutionError:
+    return CLIExecutionError("interactive_terminal", 1, _PROCESS_INFO_NOT_FOUND)
+
+
+def _pane_get_not_found() -> CLIExecutionError:
+    return CLIExecutionError("interactive_terminal", 1, _PANE_GET_NOT_FOUND)
+
+
+def _codex_interrupted_log() -> bytes:
+    """Run ``261115171806`` tail shape (kamo2#2292 quote 3) with ANSI control codes."""
+    return (
+        b"\x1b[2K\x1b[1G\xe2\x80\xa2 Reading the skill instructions\x1b[0m\r\n\r\n"
+        b"\x1b[2K\x1b[1G\x1b[31m\xe2\x96\xa0 Conversation interrupted - use /feedback if "
+        b"something went wrong\x1b[39m\r\n"
+        b"\x1b[2K\x1b[1G\xe2\x80\xba Shutting down...\r\n"
+        b"\x1b[2KToken usage: total=25,773 input=24,917 (+ 18,048 cached) output=856 "
+        b"(reasoning 512)\r\n"
+        b"\x1b[2KTo continue this session, run: codex resume "
+        b"01a1de49-001e-7fa1-97da-f3b71c1443d9\r\n"
+    )
+
+
+def _vanish_launch() -> HerdrPaneLaunch:
+    return HerdrPaneLaunch(
+        pane_id="w1:p2",
+        split_target_pane="w1:p1",
+        direction="right",
+        panes_before=[],
+        panes_pruned=[],
+    )
+
+
+@pytest.mark.medium
+class TestAgentPaneVanishedBeforeVerdict:
+    """Issue #579: process-info の pane_not_found を pane get で確かめ、実 step の失敗にする。"""
+
+    def _run(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        *,
+        process_info: object,
+        pane_get: object,
+        sleep: object = None,
+        terminal_log: bytes | None = None,
+        state: str | None = "complete",
+    ) -> tuple[dict[str, object], object]:
+        prompt_path = tmp_path / "prompt.txt"
+        prompt_path.write_text("do work", encoding="utf-8")
+        if terminal_log is not None:
+            (tmp_path / "terminal.log").write_bytes(terminal_log)
+            if state is not None:
+                _write_state(tmp_path / "terminal.log", state)
+        monkeypatch.setenv("CODEX_HOME", str(tmp_path / "empty-codex-home"))
+        step = Step(id="staging-deploy-plan", skill="staging-deploy-plan", agent="codex")
+        mocks: dict[str, object] = {}
+        with (
+            patch(
+                f"{_HERDR_MODULE}._preflight_herdr",
+                return_value=("/usr/bin/herdr", "w1:p1", "herdr 0.9.5"),
+            ),
+            patch(f"{_HERDR_MODULE}._launch_herdr_pane", return_value=_vanish_launch()),
+            patch(f"{_HERDR_MODULE}._mark_herdr_pane"),
+            patch(f"{_HERDR_MODULE}._run_herdr_pane_command"),
+            patch(f"{_HERDR_MODULE}._wait_for_herdr_launcher_start"),
+            patch(f"{_HERDR_MODULE}._get_herdr_process_info", side_effect=process_info),
+            patch(f"{_HERDR_MODULE}._get_herdr_pane", side_effect=pane_get) as get_pane,
+            patch(f"{_HERDR_MODULE}._close_owned_herdr_pane") as close,
+            patch(f"{_HERDR_MODULE}._report_session_token_if_owned") as report_token,
+            patch(f"{_HERDR_MODULE}._record_untracked_session") as record_untracked,
+            patch(
+                f"{_HERDR_MODULE}._resolve_abnormal_exit_session",
+                return_value=SessionResolution("resolved-session"),
+            ) as resolve,
+            patch(f"{_HERDR_MODULE}.time.sleep", side_effect=sleep),
+        ):
+            mocks.update(
+                get_pane=get_pane,
+                close=close,
+                report_token=report_token,
+                record_untracked=record_untracked,
+                resolve=resolve,
+            )
+            try:
+                outcome: object = execute_interactive_terminal_herdr(
+                    step=step,
+                    prompt_path=prompt_path,
+                    verdict_path=tmp_path / "verdict.yaml",
+                    workdir=tmp_path,
+                    timeout=30,
+                )
+            except CLIExecutionError as error:
+                outcome = error
+        return mocks, outcome
+
+    def _metadata(self, tmp_path: Path) -> dict[str, object]:
+        return cast(
+            dict[str, object],
+            json.loads((tmp_path / "pane-metadata.json").read_text(encoding="utf-8")),
+        )
+
+    def test_vanish_after_interrupt_raises_agent_pane_interrupted(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        mocks, outcome = self._run(
+            tmp_path,
+            monkeypatch,
+            process_info=_process_info_not_found(),
+            pane_get=_pane_get_not_found(),
+            terminal_log=_codex_interrupted_log(),
+        )
+
+        assert type(outcome) is AgentPaneInterruptedError
+        assert outcome.step_id == "staging-deploy-plan"
+        assert outcome.session_resolution == SessionResolution("resolved-session")
+        assert outcome.summary is None
+        assert "interactive_terminal" not in str(outcome)
+        assert "agent was interrupted" in str(outcome)
+        assert "Token usage" not in str(outcome)
+        resolve = cast(MagicMock, mocks["resolve"])
+        assert resolve.call_args.kwargs["pane_alive"] is False
+        cast(MagicMock, mocks["close"]).assert_not_called()
+        cast(MagicMock, mocks["record_untracked"]).assert_not_called()
+        metadata = self._metadata(tmp_path)
+        diagnostic = cast(dict[str, object], metadata["terminal_diagnostic"])
+        assert diagnostic["kind"] == "no_pattern"
+        assert "Conversation interrupted" in cast(str, diagnostic["clean_tail"])
+        assert metadata["transcript_available"] is True
+        assert metadata["transcript_recorder_state"] == "complete"
+        assert "close_error" not in metadata
+        assert metadata["untracked_session_recorded"] is False
+
+    def test_vanish_without_interrupt_raises_plain_cli_execution_error(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _mocks, outcome = self._run(
+            tmp_path,
+            monkeypatch,
+            process_info=_process_info_not_found(),
+            pane_get=_pane_get_not_found(),
+            terminal_log=b"\xe2\x80\xa2 Working on the plan\r\n",
+        )
+
+        assert type(outcome) is CLIExecutionError
+        assert outcome.step_id == "staging-deploy-plan"
+        assert outcome.session_resolution == SessionResolution("resolved-session")
+        assert "pane_not_found confirmed by pane get" in str(outcome)
+        assert "interactive_terminal" not in str(outcome)
+        metadata = self._metadata(tmp_path)
+        assert "terminal_diagnostic" in metadata
+        assert metadata["transcript_recorder_state"] == "complete"
+
+    def test_interrupt_tail_with_incomplete_recorder_is_not_interrupt(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _mocks, outcome = self._run(
+            tmp_path,
+            monkeypatch,
+            process_info=_process_info_not_found(),
+            pane_get=_pane_get_not_found(),
+            terminal_log=_codex_interrupted_log(),
+            state="incomplete ENOSPC",
+        )
+
+        assert type(outcome) is CLIExecutionError
+        assert "transcript may be incomplete (recorder state: incomplete)" in str(outcome)
+
+    @pytest.mark.parametrize(
+        ("transcript", "kind", "marker"),
+        [
+            (
+                b"\xe2\x9a\xa0 Selected model is at capacity. Please try a different model.\r\n",
+                "provider_error",
+                "at capacity",
+            ),
+            (b"error: invalid token\r\n", "no_pattern", "invalid token"),
+        ],
+    )
+    def test_vanish_message_carries_no_transcript_text(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        transcript: bytes,
+        kind: str,
+        marker: str,
+    ) -> None:
+        _mocks, outcome = self._run(
+            tmp_path,
+            monkeypatch,
+            process_info=_process_info_not_found(),
+            pane_get=_pane_get_not_found(),
+            terminal_log=transcript,
+        )
+
+        assert type(outcome) is CLIExecutionError
+        assert marker not in str(outcome)
+        # 再開判定の入力（例外文言）は修正前の消失（Herdr の JSON）と同じ判定を保つ。
+        assert not is_transient_error_text(str(outcome))
+        assert not is_sensitive_failure_text(str(outcome))
+        diagnostic = cast(dict[str, object], self._metadata(tmp_path)["terminal_diagnostic"])
+        assert diagnostic["kind"] == kind
+        if kind == "provider_error":
+            assert diagnostic["matched_pattern"] == marker
+        else:
+            assert marker in cast(str, diagnostic["clean_tail"])
+
+    def test_interrupted_message_passes_resume_gates(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _mocks, outcome = self._run(
+            tmp_path,
+            monkeypatch,
+            process_info=_process_info_not_found(),
+            pane_get=_pane_get_not_found(),
+            terminal_log=_codex_interrupted_log(),
+        )
+
+        assert isinstance(outcome, AgentPaneInterruptedError)
+        assert not is_sensitive_failure_text(str(outcome))
+        assert not is_transient_error_text(str(outcome))
+
+    def test_transient_pane_not_found_with_live_pane_keeps_waiting(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        verdict = tmp_path / "verdict.yaml"
+
+        def publish_verdict(_seconds: float) -> None:
+            verdict.write_text("status: PASS\n", encoding="utf-8")
+
+        mocks, outcome = self._run(
+            tmp_path,
+            monkeypatch,
+            process_info=[_process_info_not_found()],
+            pane_get=[{"pane_id": "w1:p2"}],
+            sleep=publish_verdict,
+            terminal_log=_codex_interrupted_log(),
+        )
+
+        assert isinstance(outcome, CLIResult)
+        cast(MagicMock, mocks["get_pane"]).assert_called_once_with("/usr/bin/herdr", "w1:p2")
+        cast(MagicMock, mocks["resolve"]).assert_not_called()
+        assert "terminal_diagnostic" not in self._metadata(tmp_path)
+
+    def test_unverifiable_pane_get_reraises_original_error(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        original = _process_info_not_found()
+        _mocks, outcome = self._run(
+            tmp_path,
+            monkeypatch,
+            process_info=original,
+            pane_get=CLIExecutionError("interactive_terminal", 1, "Herdr server unavailable"),
+        )
+
+        assert outcome is original
+        assert not (tmp_path / "pane-metadata.json").exists()
+
+    def test_non_pane_not_found_process_info_error_is_reraised(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        original = CLIExecutionError("interactive_terminal", 1, "Herdr server unavailable")
+        mocks, outcome = self._run(
+            tmp_path, monkeypatch, process_info=original, pane_get=_pane_get_not_found()
+        )
+
+        assert outcome is original
+        cast(MagicMock, mocks["get_pane"]).assert_not_called()
+
+    def test_verdict_published_before_vanish_is_success(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        verdict = tmp_path / "verdict.yaml"
+
+        def publish_then_vanish(_herdr: str, _pane_id: str) -> dict[str, object]:
+            verdict.write_text("status: PASS\n", encoding="utf-8")
+            raise _process_info_not_found()
+
+        mocks, outcome = self._run(
+            tmp_path,
+            monkeypatch,
+            process_info=publish_then_vanish,
+            pane_get=_pane_get_not_found(),
+            terminal_log=_codex_interrupted_log(),
+        )
+
+        assert isinstance(outcome, CLIResult)
+        assert outcome.session_id == "01a1de49-001e-7fa1-97da-f3b71c1443d9"
+        cast(MagicMock, mocks["close"]).assert_not_called()
+        cast(MagicMock, mocks["report_token"]).assert_not_called()
+        cast(MagicMock, mocks["record_untracked"]).assert_not_called()
+        metadata = self._metadata(tmp_path)
+        assert "close_error" not in metadata
+        assert "session_marker" not in metadata
+        assert "terminal_diagnostic" not in metadata
+
+
+@pytest.mark.medium
+class TestTerminalLogEndsWithAgentInterrupt:
+    """Issue #579: recorder state が complete のときだけ中断を判定する。"""
+
+    @pytest.mark.parametrize(
+        ("state", "expected"),
+        [("complete", True), ("recording", False), ("incomplete ENOSPC", False), (None, False)],
+    )
+    def test_requires_complete_recorder_state(
+        self, tmp_path: Path, state: str | None, expected: bool
+    ) -> None:
+        terminal_log = tmp_path / "terminal.log"
+        terminal_log.write_bytes(_codex_interrupted_log())
+        if state is not None:
+            _write_state(terminal_log, state)
+
+        assert _terminal_log_ends_with_agent_interrupt(terminal_log) is expected
+
+    def test_missing_log_is_not_interrupt(self, tmp_path: Path) -> None:
+        terminal_log = tmp_path / "terminal.log"
+        _write_state(terminal_log, "complete")
+
+        assert _terminal_log_ends_with_agent_interrupt(terminal_log) is False
+
+
+@pytest.mark.small
+class TestIsHerdrPaneNotFound:
+    """Issue #579: Herdr 0.9.5 の pane_not_found 応答だけを識別する。"""
+
+    @pytest.mark.parametrize("stderr", [_PROCESS_INFO_NOT_FOUND, _PANE_GET_NOT_FOUND])
+    def test_real_responses_are_pane_not_found(self, stderr: str) -> None:
+        assert _is_herdr_pane_not_found(CLIExecutionError("interactive_terminal", 1, stderr))
+
+    @pytest.mark.parametrize(
+        "stderr",
+        [
+            '{"error":{"code":"internal","message":"boom"},"id":"cli:pane:get"}',
+            "pane not found",
+            "[]",
+            '{"error":"pane_not_found"}',
+            "",
+        ],
+    )
+    def test_other_failures_are_not_pane_not_found(self, stderr: str) -> None:
+        assert not _is_herdr_pane_not_found(CLIExecutionError("interactive_terminal", 1, stderr))

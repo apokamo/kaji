@@ -90,6 +90,8 @@ def test_failure_cause_domain() -> None:
             "unknown_external_error",
             "user_precondition_error",
             "user_interrupted",
+            # Issue #579: agent の中断後の agent pane 消失。
+            "agent_pane_interrupted",
             "external_upstream_anomaly",
             # Issue #540: triage 外の経路（status / retry / series resume）でのみ出る。
             "process_vanished",
@@ -104,6 +106,7 @@ def test_incident_exempt_causes_is_limited_to_known_non_incident_causes() -> Non
         {
             "user_precondition_error",
             "user_interrupted",
+            "agent_pane_interrupted",
             "agent_declared_abort",
             "cycle_exhausted",
         }
@@ -116,6 +119,10 @@ def test_incident_exempt_causes_is_limited_to_known_non_incident_causes() -> Non
     assert INCIDENT_SUPPRESSION_REASONS["user_interrupted"]
     assert INCIDENT_SUPPRESSION_REASONS["agent_declared_abort"]
     assert INCIDENT_SUPPRESSION_REASONS["cycle_exhausted"]
+    assert INCIDENT_SUPPRESSION_REASONS["agent_pane_interrupted"] == (
+        'agent pane disappeared after the agent was interrupted (e.g. Codex "Conversation '
+        'interrupted" then "Shutting down..."); excluded from incident recording'
+    )
 
 
 def test_user_interrupted_classification_is_constructible() -> None:
@@ -275,3 +282,14 @@ def test_select_newer_run_ids_suffix_beats_bare_base() -> None:
     # ``-002`` suffix は同一秒内の後続 run。辞書順で bare base より新しい。
     assert select_newer_run_ids(["260710120000-002"], "260710120000") == ["260710120000-002"]
     assert select_newer_run_ids(["260710120000"], "260710120000-002") == []
+
+
+def test_agent_pane_interrupted_classification_is_constructible() -> None:
+    # Issue #579
+    c = FailureClassification(
+        cause="agent_pane_interrupted",
+        synthetic=True,
+        source="external",
+        recoverability_hint="no",
+    )
+    assert FailureClassification.from_dict(c.to_dict()) == c

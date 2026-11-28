@@ -53,6 +53,12 @@ _CAUSE_DESCRIPTIONS: dict[str, str] = {
         "利用者が run を中断した（Ctrl-C）。harness の不具合ではないため incident 起票の"
         "対象外にする。再開の要否は残った artifact と worktree を見て人間が判断する。"
     ),
+    "agent_pane_interrupted": (
+        "agent が中断された後に Herdr の agent pane が消えた（agent の pane で shell を exit した・"
+        "pane を閉じた等）。harness の不具合ではないため incident 起票の対象外にする。手動再開"
+        "（`kaji recover --retry-failed-step` / `kaji run-series --resume`）は cause を理由に"
+        "拒否しない。"
+    ),
     "ambiguous_worktree_abort": (
         "同一 Issue に複数の worktree が該当したため、runner が dispatch 前に停止した。"
     ),

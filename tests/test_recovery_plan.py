@@ -483,6 +483,24 @@ def test_user_interrupted_is_comment_only() -> None:
     assert d.recoverable is False
 
 
+def test_agent_pane_interrupted_is_comment_only() -> None:
+    # Issue #579: 手動再開を受け付ける cause なので `not_resumable` ではなく `comment_only`。
+    d = _plan(
+        _snapshot(
+            failure_event=FailureEvent(
+                kind="dispatch_exception",
+                step_id="implement",
+                exception_type="AgentPaneInterruptedError",
+            ),
+            failed_step="implement",
+            workflow_end_status="ERROR",
+        )
+    )
+    assert d.classification.cause == "agent_pane_interrupted"
+    assert d.decision == "comment_only"
+    assert d.recoverable is False
+
+
 def test_runtime_error_is_comment_only() -> None:
     d = _plan(
         _snapshot(

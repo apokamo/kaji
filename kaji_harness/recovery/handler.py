@@ -82,7 +82,7 @@ _logger = logging.getLogger(__name__)
 #: Issue #403: ``user_interrupted`` は手動再開が正当なので ``comment_only`` に置く
 #: （``not_resumable`` は Issue #349 が「副作用 skill のため手動 resume も封じる」意味で
 #: 使う語であり、中断 run に付けると誤読される）。どちらでも ``recoverable=False`` で
-#: auto-resume 経路には入らない。
+#: auto-resume 経路には入らない。Issue #579 の ``agent_pane_interrupted`` も同じ理由で置く。
 _COMMENT_ONLY_CAUSES = frozenset(
     {
         "agent_declared_abort",
@@ -90,6 +90,7 @@ _COMMENT_ONLY_CAUSES = frozenset(
         "unknown_external_error",
         "external_upstream_anomaly",
         "user_interrupted",
+        "agent_pane_interrupted",
     }
 )
 
@@ -469,6 +470,7 @@ class RecoveryHandler:
             # INCIDENT_EXEMPT_CAUSES に属する cause は incident 記録の対象外。
             # - Issue #322: 調査を要さない既知のユーザー前提エラー（user_precondition_error）
             # - Issue #403: 利用者による中断（user_interrupted）
+            # - Issue #579: agent の中断後の agent pane 消失（agent_pane_interrupted）
             # - Issue #405: agent の正規 ABORT / cycle 上限到達（agent_declared_abort /
             #   cycle_exhausted）。契約上の正常終端であり障害ではない
             # ``append_occurrence`` より前に抜ける（occurrences.jsonl は backfill の入力でも

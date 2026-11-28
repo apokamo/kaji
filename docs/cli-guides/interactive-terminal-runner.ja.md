@@ -408,6 +408,8 @@ Codex の `reasoning.effort = minimal` は現在の tool 構成（`image_gen` / 
 | `transcript may be incomplete (recorder state: ...)` | recorder が `terminal.log` の一部を書けなかった（`incomplete`。`transcript_error` を参照。例: disk full）か、状態を確認できなかった（`unknown`）。agent の実行自体には影響しない |
 | step が timeout する | agent が `verdict.yaml` を公開しなかった。`kaji verdict publish` が実行されたかと exit code（1: 入力不備・直して再実行、2: 契約不備・公開済み、3: I/O エラー）を確認する |
 | `Herdr pane returned to its shell before writing verdict.yaml` | agent の起動失敗または早期終了。error に添付された `terminal.log` の末尾を確認する |
+| `Herdr agent pane disappeared after the agent was interrupted, before writing verdict.yaml` | agent が中断された後に agent の pane が消えた（agent の pane で shell を exit した・pane を閉じた等）。cause は `agent_pane_interrupted` で incident は起票されない。やり直す場合は `kaji recover --retry-failed-step` で同じ step から再開できる。手で止めるときは kaji を動かしている元の pane で Ctrl-C を押すと pane と `pane-metadata.json` が残る |
+| `Herdr agent pane disappeared before writing verdict.yaml (pane_not_found confirmed by pane get)` | verdict の前に agent の pane が消えたが、`terminal.log` は中断で終わっていない。`pane-metadata.json` の `terminal_diagnostic` と `terminal.log` の末尾を確認する（`dispatch_failure` として incident 記録の対象） |
 | 色が出ない | wrapper は `NO_COLOR` を unset し `COLORTERM=truecolor` を設定する。端末の色対応と agent 側の設定も確認する |
 | `Herdr pane <id> may still have provider session <S> open ...`（resume step が pane を作る前に失敗） | kaji が安全に閉じられない pane（別の kaji origin、ownership の変更、close の失敗）が resume の session を開いたまま残っている。確認して `herdr pane close <id>` で閉じ、step を再実行する。メッセージに `herdr-untracked-sessions.json` が出ている場合も、pane が消えれば次の検査で記録は自動で消えるので手で編集しない。記録が壊れている場合は fail-loud になるので、記載の pane が生きていないことを確認してから修正または削除する |
 | Codex resume が効かない | `terminal.log` に resume 行がなく、session store の fallback も marker に一致しなかった。`CODEX_HOME` を確認する |
