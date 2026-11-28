@@ -203,7 +203,7 @@ triage の `recoverability_hint` ではやり直しを拒否しない。`kaji_bu
 
 分類が `user_precondition_error` / `user_interrupted` / `agent_pane_interrupted` /
 `agent_declared_abort` / `cycle_exhausted` の失敗は、第1層の記録経路に一切入らない。新規起票も occurrence コメントも
-`incidents/occurrences.jsonl` への追記も行わない。調査を要さない既知のユーザー起因の終了、
+`incidents/occurrences.jsonl` への追記も行わない。調査を要さない既知の原因による終了、
 または契約上の正常終端であり、incident 一覧に載せると障害の信号が薄まるため。
 
 | 分類 | 該当ケース | 判定入力 |
@@ -224,17 +224,18 @@ canonical input が常に空になり、fingerprint が cause ごとの定数へ
 内で対象 step や実際の停止理由が異なる安全停止が、cause ごとに 1 つの incident イシューへ
 誤って集約される（Issue #405）。
 
-中断した run は `workflow_end status=ERROR` として終端されるため、`kaji recover` の triage
-対象として選択できる（`user_interrupted` の decision は `comment_only` で、自動再開はしない）。
+利用者が `kaji run` を Ctrl-C で止めた場合（`user_interrupted`）、run は
+`workflow_end status=ERROR` として終端され、`kaji recover` の triage 対象として選択できる。
+decision は `comment_only` で、自動再開はしない。中断時の証跡は run レベルに残り、
+進行中 attempt の `result.json` は作らない。interactive terminal runner は pane を残し、
+その `pane_id` を triage コメントの根拠一覧に出す
+（[interactive terminal runner ガイド](./interactive-terminal-runner.ja.md) § session 継続）。
 
 `agent_pane_interrupted` の decision も `comment_only` で、自動再開はしない。ただし
 `user_interrupted` と違い、`kaji recover --retry-failed-step` / `kaji run-series --resume` を
 cause を理由に拒否しない（上の安全ゲートの表に入らない。worktree・branch・生存中の run・
 sensitive pattern 等の他のゲートは従来どおり働く）。agent の pane が消えても `terminal.log` が
 中断で終わっていない場合は、従来どおり `dispatch_failure` として incident 記録の対象になる。
-中断時の証跡は run レベルのみで、進行中 attempt の `result.json` は作らない。interactive
-terminal runner では pane を kill せずに残し、その `pane_id` を triage コメントの根拠一覧に
-出す（[interactive terminal runner ガイド](./interactive-terminal-runner.ja.md) § session 継続）。
 孤児 pane として提示するのは `result.json` を持たない進行中 attempt の `pane-metadata.json`
 だけで、完了済み attempt の pane（cleanup 済み）は採用しない。新 attempt 作成前に割り込むと
 最新 attempt が直前の完了済み attempt になるため、この判別がないと殺し済み pane を

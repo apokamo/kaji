@@ -237,8 +237,8 @@ GitHub provider, and `n/a` when the reference could not be captured.
 
 Failures classified as `user_precondition_error`, `user_interrupted`, `agent_pane_interrupted`,
 `agent_declared_abort`, or `cycle_exhausted` never enter the incident layer: no incident Issue is opened, no occurrence
-comment is posted, and nothing is appended to `incidents/occurrences.jsonl`. These are known
-user-originated endings that need no investigation, or contractually normal terminations, and
+comment is posted, and nothing is appended to `incidents/occurrences.jsonl`. These are endings
+with known causes that need no investigation, or contractually normal terminations, and
 promoting them to incidents would drown out the real failure signal.
 
 | Cause | Case | Decision input |
@@ -259,18 +259,18 @@ itself part of the match key, so the two causes never collapse into each other. 
 exemption, unrelated safe stops that share a cause — regardless of their step or actual stop
 reason — would all collapse into a single incident Issue per cause (Issue #405).
 
-An interrupted run ends with `workflow_end status=ERROR`, so `kaji recover` can select it as a triage
-target (`user_interrupted` maps to the `comment_only` decision; it is never auto-resumed).
+When the operator stops `kaji run` with Ctrl-C (`user_interrupted`), the run ends with
+`workflow_end status=ERROR` and `kaji recover` can select it for triage. The decision is
+`comment_only` and the run is never auto-resumed. The interruption is recorded at run level
+only, with no `result.json` for the in-flight attempt. The interactive terminal runner leaves
+the agent pane alive and includes its `pane_id` in the triage evidence
+(see the [interactive terminal runner guide](./interactive-terminal-runner.md) § session continuation).
 `agent_pane_interrupted` also maps to `comment_only` and is never auto-resumed, but unlike
 `user_interrupted` it does not make `kaji recover --retry-failed-step` / `kaji run-series --resume`
 refuse on the cause (it is not in the safety gate table above; the other gates such as worktree,
 branch, live runs, and sensitive patterns still apply). When the agent pane disappears but
 `terminal.log` does not end with an interruption, the failure stays `dispatch_failure` and is
-recorded as an incident. The
-interruption is recorded at run level only — no `result.json` is written for the in-flight attempt.
-The interactive terminal runner leaves the agent pane alive and surfaces its `pane_id` in the triage
-evidence (see the [interactive terminal runner guide](./interactive-terminal-runner.md) § session
-continuation). Only an in-flight attempt — one without a `result.json` — contributes orphan pane
+recorded as an incident. Only an in-flight attempt — one without a `result.json` — contributes orphan pane
 evidence; a completed attempt's pane has already been cleaned up. Without that distinction an
 interruption that lands before the next attempt directory exists would report the previous,
 already-killed pane as an orphan.
