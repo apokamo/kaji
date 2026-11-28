@@ -86,7 +86,7 @@ skill の手順（agent が従う契約）だけを変える。公開 CLI、harn
 | Step 4.5 / 5 / 5.4（共通節）/ 5.5 / 5.5.1 / 5.6 / 6a の各ブロック | 作業ディレクトリは呼び出し側任せ（Step 2 の `cd` の引き継ぎに依存） | 各ブロックの先頭に `MAIN_REPO='[main_repo]'` と `cd -- "$MAIN_REPO" \|\| { echo "ABORT: cannot enter main checkout: $MAIN_REPO"; exit 1; }` を置く（下記使用例。パスはシングルクォートの中に 1 回だけ埋め込む）。`_shared/skill-tmp-resolve.md` のブロックは、Step 5.4 で `MAIN_REPO='[main_repo]'; cd -- "$MAIN_REPO" &&` を前に付けて 1 回の呼び出しで実行すると書く |
 | Step 2.1（新設） | なし | Step 2 とは別の Bash 呼び出しで `pwd -P` が `[main_repo]` と一致することを確かめる（起動元の確認。下記使用例）。一致しなければ作業ディレクトリを指定して再実行し、それでも一致しなければ merge 前に ABORT |
 | Step 4 の起動元の確認 | なし | 削除前に、そのブロックの `pwd -P` が `[main_repo]` と一致することを確かめ、一致しなければ削除せず ABORT |
-| Step 5.6 の注記 | 「Step 2 の `$MAIN_REPO` は使わない（bare 構成では `.bare` になるため）」 | 「Step 2 と同じ方法で、このブロック内で独立に求める（POSIX sh で自己完結させるため `[main_repo]` は使わない）」。ブロック本体は変えない |
+| Step 5.6 の注記 | 「Step 2 の `$MAIN_REPO` は使わない（bare 構成では `.bare` になるため）」 | 「ブロックの先頭（マーカー行の直後）で `MAIN_REPO='[main_repo]'` に `cd` して起動時の cwd を揃える。削除の基点は、内側の掃除処理が Step 2 と同じ方法で独立に求める（POSIX sh で自己完結させるため `[main_repo]` は基点に使わない）」。掃除処理の本体は変えない |
 | status の選択基準（ABORT 行） | main checkout の特定失敗なし | 「main checkout の特定失敗（`[default_branch]` の checkout が 0 件・複数件、`git worktree list` の失敗、改行または `'` を含むパス、`[main_repo]` の未記録・不正・現在の checkout との不一致、Step 4 より後のブロックで `[main_repo]` に `cd` できない、Step 2.1 / Step 4 で起動元が `[main_repo]` でない、一覧取得が非 0 で終わる）」を追記 |
 
 ### 使用例
@@ -226,11 +226,11 @@ Step 5.6 のブロックでは、`tests/test_issue_close_tmp_cleanup.py` の抽�
 |------|------|----------------|--------------------|
 | Step 2 / Step 4 で使う main checkout の求め方 | Step 5.6 と同じ（porcelain で `branch refs/heads/[default_branch]` を持つ checkout がちょうど 1 件）。特定できなければ ABORT | Issue #593 本文「重要判断」（保守者の決定、2026-11-28）と「完了条件」3・4 項目目 | `git worktree list` の失敗も ABORT に含める。物理パス化（`cd -P && pwd -P`）、絶対パスと `'` を含まないことの検証を追加 |
 | 値をブロック内で求めるか文脈変数で埋め込むか | Step 2 は 1 ブロックで決定して `cd`、Step 4 は文脈変数 `[main_repo]` を埋め込みブロック内で検証 | AI の仮定。Issue 本文「重要判断 / 未決事項」が「設計で決める可逆な判断」と明記。根拠: 同 SKILL の `[reviewed_sha]`（#537）・`[follow_up_issue_id]` の慣習。検査先: review-design / review-code | Step 4 で削除直前に checkout を数え直し、1 件かつ記録値と物理パスが一致することを確かめる（代替案 B を併用。review-design 指摘 1） |
-| Step 4 を cwd に依存させない | `git -C "$MAIN_REPO" worktree remove` | AI の仮定。根拠: Step 2 の `cd` の引き継ぎは Claude Code では作業ディレクトリ内の場合に限られ、Codex では保証されない（制約・前提条件）。削除対象のパスは変えないため挙動の範囲は広がらない。検査先: review-design | — |
+| Step 4 の作業ディレクトリ | git は `git -C "$MAIN_REPO"` で実行し、そのうえで削除前に起動元（`pwd -P`）が `[main_repo]` と一致することを確かめる | AI の仮定。根拠: Step 2 の `cd` の引き継ぎは Claude Code では作業ディレクトリ内の場合に限られ、Codex では保証されない（制約・前提条件）。`git -C` で git の対象を固定し、起動元の確認で削除後の呼び出しを起動できることを保証する（方針 4）。削除対象のパスは変えないため挙動の範囲は広がらない。検査先: review-design / review-code | Large テストは正常系を main checkout から起動し、main 以外からの起動は ABORT と削除なしを確かめる |
 | Step 4 より後のブロックの作業ディレクトリ | Step 2.1 と Step 4 で起動元が `[main_repo]` であることを確かめ（合わなければ merge・削除の前に ABORT）、各ブロックの先頭でも `MAIN_REPO='[main_repo]'` から `cd`、失敗なら ABORT | AI の仮定。根拠: review-design 指摘 3 の再現（削除済み feature worktree を cwd にした次の呼び出しが `ENOENT`）。Issue 目的「手順どおりに実行したとき…意図した main checkout / worktree を指す」の範囲内で、Step 4 の削除が後続を壊さないための最小の追加。検査先: verify-design / review-code | 先頭の `cd` は Step 4.5 / 5 / 5.4（共通節）/ 5.5 / 5.5.1 / 5.6 / 6a に限定し、削除前の Step 2.5〜3 は変えない。起動元の確認は Step 2.1（merge 前）と Step 4（削除前）の 2 か所 |
 | パスの埋め込み | `[main_repo]` は各ブロック 1 行目の `MAIN_REPO='…'` に 1 回だけ埋め込み、以降は `$MAIN_REPO` で参照 | AI の仮定。根拠: verify-design 退行 1（二重引用符の中に埋め込むと `"` を含むパスで構文エラー）。Step 2 が `'` と改行を拒否するので、シングルクォート内は常にデータになる。検査先: verify-design / review-code | — |
 | porcelain の読み方 | `--porcelain -z` を NUL 区切りで読み、改行・`'` を含むパスは ABORT | AI の仮定。根拠: review-design 指摘 2 の再現と Git 公式の `-z` の説明。Issue の決定（ちょうど 1 件の checkout）の判定を正確にする詳細化。検査先: verify-design / review-code | Git 2.36 以降を前提とする |
-| Step 5.6 の扱い | ブロック本体は変えず、注記の理由だけを現状に合わせる | AI の仮定。根拠: 修正後は Step 2 が `.bare` を返さないため現行注記の理由が誤りになる。本体は POSIX sh で自己完結させる既存設計（#509）でテスト済み。検査先: review-design | — |
+| Step 5.6 の扱い | 掃除処理の本体は変えず、先頭で `[main_repo]` に `cd` する前置きを加え、注記を「起動時の cwd は `[main_repo]`、削除基点は内側で独立に求める」に揃える | AI の仮定。根拠: 修正後は Step 2 が `.bare` を返さないため現行注記の理由が誤りになる。本体は POSIX sh で自己完結させる既存設計（#509）でテスト済み。検査先: review-design | — |
 | Step 2.5 の他のブロックまたぎ変数 | 変えない | 既存契約: #537 設計書 § 同根箇所の調査（fail-closed・変えない）。Issue #593 の完了条件は Step 2 / Step 4 に限る | — |
 
 ## テスト戦略
@@ -263,7 +263,8 @@ fixture は `test_issue_close_tmp_cleanup.py` と同じく `outside_project_tmp_
 - **Step 2 の 0 件**: main worktree を detach して `refs/heads/main` の checkout を無くす → exit 非 0、stdout に `ABORT`、`MAIN_REPO=` を出さず、作業ディレクトリは変わらない
 - **Step 2 の複数件**: `git worktree add --force` で main をもう 1 か所に checkout → 同上
 - **Step 2 の `git worktree list` 失敗**: git repo 外（`outside_project_tmp_path` 直下）を cwd にする → exit 非 0、`ABORT`、作業ディレクトリ不変
-- **Step 4 正常系**: `[main_repo]` を main の物理パスに置換し、cwd を main 以外（例: fixture のルート）にして実行 → exit 0、feature worktree が削除され `git worktree list --porcelain` から消える
+- **Step 4 正常系**: `[main_repo]` を main の物理パスに置換し、起動時の cwd を記録済みの main checkout にして実行 → exit 0、feature worktree が削除され `git worktree list --porcelain` から消える
+- **Step 4 の起動元が main 以外**: 同じ置換で、起動時の cwd を main 以外（fixture のルートと feature worktree の各場合）にして実行 → exit 非 0、`ABORT`、`worktree remove` に進まず feature worktree は残る
 - **Step 4 の不正値**: `[main_repo]` が未置換・空文字・相対パス・feature worktree のパス（default branch でない）・`.bare` のパス（bare の HEAD は `refs/heads/main` を指す）の各場合 → exit 非 0、`ABORT`、feature worktree は残る
 - **Step 2 の後に構成が変わった場合（指摘 1）**: Step 2 で `[main_repo]` を得た後、`git worktree add --force` で main の checkout を 2 件にする、または main を detach して 0 件にする → Step 4 は exit 非 0、`ABORT`、feature worktree は残る
 - **改行を含むパス（指摘 2）**: main checkout を `main<改行>checkout` の名前で作り、兄弟に通常のディレクトリ `main` を置く → Step 2 は exit 非 0、`ABORT`、`MAIN_REPO=` を出さず、`main` へ移動しない。初版の行単位の読み方では exit 0 で `main` を出力していた（review-design の再現）
