@@ -33,8 +33,10 @@ Issue: #572
   ```
 
   同時点で `pulls/571/reviews` は 0 件、PR の Issue comment は bot summary と人間の 1 件のみ、PR head は変わらず
-  `476c7b5…`（head commit の committedDate `2026-11-14T07:55:36Z`）。reactions は現在 0 件（bot が後で `eyes` を外した。
-  polling 中は `eyes` が残っていたことが OB の `IN_PROGRESS_TIMEOUT_SEC` 到達から分かる）。
+  `476c7b5…`（head commit の committedDate `2026-11-14T07:55:36Z`）。reactions は取得時点で 0 件。
+  事実の区別: #568 の triage が記録するのは `review-poll` の ABORT、1800s の timeout は Issue 本文のログ抜粋、
+  `eyes` は readiness review と本設計の再現で合成した入力。`IN_PROGRESS_TIMEOUT_SEC` の ABORT は `in_progress`
+  （= bot `eyes` 観測）を経ないと起きないので polling 中に `eyes` があったことは分かるが、reaction が消えた時点は特定できない。
 - `has_any_findings: true` だが実際の指摘（bot review / inline comment）は 0 件。`failed` 時の findings フラグは実体と一致しない。
 - 影響: workflow と sequential series が停止し、後続 Issue に進めない。
 
@@ -84,7 +86,8 @@ state 経路を導入した Issue #473（`draft/design/issue-473-fix-review-poll
 
 | 箇所 | 現状 | 本 Issue の扱い |
 |------|------|----------------|
-| head 向け `security_review` の `failed` | `security_applies and not security.completed`（`:402`）で None → 同じく `eyes` 残存で 1800s ABORT | **同根。`done_fallback` にする** |
+| `security_review` の `failed`（sha=`H`） | `security_applies and not security.completed`（`:402`）で None → 同じく `eyes` 残存で 1800s ABORT | **同根。`done_fallback` にする**（full SHA 一致を要求） |
+| `security_review` の `failed`（sha=null） | 同上（承認保留 → timeout） | 変更しない。現在 head の失敗確定の根拠にならないので既存の待機・承認保留を維持（下記「AI の仮定」） |
 | 古い head の `failed` | code は `code_for_head` 不一致、security は `security_applies` 不一致で無視 | 変更しない（古い head の state を無視する既存契約） |
 | code_review の `failed` で `commit_sha` が null | `code_for_head` 不一致で無視 | 変更しない（下記「AI の仮定」） |
 | `failed` 以外の未観測 status（`in_progress` / `queued` / 将来値） | terminal にしない（`test_unobserved_status_is_not_terminal`） | 変更しない（意味が一次情報で確認できない） |
@@ -107,7 +110,8 @@ state 経路を導入した Issue #473（`draft/design/issue-473-fix-review-poll
 |------|--------|--------|
 | code `failed`（sha=`H`）、`eyes` あり | `in_progress` → 1800s 後 `ABORT` | 初回 poll で `done_fallback` → `BACK_FALLBACK` |
 | code `failed`（sha=`H`）、`eyes` なし | 60s 後 `done_fallback`（`NO_REACTION_TIMEOUT_SEC`） | 初回 poll で `done_fallback`（reason が state 由来になる） |
-| security `failed`（sha=`H` または null）、code は `H` で completed/指摘なし | 未完了扱いで待機 → timeout | 初回 poll で `done_fallback` |
+| security `failed`（sha=`H`）、code は `H` で completed/指摘なし | 未完了扱いで待機 → timeout | 初回 poll で `done_fallback` |
+| security `failed`（sha=null） | 承認保留で待機 | 不変（承認保留で待機） |
 
 `done_fallback` の reason は `codex-review-state: code review failed on head <short>` /
 `codex-review-state: security review failed on head <short>`（`signal="state"`）を目安とする（文言は two-way door）。
@@ -131,32 +135,39 @@ assert result.approval is None
 ## 判定表（`_classify_state`、評価順）
 
 `H` = 現在 head の full SHA。「security が head 向け」= 既存定義 `security_applies`
-（`status` が null でなく `commit_sha` が `H` か null）。新規は ★。
+（`status` が null でなく `commit_sha` が `H` か null）。★3/★4 の failure 判定は code / security とも
+`commit_sha == H`（full SHA 一致）を要求し、`security_applies` は使わない（null sha は「現在 head の失敗確定」の根拠に
+ならないため）。新規は ★。
 
 | # | 条件 | 結果 |
 |---|------|------|
 | 1 | code が sha=`H`・`completed`・findings=true | `done_retry`（不変） |
 | 2 | security が head 向け・`completed`・findings=true | `done_retry`（不変） |
 | 3★ | code が sha=`H`・`failed`（findings は不問） | `done_fallback` |
-| 4★ | security が head 向け・`failed`（findings は不問） | `done_fallback` |
+| 4★ | security が sha=`H`・`failed`（findings は不問） | `done_fallback` |
 | 5 | security が `completed`・null で sha≠`H` | `done_fallback`（不変） |
 | 6 | code が sha=`H` で completed/指摘なし でない | None（不変。未観測 status・古い head・null sha を含む） |
-| 7 | security が head 向けで未完了 | None（不変。★4 の後なので `failed` 以外の未観測 status のみ） |
+| 7 | security が head 向けで未完了 | None（不変。sha=`H` の `failed` は ★4 で先に終わるので、未観測 status と sha=null の `failed` が該当） |
 | 8 以降 | null 経路の bot comment / head bot review / fresh `+1` / PASS 候補 | 不変 |
 
-組合せの帰結（Issue 完了条件 1 の整理）:
+組合せの帰結（Issue 完了条件 1 の整理）。表の「非 terminal」は、**他方の review で先行条件（#1・#2・★3・★4・#5）が
+成立しない場合** に限る。他方で先行条件が成立すればその結果が優先される（下表後半に明示）:
 
 | code | security | 結果 | 根拠 |
 |------|----------|------|------|
 | `H`・failed | `H`・completed/null（#571 の実 payload） | fallback | ★3 |
 | `H`・failed | `H`・completed/findings=true | RETRY | #2 が ★3 より先（実指摘を優先） |
 | `H`・completed/findings=true | `H`・failed | RETRY | #1 が先 |
-| `H`・completed/指摘なし | `H` または null sha・failed | fallback（PASS にしない） | ★4 |
+| `H`・completed/指摘なし | `H`・failed | fallback（PASS にしない） | ★4 |
+| `H`・completed/指摘なし | null sha・failed | 非 terminal（承認保留。PASS にしない） | #7（不変） |
 | `H`・failed | 未実行（status null）/ 古い head | fallback | ★3 |
-| 古い head・failed | 任意（head 向け RETRY / failed がなければ） | 非 terminal（`eyes` → in_progress） | 古い head の state を無視（不変） |
+| 古い head・failed | 先行条件なし（未実行 / 古い head の completed/false / null sha の未完了等） | 非 terminal（`eyes` → in_progress） | 古い head の state を無視（不変） |
 | `H`・completed/指摘なし | 古い head・failed | 既存の PASS 判定へ（security は無視） | `security_applies` の既存定義 |
-| null sha・failed | 任意 | 非 terminal | AI の仮定（下記） |
-| `H`・未観測 status（`in_progress` 等） | 任意 | 非 terminal | 不変 |
+| null sha・failed | 先行条件なし | 非 terminal | AI の仮定（下記） |
+| `H`・未観測 status（`in_progress` 等） | 先行条件なし | 非 terminal | 不変 |
+| 古い head・failed / null sha・failed / `H`・未観測 status | `H` または null sha・completed/findings=true | RETRY | #2（他方が先に確定） |
+| 同上 | `H`・failed | fallback | ★4 |
+| 同上 | 古い head または null sha・completed/findings=null | fallback | #5（#557 の例外が引き続き適用） |
 
 `classify` は state 経路の判定を `eyes` 判定より先に行う（`:480-498`）ので、`eyes` が残っていても ★3/★4 は初回 poll で
 terminal になり、`run_polling` は `done_fallback` を即時に返す（timeout を待たない）。
@@ -185,7 +196,7 @@ terminal になり、`run_polling` は `done_fallback` を即時に返す（time
 ```python
 if code_for_head and code.failed:
     return PollResult("done_fallback", f"codex-review-state: code review failed on head {short}", signal="state")
-if security_applies and security.failed:
+if security.commit_sha == head_sha and security.failed:
     return PollResult("done_fallback", f"codex-review-state: security review failed on head {short}", signal="state")
 ```
 
@@ -198,7 +209,7 @@ if security_applies and security.failed:
 |------|------|----------------|--------------------|
 | 現在 head の review `failed` の扱い | bot の推定 findings を承認・修正指摘とみなさず、既存の独立 `review` step へ進む（`BACK_FALLBACK`） | Issue 本文「重要判断」（保守者の指摘 2026-11-15）と既存 workflow 契約（`.kaji/wf/official/dev.yaml` / `.kaji/wf/custom/dev/dev-thorough.yaml` の `BACK_FALLBACK: review`、`docs/dev/workflow_guide.md` § review-poll の前提）。人間決定 | `_classify_state` の判定表 ★3 として固定。`failed` 時は `has_any_findings` を参照しない |
 | RETRY と fallback の優先順位 | 現在 head の `completed`・findings=true の RETRY を `failed` の fallback より先に評価 | Issue 本文 EB「現在 head の completed かつ実際の findings に対する RETRY の優先順位は維持する」。人間決定 | ★3/★4 を既存 RETRY 判定 #1/#2 の直後に置く |
-| security_review の `failed` | head 向け（既存 `security_applies` 定義）なら同じく `done_fallback` | AI の仮定。根拠: Issue 完了条件「同根の terminal failure の扱いを調べ」、`:402` で同じ timeout に至る、fallback は安全側。検査先: review-design / review-code | 判定表 ★4。null sha の security も `security_applies` に含まれるので fallback |
+| security_review の `failed` | `commit_sha == H`（full SHA 一致）なら同じく `done_fallback`。sha=null の `failed` は既存の待機・承認保留を維持 | AI の仮定（同根の範囲の詳細化）。根拠: Issue 完了条件「同根の terminal failure の扱いを調べ」、`:402` で同じ timeout に至る、Issue EB は「現在 head の」失敗に限定。`security_applies` は未完了の承認保留用の条件で現在 head の失敗確定の根拠にならない（review-design 指摘 1）。検査先: verify-design / review-code | 判定表 ★4 は `security_applies` を使わず full SHA 一致で判定 |
 | code_review `failed` で `commit_sha` が null | 非 terminal のまま（既存の head 束縛 `code_for_head` を変えない） | AI の仮定。根拠: Issue の対象は「現在 head の failed」、実 payload は常に full SHA を持つ、head に束縛できない state で terminal にしない既存方針。検査先: review-code | 判定表で明示し Small テストで固定 |
 | `failed` 以外の未観測 status | 非 terminal のまま | AI の仮定。根拠: 意味の一次情報がない、既存テスト `test_unobserved_status_is_not_terminal` の契約。検査先: review-design | `status == "failed"` 完全一致のみ terminal |
 | fallback reason 文言・property 名 | 上記「出力」の文言を目安 | AI の仮定（two-way door、公開契約は verdict status のみ）。検査先: review-code | — |
@@ -230,24 +241,32 @@ bug.md の escape clause を適用する。Issue 本文 OB の実 run log（#568
   - code `H`・failed × findings ∈ {true, false, null} × `eyes` 有無 → `done_fallback`（findings を見ない）
   - code `H`・failed + security `H`・completed/findings=true → `done_retry`（RETRY 優先）
   - code `H`・completed/findings=true + security `H`・failed → `done_retry`
-  - code `H`・completed/指摘なし + security failed（sha=`H` / null）+ fresh `+1` → `done_fallback`（PASS にならない）
+  - code `H`・completed/指摘なし + security sha=`H`・failed + fresh `+1` → `done_fallback`（PASS にならない）
+  - code `H`・completed/指摘なし + security sha=null・failed + fresh `+1` → 非 terminal（`prev_state`、`eyes` で `in_progress`。PASS にならない）
+  - code sha=`H`・in_progress（実行中）+ security sha=null・failed → 非 terminal（即時 fallback しない）
   - code 古い head・failed → 非 terminal（`eyes` で `in_progress`、なければ `prev_state`）
   - code `H`・clean + security 古い head・failed + fresh `+1` → `done_pass`（既存の無視規則）
-  - code null sha・failed → 非 terminal
+  - code null sha・failed（security 未実行）→ 非 terminal
+  - 他方が先に確定する組合せ: code ∈ {null sha・failed, `H`・queued, 古い head・failed} × security `H`・completed/findings=true → `done_retry`、
+    同 × security `H`・failed → `done_fallback`、古い head code failed × 古い head security completed/null → `done_fallback`（#557 の #5）
   - 既存 `test_unobserved_status_is_not_terminal`（`in_progress` / `queued`）が不変で通る
 - **verdict 写像**: `emit_verdict` で `done_fallback` → `BACK_FALLBACK`、既定 reason に failed の記述があること（`TestVerdictReasons`）。
 
 #### Medium テスト（`TestRunPollingStatePath`、既存 `_FakeGh` / `_FakeClock`）
 
 - **M1**: 全 poll で failed state + `eyes` を返す fake gh → `run_polling` が初回 poll で `done_fallback` を返し、
-  sleep 呼び出しが 0 回（または timeout 未満）、証跡ファイルを作らない。修正前は `done_abort`（1800s 超過）。
-- **M2**: 1 poll 目は `eyes` のみ（state なし）、2 poll 目から failed state + `eyes` → 2 poll 目で `done_fallback`
-  （`in_progress` からも即時に抜ける）。
+  `sleep` 呼び出しが **0 回**、gh の poll（pulls 取得）が 1 回、reason に `code review failed on head 476c7b5` を含み、
+  証跡ファイルを作らない。修正前は `done_abort`（1800s 超過）。
+- **M2**: 1 poll 目は `eyes` のみ（state なし）、2 poll 目から failed state + `eyes` → 2 poll 目で `done_fallback`。
+  `sleep` は 1 poll 目と 2 poll 目の間の **1 回だけ**（`poll_interval_sec`）。`in_progress` からも即時に抜ける。
 
 #### Large テスト（`tests/test_review_poll_large_local.py`、`large` + `large_local`）
 
 - **L1**: stub `gh` が PR #571 fixture と `eyes` を返す構成で `review_poll_entry` を実 subprocess として起動し、
   stdout の verdict が `BACK_FALLBACK`（`parse_verdict_block` で解析可能）、`review-poll-evidence.json` が作られないこと。
+  stub の PR head（`pulls` / `pr list` が返す head SHA と committedDate）を fixture の head `476c7b51c7a6ef3abb0f5eda61b6507f5152ae2e`
+  に一致させ、verdict の evidence に `codex-review-state: code review failed on head 476c7b5` が入ることまで確認する
+  （state の検証失敗・head 不一致・`NO_REACTION_TIMEOUT_SEC` など既存の fallback / abort 経路では通らない）。
 - 実 GitHub の bot に `failed` を意図的に出させることはできない（非決定的・外部 bot 依存）ため、実 API 疎通は恒久テストにしない。
   実 payload は fixture として固定し S1 / L1 で使う（既存 `TestKajiSecurityNullReproduction` と同じ方針）。
 
@@ -260,7 +279,7 @@ nested workflow・外部 agent・実 bot 待機を含まない。いずれも im
 
 | ドキュメント | 影響の有無 | 理由 |
 |-------------|-----------|------|
-| `.claude/skills/review-poll/SKILL.md` | あり | state 経路の判定表に「head の code / head 向け security が `failed` → 即時 `BACK_FALLBACK`（findings 不問、RETRY 判定の後）」の行を追加。非 terminal 行の「`status` が `completed` でない」から `failed` を除外 |
+| `.claude/skills/review-poll/SKILL.md` | あり | state 経路の判定表に「head の code / head 向け security が `failed` → 即時 `BACK_FALLBACK`（findings 不問、RETRY 判定の後）」の行を追加。非 terminal 行の「`status` が `completed` でない」から sha=`H` の `failed` を除外（sha=null の security `failed` は承認保留のまま）。末尾「Verdict 出力」の `BACK_FALLBACK` 行にも即時 fallback 条件を追記 |
 | `docs/dev/workflow_guide.md` | あり | § review-poll の前提（:135）に「現在 head の review が `failed` なら待たずに `BACK_FALLBACK`」を追記 |
 | `docs/ARCHITECTURE.md` | あり | review-poll 承認証跡節（:636-665）の timeout / fallback 記述に `failed` の即時 fallback を追記（PASS 証跡の不変条件は不変） |
 | `CHANGELOG.md` | あり | `[Unreleased]` の `### Fixed` に 1 行 |
