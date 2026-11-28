@@ -91,11 +91,16 @@ skill の手順（agent が従う契約）だけを変える。公開 CLI、harn
 
 ### 使用例
 
-Step 2（1 回の Bash 呼び出しで実行する。`[default_branch]` は実値に置き換える）:
+Step 2（1 回の Bash 呼び出しで実行する。`[default_branch]` は here-document の中の行で実値に置き換え、`'` などをエスケープしない。終端 `KAJI:DEFAULT_BRANCH:EOF` は Git の ref 名に使えない `:` を含むため、有効なブランチ名と一致しない）:
+
+> 以下の使用例は設計時点の骨子である。コードレビュー以降に加えた検証（物理パスの文字を失わない取得、prunable・別リポジトリの拒否、`git check-ref-format` による default branch 名の検証など）を含む最終形の正本は `.claude/skills/issue-close/SKILL.md` とする。
 
 ```bash
 # kaji-close-main-repo
-DEFAULT_BRANCH='[default_branch]'
+DEFAULT_BRANCH=$(cat <<'KAJI:DEFAULT_BRANCH:EOF'
+[default_branch]
+KAJI:DEFAULT_BRANCH:EOF
+)
 NL='
 '
 # 一覧の取得は 1 回だけ。git の終了状態を NUL 区切りの末尾レコードとして同じストリームで受け取る
@@ -138,11 +143,14 @@ echo "START_DIR=$START_DIR"
 
 このブロックが ABORT したら、実行環境の作業ディレクトリ指定（tool の cwd 引数など）で `[main_repo]` を指定して、もう一度このブロックを実行する。それでも ABORT するなら、merge（Step 3）の前に issue-close 全体を ABORT し、suggestion に「main checkout を作業ディレクトリにして issue-close を起動し直す」と書く。以降のすべての Bash 呼び出しは、同じ起動元（`[main_repo]`）から実行する。
 
-Step 4（`[main_repo]` を Step 2 で記録した値に、`[default_branch]` / `[prefix]` / `[issue_id]` を実値に置き換え、1 回の Bash 呼び出しで実行する）:
+Step 4（`[main_repo]` を Step 2 で記録した値に、`[default_branch]`（Step 2 と同じ here-document）/ `[prefix]` / `[issue_id]` を実値に置き換え、1 回の Bash 呼び出しで実行する）:
 
 ```bash
 MAIN_REPO='[main_repo]'
-DEFAULT_BRANCH='[default_branch]'
+DEFAULT_BRANCH=$(cat <<'KAJI:DEFAULT_BRANCH:EOF'
+[default_branch]
+KAJI:DEFAULT_BRANCH:EOF
+)
 case $MAIN_REPO in
   /*) ;;
   *) echo "ABORT: main checkout is not recorded or not absolute: $MAIN_REPO"; exit 1 ;;

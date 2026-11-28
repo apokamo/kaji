@@ -351,14 +351,16 @@ checkout（ちょうど 1 件）とする（Step 5.6 と同じ方法）。`git w
 Bash tool は呼び出しごとに新しいシェルを起動するため、main checkout の決定・検証・記録・`cd` を
 次の 1 ブロックで行う。前提: Git 2.36 以上（`git worktree list -z`）と Bash（`read -d ''`・配列・プロセス置換）。
 `[default_branch]` を、引用符で囲まれた here-document の中の行に実値のまま置き換え（`'` などを
-エスケープしない）、1 回の Bash 呼び出しで実行する。一覧は `-z`（NUL 区切り）で 1 回だけ取得し、git の
+エスケープしない）、1 回の Bash 呼び出しで実行する。here-document の終端 `KAJI:DEFAULT_BRANCH:EOF` は
+Git の ref 名に使えない `:` を含むため、有効なブランチ名がどれであっても終端と一致しない（終端を変えるときも
+ref 名に使えない文字を含める）。一覧は `-z`（NUL 区切り）で 1 回だけ取得し、git の
 終了状態を同じストリームの末尾レコード（`kaji-list-exit`）で受け取る。
 
 ```bash
 # kaji-close-main-repo
-DEFAULT_BRANCH=$(cat <<'KAJI_DEFAULT_BRANCH_EOF'
+DEFAULT_BRANCH=$(cat <<'KAJI:DEFAULT_BRANCH:EOF'
 [default_branch]
-KAJI_DEFAULT_BRANCH_EOF
+KAJI:DEFAULT_BRANCH:EOF
 )
 git check-ref-format "refs/heads/$DEFAULT_BRANCH" \
   || { printf 'ABORT: invalid default branch name: %s\n' "$DEFAULT_BRANCH"; exit 1; }
@@ -727,16 +729,16 @@ kaji pr merge [branch_name]
 ### Step 4: worktree削除
 
 `[main_repo]` を Step 2 で記録した値に、`[default_branch]`（here-document の中の行。Step 2 と同じく
-エスケープしない）/ `[prefix]` / `[issue_id]` を実値に置き換え、1 回の Bash 呼び出しで実行する。削除の直前に、
+エスケープせず、終端も Step 2 と同じ `KAJI:DEFAULT_BRANCH:EOF`）/ `[prefix]` / `[issue_id]` を実値に置き換え、1 回の Bash 呼び出しで実行する。削除の直前に、
 起動元が main checkout であること、default branch の checkout がちょうど 1 件で prunable でなく、その物理パスが
 記録値と文字を失わずに一致すること、main checkout と削除する feature worktree が同じリポジトリに属することを
 確かめ直し、`git -C` で削除する:
 
 ```bash
 MAIN_REPO='[main_repo]'
-DEFAULT_BRANCH=$(cat <<'KAJI_DEFAULT_BRANCH_EOF'
+DEFAULT_BRANCH=$(cat <<'KAJI:DEFAULT_BRANCH:EOF'
 [default_branch]
-KAJI_DEFAULT_BRANCH_EOF
+KAJI:DEFAULT_BRANCH:EOF
 )
 FEAT="$MAIN_REPO/../kaji-[prefix]-[issue_id]"
 NL='

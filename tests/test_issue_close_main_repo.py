@@ -38,9 +38,13 @@ _EXPLICIT_SHELL_BLOCK_RE = re.compile(
 )
 _PREAMBLE_ASSIGN = "MAIN_REPO='[main_repo]'"
 _PREAMBLE_CD = 'cd -- "$MAIN_REPO" || {'
+# here-document の終端は Git の ref 名に使えない文字（``:``）を含み、有効なブランチ名と一致しない
+_DEFAULT_BRANCH_TERMINATOR = "KAJI:DEFAULT_BRANCH:EOF"
 _DEFAULT_BRANCH_HEREDOC = (
-    "DEFAULT_BRANCH=$(cat <<'KAJI_DEFAULT_BRANCH_EOF'\n[default_branch]\nKAJI_DEFAULT_BRANCH_EOF\n)"
+    f"DEFAULT_BRANCH=$(cat <<'{_DEFAULT_BRANCH_TERMINATOR}'\n"
+    f"[default_branch]\n{_DEFAULT_BRANCH_TERMINATOR}\n)"
 )
+_HEREDOC_TERMINATOR_RE = re.compile(r"^DEFAULT_BRANCH=\$\(cat <<'(?P<word>[^'\n]+)'$", re.MULTILINE)
 _ISSUE = "593"
 _FEAT_NAME = f"kaji-fix-{_ISSUE}"
 
@@ -746,3 +750,46 @@ def test_blocks_abort_on_unreplaced_default_branch(repo: _Repo) -> None:
 
     step_4 = _run(_render(_step_4_block(), main_repo=repo.main_real, branch=None), repo.main)
     _assert_step_4_aborted(step_4, repo)
+
+
+# ---- final-check 指摘 1: here-document の終端と同名の有効なブランチを失わない ----
+
+# 以前の終端。``git check-ref-format --branch`` に通る有効なブランチ名
+_FORMER_TERMINATOR_BRANCH = "KAJI_DEFAULT_BRANCH_EOF"
+
+
+@pytest.mark.medium
+@pytest.mark.parametrize("which", ["step_2", "step_4"])
+def test_default_branch_heredoc_terminator_is_not_a_valid_branch_name(which: str) -> None:
+    block = {"step_2": _step_2_block, "step_4": _step_4_block}[which]()
+    words = _HEREDOC_TERMINATOR_RE.findall(block)
+    assert words == [_DEFAULT_BRANCH_TERMINATOR]
+    assert f"\n{_DEFAULT_BRANCH_TERMINATOR}\n)" in block
+
+    check = subprocess.run(
+        ["git", "check-ref-format", "--branch", _DEFAULT_BRANCH_TERMINATOR],
+        capture_output=True,
+        text=True,
+    )
+
+    assert check.returncode != 0, check.stdout
+
+
+@pytest.mark.large
+@pytest.mark.large_local
+def test_blocks_select_checkout_of_branch_named_like_former_terminator(repo: _Repo) -> None:
+    _git(repo.root, "check-ref-format", "--branch", _FORMER_TERMINATOR_BRANCH)
+    other = repo.root / "other"
+    _git(repo.bare, "worktree", "add", "-q", "-b", _FORMER_TERMINATOR_BRANCH, str(other), "main")
+    other_real = os.path.realpath(other)
+
+    step_2 = _run(_render(_step_2_block(), branch=_FORMER_TERMINATOR_BRANCH), repo.feat)
+    assert step_2.returncode == 0, step_2.stdout + step_2.stderr
+    assert _main_repo_lines(step_2.stdout) == [f"MAIN_REPO={other_real}"]
+    assert _pwd_after(step_2.stdout) == other_real
+
+    step_4 = _run(
+        _render(_step_4_block(), main_repo=other_real, branch=_FORMER_TERMINATOR_BRANCH), other
+    )
+    assert step_4.returncode == 0, step_4.stdout + step_4.stderr
+    assert not repo.feat.exists()
