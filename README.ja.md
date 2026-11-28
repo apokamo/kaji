@@ -169,12 +169,16 @@ uv tool install git+https://github.com/apokamo/kaji.git
 
 ### kajiを更新する
 
-インストール済みのkajiは `uv tool upgrade` で更新し、更新後の版を確かめます。
+インストール済みのkajiは `uv tool upgrade` で更新し、uvが更新した `kaji` の版を確かめます。
 
 ```bash
 uv tool upgrade kaji
-kaji --version
+"$(uv tool dir --bin)/kaji" --version
 ```
+
+2行目は、uv toolのbin directory（既定は `~/.local/bin`）にある `kaji` を直接実行します。
+単に `kaji --version` を実行すると、PATHで最初に見つかる `kaji` の版が表示されます。
+これはプロジェクトの `.venv` の `kaji` など、別のインストールのことがあります。
 
 インストール済みの状態で `uv tool install kaji` をもう一度実行しても更新されません。
 exit 0で `Installed 1 executable: kaji` と表示しますが、古い版のままです。
@@ -185,7 +189,7 @@ exit 0で `Installed 1 executable: kaji` と表示しますが、古い版のま
 
 ```bash
 uv tool install kaji@latest
-kaji --version
+"$(uv tool dir --bin)/kaji" --version
 ```
 
 workflowをプロジェクトの `.venv` など別の `kaji` で実行する場合も、globalの `kaji` を更新してください。

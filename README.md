@@ -184,12 +184,17 @@ uv tool install git+https://github.com/apokamo/kaji.git
 ### Update kaji
 
 To update an existing installation, use `uv tool upgrade`, then check the
-version:
+version of the `kaji` that uv updated:
 
 ```bash
 uv tool upgrade kaji
-kaji --version
+"$(uv tool dir --bin)/kaji" --version
 ```
+
+The second command runs the `kaji` in the uv tool bin directory
+(`~/.local/bin` by default) directly. A plain `kaji --version` shows the first
+`kaji` on your PATH, which can be another installation, such as one in a
+project `.venv`.
 
 Running `uv tool install kaji` again does not update an existing installation.
 It exits 0 and prints `Installed 1 executable: kaji`, but the old version stays.
@@ -200,7 +205,7 @@ version instead:
 
 ```bash
 uv tool install kaji@latest
-kaji --version
+"$(uv tool dir --bin)/kaji" --version
 ```
 
 Keep the global `kaji` up to date even if you run workflows with another
