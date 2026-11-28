@@ -2403,3 +2403,212 @@ class TestRunPollingSecurityNull:
         assert fake.comment_attempts == 4
         assert fake.calls.count("graphql") == 1
         assert load_evidence(evidence_path).approval.review_state.comment_id == 602
+
+
+# --- Issue #572: 現在 head の review `failed` は即時 BACK_FALLBACK ------------------
+
+# PR #571 の実 payload（comment 6874317180）の head と committedDate
+KAJI_PR571_HEAD = "476c7b51c7a6ef3abb0f5eda61b6507f5152ae2e"
+KAJI_PR571_HEAD_AT = "2026-11-14T07:55:36Z"
+_PR571_EYES: list[dict[str, Any]] = [
+    {
+        "id": 572,
+        "user": {"id": BOT_ID, "login": "chatgpt-codex-connector[bot]"},
+        "content": "eyes",
+        "created_at": "2026-11-14T08:00:00Z",
+    }
+]
+
+
+def _failed(
+    sha: str | None = HEAD, *, findings: bool | None = True, status: str = "failed"
+) -> dict[str, Any]:
+    return _entry(sha, findings=findings, status=status)
+
+
+def _classify_failed(
+    code: dict[str, Any] | None = None,
+    security: dict[str, Any] | None = None,
+    *,
+    reactions: list[dict[str, Any]] | None = None,
+) -> PollResult:
+    return classify(
+        _fresh_plus_one() if reactions is None else reactions,
+        [],
+        HEAD,
+        HEAD_AT,
+        comments=[_state_comment(_state_marker(code, security))],
+    )
+
+
+@pytest.mark.small
+class TestKajiPr571FailedReproduction:
+    """Issue #572 の再現: 修正前は現在 head の code `failed` + bot `eyes` で in_progress になる。"""
+
+    def test_real_summary_is_parsed_as_failed(self) -> None:
+        comment = _load("kaji_pr571_comments.json")[0]
+        state = mod._parse_state_body(comment)
+        assert isinstance(state, mod.ReviewState), state
+        assert state.code_review.commit_sha == KAJI_PR571_HEAD
+        assert state.code_review.status == "failed"
+        assert state.code_review.has_any_findings is True
+        assert state.security_review.completed
+        assert state.security_review.has_any_findings is None
+
+    def test_real_summary_with_eyes_is_immediate_fallback(self) -> None:
+        result = classify(
+            _PR571_EYES,
+            [],
+            KAJI_PR571_HEAD,
+            KAJI_PR571_HEAD_AT,
+            comments=_load("kaji_pr571_comments.json"),
+        )
+        assert (result.state, result.signal) == ("done_fallback", "state"), result.reason
+        assert result.approval is None
+        assert "code review failed on head 476c7b5" in result.reason
+
+
+@pytest.mark.small
+class TestFailedStatePath:
+    """`_classify_state` の判定表 ★3/★4 と、他の条件との組合せ（Issue #572）。"""
+
+    @pytest.mark.parametrize("findings", [True, False, None])
+    @pytest.mark.parametrize("with_eyes", [True, False])
+    def test_code_failed_on_head_is_fallback_regardless_of_findings(
+        self, findings: bool | None, with_eyes: bool
+    ) -> None:
+        reactions = _load("reactions_eyes.json") if with_eyes else []
+        result = _classify_failed(_failed(findings=findings), reactions=reactions)
+        assert (result.state, result.signal) == ("done_fallback", "state")
+        assert result.approval is None
+        assert f"code review failed on head {SHORT}" in result.reason
+
+    def test_code_failed_with_security_findings_on_head_is_retry(self) -> None:
+        result = _classify_failed(_failed(), _entry(findings=True), reactions=[])
+        assert (result.state, result.signal) == ("done_retry", "state")
+        assert "security review found issues" in result.reason
+
+    def test_code_findings_with_security_failed_on_head_is_retry(self) -> None:
+        result = _classify_failed(_entry(findings=True), _failed(), reactions=[])
+        assert (result.state, result.signal) == ("done_retry", "state")
+        assert "code review found issues" in result.reason
+
+    def test_security_failed_on_head_is_fallback_not_pass(self) -> None:
+        result = _classify_failed(security=_failed(findings=None))
+        assert (result.state, result.signal) == ("done_fallback", "state")
+        assert result.approval is None
+        assert f"security review failed on head {SHORT}" in result.reason
+
+    def test_security_failed_without_sha_keeps_pass_on_hold(self) -> None:
+        security = _failed(None, findings=None)
+        assert _classify_failed(security=security).state == "init"
+        eyes = _load("reactions_eyes.json") + _fresh_plus_one()
+        assert _classify_failed(security=security, reactions=eyes).state == "in_progress"
+
+    def test_code_running_with_security_failed_without_sha_is_not_terminal(self) -> None:
+        code = _entry(findings=None, status="in_progress")
+        result = _classify_failed(code, _failed(None, findings=None), reactions=[])
+        assert result.state == "init"
+
+    def test_code_failed_on_other_head_is_not_terminal(self) -> None:
+        code = _failed(OTHER_HEAD)
+        assert _classify_failed(code, reactions=[]).state == "init"
+        assert _classify_failed(code, reactions=_load("reactions_eyes.json")).state == "in_progress"
+
+    def test_security_failed_on_other_head_is_ignored(self) -> None:
+        result = _classify_failed(security=_failed(OTHER_HEAD))
+        assert result.state == "done_pass"
+
+    def test_code_failed_without_sha_is_not_terminal(self) -> None:
+        assert _classify_failed(_failed(None), reactions=[]).state == "init"
+
+    _UNDECIDED_CODE = [
+        _failed(None),
+        _entry(findings=None, status="queued"),
+        _failed(OTHER_HEAD),
+    ]
+    _UNDECIDED_IDS = ["null_sha_failed", "head_queued", "other_head_failed"]
+
+    @pytest.mark.parametrize("code", _UNDECIDED_CODE, ids=_UNDECIDED_IDS)
+    def test_security_findings_decides_retry(self, code: dict[str, Any]) -> None:
+        result = _classify_failed(code, _entry(findings=True), reactions=[])
+        assert (result.state, result.signal) == ("done_retry", "state")
+
+    @pytest.mark.parametrize("code", _UNDECIDED_CODE, ids=_UNDECIDED_IDS)
+    def test_security_failed_on_head_decides_fallback(self, code: dict[str, Any]) -> None:
+        result = _classify_failed(code, _failed(findings=None), reactions=[])
+        assert (result.state, result.signal) == ("done_fallback", "state")
+        assert f"security review failed on head {SHORT}" in result.reason
+
+    def test_old_head_code_failed_with_old_head_security_null_is_fallback(self) -> None:
+        # #557 の例外（security の completed/null が head 以外）が引き続き先に確定する
+        result = _classify_failed(
+            _failed(OTHER_HEAD), _entry(OTHER_HEAD, findings=None), reactions=[]
+        )
+        assert (result.state, result.signal) == ("done_fallback", "state")
+        assert "without a findings result" in result.reason
+
+    def test_fallback_verdict_reason_mentions_failed_review(self) -> None:
+        out = mod.emit_verdict(PollResult("done_fallback", "x", signal="state"), "s")
+        assert "status: BACK_FALLBACK" in out
+        reason_line = out.split("reason: |\n", 1)[1].splitlines()[0]
+        assert "failed" in reason_line
+
+
+class _CountingClock(_FakeClock):
+    def __init__(self) -> None:
+        super().__init__()
+        self.sleeps: list[float] = []
+
+    def sleep(self, secs: float) -> None:
+        self.sleeps.append(secs)
+        super().sleep(secs)
+
+
+@pytest.mark.medium
+class TestRunPollingFailedState:
+    """Issue #572: `failed` の state は `eyes` が残っていても待たずに done_fallback で終わる。"""
+
+    def _polling(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        evidence_path: Path,
+        snapshots: list[dict[str, list[dict[str, Any]]]],
+    ) -> tuple[PollResult, _FakeGh, _CountingClock, list[str]]:
+        fake = _install(monkeypatch, _FakeGh(snapshots, pull_heads=[KAJI_PR571_HEAD]))
+        clock = _CountingClock()
+        heartbeats: list[str] = []
+        result = _run(
+            evidence_path,
+            head_sha=KAJI_PR571_HEAD,
+            head_committed_at=KAJI_PR571_HEAD_AT,
+            now=clock.now,
+            sleep=clock.sleep,
+            emit_progress=heartbeats.append,
+        )
+        return result, fake, clock, heartbeats
+
+    def test_failed_state_with_eyes_falls_back_on_first_poll(
+        self, monkeypatch: pytest.MonkeyPatch, evidence_path: Path
+    ) -> None:
+        snap = _snap(_PR571_EYES, comments=_load("kaji_pr571_comments.json"))
+        result, fake, clock, heartbeats = self._polling(monkeypatch, evidence_path, [snap])
+        assert (result.state, result.signal) == ("done_fallback", "state"), result.reason
+        assert "code review failed on head 476c7b5" in result.reason
+        assert clock.sleeps == []
+        assert fake.calls.count("pulls") == 1
+        assert fake.snapshot_idx == 0
+        assert heartbeats == []
+        assert not evidence_path.exists()
+
+    def test_failed_state_after_eyes_only_poll_falls_back_after_one_sleep(
+        self, monkeypatch: pytest.MonkeyPatch, evidence_path: Path
+    ) -> None:
+        eyes = _snap(_PR571_EYES)
+        failed = _snap(_PR571_EYES, comments=_load("kaji_pr571_comments.json"))
+        result, fake, clock, _ = self._polling(monkeypatch, evidence_path, [eyes, failed])
+        assert (result.state, result.signal) == ("done_fallback", "state"), result.reason
+        assert clock.sleeps == [10]
+        assert fake.calls.count("pulls") == 2
+        assert fake.snapshot_idx == 1
+        assert not evidence_path.exists()

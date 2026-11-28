@@ -69,10 +69,11 @@ SHA を持つ bot シグナルの主は、trusted bot の review summary comment
 | state marker はあるが、版が `v1` でない / 2 個以上ある / JSON が壊れている / 検証に失敗（`completed` なのに `commit_sha` が null、`code_review` が `completed` なのに `has_any_findings` が null 等）/ 最新の summary が複数で選べない | **即時** `BACK_FALLBACK`（timeout を待たない） |
 | `code_review.commit_sha == head_sha`（full SHA 一致）・`status == "completed"`・`has_any_findings == true`（`security_review` が null でも） | `RETRY` |
 | head 向けの `security_review`（`status` が null でなく、`commit_sha` が head か null）が `completed`・`has_any_findings == true` | `RETRY` |
+| 上の RETRY 2 行に当たらず、`code_review` または `security_review` が `commit_sha == head_sha`（full SHA 一致）・`status == "failed"`（bot が review を完了できなかった。`has_any_findings` は見ない） | **即時** `BACK_FALLBACK`（`eyes` が残っていても待たない。Issue #572） |
 | `security_review` が `completed`・`has_any_findings == null` で、`commit_sha` が head 以外 | **即時** `BACK_FALLBACK` |
 | `security_review` が head の `completed`・`has_any_findings == null`（null 経路）で、trusted bot による summary 以外の Issue comment が 1 件以上ある | **即時** `BACK_FALLBACK`（`+1` を待たない） |
 | `code_review` が head で `completed`・指摘なし、head 向けの `security_review` があればそれも `completed`・指摘なし（`has_any_findings == false`、または null 経路で上の行に当たらない）、head 上に bot review がない、かつ bot の `+1` が `created_at >= head_committed_at` **かつ** `created_at >= floor(summary comment の updated_at) + 1 秒` | `PASS` 候補（下記「確定確認」を通れば `PASS`。null 経路は確定時に追加確認あり） |
-| `commit_sha` が head と異なる、`status` が `completed` でない（未観測の値を含む）、head 向け `security_review` が未完了、`+1` がない / stale、head 上に bot review がある（null 経路も同じ） | terminal にしない（`eyes` → in_progress、なければ前の状態のまま） |
+| `commit_sha` が head と異なる、`status` が `completed` でない（未観測の値を含む。head の full SHA に一致する `failed` は上の行で即時 `BACK_FALLBACK`）、head 向け `security_review` が未完了（`commit_sha` が null の `failed` を含む。承認保留のまま待つ）、`+1` がない / stale、head 上に bot review がある（null 経路も同じ） | terminal にしない（`eyes` → in_progress、なければ前の状態のまま） |
 
 - 指摘の有無は `has_any_findings` で判定し、`has_unresolved_findings` は使わない（`pr-fix` は thread を resolve しないため）
 - `security_review` の `status` が null（未実行）、または `commit_sha` が head 以外の commit の場合は判定に影響しない
@@ -178,7 +179,7 @@ entry module / polling 本体が `---VERDICT---` ブロックを stdout に出�
 |--------|------|
 | PASS | summary comment の `codex-review-state:v1` が示す現在 head の完了（`completed`・指摘なし）の後に付いた bot `+1` を観測し、確定確認と証跡保存を完了 |
 | RETRY | `codex-review-state:v1` で現在 head の `code_review` / `security_review` が `completed`・指摘あり |
-| BACK_FALLBACK | timeout までいずれも観測されず、または `codex-review-state` があるのに解析できない（即時）→ `review` step に fallback |
+| BACK_FALLBACK | timeout までいずれも観測されず、`codex-review-state` があるのに解析できない（即時）、または `codex-review-state:v1` で現在 head（full SHA 一致）の `code_review` / `security_review` が `failed`（即時。RETRY 判定の後）→ `review` step に fallback |
 | ABORT | provider mismatch / PR 未解決 / head 情報欠落 / remote url parse 失敗 / GitHub API 連続失敗 / IN_PROGRESS_TIMEOUT 超過 / `head changed` / `evidence unavailable` |
 
 PASS の `evidence` には人間向けの補助として `pr=<owner>/<repo>#<n>` / `head_sha=<40桁>` / `reaction_id=<id>` /
