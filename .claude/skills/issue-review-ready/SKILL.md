@@ -189,16 +189,21 @@ marker が無ければ「fix-ready の後の再レビュー」とする。処理
 
 ```bash
 # rebuttal: review-ready-rereview
-REREVIEW=$(kaji issue view [issue_id] --json comments \
-  | jq -r '[
-      .comments[].body
-      | capture("^<!-- kaji-verdict: step=(?<step>[a-z][a-z0-9_-]*) status=(?<status>[A-Z_]+) -->")?
-    ]
-    | to_entries
-    | (map(select(.value.step == "review-ready" and .value.status == "RETRY")) | last | .key // -1) as $r
-    | (map(select(.key > $r and .value.step == "fix-ready" and .value.status == "PASS")) | length) as $fixed
-    | (map(select(.key > $r and .value.step == "review-ready")) | length) as $later
-    | if $r >= 0 and $fixed > 0 and $later == 0 then "rereview" else "normal" end')
+# body 1 行目全体を CLI の marker 文法（kaji_harness/providers/markers.py）で照合する（後ろに文字が続く行は marker でない）。
+# 取得（kaji issue view）と jq は別々に終了状態を見る。どちらかが失敗したら REREVIEW は空のまま（下で ABORT）
+REREVIEW=""
+if COMMENTS_JSON=$(kaji issue view [issue_id] --json comments); then
+    REREVIEW=$(printf '%s\n' "$COMMENTS_JSON" | jq -r '
+      def marker: split("\n")[0] | rtrimstr("\r")
+        | capture("^<!-- kaji-verdict: step=(?<step>[a-z][a-z0-9_-]*) status=(?<status>PASS|RETRY|ABORT|BACK|BACK_[A-Z0-9_]+)(?: [a-z][a-z0-9_]*=[A-Za-z0-9][A-Za-z0-9._/-]*)* -->$")?;
+      [.comments[].body | marker]
+      | to_entries
+      | (map(select(.value.step == "review-ready" and .value.status == "RETRY")) | last | .key // -1) as $r
+      | (map(select(.key > $r and .value.step == "fix-ready" and .value.status == "PASS")) | length) as $fixed
+      | (map(select(.key > $r and .value.step == "review-ready")) | length) as $later
+      | if $r >= 0 and $fixed > 0 and $later == 0 then "rereview" else "normal" end
+') || REREVIEW=""
+fi
 if [ -z "$REREVIEW" ]; then
     cat <<'VERDICT_BLOCK'
 ---VERDICT---

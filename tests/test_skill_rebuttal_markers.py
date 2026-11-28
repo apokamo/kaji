@@ -34,8 +34,15 @@ def _block(skill: str, tag: str) -> str:
 
 
 def _run(
-    skill: str, tag: str, variable: str, bodies: list[str] | None, tmp_path: Path, raw: str = ""
+    skill: str,
+    tag: str,
+    variable: str,
+    bodies: list[str] | None,
+    tmp_path: Path,
+    raw: str = "",
+    fetch_exit: int = 0,
 ) -> subprocess.CompletedProcess[str]:
+    """``fetch_exit`` が 0 以外なら、取得処理は fixture を出力してからその終了状態で終わる。"""
     assert shutil.which("jq"), "jq is required"
     fixture = tmp_path / "comments.json"
     if bodies is None:
@@ -44,7 +51,8 @@ def _run(
         fixture.write_text(
             json.dumps({"comments": [{"body": body} for body in bodies]}), encoding="utf-8"
         )
-    script = _block(skill, tag).replace(_FETCH, f"cat '{fixture}'")
+    fetch = f"cat '{fixture}'" if fetch_exit == 0 else f"{{ cat '{fixture}'; exit {fetch_exit}; }}"
+    script = _block(skill, tag).replace(_FETCH, fetch)
     script += f'\nprintf "RESULT=%s\\n" "${variable}"\n'
     return subprocess.run(
         ["bash", "-c", script], capture_output=True, text=True, timeout=30, check=False
@@ -271,6 +279,114 @@ def test_design_repost_of_unmarked_back_after_pass_is_selected(tmp_path: Path) -
 
 
 # ============================================================
+# 全ブロック共通: 1 行目全体の照合と、取得の終了状態
+# ============================================================
+
+_EXAMPLE = " は例です。"
+
+# (skill, tag, 変数) — Issue のコメントから verdict marker を読む判定ブロックすべて
+_MARKER_BLOCKS = [
+    ("i-dev-final-check", "final-check-back-count", "PRIOR"),
+    ("i-doc-final-check", "final-check-back-count", "PRIOR"),
+    ("issue-implement", "implement-reentry", "REENTRY"),
+    ("i-doc-update", "doc-update-reentry", "REENTRY"),
+    ("issue-review-ready", "review-ready-rereview", "REREVIEW"),
+    ("issue-fix-code", "fix-input", "INPUT"),
+    ("issue-fix-design", "fix-input", "INPUT"),
+    ("issue-design", "design-back-count", "BACK_COUNT"),
+    ("issue-design", "design-back-select", "LAST_BACK"),
+]
+
+
+def _example(step: str, status: str) -> str:
+    """1 行目が marker の後ろに説明文の続く行（marker ではない）。"""
+    return f"<!-- kaji-verdict: step={step} status={status} -->{_EXAMPLE}\n説明 {step} {status}"
+
+
+@pytest.mark.parametrize("skill", ["i-dev-final-check", "i-doc-final-check"])
+def test_final_check_ignores_marker_followed_by_text(skill: str, tmp_path: Path) -> None:
+    """1 行目の marker の後ろに説明文が続く BACK は数えない。metadata 付きの正規の marker は数える。"""
+    bodies = [
+        _example("final-check", "BACK_IMPLEMENT"),
+        _example("final-check", "BACK"),
+        "<!-- kaji-verdict: step=final-check status=BACK_DESIGN run=r1 -->\n本文",
+    ]
+    assert _result(_run(skill, "final-check-back-count", "PRIOR", bodies, tmp_path)) == "1"
+
+
+def test_implement_reentry_ignores_pass_followed_by_text(tmp_path: Path) -> None:
+    bodies = [_marker("final-check", "BACK_IMPLEMENT"), _example("implement", "PASS")]
+    assert _result(_run("issue-implement", "implement-reentry", "REENTRY", bodies, tmp_path)) == (
+        "open"
+    )
+    bodies = [_example("final-check", "BACK_IMPLEMENT")]
+    assert _result(_run("issue-implement", "implement-reentry", "REENTRY", bodies, tmp_path)) == (
+        "none"
+    )
+
+
+def test_doc_update_reentry_ignores_pass_followed_by_text(tmp_path: Path) -> None:
+    bodies = [_marker("final-check", "BACK"), _example("doc-update", "PASS")]
+    assert _result(_run("i-doc-update", "doc-update-reentry", "REENTRY", bodies, tmp_path)) == (
+        "open"
+    )
+
+
+def test_review_ready_ignores_marker_followed_by_text(tmp_path: Path) -> None:
+    bodies = [
+        _marker("review-ready", "RETRY"),
+        _marker("fix-ready", "PASS"),
+        _example("review-ready", "PASS"),
+    ]
+    proc = _run("issue-review-ready", "review-ready-rereview", "REREVIEW", bodies, tmp_path)
+    assert _result(proc) == "rereview"
+
+
+@pytest.mark.parametrize(
+    ("skill", "review", "verify"),
+    [
+        ("issue-fix-code", "review-code", "verify-code"),
+        ("issue-fix-design", "review-design", "verify-design"),
+    ],
+)
+def test_fix_input_ignores_retry_followed_by_text(
+    skill: str, review: str, verify: str, tmp_path: Path
+) -> None:
+    bodies = [_marker(review, "RETRY"), _example(verify, "RETRY")]
+    proc = _run(skill, "fix-input", "INPUT", bodies, tmp_path)
+    assert proc.returncode == 0, proc.stderr + proc.stdout
+    assert f"本文 {review} RETRY" in proc.stdout
+    assert "説明" not in proc.stdout
+
+
+def test_design_ignores_marker_followed_by_text(tmp_path: Path) -> None:
+    """説明文の続く design PASS は差し戻しを消費しない。説明文の続く BACK は数えない。"""
+    bodies = [
+        _marker("final-check", "BACK_DESIGN"),
+        _example("design", "PASS"),
+        _example("review-code", "BACK"),
+    ]
+    assert _result(_run("issue-design", "design-back-count", "BACK_COUNT", bodies, tmp_path)) == "1"
+    proc = _run("issue-design", "design-back-select", "LAST_BACK", bodies, tmp_path)
+    assert proc.returncode == 0, proc.stderr + proc.stdout
+    assert "本文 final-check BACK_DESIGN" in proc.stdout
+    assert "説明" not in proc.stdout
+
+
+@pytest.mark.parametrize(("skill", "tag", "variable"), _MARKER_BLOCKS)
+@pytest.mark.parametrize("fetch_exit", [1, 2])
+def test_marker_block_aborts_when_fetch_exits_nonzero_after_output(
+    skill: str, tag: str, variable: str, fetch_exit: int, tmp_path: Path
+) -> None:
+    """取得処理が有効な JSON を出力してから非 0 で終了しても、その出力で判定を進めず ABORT する。"""
+    for bodies in ([], [_marker("final-check", "BACK_IMPLEMENT"), _marker("review-code", "RETRY")]):
+        proc = _run(skill, tag, variable, bodies, tmp_path, fetch_exit=fetch_exit)
+        assert proc.returncode != 0, proc.stdout
+        assert "status: ABORT" in proc.stdout
+        assert "RESULT=" not in proc.stdout
+
+
+# ============================================================
 # pr-fix: 外部レビューの指摘をレビュー ID で対応付ける
 # ============================================================
 
@@ -360,6 +476,9 @@ def test_pr_fix_maps_only_latest_changes_requested_review(tmp_path: Path) -> Non
     assert proc.stdout.index("inline A") < proc.stdout.index("inline B")
     for other in ("古いレビュー本文", "古いレビューの inline", "別レビューの inline", "返信"):
         assert other not in proc.stdout
+    # 返信先（Step 5.1）は最新レビューの根コメント 2・5 だけ。古いレビューの 1、別レビューの 3、返信の 4 は含まない
+    reply = [ln for ln in proc.stdout.splitlines() if ln.startswith("REPLY_IDS=")]
+    assert reply == ["REPLY_IDS=2 5"], proc.stdout
 
 
 def test_pr_fix_maps_when_both_lists_fit_in_first_page(tmp_path: Path) -> None:
@@ -373,6 +492,7 @@ def test_pr_fix_maps_when_both_lists_fit_in_first_page(tmp_path: Path) -> None:
     assert len(reviews) == 29 and len(comments) == 29
     proc = _run_pr_fix(reviews, comments, tmp_path)
     assert _result(proc) == "29"
+    assert "REPLY_IDS=27 28" in proc.stdout
     assert "最新本文" in proc.stdout
     assert proc.stdout.index("最新の inline A") < proc.stdout.index("最新の inline B")
     for other in ("古いレビュー本文", "古いレビューの inline", "最新の返信"):

@@ -260,6 +260,37 @@ def test_pr_fix_maps_external_review_to_finding_ids() -> None:
 
 
 @pytest.mark.medium
+def test_pr_fix_replies_only_to_input_inline_ids() -> None:
+    """返信先は入力（残件表・外部レビューの対応付け）に結び付いた inline comment ID だけ（一般取得の全件ではない）。"""
+    text = _skill("pr-fix")
+    begin = text.index("#### 5.1 インラインコメントへの thread 返信")
+    step = text[begin : text.index("#### 5.2", begin)]
+    assert "Step 1 で取得した各" not in step
+    assert "REPLY_IDS" in step
+    assert "根拠にある inline comment ID" in step
+    assert "返信しない" in step
+    # pr-verify の RETRY 後も、閉じていない行の ID が次の返信先になる
+    assert "引き継ぐ" in step
+    assert "REPLY_IDS=$(" in text
+    assert "返信先の一覧ではない" in text
+    rebuttal = _REBUTTAL.read_text(encoding="utf-8")
+    assert "**PR の inline 指摘の ID**" in rebuttal
+    verify = _skill("pr-verify")
+    assert "inline comment ID を引き継ぐ" in verify
+
+
+@pytest.mark.medium
+@pytest.mark.parametrize("skill", ["i-dev-final-check", "i-doc-final-check"])
+def test_final_check_retry_report_has_residual_table(skill: str) -> None:
+    """final-check の RETRY 報告にも残件表を載せる（RETRY は BACK 系の回数に数えない）。"""
+    text = _skill(skill)
+    section = text[text.index("### 残件表") :]
+    note = section.splitlines()[2]
+    assert "RETRY の場合" in note and "回数に数えない" in note
+    assert "場合のみ" not in note
+
+
+@pytest.mark.medium
 def test_design_fail_safe_does_not_suggest_reposting_consumed_back() -> None:
     text = _skill("issue-design")
     start = text.index("**fail-safe ABORT（設計書あり + 設計後コミットあり + マーカーなし）**")

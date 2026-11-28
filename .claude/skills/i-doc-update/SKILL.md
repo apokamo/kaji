@@ -86,15 +86,20 @@ Worktree の絶対パスを取得すること。以降のステップではこ�
 
 ```bash
 # rebuttal: doc-update-reentry
-REENTRY=$(kaji issue view [issue_id] --json comments \
-  | jq -r '[
-      .comments[].body
-      | capture("^<!-- kaji-verdict: step=(?<step>[a-z][a-z0-9_-]*) status=(?<status>[A-Z_]+) -->")?
-    ]
-    | to_entries
-    | (map(select(.value.step == "final-check" and .value.status == "BACK")) | last | .key // -1) as $back
-    | (map(select(.value.step == "doc-update" and .value.status == "PASS")) | last | .key // -1) as $done
-    | if $back < 0 then "none" elif $back > $done then "open" else "closed" end')
+# body 1 行目全体を CLI の marker 文法（kaji_harness/providers/markers.py）で照合する（後ろに文字が続く行は marker でない）。
+# 取得（kaji issue view）と jq は別々に終了状態を見る。どちらかが失敗したら REENTRY は空のまま（下で ABORT）
+REENTRY=""
+if COMMENTS_JSON=$(kaji issue view [issue_id] --json comments); then
+    REENTRY=$(printf '%s\n' "$COMMENTS_JSON" | jq -r '
+      def marker: split("\n")[0] | rtrimstr("\r")
+        | capture("^<!-- kaji-verdict: step=(?<step>[a-z][a-z0-9_-]*) status=(?<status>PASS|RETRY|ABORT|BACK|BACK_[A-Z0-9_]+)(?: [a-z][a-z0-9_]*=[A-Za-z0-9][A-Za-z0-9._/-]*)* -->$")?;
+      [.comments[].body | marker]
+      | to_entries
+      | (map(select(.value.step == "final-check" and .value.status == "BACK")) | last | .key // -1) as $back
+      | (map(select(.value.step == "doc-update" and .value.status == "PASS")) | last | .key // -1) as $done
+      | if $back < 0 then "none" elif $back > $done then "open" else "closed" end
+') || REENTRY=""
+fi
 if [ -z "$REENTRY" ]; then
     cat <<'VERDICT_BLOCK'
 ---VERDICT---

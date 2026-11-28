@@ -234,6 +234,9 @@ fix-change の処置表の版は報告と実物の照合に使う。
 
 - 7 skill すべてで報告に処置表を必須にし、反論の条件・書くことは `rebuttal.md` を参照するだけにする
 - `pr-fix` のスレッド返信は、`反論` 行の理由と証跡の要約を返信する（既存の返信手順の文言を置き換え）
+- `pr-fix` のスレッド返信の宛先は、入力（残件表の根拠にある inline comment ID、または外部レビューの対応付けで選んだ根コメント）
+  に結び付いた ID だけとする。PR から取得したほかのコメント（古いレビュー・別のレビュー・返信・閉じた指摘）には返信しない。
+  `pr-verify` は閉じていない行の根拠に同じ ID を引き継ぎ、次の `pr-fix` の返信先にする
 - `incident-fix` の対応表（対応 / 反論 / 一部対応）は処置表に置き換える。「一部対応」は、方針 2a の子 ID
   （`指摘 N.1` = `同意`、`指摘 N.2` = `反論`）で表す。未解消の子 ID は次の残件表に子 ID のまま戻る
 
@@ -247,9 +250,9 @@ fix-change の処置表の版は報告と実物の照合に使う。
 ### 5. 最終確認の差し戻し（`i-dev-final-check` / `i-doc-final-check`）
 
 ```text
-PRIOR = その Issue のコメントのうち、body 1 行目が
-        ^<!-- kaji-verdict: step=final-check status=(BACK|BACK_DESIGN|BACK_IMPLEMENT) -->
-        のものの件数（取得失敗 → ABORT）
+PRIOR = その Issue のコメントのうち、body 1 行目全体が CLI の marker 文法に一致し
+        step=final-check かつ status が BACK / BACK_DESIGN / BACK_IMPLEMENT のものの件数
+        （1 行目の後ろに説明文が続く行は marker でない。取得・jq のどちらかが失敗 → ABORT）
 if PRIOR >= 1:
     直近の該当コメント（前回の自分の差し戻し）と、その後の差し戻し先 phase の報告の処置表を読む
     各反論を rebuttal.md の 3 観点で判定し、指摘ごとの結果区分を報告「前回の差し戻しへの判定」に記録
@@ -264,7 +267,11 @@ RETRY（final-check 内で閉じる修正）は数えず、理由も制限しな
 ```
 
 - 数える status は `BACK` / `BACK_DESIGN` / `BACK_IMPLEMENT`。`RETRY` / `PASS` / `ABORT` の marker は数えない
-- jq は `issue-design` Step 1.6 と同じ「`.comments[]` 単位・1 行目厳密照合・stderr を捨てない」形にする
+- jq は `issue-design` Step 1.6 と同じ「`.comments[]` 単位・1 行目厳密照合・stderr を捨てない」形にする。
+  1 行目厳密照合 = body を改行で切った 1 行目全体を、CLI の `parse_kaji_verdict_marker`
+  （`kaji_harness/providers/markers.py` の `_VERDICT_MARKER_RE`、metadata token を含む）と同じ文法で
+  `^...-->$` 照合すること。取得（`kaji issue view`）と jq の終了状態は別々に確かめる（取得が JSON を
+  出力してから非 0 で終了した場合も失敗）
 - 同じ Issue に過去の workflow run の final-check `BACK` が残っている場合も数える（理由の制限が強まる方向で、
   完了条件の未充足は常に理由にできるため、正しい差し戻しを妨げない）
 - 差し戻し先の報告は、方針 6 の「消費」に当たるコメント（直近の final-check `BACK` 系より後の、差し戻し先 step の `PASS` marker コメント）を読む。処置表が無い場合はエラー表の 1 行目に従う
@@ -290,8 +297,8 @@ checkpoint を挟む場合（`issue-implement`）:
   （Step 1.5 手順 2）と同時に、最新の checkpoint の処置表を引き継いで続ける。処置表を作り直さない
 - 完了報告（`implement PASS`）には、最終的な処置表の全行を載せる。final-check はこの報告を読む
 
-各判定は `issue-design` Step 1.6 と同じ jq の形（`.comments[]` 単位、1 行目の marker の厳密照合、stderr を捨てない、
-失敗時 `ABORT`）で skill に書く。marker の順序はコメント配列の順（作成順）で決める。
+各判定は `issue-design` Step 1.6 と同じ jq の形（`.comments[]` 単位、1 行目の marker の厳密照合（方針 5 の定義）、
+stderr を捨てない、取得と jq の終了状態を別々に確かめ、失敗時 `ABORT`）で skill に書く。marker の順序はコメント配列の順（作成順）で決める。
 
 ### 7. 重複の排除
 

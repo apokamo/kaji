@@ -76,11 +76,17 @@ final-check の差し戻しの決まりは [_shared/rebuttal.md](../_shared/rebu
 
 ```bash
 # rebuttal: final-check-back-count
-PRIOR=$(kaji issue view [issue_id] --json comments \
-  | jq '[
-      .comments[]
-      | select(.body | test("^<!-- kaji-verdict: step=final-check status=(BACK|BACK_DESIGN|BACK_IMPLEMENT) -->"))
-    ] | length')
+# body 1 行目全体を CLI の marker 文法（kaji_harness/providers/markers.py）で照合する（後ろに文字が続く行は marker でない）。
+# 取得（kaji issue view）と jq は別々に終了状態を見る。どちらかが失敗したら PRIOR は空のまま（下で ABORT）
+PRIOR=""
+if COMMENTS_JSON=$(kaji issue view [issue_id] --json comments); then
+    PRIOR=$(printf '%s\n' "$COMMENTS_JSON" | jq '
+      def marker: split("\n")[0] | rtrimstr("\r")
+        | capture("^<!-- kaji-verdict: step=(?<step>[a-z][a-z0-9_-]*) status=(?<status>PASS|RETRY|ABORT|BACK|BACK_[A-Z0-9_]+)(?: [a-z][a-z0-9_]*=[A-Za-z0-9][A-Za-z0-9._/-]*)* -->$")?;
+      [.comments[] | select(.body | marker | .step == "final-check" and (.status | IN("BACK", "BACK_DESIGN", "BACK_IMPLEMENT")))]
+      | length
+') || PRIOR=""
+fi
 if [ -z "$PRIOR" ]; then
     cat <<'VERDICT_BLOCK'
 ---VERDICT---
@@ -374,7 +380,7 @@ PASS / RETRY / BACK_DESIGN / BACK_IMPLEMENT / BACK
 
 ### 残件表
 
-（BACK 系の場合のみ。`_shared/rebuttal.md` § 1.2）
+（BACK 系と RETRY の場合。`_shared/rebuttal.md` § 1.2。RETRY は BACK 系の回数に数えない）
 
 | ID | 要旨 | 根拠 | 由来 |
 |----|------|------|------|

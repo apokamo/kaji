@@ -78,11 +78,17 @@ $ARGUMENTS = <issue_id>
 
 ```bash
 # rebuttal: fix-input
-INPUT=$(kaji issue view [issue_id] --json comments \
-  | jq -r '[
-      .comments[]
-      | select(.body | test("^<!-- kaji-verdict: step=(review-design|verify-design) status=RETRY -->"))
-    ] | if length == 0 then "NONE" else (last | .body) end')
+# body 1 行目全体を CLI の marker 文法（kaji_harness/providers/markers.py）で照合する（後ろに文字が続く行は marker でない）。
+# 取得（kaji issue view）と jq は別々に終了状態を見る。どちらかが失敗したら INPUT は空のまま（下で ABORT）
+INPUT=""
+if COMMENTS_JSON=$(kaji issue view [issue_id] --json comments); then
+    INPUT=$(printf '%s\n' "$COMMENTS_JSON" | jq -r '
+      def marker: split("\n")[0] | rtrimstr("\r")
+        | capture("^<!-- kaji-verdict: step=(?<step>[a-z][a-z0-9_-]*) status=(?<status>PASS|RETRY|ABORT|BACK|BACK_[A-Z0-9_]+)(?: [a-z][a-z0-9_]*=[A-Za-z0-9][A-Za-z0-9._/-]*)* -->$")?;
+      [.comments[] | select(.body | marker | (.step == "review-design" or .step == "verify-design") and .status == "RETRY")]
+      | if length == 0 then "NONE" else (last | .body) end
+') || INPUT=""
+fi
 if [ -z "$INPUT" ] || [ "$INPUT" = "NONE" ]; then
     cat <<'VERDICT_BLOCK'
 ---VERDICT---

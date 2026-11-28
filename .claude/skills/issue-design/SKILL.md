@@ -206,15 +206,18 @@ NON_DESIGN=$(git -C [worktree_dir] log --oneline [git_remote]/[default_branch]..
 #      - design を戻し先とする新 status を追加した場合のみ、この status 集合
 #        （`(BACK|BACK_DESIGN)` の alternation）に追記する
 #
-#    (a) 1 行目マーカー厳密照合: `test()` は `m` フラグなしのため `^` は
-#        文字列先頭のみに一致 = body 1 行目のマーカーだけを検出する。過去
-#        コメント本文中の marker 引用（2 行目以降）への誤検出は構造的に
-#        起きない
+#    (a) 1 行目マーカー厳密照合: body を改行で切った 1 行目全体を、CLI の
+#        marker 文法（kaji_harness/providers/markers.py の `_VERDICT_MARKER_RE`。
+#        metadata token を含む）と `^...-->$` で照合する。2 行目以降の marker
+#        引用も、1 行目の marker の後ろに説明文が続く行（例:
+#        `<!-- kaji-verdict: step=design status=PASS --> は例です。`）も検出しない
 #    (b) comment 単位フィルタ: `.comments[]` イテレーションで comment 境界
 #        を維持する（複数 comment を改行連結した stream の grep 誤検出を排除）
 #    (c) fail-loud: kaji / jq が失敗した場合に「BACK 検出ゼロ＝初回起動」と
 #        silent fallthrough すると scope 違反を再発する。`2>/dev/null` を
-#        付けず、エラー時は BACK_COUNT が空文字となり (e) で ABORT に流す
+#        付けず、取得（kaji issue view）と jq の終了状態を別々に確かめる
+#        （取得が JSON を出力してから非 0 で終了した場合も失敗とする）。
+#        どちらかが失敗したら BACK_COUNT が空文字となり (e) で ABORT に流す
 #
 #    `kaji issue view --json comments` は top-level object で、コメント配列を
 #    `.comments` プロパティに持つ（各要素は GitHub REST API の Issue Comments
@@ -231,13 +234,22 @@ NON_DESIGN=$(git -C [worktree_dir] log --oneline [git_remote]/[default_branch]..
 
 ```bash
 # rebuttal: design-back-count
-BACK_COUNT=$(kaji issue view [issue_id] --json comments \
-  | jq '[.comments[].body] | to_entries
-    | (map(select(.value | test("^<!-- kaji-verdict: step=design status=PASS -->"))) | last | .key // -1) as $done
-    | [ .[]
-        | select(.value | test("^<!-- kaji-verdict: step=[a-z][a-z0-9_-]* status=(BACK|BACK_DESIGN) -->"))
-        | select(((.value | test("^<!-- kaji-verdict: step=final-check status=BACK_DESIGN -->")) and .key < $done) | not)
-      ] | length')
+# body 1 行目全体を CLI の marker 文法（kaji_harness/providers/markers.py）で照合する（後ろに文字が続く行は marker でない）。
+# 取得（kaji issue view）と jq は別々に終了状態を見る。どちらかが失敗したら BACK_COUNT は空のまま（下で ABORT）
+BACK_COUNT=""
+if COMMENTS_JSON=$(kaji issue view [issue_id] --json comments); then
+    BACK_COUNT=$(printf '%s\n' "$COMMENTS_JSON" | jq '
+      def marker: split("\n")[0] | rtrimstr("\r")
+        | capture("^<!-- kaji-verdict: step=(?<step>[a-z][a-z0-9_-]*) status=(?<status>PASS|RETRY|ABORT|BACK|BACK_[A-Z0-9_]+)(?: [a-z][a-z0-9_]*=[A-Za-z0-9][A-Za-z0-9._/-]*)* -->$")?;
+      [.comments[].body] | to_entries
+      | (map(select(.value | marker | .step == "design" and .status == "PASS")) | last | .key // -1) as $done
+      | [ .[]
+          | select(.value | marker | .status == "BACK" or .status == "BACK_DESIGN")
+          | select(((.value | marker | .step == "final-check" and .status == "BACK_DESIGN") and .key < $done) | not)
+        ]
+      | length
+') || BACK_COUNT=""
+fi
 
 # (e) fail-loud handler: kaji / jq 失敗時は BACK_COUNT が空文字。silent
 #     に初回フローへ進めず、workflow runner が読める ABORT verdict ブロック
@@ -332,13 +344,22 @@ Step 1.6 で BACK 経由再起動と判定された場合のみ実行する。`P
 
 ```bash
 # rebuttal: design-back-select
-LAST_BACK=$(kaji issue view [issue_id] --json comments \
-  | jq -r '[.comments[].body] | to_entries
-    | (map(select(.value | test("^<!-- kaji-verdict: step=design status=PASS -->"))) | last | .key // -1) as $done
-    | [ .[]
-        | select(.value | test("^<!-- kaji-verdict: step=[a-z][a-z0-9_-]* status=(BACK|BACK_DESIGN) -->"))
-        | select(((.value | test("^<!-- kaji-verdict: step=final-check status=BACK_DESIGN -->")) and .key < $done) | not)
-      ] | if length == 0 then "NONE" else (last | .value) end')
+# body 1 行目全体を CLI の marker 文法（kaji_harness/providers/markers.py）で照合する（後ろに文字が続く行は marker でない）。
+# 取得（kaji issue view）と jq は別々に終了状態を見る。どちらかが失敗したら LAST_BACK は空のまま（下で ABORT）
+LAST_BACK=""
+if COMMENTS_JSON=$(kaji issue view [issue_id] --json comments); then
+    LAST_BACK=$(printf '%s\n' "$COMMENTS_JSON" | jq -r '
+      def marker: split("\n")[0] | rtrimstr("\r")
+        | capture("^<!-- kaji-verdict: step=(?<step>[a-z][a-z0-9_-]*) status=(?<status>PASS|RETRY|ABORT|BACK|BACK_[A-Z0-9_]+)(?: [a-z][a-z0-9_]*=[A-Za-z0-9][A-Za-z0-9._/-]*)* -->$")?;
+      [.comments[].body] | to_entries
+      | (map(select(.value | marker | .step == "design" and .status == "PASS")) | last | .key // -1) as $done
+      | [ .[]
+          | select(.value | marker | .status == "BACK" or .status == "BACK_DESIGN")
+          | select(((.value | marker | .step == "final-check" and .status == "BACK_DESIGN") and .key < $done) | not)
+        ]
+      | if length == 0 then "NONE" else (last | .value) end
+') || LAST_BACK=""
+fi
 # 空文字（パイプライン失敗）または NONE（Step 1.6 の判定と食い違い）なら処理済みの指摘を拾わないよう ABORT
 if [ -z "$LAST_BACK" ] || [ "$LAST_BACK" = "NONE" ]; then
     cat <<'VERDICT_BLOCK'

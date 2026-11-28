@@ -120,7 +120,9 @@ $ARGUMENTS = <issue_id>
    kaji pr review-comments [pr_id] --jq '.[] | {id: .id, pull_request_review_id: .pull_request_review_id, in_reply_to_id: .in_reply_to_id, path: .path, line: .line, body: .body, user: .user.login}'
    ```
 
-   **注意**: inline comment の `id` を控えておく。Step 5 で thread 返信に使用する。
+   **注意**: この取得は PR の状況を確かめるためのもので、返信先の一覧ではない（古いレビュー・別のレビュー・
+   返信・閉じた指摘のコメントも含む）。Step 5.1 の返信先は、下の入力（残件表、または外部レビューの対応付け）の
+   行に結び付いた inline comment ID だけとする。
 
    `kaji pr reviews` / `kaji pr review-comments` は GitHub API の最初の 1 ページ（既定 30 件）だけを返す
    （古い順。2 ページ目以降は取得しない）。下の外部レビューの対応付けでは、1 ページ目が埋まった場合を扱う。
@@ -128,6 +130,8 @@ $ARGUMENTS = <issue_id>
    **入力（残件表）**: [_shared/rebuttal.md](../_shared/rebuttal.md) § 1.2 に従い、PR 上の最新の Changes Requested
    1 件を入力にする。`pr-verify` の結果コメントが最新なら、その残件表だけを入力にする（それより前の報告は読まない）。
    スレッドに属さない `退行 N` は残件表の行として本文に載る。修正開始時の HEAD を修正前 SHA として控える。
+   残件表の行の根拠にある inline comment ID（`/review` が書いた ID と、`pr-verify` が閉じていない行に引き継いだ ID）を、
+   その行の返信先として控える。
 
    **残件表を持たない外部レビューの対応付け**: 最新の Changes Requested が `/review` 以外（人や外部 bot）で残件表を
    持たない場合は、レビュー ID で対象のレビューと inline comment を結び付けてから番号を振る。レビュアー名や
@@ -174,12 +178,15 @@ $ARGUMENTS = <issue_id>
    REVIEW_BODY=$(kaji pr reviews [pr_id] --jq ".[] | select(.id == ${REVIEW_ID}) | {id: .id, user: .user.login, submitted_at: .submitted_at, body: .body}") || abort_mapping
    ROOT_COMMENTS=$(kaji pr review-comments [pr_id] --jq "if length >= 30 then \"FULL_PAGE\" else ([.[] | select(.pull_request_review_id == ${REVIEW_ID} and .in_reply_to_id == null)] | sort_by(.id) | .[] | {id: .id, path: .path, line: .line, body: .body}) end") || abort_mapping
    [ "$ROOT_COMMENTS" != "FULL_PAGE" ] || abort_full_page
+   # 返信先（Step 5.1）は、このレビューに属する根コメントの ID だけ
+   REPLY_IDS=$(printf '%s\n' "$ROOT_COMMENTS" | jq -s -r 'map(.id | tostring) | join(" ")') || abort_mapping
    printf '%s\n' "$REVIEW_BODY"
    [ -z "$ROOT_COMMENTS" ] || printf '%s\n' "$ROOT_COMMENTS"
+   printf 'REPLY_IDS=%s\n' "$REPLY_IDS"
    ```
 
    この対応表（`REVIEW_ID`、`指摘 N` ↔ 本文の項目 / inline comment ID）を処置表の前に「入力の対応付け」として載せ、
-   以後の確認はこの ID で行う。
+   以後の確認はこの ID で行う。`REPLY_IDS` が Step 5.1 の返信先になる。
 
 4. **現状把握**:
    指摘されている該当コード周辺を確認する。
@@ -219,11 +226,22 @@ cd [worktree_dir] && git push [git_remote]
 
 #### 5.1 インラインコメントへの thread 返信
 
-Step 1 で取得した各 inline review comment に対し、thread 内で返信する。
+返信先は、処置表の行のうち入力に inline comment ID が結び付いているものの、その ID だけとする
+（[_shared/rebuttal.md](../_shared/rebuttal.md) § 1.2）。
+
+- 入力が残件表（`/review` の Changes Requested、または `pr-verify` の結果）: その行の根拠にある inline comment ID
+- 入力が外部レビューの対応付け: Step 1.3 の `REPLY_IDS`（最新の Changes Requested に属する根コメント）のうち、
+  その行に対応付けた ID
+
+Step 1.3 の一般取得（`kaji pr review-comments`）で見えるだけのコメント（古いレビュー・別のレビュー・返信・
+閉じた指摘）には返信しない。処置表に行が無い ID にも返信しない。
 
 ```bash
 kaji pr reply-to-comment [pr_id] --to [comment_id] --body "(処置表の行の要約)"
 ```
+
+返信した comment ID は処置表の証跡に書く。`pr-verify` はこの ID でスレッドを集約し、`RETRY` の場合は閉じていない行の
+根拠に同じ ID を引き継ぐ（次の `pr-fix` の返信先になる）。
 
 - **`同意` の行**: 修正内容を簡潔に説明し、コミットハッシュを添える
 - **`反論` の行**: 処置表の理由と証跡の要約を返信する
