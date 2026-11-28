@@ -34,7 +34,7 @@ Issue: #591
 
 | 代替案 | 不採用理由 |
 |--------|-----------|
-| 各 skill の本文に同じ規則を書き写す | 現状の不揃いの原因そのもの。正本 1 か所＋参照にする（#545 の共有ファイル追加と同じ形）|
+| 各 skill の本文に同じ規則を書き写す | 現状の不揃いの原因そのもの。正本 1 か所＋参照にする（#548 の `skill-tmp-resolve.md` 追加と同じ形）|
 | 確認側の新規指摘を全面解禁する | レビューサイクルの収束保証（`shared_skill_rules.md`）を壊す。導入元も退行だけに限っている |
 | `pr-verify` は旧語を残し対応表を置く | 同じ概念に 2 組の語が並び、スレッド集約規則の判定がぶれる。語を揃えテストを合わせる（後述 provenance）|
 | 最終確認の BACK 回数を Issue 本文やファイルに保存する | 新しい状態を増やす。既存の verdict marker コメント（`kaji_harness/providers/markers.py` の契約）で数えられる |
@@ -55,7 +55,7 @@ Issue: #591
 ### 出力
 
 1. **新設 `_shared/rebuttal.md`**（変更方針 1 の 6 項目。PR #40 の `rebuttal.md` の構成を kaji 用に移す）
-   1. 修正する側の処置表: 列 `指摘` / `処置`（`同意` または `反論`）/ `理由` / `証跡`。`同意` の証跡は変えた場所と版
+   1. 修正する側の処置表: 列 `指摘` / `処置`（`同意` または `反論`）/ `理由` / `証跡`。見出しに入力の残件表と修正前後の版（方針 2b）。確認側・final-check の `RETRY` / `BACK` 系の報告は残件表（方針 2a）を持つ。`同意` の証跡は変えた場所と版
       （追跡対象ファイルは path と commit SHA、Issue は本文・ラベルの変えた項目、incident は artifact の path、
       PR は返信したスレッドのコメント ID）
    2. 反論してよい 4 条件（事実誤認 / 正規の契約をすでに満たす / 指摘どおりに直すと正規の契約と衝突する /
@@ -91,6 +91,9 @@ Issue: #591
 ```markdown
 ### 処置表
 
+- 入力: <verify-code RETRY コメントの URL>
+- 版: 修正前 1a2b3c4 → 修正後 abc1234
+
 | 指摘 | 処置 | 理由 | 証跡 |
 |------|------|------|------|
 | 指摘 1: 例外を握りつぶしている | 同意 | 失敗が見えない | kaji_harness/foo.py:42、commit abc1234 |
@@ -111,7 +114,9 @@ Issue: #591
 
 | 状況 | 扱い |
 |------|------|
-| 処置表が報告に無い（旧形式の報告、または修正側が書き漏らした） | 確認側は指摘ごとに修正の有無を差分で判定し、反論の主張が見当たらない指摘は `同意` として扱う。報告の欠落そのものは RETRY 理由にしない（判定は結果区分で行う）|
+| 現行の修正報告に処置表が無い、または残件表の行が処置表から欠けている | 旧形式への fallback を持たない（ADR 008 決定 1）。差分から処置を推測せず、欠けた行の指摘を `未解消 / 残存`（理由「処置表に行が無い」）とする。処置表そのものが無ければ全行がこれに当たり `RETRY`。final-check でも、差し戻し先の報告に処置表が無ければ前回の指摘をすべて「閉じていないもの」（2 回目以降の理由 2）として扱う |
+| 処置表に修正前・修正後の版が無い | 上と同じく `未解消 / 残存`（理由「版の記録が無い」）。差分の基点を `HEAD~1` で補わない |
+| 比較元を確認できない（Issue 本文の変更前の文が報告に無い、incident artifact の修正前 hash が無い） | 比較による退行の判定をしない。指摘は現在版だけで判定し、報告に「比較元なし: 退行の確認対象外」と記録する。これは版の記録欠落（上の行）とは別で、修正側が記録した比較元が実物と食い違う場合は「報告と実物の不一致」として `未解消 / 残存` |
 | 反論が 4 条件のどれにも当たらない | `反論不採用 / 残存`（理由に「条件外」）|
 | 人の判断が要る指摘 | 修正側は反論にせず `ABORT`（既存の各 skill の ABORT 条件）|
 | final-check の marker 取得が失敗した（`kaji issue view` / `jq` エラー） | 回数不明のまま 1 回目扱いにせず `ABORT`（`issue-design` Step 1.6 の fail-loud と同じ考え方）|
@@ -155,13 +160,69 @@ PR #40 の `issue-implementation-verify` 固有の注記は、kaji では下表�
 適用しない）。修正で変えた箇所の `Should Fix` 相当は報告に残し、差し戻しの理由にしない。未決の one-way door は
 いつ見つけても `critical-decision-checklist.md` に従い `ABORT`。
 
-`issue-review-ready` が「fix-ready の後の再レビュー」であることは、直近の `step=review-ready status=RETRY`
-marker コメントより後に `step=fix-ready status=PASS` marker コメントがあることで判定する。その場合は、
-本文全体の再レビュー（既存手順のまま。新規指摘可）に加えて、前回の指摘ごとに fix-ready の処置表の行を
-判定し、結果区分を報告に記録する。
+`issue-review-ready` が「fix-ready の後の再レビュー」かどうかは方針 6 の表で判定する（処理済みの
+`RETRY → fix-ready PASS → review-ready PASS` を再レビュー扱いにしない）。再レビューでは、本文全体の
+再レビュー（既存手順のまま。新規指摘可）に加えて、残件表の行ごとに fix-ready の処置表の行を判定し、
+結果区分を報告に記録する。
 
 `issue-verify-code` で記録した退行は報告の「判定外の観察」欄に残し、`i-dev-final-check` の前段証跡走査
 （Step 2-1）で読まれる。final-check はそれが完了条件・品質ゲートに触れるかを既存の基準で判定する。
+
+### 2a. 残件表と、修正側・確認側の受け渡し（`rebuttal.md` に置く）
+
+`RETRY` / `BACK` 系を返す報告（初回レビュー、確認、final-check）は、次の修正側が読む項目の一覧として
+**残件表** を必ず持つ。残件表に載らない項目は閉じている。閉じた項目は以後の残件表に載せない。
+
+| 列 | 書くこと |
+|----|---------|
+| ID | 初回レビューでは `指摘 N`。確認で残った元の指摘は元の ID のまま。修正による退行は `退行 N`（その cycle で通し番号。前回の確認で付いた番号は引き継ぐ）|
+| 要旨 | 指摘の内容。`未解消 / 残存` / `反論不採用 / 残存` / `一部採用` の行は、求める最小の修正 |
+| 根拠 | path と版、または比較元と現在版。退行はどの処置表の行（修正）が持ち込んだか |
+| 由来 | `初回` / 結果区分（`未解消 / 残存` 等）/ `退行` |
+
+受け渡しの規則:
+
+- **修正側の入力**: その cycle の review 系 step または verify 系 step の marker 付き `RETRY` コメントのうち
+  **最新の 1 件** の残件表だけを読む。初回レビューの後は初回レビュー、確認の `RETRY` の後はその確認の報告になる。
+  それより前の報告は読まない（閉じた項目が入り込まない）
+- **修正側の出力**: 処置表の行 = 入力の残件表の行（ID を保つ）。行を増減しない
+- **確認側の入力**: 最新の修正報告の処置表と、その修正が入力にした残件表（処置表の見出しに入力コメントの URL を書く）
+- **確認側の出力**: 行ごとの結果区分。`RETRY` なら閉じていない行と、判定に含める退行を残件表にする
+
+skill ごとの入力元（現行の「最新の『設計レビュー結果』を取得」等の文言を、この規則に置き換える）:
+
+| 修正側 | 入力にする marker 付き `RETRY` コメント（最新の 1 件） |
+|--------|------------------------------------------------|
+| `issue-fix-ready` | `step=review-ready` |
+| `issue-fix-design` | `step=review-design` または `step=verify-design` |
+| `issue-fix-code` | `step=review-code` または `step=verify-code`（verify-code の退行は判定外のため残件表に載らない）|
+| `i-doc-fix` | `step=doc-review` または `step=doc-verify` |
+| `pr-fix` | PR 上の最新の Changes Requested。`pr-verify` の結果コメントが最新なら、その残件表。スレッドに属さない退行は残件表の行として本文に載り、`pr-fix` は全体サマリーの処置表で答える（スレッド返信はしない）|
+| `incident-fix` | `step=review` または `step=verify`（現行どおり）。抽出対象を `指摘 N` だけでなく残件表の全 ID（`退行 N` を含む）にする |
+| `issue-small-change-execute`（fix-change） | 直近の review 系 `RETRY` 報告 1 件（現行どおり。`review-change` / `verify-change`）|
+
+step id は公式 YAML（`.kaji/wf/official/dev.yaml` / `docs.yaml` / `incident.yaml`）の id を使う。実装時に
+各 skill の実際の marker の step id を照合する。
+
+### 2b. 処置表と確認対象の版
+
+処置表の見出しに次を必ず書く。
+
+- 入力にした残件表のコメント URL
+- 修正前の版と修正後の版:
+  - git で追跡するもの（設計書・コード・docs・PR）: 修正前 SHA = 修正開始時の HEAD、修正後 SHA = 報告時の HEAD。
+    commit を作らなかった（全件反論など）場合は同じ SHA を書く
+  - Issue 本文・ラベル（fix-ready）: 変えた行ごとに変更前の文と変更後の文、変えたラベル
+  - incident artifact（incident-fix）: artifact の path と、修正前・修正後の `sha256sum`
+
+確認側は差分の基点に `HEAD~1` を使わず、`git diff <修正前 SHA>..<修正後 SHA>` を見る（同じ SHA なら差分なし）。
+修正後 SHA が HEAD と異なる場合は「報告と実物の不一致」とする。現行の `issue-verify-code` Step 1-4 と
+`pr-verify` Step 1-4 の `git diff HEAD~1` はこの規則に置き換える。Issue 本文は現在の本文に変更後の文があり、
+変更前の文が消えていることを確かめる。incident artifact は現在の `sha256sum` を修正後の値と照合する。
+欠落時の扱いはエラー表に従う。
+
+`issue-small-change-review`（verify-change）の差分の基点は現行どおり「全体レビュー済み SHA」とする（狭めないもの）。
+fix-change の処置表の版は報告と実物の照合に使う。
 
 ### 3. 修正側の処置表と commit
 
@@ -200,15 +261,31 @@ RETRY（final-check 内で閉じる修正）は数えず、理由も制限しな
 - jq は `issue-design` Step 1.6 と同じ「`.comments[]` 単位・1 行目厳密照合・stderr を捨てない」形にする
 - 同じ Issue に過去の workflow run の final-check `BACK` が残っている場合も数える（理由の制限が強まる方向で、
   完了条件の未充足は常に理由にできるため、正しい差し戻しを妨げない）
-- 前回の差し戻しの「処置表」が見当たらない場合は、エラー表の 1 行目と同じく差分で判定する
+- 差し戻し先の報告は、方針 6 の「消費」に当たるコメント（直近の final-check `BACK` 系より後の、差し戻し先 step の `PASS` marker コメント）を読む。処置表が無い場合はエラー表の 1 行目に従う
+- final-check の `BACK` 系報告は残件表（方針 2a）を持つ。番号は `指摘 N`（2 回目以降の差し戻しでは、前回から引き継いだ行は前回の番号のまま）
 
-### 6. 差し戻しを受ける 3 skill
+### 6. 再入の開始・消費（差し戻しを受ける 3 skill と readiness）
 
-| skill | 再入の判定 | 追加する手順 |
-|-------|-----------|-------------|
-| `issue-design` | 既存 Step 1.6 / 1.7（`BACK` / `BACK_DESIGN` marker）| Step 1.7 で直近 BACK の発行元が `final-check` のとき、既存の「設計起因 / 実装起因」分類表に加えて処置表（`同意` / `反論`）を作り、コメントに載せる。発行元が `review-code` / `implement` の場合は既存のまま |
-| `issue-implement` | 直近の verdict marker コメントが `step=final-check status=BACK_IMPLEMENT` | 実装前に処置表を作り、Step 9 の実装完了報告に載せる。`反論` 行の指摘は実装しない |
-| `i-doc-update` | 直近の verdict marker コメントが `step=final-check status=BACK` | Step 2 で処置表を作り、Step 7 のコメントに載せる |
+どの経路も「元の差し戻し」と「それを消費した対応報告」を verdict marker の順序で結び付ける。開いている
+差し戻しは「最新の差し戻し marker の後に、消費 marker が無い」ものとする。
+
+| 経路 | 元の差し戻し | 消費（処理済み）の条件 | 開いているときの手順 |
+|------|-------------|---------------------|-------------------|
+| readiness の再レビュー | 最新の `step=review-ready status=RETRY` | その後の `step=review-ready` marker（どの status でも）| 最新の `review-ready RETRY` の後に `fix-ready PASS` があり、その後に `review-ready` marker が無ければ再レビュー。Issue #591 の実履歴（RETRY → fix-ready PASS → review-ready PASS）は消費済みで通常レビュー |
+| `issue-design` | 最新の `step=final-check status=BACK_DESIGN` | その後の `step=design status=PASS` | 既存 Step 1.6 / 1.7 の再入の中で、直近 BACK の発行元が `final-check` なら処置表を作り、設計再確認コメントに載せる（このコメントが消費 marker）。発行元が `review-code` / `implement` なら既存のまま |
+| `issue-implement` | 最新の `step=final-check status=BACK_IMPLEMENT` | その後の `step=implement status=PASS` | 処置表を作り、Step 9 の完了報告に載せる。`反論` 行は実装しない |
+| `i-doc-update` | 最新の `step=final-check status=BACK` | その後の `step=doc-update status=PASS` | Step 2 で処置表を作り、Step 7 のコメントに載せる |
+
+checkpoint を挟む場合（`issue-implement`）:
+
+- 元の差し戻しの後に `step=implement status=RETRY|ABORT` の期限前 checkpoint があっても、`implement PASS` が無い限り
+  差し戻しは開いたままである（checkpoint は消費 marker ではない）
+- checkpoint コメントには、その時点の処置表（未着手の行を含む）を載せる。次の attempt は既存の checkpoint 引継ぎ
+  （Step 1.5 手順 2）と同時に、最新の checkpoint の処置表を引き継いで続ける。処置表を作り直さない
+- 完了報告（`implement PASS`）には、最終的な処置表の全行を載せる。final-check はこの報告を読む
+
+各判定は `issue-design` Step 1.6 と同じ jq の形（`.comments[]` 単位、1 行目の marker の厳密照合、stderr を捨てない、
+失敗時 `ABORT`）で skill に書く。marker の順序はコメント配列の順（作成順）で決める。
 
 ### 7. 重複の排除
 
@@ -236,7 +313,9 @@ RETRY（final-check 内で閉じる修正）は数えず、理由も制限しな
 | 最終確認の差し戻し回数の数え方 | `step=final-check` の `BACK` 系 marker だけを数え、`RETRY` は数えない | 人間決定: Issue #591 変更方針 4、重要判断表（出典 PR #40 `issue-final-check` / `documentation-final-check`） | 取得失敗時は `ABORT`、過去 run の BACK も数える、処置表欠落時は差分で判定 |
 | `pr-verify` の判定語 | 共通の結果区分に揃え、`test_thread_aggregation_rules` を新しい語に合わせる | **AI の仮定**（Issue 重要判断表で two-way door と明記）。検査先: `/issue-review-design` | 開いたままにする条件 = `未解消 / 残存`・`反論不採用 / 残存`・`一部採用` のいずれかが残るスレッド |
 | `incident-fix` の「一部対応」 | 指摘を `同意` 行と `反論` 行に分ける | **AI の仮定**。処置は 2 値（PR #40）のため。検査先: `/issue-review-design` | — |
-| 差し戻しを受ける skill の再入判定 | 直近の verdict marker が final-check の該当 BACK | **AI の仮定**。既存 marker 契約の範囲内で新しい状態を持たない。検査先: `/issue-review-design` | `issue-design` は既存 Step 1.6 を流用し、発行元 `final-check` のときだけ処置表を追加 |
+| 再入の開始・消費 | 最新の差し戻し marker の後に消費 marker が無いものを「開いている」とする（方針 6 の表）| **AI の仮定**。既存 marker 契約の範囲内で新しい状態を持たない。検査先: `/issue-review-design` | checkpoint は消費 marker にせず処置表を引き継ぐ。readiness は後続の review-ready marker で消費 |
+| 残件表と受け渡し | 修正側は最新の `RETRY` 1 件の残件表だけを読み、ID を保って処置表にする（方針 2a）| **AI の仮定**（PR #40 は「閉じた指摘を再び開かない」「残る最小の修正だけを引き継ぐ」まで。kaji の入力契約への写し方は設計の詳細化）。検査先: `/issue-review-design` | 退行は `退行 N`、pr の退行は本文の残件表とサマリーの処置表で扱う |
+| 版の記録と欠落時の扱い | 処置表に修正前後の版を書き、`HEAD~1` を使わない。処置表・版の欠落は fallback せず `未解消 / 残存` | ADR 008 決定 1（既存の人間決定）に従う詳細化 | Issue 本文は変更前後の文、incident artifact は sha256、比較元が無い場合は現在版だけで判定 |
 | verdict と workflow 遷移 | 追加・変更しない | Issue #591 スコープ境界・重要判断表（AI の仮定として記載済み、PR #40 も status 追加なし） | — |
 
 one-way door の未決は無い（Issue 重要判断表の結論を確認。変更は skill / docs の文言とテストで、公開 CLI・
@@ -251,50 +330,65 @@ one-way door の未決は無い（Issue 重要判断表の結論を確認。変�
 
 ### 実行時コード変更の場合
 
+サイズは `docs/dev/testing-convention.md` § テストサイズ定義に従う。repo 内の SKILL.md を読む検査はファイル I/O の
+ため Medium、skill に書いた jq を実 `jq` で実行する検査は subprocess のため `large_local` とする。
+
 #### Small テスト
 
-新規 `tests/test_skill_rebuttal.py`（`@pytest.mark.small`、ファイル読み取りのみ。前例 `tests/test_skill_tmp_paths.py` の small と同じ形）:
-
-- `_shared/rebuttal.md` が存在し、6 項目に対応する節（処置表 / 反論してよい場合 / 反論に書くこと / 反論の判定 /
-  修正による退行 / 最終確認の差し戻し）と、結果区分 5 語、4 条件、3 観点を含む
-- 退行の扱いの表に確認側 7 skill がすべて行として現れ、`issue-verify-code` の行が「記録・報告」、他が判定に含める扱いである
-- 修正側 7・確認側 7・最終確認 2・差し戻しを受ける 3 の各 `SKILL.md` が `_shared/rebuttal.md` を参照する（parametrize）
-- 修正側 7 skill の報告雛形に処置表の 4 列見出し（`指摘` / `処置` / `理由` / `証跡`）がある
-- 確認側 7 skill が結果区分の語を報告または判定条件に含み、各 skill の本文に自分の退行の扱いが書かれている
-- 重複の排除: `_shared/rebuttal.md` 以外の `.claude/skills/**/*.md` に、旧語（`再反論する` / `一部受け入れ` /
-  `反論受理` / `要再修正` / `反論の論理的妥当性`）と、`rebuttal.md` の定義見出し（`反論してよい場合` /
-  `反論に書くこと`）が現れない
-- 最終確認 2 skill が `step=final-check` と `BACK_DESIGN` / `BACK_IMPLEMENT`（dev）または `BACK`（docs）の
-  数え方、`RETRY` を数えない旨、理由 3 つを含む
-- 「狭めないもの」の維持: `issue-small-change-review` に全体レビュー（新規指摘可）の条件文と
-  「軽量経路で満たせない完了条件」の確認範囲限定除外の文が残っている
+- 追加しない。追加する検査はすべて SKILL.md / 共有ファイルの読み取り（ファイル I/O）か `jq` の実行（subprocess）を
+  伴い、外部依存なしの純粋ロジックに当たる対象が無い（kaji のコードを追加しない）
 
 #### Medium テスト
 
-- 既存 `tests/test_skill_pr_verify_resolve_thread.py::test_thread_aggregation_rules`（medium）を新しい語
-  （`未解消 / 残存` / `反論不採用 / 残存` / `一部採用`）に差し替える。集約は agent が SKILL.md に従う手順のため、
-  既存どおりキー文字列で欠落を検出する
-- 新規の medium は追加しない。理由: 追加分は静的な文書の構造検査で、ファイル I/O は repo 内の読み取りだけ、
-  外部プロセス・DB・ネットワークを伴わない（`docs/dev/testing-convention.md` のサイズ定義で small に収まる）
+新規 `tests/test_skill_rebuttal.py`（`@pytest.mark.medium`）:
+
+- `_shared/rebuttal.md` が存在し、6 項目の節（処置表 / 反論してよい場合 / 反論に書くこと / 反論の判定 /
+  修正による退行 / 最終確認の差し戻し）と、結果区分 5 語、4 条件、3 観点、残件表の 4 列、処置表の版の見出し項目を含む
+- 退行の扱いの表に確認側 7 skill がすべて行として現れ、`issue-verify-code` の行が「記録・報告」、他が判定に含める扱い
+- 修正側 7・確認側 7・最終確認 2・差し戻しを受ける 3 の各 `SKILL.md` が `_shared/rebuttal.md` を参照する（parametrize）
+- 修正側 7 skill の報告雛形に処置表の 4 列見出しと版の項目があり、入力元が方針 2a の表の step id（最新の `RETRY` 1 件）である
+- 確認側 7 skill が結果区分の語を判定条件に含み、自分の退行の扱いを本文に持ち、`issue-verify-code` / `pr-verify` に
+  `git diff HEAD~1` が残っていない
+- 重複の排除: `.claude/skills/**/*.md` を走査し、`_shared/rebuttal.md` 以外に旧語（`再反論する` / `一部受け入れ` /
+  `反論受理` / `要再修正` / `反論の論理的妥当性`）と定義見出し（`反論してよい場合` / `反論に書くこと`）が無い
+- 「狭めないもの」の維持（`issue-small-change-review` の verify-change 節を見出しで切り出して検査）:
+  全体レビューへの分岐（SHA の記録なし / ancestor でない → 新規指摘可）、全体レビュー済み SHA がある場合の
+  HEAD に対する `RETRY` 4 条件（HEAD での検証失敗 / HEAD で未充足の完了条件 / 報告と実物の不一致 /
+  working tree の dirty）、「軽量経路で満たせない完了条件」の検査に確認範囲の限定を適用しない文
+- `pr-verify` のスレッド集約（既存 `test_thread_aggregation_rules` を置き換え）: Step 3.5 の節を見出しで切り出し、
+  その節の中だけで (a) 既出スレッドの全件が `修正済み` / `反論採用 / 指摘撤回` なら resolve、(b) `未解消 / 残存` /
+  `反論不採用 / 残存` / `一部採用` が 1 件でも残れば開いたまま、(c) 退行はスレッドに属さず集約の母集団に入れない、
+  の 3 つの規則と例の表の行があることを確かめる。節の外の語では通らない
+- `development_workflow.md` / `shared_skill_rules.md` に「新規指摘不可」の旧表現が残っていない
 
 #### Large テスト
 
-- 追加しない。`docs/dev/testing-convention.md` § 省略してよい理由の「実行時ロジック変更がなく、変更固有検証で
-  十分」「既存ゲートで不具合パターンを捕捉できる」に当たり、§ 既存テストの棚卸し基準の 4 条件に沿う根拠は次のとおり:
-  1. docs の一時確認の恒久化ではない: 恒久化するのは skill 間の文書契約（参照・語・表）の欠落検出だけで、
-     これは small で行う。実 agent が手順をどう解釈するかは恒久テストにしない
-  2. 既存ゲートで検出できる: 契約の欠落は small、shell ブロック（Step 3.5）は既存 large、リンク切れは
-     `make verify-docs` が検出する。`kaji_harness/` 無変更のため実行経路の回帰は既存テストで足りる
-  3. shared 環境を汚染しない: 追加テストは repo 内ファイルの読み取りだけ
-  4. 保守コストと回帰価値: 実 workflow を回す large は LLM の解釈が非決定的で安定せず、1 回の所要も大きい。
-     実 workflow での確認は Issue の「ワークフロー完了後の確認項目」1 項目め（merge 後に人が確認）に分離済み
-- 既存の large（`test_skill_pr_verify_resolve_thread.py` の resolve-thread ブロック実行）は Step 3.5 の shell を
-  変えないため、そのまま通ることを `make check` で確認する
+新規 `tests/test_skill_rebuttal_markers.py`（`@pytest.mark.large` + `large_local`。前例
+`tests/test_skill_pr_verify_resolve_thread.py` の large_local と同じく、SKILL.md から該当の jq ブロックを抽出して実行する）。
+fixture は `kaji issue view --json comments` と同じ形の JSON（`.comments[].body`）を `tmp_path` に書く:
+
+- final-check の回数（`i-dev-final-check` / `i-doc-final-check`）:
+  - 「初回 BACK の前に RETRY」: `final-check RETRY` だけ → 0（次の BACK は 1 回目）
+  - `final-check BACK_IMPLEMENT` → `implement PASS` → `final-check RETRY` → 1（次の BACK は 2 回目）
+  - 2 行目以降に marker を引用したコメント、`BACK_FALLBACK` の marker は数えない
+- 実装再入（`issue-implement`）:
+  - 「BACK 後の checkpoint」: `final-check BACK_IMPLEMENT` → `implement RETRY`（checkpoint）→ 開いている
+  - その後に `implement PASS` → 消費済み
+- readiness（`issue-review-ready`）:
+  - 「処理済みの readiness RETRY」: `review-ready RETRY` → `fix-ready PASS` → `review-ready PASS` → 再レビューではない
+  - `review-ready RETRY` → `fix-ready PASS` → 再レビュー
+- 修正側の入力（`issue-fix-design` を代表に）: `review-design RETRY` → `fix-design PASS` → `verify-design RETRY` →
+  最新の `verify-design RETRY` だけが選ばれる
+- `jq` が失敗する入力（壊れた JSON）で空出力になり、skill の fail-loud 分岐（`ABORT`）の条件に当たる
+
+実 agent が手順をどう解釈するかは恒久テストにしない（LLM の解釈が非決定的）。実 workflow での確認は Issue の
+「ワークフロー完了後の確認項目」1 項目め（merge 後に人が確認）に分離済み。既存の large（Step 3.5 の
+resolve-thread ブロック実行）は shell を変えないため、そのまま通ることを `make check` で確認する。
 
 ### 長時間 acceptance の配置
 
-- 該当なし。追加する検証は small のファイル読取テストと `make check` / `make verify-docs` だけで、nested
-  workflow・外部 agent・fresh 環境の反復を含まない。実 workflow での確認は事後確認（merge 後）に分離済み
+- 該当なし。追加する検証は medium のファイル読取テスト、large_local の `jq` 実行（fixture JSON、秒単位）、
+  `make check` / `make verify-docs` だけで、nested workflow・外部 agent・fresh 環境の反復を含まない。実 workflow での確認は事後確認（merge 後）に分離済み
 
 ## 影響ドキュメント
 
@@ -304,6 +398,7 @@ one-way door の未決は無い（Issue 重要判断表の結論を確認。変�
 | docs/ARCHITECTURE.md | なし | 実行時構成は不変 |
 | docs/dev/shared_skill_rules.md | あり | 責務境界の原則と共通参照ドキュメント表（方針 8）|
 | docs/dev/workflow_overview.md | あり | 分岐対象外 skill の理由の文言（L46）|
+| docs/dev/development_workflow.md | あり | コマンド一覧（設計・実装フェーズ）の `issue-verify-design` / `issue-verify-code` の「新規指摘不可」を、`rebuttal.md` の退行の扱いへの参照に揃える（verify-design は「修正による退行のみ判定に含める」、verify-code は「新規指摘なし。退行は記録のみ」）|
 | docs/dev/workflow_guide.md | あり | verify-change の範囲、final-check の 2 回目以降の制限 |
 | docs/dev/skill-authoring.md | なし | skill の書き方の規約自体は変えない（共有ファイル参照は既存の慣行）|
 | docs/reference/ | なし | Python 規約・API 不変 |
@@ -326,4 +421,8 @@ one-way door の未決は無い（Issue 重要判断表の結論を確認。変�
 | workflow 遷移 | `.kaji/wf/official/dev.yaml`（`final-check`: `RETRY: final-check` / `BACK_DESIGN: design` / `BACK_IMPLEMENT: implement`）、`.kaji/wf/official/docs.yaml`（`BACK: doc-update`）| 数える遷移と差し戻し先の根拠 |
 | verdict marker 契約 | `kaji_harness/providers/markers.py`、`.claude/skills/issue-design/SKILL.md` Step 1.6 | body 1 行目の `<!-- kaji-verdict: step=<step> status=<STATUS> -->` を comment 単位で厳密照合する |
 | テストサイズ規約 | `docs/dev/testing-convention.md` | small / medium / large の定義と省略 4 条件 |
-| 前例 | `draft/design/issue-545-feat-skills-skill.md`、`tests/test_skill_tmp_paths.py` | 共有ファイル追加と、その参照を small の静的検査で確かめる形 |
+| 前例 | `draft/design/issue-548-fix-skills-skill-tmp-workflow.md` § テスト戦略、`tests/test_skill_tmp_paths.py` | 共有ファイル `skill-tmp-resolve.md` の追加と、その参照・ブロックを静的検査と実 shell 実行で確かめる形 |
+| 後方互換レイヤを書かない | `docs/adr/008-no-backward-compat-layer.md` 決定 1 | 「後方互換レイヤを書かない。旧フォーマット読み取り・フォールバック・バージョン分岐を」持たない（処置表欠落時に差分で救済しない根拠）|
+| 現行の修正差分の基点 | `.claude/skills/issue-verify-code/SKILL.md` Step 1-4、`.claude/skills/pr-verify/SKILL.md` Step 1-4 | `git diff HEAD~1`。全件反論で commit が無いと以前の commit を拾う（方針 2b で置き換える対象）|
+| 現行の修正側・確認側の入力 | `issue-fix-design` Step 1-3、`issue-verify-design` Step 1-2、`incident-fix` Step 1 | 「最新の『設計レビュー結果』」「『設計レビュー結果』と『設計修正報告』」「`指摘 N` を抽出」（方針 2a で置き換える対象）|
+| implement の checkpoint 契約 | `.claude/skills/issue-implement/SKILL.md` Step 1.5 | checkpoint は `step=implement status=RETRY|ABORT` で、後に `PASS` / `BACK` が無いものを引き継ぐ（方針 6 の引継ぎの前提）|
