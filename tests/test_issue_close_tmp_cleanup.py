@@ -190,6 +190,7 @@ def _run(
     _assert_fixture_resolves_main(repo, run_cwd)
     script = (
         _cleanup_block()
+        .replace("'[main_repo]'", shlex.quote(str(repo.main)))
         .replace("'[issue_id]'", shlex.quote(issue_id))
         .replace("'[default_branch]'", shlex.quote(default_branch))
         .replace("'[close_via_harness]'", shlex.quote(close_via_harness))

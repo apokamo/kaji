@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import os
 import re
+import shlex
 import shutil
 import stat
 import subprocess
@@ -121,7 +122,8 @@ def _run_block(
     (skill_tmp / "kaji-follow-up-body.md").write_text("follow-up body\n", encoding="utf-8")
 
     script = (
-        block.replace("[skill_tmp_dir]", str(skill_tmp))
+        block.replace("'[main_repo]'", shlex.quote(str(tmp_path)))
+        .replace("[skill_tmp_dir]", str(skill_tmp))
         .replace("[issue_id]", _PARENT_ID)
         .replace("[issue_ref]", f"#{_PARENT_ID}")
     )
