@@ -65,14 +65,14 @@ Issue #589 本文「Expected Behavior（EB）」を正本とする（人間決�
 
 ### 入力
 
-- pr-verify Step 3.5: 置換前のプレースホルダー `[pr_id]` / `[root_comment_id]`（変更なし）。
+- pr-verify Step 3.5: 置換前のプレースホルダー `[pr_id]` / `[root_comment_id]`（変更なし）と、新たに `[skill_tmp_dir]`（`_shared/skill-tmp-resolve.md` で Step 3.5 の実行前に 1 回だけ解決した一時ディレクトリの絶対パス）。
 - issue-close Step 6: 記録済みの文脈値 `watch_labels_result` と `mark-done` の exit code（Step 5.5.1 で得る）。
 
 ### 出力
 
-- pr-verify Step 3.5 のブロックの stdout（1 行）:
+- pr-verify Step 3.5 のブロックの stdout（1 行。stderr の改行は空白に置き換える）:
   - 成功（rc=0）: `[root_comment_id]: <resolved|already_resolved> (rc=0)`
-  - 失敗（rc≠0）: `[root_comment_id]: 失敗 (rc=<CLI の終了コード>): <stderr 先頭 3 行>`
+  - 失敗（rc≠0）: `[root_comment_id]: 失敗 (rc=<CLI の終了コード>): <stderr 先頭 3 行を空白で連結>`
   - stderr の保存先を作れない: `[root_comment_id]: 失敗 (stderr の保存先を作成できない)`、ブロックは非 0 で終了
 - issue-close:
   - Step 6a / 6b の表に `| watch ラベル | [watch_labels_result] |` 行
@@ -83,16 +83,20 @@ Issue #589 本文「Expected Behavior（EB）」を正本とする（人間決�
 修正後の pr-verify Step 3.5 ブロック（方針。最終的な文面は implement で確定）:
 
 ```bash
-err_file=$(mktemp) || { echo "[root_comment_id]: 失敗 (stderr の保存先を作成できない)"; exit 1; }
-out=$(kaji pr resolve-thread [pr_id] --comment [root_comment_id] 2>"$err_file")
-rc=$?
-if [ "$rc" -eq 0 ]; then
+err_file=$(mktemp "[skill_tmp_dir]/resolve-thread-stderr.XXXXXX") \
+  || { echo "[root_comment_id]: 失敗 (stderr の保存先を作成できない)"; exit 1; }
+if out=$(kaji pr resolve-thread [pr_id] --comment [root_comment_id] 2>"$err_file"); then
   echo "[root_comment_id]: $(printf '%s\n' "$out" | jq -r .result) (rc=0)"   # resolved / already_resolved
 else
-  echo "[root_comment_id]: 失敗 (rc=$rc): $(head -n 3 "$err_file")"
+  rc=$?
+  echo "[root_comment_id]: 失敗 (rc=$rc): $(head -n 3 "$err_file" | tr '\n' ' ')"
 fi
 rm -f "$err_file"
 ```
+
+- CLI 呼び出しを `if` の条件に置くため、`set -e`（errexit）が有効なシェルでも CLI の非 0 終了でブロックが中断せず、報告と `rm -f` まで実行される（GNU Bash Manual § The Set Builtin: `-e` は `if` の条件部のコマンドの失敗では終了しない）。
+- `rc=$?` は `else` に入った直後の最初のコマンドで捕捉する。`if` の条件が代入のみのコマンドなので、`$?` はコマンド置換（CLI）の終了状態になる。
+- 設計時に上記ブロックを `kaji` スタブ（exit 0 / 2 / 3）で、通常の `bash` と `bash -e` の両方、空白を含む一時ディレクトリで試行した。6 通りすべてで CLI 呼び出し 1 回、ブロック終了 0、期待どおりの 1 行出力（`rc=2` / `rc=3` と stderr 要旨）、一時ファイルの残存 0 個だった。
 
 issue-close ABORT 時の verdict block（例）:
 
@@ -117,17 +121,22 @@ suggestion: |
 - 既存テスト `tests/test_skill_pr_verify_resolve_thread.py::test_calls_resolve_thread_with_root_comment_id` が検査する文字列 `kaji pr resolve-thread [pr_id] --comment [root_comment_id]` を維持する。
 - issue-close の Step 6a 契約（PASS 時だけコメント投稿、ABORT 時はコメントを投稿せず stdout に verdict）を変えない。`tests/test_issue_close_tmp_cleanup.py` が検査する `| 一時ディレクトリ | [tmp_cleanup_result] |` 行は残す（行追加は既存検査に影響しない）。
 - `.claude/skills/` に `[issue_id]` を含まない絶対 `/tmp/` パスを書かない（`tests/test_skill_tmp_paths.py`）。
-- GNU / BSD 両対応のコマンドだけを使う（`mktemp` を引数なしで使う形は両対応。`--tmpdir` は使わない）。
+- GNU / BSD 両対応のコマンドだけを使う（`mktemp <dir>/<prefix>.XXXXXX` のテンプレート指定は両対応。`--tmpdir` は使わない）。
+- skill の一時ファイルは `_shared/skill-tmp-resolve.md` で解決した `[skill_tmp_dir]` に置く（`docs/dev/skill-authoring.md` § `KAJI_TMP_DIR`。手動起動は main checkout の `tmp/kaji/<issue_id>/manual-XXXXXX/`）。コマンド中の `[skill_tmp_dir]` は必ず二重引用符の中に書く（`tests/test_skill_tmp_paths.py::test_tmp_dir_is_quoted_in_skill_commands`）。
+- skill の手順を `set -e` 下で実行しても報告と後始末を省略しない形にする。
 
 ## 方針
 
 ### A. pr-verify Step 3.5
 
-1. 上記「使用例」の形にブロックを置き換える。要点:
-   - stderr の保存先は同じブロック内で `err_file=$(mktemp)` により確保する。作成に失敗したら CLI を起動せず失敗行を出して非 0 終了する（空パスへのリダイレクトを再発させない）。
-   - CLI の終了コードはコマンド置換付き代入の直後に `rc=$?` で捕捉し、成功・失敗の両経路で出力する。
+1. Step 3.5 の「実行」の前に、`_shared/skill-tmp-resolve.md` の手順で `[skill_tmp_dir]` を 1 回だけ解決する記述を追加する（解決対象スレッドが 0 件なら解決しない）。解決に失敗した（非 0 終了・stdout 空）場合は resolve-thread を実行せず、解決対象の各スレッドを「失敗: 一時ディレクトリを解決できない」として Step 4 の表と Step 5 の完了報告に転記する。verdict は変えない（Step 3.5 の既存契約「失敗時は verdict を変えない・再試行しない」の範囲内）。
+2. 上記「使用例」の形にブロックを置き換える。要点:
+   - stderr の保存先は同じブロック内で `mktemp "[skill_tmp_dir]/resolve-thread-stderr.XXXXXX"` により確保する。作成に失敗したら CLI を起動せず失敗行を出して非 0 終了する（空パスへのリダイレクトを再発させない）。
+   - CLI 呼び出しは `if` の条件に置き、失敗側の最初のコマンドで `rc=$?` を捕捉する。成功・失敗の両経路で終了コードを出力する。
+   - stderr 要旨は先頭 3 行を空白で連結し、出力を 1 行に保つ。
    - 使い終わった `err_file` を `rm -f` で削除する。
-2. 直後の説明箇条書き（成功時 stdout / 失敗時 rc の意味）を、出力に `(rc=…)` が付くことに合わせて最小限更新する。Step 4 / Step 5 への転記規定は変えない。
+3. 直後の説明箇条書き（成功時 stdout / 失敗時 rc の意味）を、出力に `(rc=…)` が付くことに合わせて最小限更新する。Step 4 / Step 5 への転記規定は変えない。
+4. `tests/test_skill_tmp_paths.py` の `_TMP_USERS` に `pr-verify/SKILL.md` を追加する（`skill-tmp-resolve.md` の参照と `"[skill_tmp_dir]/` の使用を検査する既存テストの対象に入れる）。
 
 ### B. issue-close
 
@@ -146,9 +155,9 @@ suggestion: |
 | 判断 | 方針 | 出典または仮定 | 設計で行った詳細化 |
 |------|------|----------------|--------------------|
 | pr-verify の EB | 同じブロック内で stderr の保存先を確保し、成功・失敗の両経路で CLI を起動して結果と終了コードを報告する | Issue #589 本文「Expected Behavior（EB）」1 項目目と完了条件 1 項目目（人間決定。review-ready PASS で確認済み） | 出力行の書式（`(rc=0)` / `失敗 (rc=<n>)`）を定めた |
-| stderr の保存先の確保方式 | ブロック内 `err_file=$(mktemp)` | Issue EB が「例: `[skill_tmp_dir]` 配下、または `mktemp`」と両方を許容しており、選択は委任されている。`mktemp` を選んだのは AI の仮定。根拠: (1) `review-cycle` / `incident-cycle` / `kaji-run-verify` に `$(mktemp)` の前例がある (2) harness 経由では runner が `TMPDIR` を attempt 固有の `KAJI_TMP_DIR` に設定する（`kaji_harness/runner.py` `_TMP_ENV_NAMES`）ため attempt の tmp に収まり、手動起動でも一意名なので衝突しない (3) `[skill_tmp_dir]` を使うと pr-verify に解決手順の追加と `tests/test_skill_tmp_paths.py` の `_TMP_USERS` 更新が必要になり変更が広がる。検査先: review-design / review-code | 作成後に `rm -f` で削除する。作成失敗時は CLI を起動せず非 0 終了 |
+| stderr の保存先の確保方式 | `[skill_tmp_dir]` を Step 3.5 の前に 1 回解決し、各ブロック内で `mktemp "[skill_tmp_dir]/resolve-thread-stderr.XXXXXX"` | Issue EB は「例: `[skill_tmp_dir]` 配下、または `mktemp`」。既存規約 `docs/dev/skill-authoring.md` § `KAJI_TMP_DIR`（skill の一時ファイルは `_shared/skill-tmp-resolve.md` で解決した置き場に置く）に従う。初版の引数なし `mktemp` は手動起動時に `/tmp/tmp.*` を作り規約に反すると review-design（cycle 1）で指摘され、それを受け入れた | 解決失敗時は resolve-thread を実行せず失敗として転記。作成後に `rm -f` で削除。作成失敗時は CLI を起動せず非 0 終了。`_TMP_USERS` に追加 |
 | `mktemp` 失敗時の扱い | CLI を起動せず失敗行を出して非 0 終了。verdict は変えない | AI の仮定。根拠: 保存先なしで CLI を起動すると stderr 要旨を報告できず、空パスへのリダイレクトを避ける目的とも合う。Step 3.5 既存の「失敗時は verdict を変えない」契約の範囲内。検査先: review-code | 失敗行の文言を定めた |
-| 終了コードの捕捉 | 代入直後に `rc=$?` | AI の仮定（two-way door）。根拠: GNU Bash Manual の「代入のみのコマンドの終了状態は最後のコマンド置換の終了状態」と、`echo` 引数内での `$?` 展開の順序依存を避けるため。検査先: 回帰テスト（成功・失敗両経路で rc を assert） | — |
+| 終了コードの捕捉 | CLI 呼び出しを `if` の条件に置き、`else` の最初のコマンドで `rc=$?` | AI の仮定（two-way door）。根拠: GNU Bash Manual の「代入のみのコマンドの終了状態は最後のコマンド置換の終了状態」と「`-e` は `if` の条件部の失敗では終了しない」。初版の裸の代入は `bash -e` で CLI 失敗時に報告・後始末なしで終了すると review-design（cycle 1）で指摘され、それを受け入れた。検査先: 回帰テスト（通常の bash と `bash -e` の両方で rc を assert） | `echo` 引数内での `$?` 展開を避ける |
 | issue-close の記録先 | PASS 経路は Step 6a / 6b の表に「watch ラベル」行、ABORT 経路はコメントを投稿せず verdict の evidence / suggestion に記録 | Issue #589 本文 EB の表と完了条件 3〜5 項目目（人間決定） | 行の挿入位置（Issue 行の直後）、記述箇所（Step 5.5.1 の exit 2 / 3 説明 + Verdict 出力節の ABORT 例）を定めた |
 | `$MAIN_REPO` のブロックまたぎ参照 | 本 Issue では修正せず別 Issue #593 で扱う | AI の判断。根拠: Issue #589 の完了条件に含まれず、取り込むとスコープ変更になる（`_shared/critical-decision-checklist.md` § 運用・互換性「スコープ変更」）。検査先: review-design | — |
 
@@ -167,23 +176,27 @@ suggestion: |
 既存 `tests/test_skill_pr_verify_resolve_thread.py`（medium）に追加する。
 
 - pr-verify Step 3.5 の shell ブロックのうち `kaji pr resolve-thread` を含むものが 1 つで、`err_file` を参照するならそのブロック内で代入している（ブロックをまたぐ参照がない）。修正前は FAIL。
-- 既存の `kaji pr resolve-thread [pr_id] --comment [root_comment_id]` 文字列検査が引き続き通る。
+- 同ブロックで `kaji pr resolve-thread` の呼び出しが `if` の条件にあり、`err_file` を `"[skill_tmp_dir]/` 配下に作成している。修正前は FAIL。
+- Step 3.5 が `skill-tmp-resolve.md` を参照している（`tests/test_skill_tmp_paths.py` の `_TMP_USERS` に `pr-verify/SKILL.md` を追加することで既存テストが検査する）。修正前は FAIL。
+- 既存の `kaji pr resolve-thread [pr_id] --comment [root_comment_id]` 文字列検査と、`test_no_fixed_tmp_paths_in_skills` / `test_tmp_dir_is_quoted_in_skill_commands` が引き続き通る。
 
 issue-close 用（既存の `tests/test_watch_skills.py` または `tests/test_issue_close_*.py` の流儀で追加）:
 
 - Step 6a と Step 6b の両区間に `| watch ラベル | [watch_labels_result] |` 行がある。修正前は FAIL。
 - `watch_labels_result` が Step 5.5.1 以外の区間（Step 6 / Verdict 出力節）にも出現する。修正前は FAIL。
-- ABORT 時の記録規定: `失敗（要再実行）`、`evidence`、exit code、`suggestion`、`python -m kaji_harness.scripts.watch_labels mark-done [issue_id]` が Step 5.5.1〜Verdict 出力の範囲に記述されている。修正前は FAIL。
+- ABORT 時の記録規定: 「Verdict 出力」節のコードブロックのうち `status: ABORT` を含むブロックを抽出し、その同じブロック内で `evidence: |` の後に `watch_labels_result: 失敗（要再実行）` と exit code、`suggestion: |` の後に `python -m kaji_harness.scripts.watch_labels mark-done [issue_id]` がある。広い区間での語の存在確認にしない（PASS verdict のフィールドや Step 5.5.1 の既存コマンドを拾わないため）。修正前は FAIL。
+- Step 5.5.1 の exit 2 / 3 の説明に、Issue コメントを投稿しないことと ABORT verdict の `evidence` / `suggestion` への記録が書かれている。修正前は FAIL。
 - 既存の `| 一時ディレクトリ | [tmp_cleanup_result] |` 行が残る（既存テストで担保）。
 
 #### Large テスト（`large_local`。実 bash サブプロセス + `kaji` スタブ）— 再現テスト
 
-`tests/test_issue_close_reviewed_sha.py` の `_run_merge_block` と同じ方式（SKILL.md からブロックを抽出 → プレースホルダー置換 → `PATH` 先頭にスタブ → `bash -c`、環境変数 `err_file` は `env.pop`）で、pr-verify Step 3.5 のブロックを実行する。
+`tests/test_issue_close_reviewed_sha.py` の `_run_merge_block` と同じ方式（SKILL.md からブロックを抽出 → プレースホルダー置換 → `PATH` 先頭にスタブ → 実行、環境変数 `err_file` は `env.pop`）で、pr-verify Step 3.5 のブロックを実行する。`[pr_id]` / `[root_comment_id]` は `123` / `456`、`[skill_tmp_dir]` はテスト用の空白を含む dir（`tmp_path / "skill tmp"`）に置換する。すべての経路を **通常の `bash -c` と `bash -e -c` の両方**でパラメータ化して実行する。
 
-- 成功経路: スタブが `{"result":"resolved"}` を出力して exit 0 → スタブ呼び出しが 1 回、引数が `pr resolve-thread 123 --comment 456`、stdout に `456: resolved` と `rc=0`。**修正前は呼び出し 0 回で FAIL**（OB の再現）。
-- `already_resolved` 経路: stdout に `already_resolved`。
-- 失敗経路: スタブが stderr にメッセージを出して exit 2（および 3）→ スタブ呼び出しが 1 回、stdout に `失敗 (rc=2)` とスタブの stderr メッセージ。修正前は `rc=1` かつ呼び出し 0 回で FAIL。
-- 一時ファイルの後始末: `TMPDIR` をテスト用 dir に向けて実行し、実行後に `err_file` 由来のファイルが残らない。
+- 成功経路: スタブが `{"result":"resolved"}` を出力して exit 0 → ブロック終了 0、スタブ呼び出しが 1 回、引数が `pr resolve-thread 123 --comment 456`、stdout に `456: resolved (rc=0)`。**修正前は呼び出し 0 回で FAIL**（OB の再現）。
+- `already_resolved` 経路: stdout に `456: already_resolved (rc=0)`。
+- 失敗経路: スタブが stderr に 2 行のメッセージを出して exit 2 / exit 3 → ブロック終了 0、スタブ呼び出しが 1 回、stdout がちょうど 1 行で、それぞれ `456: 失敗 (rc=2):` / `456: 失敗 (rc=3):` で始まりスタブの stderr メッセージ（2 行分）を含む。修正前は `rc=1` かつ呼び出し 0 回で FAIL。`bash -e` で初版設計のように裸の代入にすると stdout 空・終了 2 / 3 で FAIL する（errexit 回帰の検出）。
+- 一時ファイルの後始末: 各経路の実行後、`[skill_tmp_dir]` に置換した dir 内のファイルが 0 個。
+- 保存先を作れない経路: `[skill_tmp_dir]` を存在しない dir に置換 → スタブ呼び出し 0 回、ブロックは非 0 終了、stdout に `失敗 (stderr の保存先を作成できない)`。
 
 実 GitHub への疎通（`large_forge`）は追加しない。`kaji pr resolve-thread` 自体は #528 の `tests/test_pr_resolve_thread_large_local.py` で検証済みで、本 Issue の不具合はスキル側のシェル手順に閉じているため。
 
@@ -212,12 +225,12 @@ issue-close 用（既存の `tests/test_watch_skills.py` または `tests/test_i
 | Issue #589 本文 | https://github.com/apokamo/kaji/issues/589 | OB / EB（記録先の表）/ 再現手順 A・B / 完了条件。EB と完了条件は人間決定の正本 |
 | #504 の独立レビュー | https://github.com/apokamo/kaji/issues/504#issuecomment-7233554205 | starter 追随レビューで CLI スタブにより pr-verify Step 3.5 の呼び出し 0 回を観測 |
 | GNU Bash Reference Manual § Redirections | https://www.gnu.org/software/bash/manual/html_node/Redirections.html | リダイレクトはコマンド実行前に処理され、失敗するとそのコマンドは実行されない（空の展開結果は ambiguous / 存在しないパスとして失敗） |
-| GNU Bash Reference Manual § Simple Command Expansion | https://www.gnu.org/software/bash/manual/html_node/Simple-Command-Expansion.html | 「コマンド名が残らない場合（代入のみ）で、展開の一つにコマンド置換が含まれていれば、終了状態は最後に行ったコマンド置換の終了状態」→ `out=$(cmd); rc=$?` で CLI の rc を得られる |
+| GNU Bash Reference Manual § Simple Command Expansion | https://www.gnu.org/software/bash/manual/html_node/Simple-Command-Expansion.html | 「コマンド名が残らない場合（代入のみ）で、展開の一つにコマンド置換が含まれていれば、終了状態は最後に行ったコマンド置換の終了状態」→ `if out=$(cmd); then … else rc=$?` の `rc` は CLI の終了コードになる |
+| GNU Bash Reference Manual § The Set Builtin | https://www.gnu.org/software/bash/manual/html_node/The-Set-Builtin.html | `-e`: 「失敗したコマンドが … `if` の直後のテスト（条件部）… の一部である場合、シェルは終了しない」（要約）→ CLI 呼び出しを `if` の条件に置けば errexit 下でも報告と後始末に到達する |
 | pr-verify Step 3.5 | `.claude/skills/pr-verify/SKILL.md`（223〜234 行） | 修正対象ブロックと、失敗時に verdict を変えない・再試行しない契約 |
 | issue-close Step 5.5.1 / Step 6 | `.claude/skills/issue-close/SKILL.md`（701〜714 行、850〜930 行） | 記録規定、Step 6a の PASS 時のみコメント投稿契約、6a / 6b の表、status 選択基準（`mark-done` exit 2 / 3 → ABORT） |
 | 導入コミット | `git log -S'err_file' -- .claude/skills/pr-verify/SKILL.md` → `948c07a` | 不具合が #528 の Step 3.5 追加時から存在 |
 | ブロック抽出・スタブ実行の既存パターン | `tests/test_issue_close_reviewed_sha.py` | `_SHELL_BLOCK_RE` / `extract_shell_blocks` / `find_cross_block_references` / `_run_merge_block`（#537）。回帰テストの方式として踏襲 |
 | 既存テスト | `tests/test_skill_pr_verify_resolve_thread.py`, `tests/test_issue_close_tmp_cleanup.py`, `tests/test_skill_tmp_paths.py` | 維持すべき文字列・表の行・`/tmp` 絶対パス禁止 |
-| harness の TMPDIR 設定 | `kaji_harness/runner.py`（`_TMP_ENV_NAMES = ("KAJI_TMP_DIR", "TMPDIR", "TMP", "TEMP")`） | harness 経由では `mktemp` が attempt 固有の dir に作成される |
-| `mktemp` の前例 | `.claude/skills/review-cycle/SKILL.md:74`, `.claude/skills/incident-cycle/SKILL.md:62` | `STDERR_LOG=$(mktemp)` でブロック内に stderr 保存先を確保している |
-| skill 一時ファイル規則 | `.claude/skills/_shared/skill-tmp-resolve.md` | Bash は呼び出しごとにシェル状態が消える。`/tmp` 固定名を書かない |
+| skill 一時ファイル規約 | `docs/dev/skill-authoring.md`（§ `KAJI_TMP_DIR`、168〜185 行） | 「skill の一時ファイルは `_shared/skill-tmp-resolve.md` で 1 回だけ解決した置き場（harness 経由は `KAJI_TMP_DIR`、手動起動は main checkout の `tmp/kaji/<issue_id>/manual-XXXXXX/`）に置く」。stderr 保存先をここに置く根拠 |
+| skill 一時ディレクトリの共通解決手順 | `.claude/skills/_shared/skill-tmp-resolve.md` | Step 3.5 の前に 1 回だけ実行して `[skill_tmp_dir]` を得る。失敗時は一時ファイルを使う後続コマンドに進まない。パスは二重引用符で囲む |
