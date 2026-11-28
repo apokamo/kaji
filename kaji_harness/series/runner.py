@@ -7,7 +7,7 @@ import os
 import signal
 import subprocess
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Protocol
@@ -39,6 +39,7 @@ from ..recovery.snapshot import FailureSnapshot
 from ..runstate.facts import PaneRef
 from ..runstate.launch import write_launch_record
 from ..runstate.process import HostProbe, current_process_record
+from ..self_command import kaji_argv, kaji_command_prefix
 from ..workflow import load_workflow
 from .lock import SeriesLock
 from .models import SeriesConfig, evaluate_member_gate, series_fingerprint
@@ -105,7 +106,14 @@ class SeriesRunner:
         pid_alive: PidAlive = _default_pid_alive,
         pane_inspector: PaneInspector = _default_pane_inspector,
         probe: HostProbe | None = None,
+        kaji_prefix: Sequence[str] | None = None,
     ):
+        """Create a runner.
+
+        ``kaji_prefix`` is the argv head that launches the running kaji (Issue #590). When
+        omitted it is resolved here, before any series state or launch record is written, so
+        a resolution failure (``SelfCommandError``) never leaves partial records behind.
+        """
         self.config = config
         self.repo_root = repo_root
         self.artifacts_dir = artifacts_dir
@@ -115,6 +123,7 @@ class SeriesRunner:
         self.pid_alive = pid_alive
         self.pane_inspector = pane_inspector
         self.probe = probe
+        self.kaji_prefix = list(kaji_command_prefix() if kaji_prefix is None else kaji_prefix)
 
     @property
     def state_dir(self) -> Path:
@@ -334,7 +343,7 @@ class SeriesRunner:
     ) -> None:
         member = state.members[index]
         issue_id = str(member.issue)
-        argv = ["kaji", "run", member.workflow, issue_id, *(extra_argv or [])]
+        argv = kaji_argv(self.kaji_prefix, "run", member.workflow, issue_id, *(extra_argv or []))
         if self.quiet:
             argv.append("--quiet")
         if launcher_record is None:

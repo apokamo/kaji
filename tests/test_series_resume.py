@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import json
 import re
 import subprocess
@@ -12,15 +13,25 @@ from unittest.mock import patch
 
 import pytest
 
+from kaji_harness.commands.series import cmd_run_series
+from kaji_harness.config import (
+    ExecutionConfig,
+    GitHubProviderConfig,
+    KajiConfig,
+    PathsConfig,
+    ProviderConfig,
+)
 from kaji_harness.errors import SeriesAbortedError, SeriesRuntimeError
 from kaji_harness.providers import Issue
 from kaji_harness.recovery.gates import RetryPlanner, prepare_retry, release_launcher_record
 from kaji_harness.runstate.facts import collect_issue_facts
 from kaji_harness.runstate.launch import LaunchLock
 from kaji_harness.runstate.process import ProcessRecord, current_process_record
+from kaji_harness.self_command import SelfCommandError
 from kaji_harness.series import SeriesConfig, SeriesRunner, SeriesState, series_fingerprint
 from kaji_harness.workflow import load_workflow
 from tests.runstate_helpers import end, ev, start, step_end, step_start, write_run, write_state
+from tests.self_command_helpers import kaji_tail
 
 pytestmark = pytest.mark.medium
 
@@ -153,7 +164,7 @@ def _runner(
 ) -> SeriesRunner:
     def launch(argv: list[str], cwd: Path) -> FakeProcess:
         calls.append(argv)
-        issue = int(argv[3])
+        issue = int(kaji_tail(argv)[2])
         provider.issues[issue] = _issue(issue, "closed", "completed")
         return FakeProcess(pid=4_000_000 + issue)
 
@@ -178,8 +189,7 @@ def test_failed_member_resumes_from_failed_step_then_continues(repo: Path) -> No
     calls: list[list[str]] = []
     provider = FakeProvider({10: _issue(10), 11: _issue(11)})
     assert _runner(repo, provider, calls).run(resume=True) == 0
-    assert calls[0] == [
-        "kaji",
+    assert kaji_tail(calls[0]) == [
         "run",
         WORKFLOW_PATH,
         "10",
@@ -192,7 +202,7 @@ def test_failed_member_resumes_from_failed_step_then_continues(repo: Path) -> No
         "--recovery-trigger",
         "series_resume",
     ]
-    assert calls[1] == ["kaji", "run", WORKFLOW_PATH, "11"]
+    assert kaji_tail(calls[1]) == ["run", WORKFLOW_PATH, "11"]
     state = _saved(repo)
     assert [m.status for m in state.members] == ["completed", "completed"]
     retries = json.loads((run_dir / "recovery.json").read_text())["retries"]
@@ -206,7 +216,7 @@ def test_member_closed_completed_outside_series_is_completed(repo: Path) -> None
     calls: list[list[str]] = []
     provider = FakeProvider({10: _issue(10, "closed", "completed"), 11: _issue(11)})
     assert _runner(repo, provider, calls).run(resume=True) == 0
-    assert calls == [["kaji", "run", WORKFLOW_PATH, "11"]]
+    assert [kaji_tail(argv) for argv in calls] == [["run", WORKFLOW_PATH, "11"]]
     state = _saved(repo)
     assert state.members[0].status == "completed"
     assert state.members[0].gate == "closed_completed"
@@ -299,9 +309,9 @@ def test_issue_is_alive_before_child_pid_is_saved(repo: Path) -> None:
     provider = FakeProvider({10: _issue(10), 11: _issue(11)})
 
     def launch(argv: list[str], _cwd: Path) -> FakeProcess:
-        facts = collect_issue_facts(_artifacts(repo), argv[3])
+        facts = collect_issue_facts(_artifacts(repo), kaji_tail(argv)[2])
         observed.append((facts.any_run_alive, facts.launching))
-        issue = int(argv[3])
+        issue = int(kaji_tail(argv)[2])
         provider.issues[issue] = _issue(issue, "closed", "completed")
         return FakeProcess(pid=4_000_000 + issue)
 
@@ -363,7 +373,7 @@ def test_retry_is_refused_while_a_series_resume_launcher_is_recorded(repo: Path)
 
     def launch(argv: list[str], cwd: Path) -> FakeProcess:
         calls.append(argv)
-        issue = int(argv[3])
+        issue = int(kaji_tail(argv)[2])
         if issue == 10:
             plan = prepare_retry(_retry_planner(repo), None).plan
             observed.append([gate.name for gate in plan.gates])
@@ -427,7 +437,7 @@ def test_retry_refused_during_series_resume_keeps_both_records(repo: Path) -> No
 
     def launch(argv: list[str], cwd: Path) -> FakeProcess:
         calls.append(argv)
-        issue = int(argv[3])
+        issue = int(kaji_tail(argv)[2])
         if issue == 10:
             # series の child 実行中に別の --retry-failed-step 要求が来て拒否される
             planner = RetryPlanner(
@@ -457,3 +467,106 @@ def test_retry_refused_during_series_resume_keeps_both_records(repo: Path) -> No
     assert retries[0]["child_exit_code"] == 0
     assert [g["name"] for g in retries[1]["gates"]] == ["issue_run_alive"]
     assert retries[0]["request_id"] != retries[1]["request_id"]
+
+
+# ---------------------------------------------------------------------------
+# Issue #590: 実行中の Python を特定できないときは runner の作成時に止まる
+# ---------------------------------------------------------------------------
+
+
+def _raise_self_command_error() -> list[str]:
+    raise SelfCommandError("cannot launch kaji as a child process: injected")
+
+
+def _snapshot(root: Path) -> dict[str, bytes]:
+    if not root.exists():
+        return {}
+    return {
+        str(path.relative_to(root)): path.read_bytes()
+        for path in sorted(root.rglob("*"))
+        if path.is_file()
+    }
+
+
+def _cmd_run_series_without_python(repo: Path, *, resume: bool, provider: FakeProvider) -> int:
+    config = KajiConfig(
+        repo_root=repo,
+        paths=PathsConfig(artifacts_dir="artifacts", skill_dir=".claude/skills"),
+        execution=ExecutionConfig(default_timeout=60),
+        provider=ProviderConfig(type="github", github=GitHubProviderConfig(repo="owner/name")),
+    )
+    args = argparse.Namespace(
+        series=repo / "series.yaml", workdir=repo, dry_run=False, resume=resume, quiet=False
+    )
+    with (
+        patch("kaji_harness.commands.series.KajiConfig.discover", return_value=config),
+        patch("kaji_harness.commands.series.get_provider", return_value=provider),
+        patch("kaji_harness.commands.series.load_series", return_value=_config()),
+        patch("kaji_harness.commands.series.resolve_artifacts_dir", return_value=_artifacts(repo)),
+        patch("kaji_harness.series.runner.kaji_command_prefix", _raise_self_command_error),
+    ):
+        return cmd_run_series(args)
+
+
+def test_run_series_without_python_exits_3_before_creating_state(
+    repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    provider = FakeProvider({10: _issue(10), 11: _issue(11)})
+    before = _snapshot(_artifacts(repo))
+    assert _cmd_run_series_without_python(repo, resume=False, provider=provider) == 3
+    assert "Error: cannot launch kaji as a child process: injected" in capsys.readouterr().err
+    assert not (_artifacts(repo) / "_series").exists()
+    assert list((_artifacts(repo) / "10").glob("launches/*.json")) == []
+    assert _snapshot(_artifacts(repo)) == before
+
+
+def test_resume_without_python_exits_3_without_touching_records(
+    repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    run_dir = _failed_run(repo)
+    _failed_member_state(repo)
+    provider = FakeProvider({10: _issue(10), 11: _issue(11)})
+    before = _snapshot(_artifacts(repo))
+    assert _cmd_run_series_without_python(repo, resume=True, provider=provider) == 3
+    assert "Error: cannot launch kaji as a child process: injected" in capsys.readouterr().err
+    # series state・retry 記録（recovery.json）・launcher record のどれも変わらない
+    assert _snapshot(_artifacts(repo)) == before
+    assert not (run_dir / "recovery.json").exists()
+    assert _saved(repo).members[0].status == "failed"
+
+
+def test_runner_uses_injected_prefix_and_resolves_by_default(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    provider = FakeProvider({10: _issue(10), 11: _issue(11)})
+    calls: list[list[str]] = []
+
+    def launch(argv: list[str], _cwd: Path) -> FakeProcess:
+        calls.append(argv)
+        issue = int(argv[-1])
+        provider.issues[issue] = _issue(issue, "closed", "completed")
+        return FakeProcess(pid=4_100_000 + issue)
+
+    runner = SeriesRunner(
+        config=_config(),
+        repo_root=repo,
+        artifacts_dir=_artifacts(repo),
+        provider=provider,  # type: ignore[arg-type]
+        member_launcher=launch,
+        kaji_prefix=["/opt/py", "-P", "-c", "boot", "/src"],
+    )
+    assert runner.run() == 0
+    assert calls == [
+        ["/opt/py", "-P", "-c", "boot", "/src", "run", WORKFLOW_PATH, "10"],
+        ["/opt/py", "-P", "-c", "boot", "/src", "run", WORKFLOW_PATH, "11"],
+    ]
+    monkeypatch.setattr(
+        "kaji_harness.series.runner.kaji_command_prefix", lambda: ["/resolved", "-P"]
+    )
+    default = SeriesRunner(
+        config=_config(),
+        repo_root=repo,
+        artifacts_dir=_artifacts(repo),
+        provider=provider,  # type: ignore[arg-type]
+    )
+    assert default.kaji_prefix == ["/resolved", "-P"]

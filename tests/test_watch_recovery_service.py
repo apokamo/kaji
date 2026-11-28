@@ -2,21 +2,27 @@
 
 from __future__ import annotations
 
+import argparse
 import json
 import multiprocessing
 import shlex
 from datetime import timedelta
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
+from kaji_harness.commands import watch as watch_command
+from kaji_harness.commands.exit_codes import EXIT_INVALID_INPUT
 from kaji_harness.commands.parser import create_parser
 from kaji_harness.errors import AutoRecoveryLimitReached, WatchPreconditionError
+from kaji_harness.self_command import SelfCommandError, kaji_command_prefix
 from kaji_harness.watch import service
 from kaji_harness.watch.models import WatchEventFile, WatchRecord
 from kaji_harness.watch.store import RECORDS_FILE, WatchStore
 from kaji_harness.watch.workflows import resolve_workflow_name
 from kaji_harness.workflow import load_workflow
+from tests.self_command_helpers import kaji_tail
 from tests.test_watch_loop import NOW, FakeHerdr, FakeIssue, FakeProvider, _deps, _notify_script
 
 pytestmark = pytest.mark.medium
@@ -176,7 +182,7 @@ def test_retry_launches_recover_tab_once_and_notifies(tmp_path: Path) -> None:
     result = service.retry(deps, event, "provider at capacity")
     expected = shlex.join(
         [
-            "kaji",
+            *kaji_command_prefix(),
             "recover",
             str(workflow),
             "101",
@@ -246,14 +252,68 @@ def test_retry_requires_herdr_and_valid_event(tmp_path: Path) -> None:
 
 def test_retry_command_reaches_recover_input_contract() -> None:
     workflow = resolve_workflow_name("dev", ROOT)
-    argv = shlex.split(service.retry_command(workflow, 101, "261115000000"))
-    assert argv[0] == "kaji"
-    args = create_parser().parse_args(argv[1:])
+    argv = shlex.split(service.retry_command(workflow, 101, "261115000000", kaji_command_prefix()))
+    # 先頭は動いている Python の絶対パス（PATH 上の kaji ではない。Issue #590）
+    assert Path(argv[0]).is_absolute()
+    tail = kaji_tail(argv)
+    assert tail == [
+        "recover",
+        str(workflow),
+        "101",
+        "--retry-failed-step",
+        "--run-id",
+        "261115000000",
+    ]
+    args = create_parser().parse_args(tail)
     assert args.command == "recover"
     assert args.retry_failed_step is True
     assert args.run_id == "261115000000"
     assert args.workflow.exists()
     assert load_workflow(args.workflow.resolve()).name == "dev"
+
+
+def _raise_self_command_error() -> list[str]:
+    raise SelfCommandError("cannot launch kaji as a child process: injected")
+
+
+def test_retry_without_python_records_nothing_and_opens_no_tab(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _workflow(tmp_path)
+    script, out = _notify_script(tmp_path)
+    herdr = FakeHerdr()
+    deps = _deps(tmp_path, FakeProvider({101: FakeIssue()}), herdr, script)
+    event = _event(tmp_path, "aborted")
+    monkeypatch.setattr(service, "kaji_command_prefix", _raise_self_command_error)
+    with pytest.raises(WatchPreconditionError, match="injected"):
+        service.retry(deps, event, "provider at capacity")
+    # retry-sent の上限枠を消費せず、タブも通知も出さない（Issue #590）
+    assert deps.store.read_records() == []
+    assert herdr.tabs == [] and herdr.runs == []
+    assert _payloads(out) == []
+
+
+def test_retry_without_python_exits_2_via_cli(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _workflow(tmp_path)
+    herdr = FakeHerdr()
+    deps = _deps(tmp_path, FakeProvider({101: FakeIssue()}), herdr)
+    event = _event(tmp_path, "aborted")
+    monkeypatch.setattr(
+        watch_command, "KajiConfig", SimpleNamespace(discover=lambda start_dir: object())
+    )
+    monkeypatch.setattr(watch_command, "check_watch_preconditions", lambda *a, **k: object())
+    monkeypatch.setattr(service, "default_herdr", lambda _context: herdr)
+    monkeypatch.setattr(service, "make_deps", lambda _context, _herdr: deps)
+    monkeypatch.setattr(service, "kaji_command_prefix", _raise_self_command_error)
+    args = argparse.Namespace(
+        watch_command="retry", workdir=str(tmp_path), event=str(event), reason="x"
+    )
+    assert watch_command.cmd_watch(args) == EXIT_INVALID_INPUT == 2
+    assert "injected" in capsys.readouterr().err
+    assert deps.store.read_records() == []
+    assert herdr.tabs == []
 
 
 def test_events_v2_status_v1_and_recoveries(tmp_path: Path) -> None:

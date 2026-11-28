@@ -52,7 +52,11 @@ kaji watch recoveries [--issue N] [--json]    # 自動復旧の一覧（読む�
 | `wait` | usage limit（予定時刻あり） | 予定時刻まで待つ（`--until` は時刻帯付き・未来・7 日以内） | issue・run | 3 |
 | `dialog-answered` | repo の main checkout・worktree の中のパスのダイアログ | 許可で答える（`--path` は絶対パスで checkout の内側） | issue・run・step・attempt | 3 |
 | `question-answered` | 分類 1・2 の質問 | 答える | issue・run・step・attempt | 3 |
-| `retry-sent` | 環境が原因の `aborted` | `kaji watch retry`（`.kaji/wf/` の `name:` 完全一致 1 個に解決し、`kaji-retry-<issue>` タブで `kaji recover <yaml> <issue> --retry-failed-step --run-id <run_id>`） | issue・anchor | 1 |
+| `retry-sent` | 環境が原因の `aborted` | `kaji watch retry`（`.kaji/wf/` の `name:` 完全一致 1 個に解決し、`kaji-retry-<issue>` タブで `kaji recover <yaml> <issue> --retry-failed-step --run-id <run_id>`。※） | issue・anchor | 1 |
+
+※ タブは呼び出し元の PATH や venv を受け継がないため、タブで流すコマンドは裸の `kaji` ではなく、動いている Python の絶対パスと
+kaji のソースの root で始まる（`<python> -P -c '<bootstrap>' <kaji のソースの root> recover ...`。`recover` 以降は上のとおり）。
+実行中の Python を特定できない場合は、何も記録せず exit 2。
 
 - `wait` の予定時刻の前は、その Issue・run の `pane_idle` / `log_stall` を出さず、新しい `aborted` は報告して起動だけを
   遅らせる。過ぎたら `waited_until` 付きの `<key>:w<n>` を出す（`aborted` の `:w<n>` は報告・通知を出し直さない）。
@@ -93,6 +97,8 @@ python -m kaji_harness.scripts.run_watched execute --draft <draft-id>
   0 件なら exit 2。
 - `execute`: 前提の検証 → series YAML → `validate-series` / `run-series --dry-run` → YAML だけの commit と
   push（force なし）→ `state:planned` → `kaji-series-<id>` タブでの `kaji run-series` → `kaji watch start`。
+  検証の 2 コマンドとタブで流すコマンドは、PATH 上の `kaji` ではなく `execute` 自身と同じ Python・同じ kaji のソースで起動する
+  （タブのコマンドはその Python の絶対パスで始まる。特定できなければ段 1 より前に exit 2）。
   各副作用の直前に、Issue の open/closed と `plan` 時点の `state:*`・`wf:*` ラベルを再検査し、自分の
   `state:planned` 以外の変化があれば exit 2 で止まる。各段は外部の状態との照合で済んだかを判定するため、落ちた後も同じ draft で再実行すれば二重の副作用なしに
   収束する。exit 2 は前提違反・外部状態の相違、exit 3 は remote が先に進んだ等の人手の解決が要る状況。

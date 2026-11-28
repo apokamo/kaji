@@ -47,6 +47,7 @@ MODULE_LAYERS: dict[str, str] = {
     "kaji_harness.runner": "application",
     "kaji_harness.runstate": "application",
     "kaji_harness.script_exec": "application",
+    "kaji_harness.self_command": "application",
     "kaji_harness.series": "application",
     "kaji_harness.scripts": "application",
     "kaji_harness.skill": "application",

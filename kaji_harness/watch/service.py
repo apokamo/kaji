@@ -10,12 +10,14 @@ import shlex
 import subprocess
 import sys
 import time
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, cast
 
 from ..artifacts import resolve_artifacts_dir
 from ..errors import AutoRecoveryLimitReached, WatchPreconditionError
+from ..self_command import SelfCommandError, kaji_argv, kaji_command_prefix
 from .constants import AUTO_RECOVERY_LIMITS, POLL_INTERVAL_SECONDS, RETRY_TAB_PREFIX
 from .herdr import WATCH_TAB_LABEL, CliHerdrClient, HerdrClient, find_tab
 from .loop import WatchDeps, WatchProvider, _peek_state, run_once
@@ -254,8 +256,8 @@ def retry(deps: WatchDeps, event_file: Path, reason: str) -> JsonDict:
         ``{"record", "tab_id", "pane_id", "command"}``。
 
     Raises:
-        WatchPreconditionError: Herdr の外・event が不正・workflow を解決できない場合
-            （記録しない。上限を消費しない）。
+        WatchPreconditionError: Herdr の外・event が不正・workflow を解決できない・
+            実行中の Python を特定できない場合（記録しない。上限を消費しない）。
         AutoRecoveryLimitReached: 上限に達した場合（タブを起動しない）。
     """
     if deps.herdr is None:
@@ -272,6 +274,11 @@ def retry(deps: WatchDeps, event_file: Path, reason: str) -> JsonDict:
         workflow_path = resolve_workflow_name(event.workflow, deps.repo_root)
     except WorkflowResolutionError as exc:
         raise WatchPreconditionError("workflow", str(exc)) from exc
+    # 上限枠を消費する記録より前に、タブで流すコマンドまで組み立てる（Issue #590）
+    try:
+        command = retry_command(workflow_path, event.issue, event.run_id, kaji_command_prefix())
+    except SelfCommandError as exc:
+        raise WatchPreconditionError("python", str(exc)) from exc
     unit = unit_of(event, "retry-sent")
     _, limit = AUTO_RECOVERY_LIMITS["retry-sent"]
     entry = WatchRecord(
@@ -285,7 +292,6 @@ def retry(deps: WatchDeps, event_file: Path, reason: str) -> JsonDict:
     )
     if not store.append_record_limited(entry, unit=unit, limit=limit):
         raise AutoRecoveryLimitReached("retry-sent", unit, limit)
-    command = retry_command(workflow_path, event.issue, event.run_id)
     tab_id, pane_id = deps.herdr.create_tab(f"{RETRY_TAB_PREFIX}{event.issue}", deps.repo_root)
     deps.herdr.run_in_pane(pane_id, command)
     send_notification(
@@ -320,18 +326,26 @@ def retry_summary(event: WatchEventFile, reason: str) -> str:
     return summary
 
 
-def retry_command(workflow_path: Path, issue: int, run_id: str) -> str:
-    """``kaji watch retry`` が新しいタブで流す 1 行のコマンド。"""
+def retry_command(workflow_path: Path, issue: int, run_id: str, prefix: Sequence[str]) -> str:
+    """``kaji watch retry`` が新しいタブで流す 1 行のコマンド。
+
+    Args:
+        workflow_path: 再開する workflow の YAML。
+        issue: 対象の Issue 番号。
+        run_id: やり直す失敗 run の ID。
+        prefix: ``kaji_command_prefix()`` で解決した、動いている kaji を起動する先頭部分
+            （タブは呼び出し元の PATH・venv を受け継がないため、PATH 上の ``kaji`` を使わない）。
+    """
     return shlex.join(
-        [
-            "kaji",
+        kaji_argv(
+            prefix,
             "recover",
             str(workflow_path),
             str(issue),
             "--retry-failed-step",
             "--run-id",
             run_id,
-        ]
+        )
     )
 
 
