@@ -35,6 +35,8 @@ _DEFINITION_EXCEPTIONS = frozenset(
 #: ``TmuxSessionRequiredError`` は Issue #515 で削除した tmux backend の型名で、過去 run の
 #: artifact を再 triage したときに分類が変わらないよう文字列として残す。
 _USER_PRECONDITION_EXCEPTIONS = frozenset({"HerdrSessionRequiredError", "TmuxSessionRequiredError"})
+#: Issue #579: agent の中断後に Herdr の agent pane が消えた（``CLIExecutionError`` のサブクラス）。
+_AGENT_PANE_INTERRUPTED_EXCEPTIONS = frozenset({"AgentPaneInterruptedError"})
 
 #: verdict 解決失敗のうち、新セッションでの再実行に意味がある例外。
 _RECOVERABLE_VERDICT_EXCEPTIONS = frozenset({"VerdictNotFound", "VerdictParseError"})
@@ -89,6 +91,15 @@ def _classify_dispatch(
             source="config",
             recoverability_hint="no",
         )
+    if exception_type in _AGENT_PANE_INTERRUPTED_EXCEPTIONS:
+        # ``_DISPATCH_EXCEPTIONS`` に無い型名なので、この判定より後ろでは
+        # ``unknown_external_error`` になる。判定は型名のみで、message には依存しない。
+        return FailureClassification(
+            cause="agent_pane_interrupted",
+            synthetic=True,
+            source="external",
+            recoverability_hint="no",
+        )
     if exception_type not in _DISPATCH_EXCEPTIONS:
         # runner の except 節が捕捉しない型が記録された = 解釈不能な外部エラー。
         return FailureClassification(
@@ -98,7 +109,8 @@ def _classify_dispatch(
             recoverability_hint="no",
         )
     candidate = exception_type == "StepTimeoutError" or (
-        exception_type == "CLIExecutionError" and is_transient_error_text(snapshot.attempt_error)
+        exception_type == "CLIExecutionError"
+        and is_transient_error_text(snapshot.attempt_error_signal_text)
     )
     return FailureClassification(
         cause="dispatch_failure",

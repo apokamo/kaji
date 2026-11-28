@@ -108,8 +108,32 @@ class FailureSnapshot:
 
     @property
     def failure_error_text(self) -> str:
-        """分類 / sensitive pattern 判定に使うエラー文字列（attempt 優先）。"""
-        return "\n".join(t for t in (self.attempt_error, self.workflow_end_error) if t)
+        """sensitive pattern 判定に使うエラー文字列（attempt 優先。失敗 step の ID は除く）。"""
+        return "\n".join(
+            self._without_failed_step_id(t)
+            for t in (self.attempt_error, self.workflow_end_error)
+            if t
+        )
+
+    @property
+    def attempt_error_signal_text(self) -> str | None:
+        """transient 判定に使う ``attempt_error``（失敗 step の ID は除く）。"""
+        if self.attempt_error is None:
+            return None
+        return self._without_failed_step_id(self.attempt_error)
+
+    def _without_failed_step_id(self, text: str) -> str:
+        """例外文言の ``Step '<failed_step>'`` から step ID を除く（Issue #579）。
+
+        ``CLIExecutionError`` / ``StepTimeoutError`` 等は文言の先頭に実 step ID を載せる。
+        step ID は利用者が付けた名前で障害の信号ではないため、``refresh-token`` や
+        ``check-overloaded-queue`` のような ID が sensitive / transient 判定に当たらないよう、
+        文字列判定の入力からだけ除く。``result.json`` / ``run.log`` の記録と fingerprint の
+        入力（``attempt_error``）はそのまま残す。
+        """
+        if not self.failed_step:
+            return text
+        return text.replace(f"Step '{self.failed_step}'", "Step")
 
     @property
     def emits_failure_events(self) -> bool:

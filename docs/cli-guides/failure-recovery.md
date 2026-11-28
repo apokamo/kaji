@@ -233,22 +233,23 @@ The existing map (`0 = OK`, `1 = ABORT`, `2 = definition error`, `3 = runtime er
 The `comment:` line of the stderr summary shows `Comment.ref`: the created comment URL for the
 GitHub provider, and `n/a` when the reference could not be captured.
 
-### Incident recording exemption (Issue #322 / #403 / #405)
+### Incident recording exemption (Issue #322 / #403 / #405 / #579)
 
-Failures classified as `user_precondition_error`, `user_interrupted`, `agent_declared_abort`, or
-`cycle_exhausted` never enter the incident layer: no incident Issue is opened, no occurrence
-comment is posted, and nothing is appended to `incidents/occurrences.jsonl`. These are known
-user-originated endings that need no investigation, or contractually normal terminations, and
+Failures classified as `user_precondition_error`, `user_interrupted`, `agent_pane_interrupted`,
+`agent_declared_abort`, or `cycle_exhausted` never enter the incident layer: no incident Issue is opened, no occurrence
+comment is posted, and nothing is appended to `incidents/occurrences.jsonl`. These are endings
+with known causes that need no investigation, or contractually normal terminations, and
 promoting them to incidents would drown out the real failure signal.
 
 | Cause | Case | Decision input |
 |---|---|---|
 | `user_precondition_error` | The interactive terminal runner was started outside a Herdr session (`HerdrSessionRequiredError`). `TmuxSessionRequiredError` is still classified here for past tmux run artifacts; the tmux backend itself was removed (Issue #515) | `failure_event.exception_type` |
 | `user_interrupted` | The operator interrupted `kaji run` with Ctrl-C | `failure_event.kind == "interrupted"` |
+| `agent_pane_interrupted` | The Herdr agent pane disappeared while waiting for the verdict (confirmed by `pane get`) and `terminal.log` ends with the agent's interruption (Codex `■ Conversation interrupted` → `Shutting down...`, optionally followed by the `Token usage:` / `codex resume` hints) | `failure_event.exception_type` is `AgentPaneInterruptedError` |
 | `agent_declared_abort` | The agent returned a legitimate ABORT verdict (safe stop / manual confirmation requested) | `failure_event.kind == "agent_abort"` |
 | `cycle_exhausted` | A cycle reached `max_iterations` (safety valve worked as designed) | `failure_event.kind == "cycle_exhausted"` |
 
-All four decisions key off the structured `failure_event` recorded in `run.log`, never off the raw
+All five decisions key off the structured `failure_event` recorded in `run.log`, never off the raw
 error message. A missing backend binary, an insufficient backend version, and every other
 `CLINotFoundError` keep their existing incident recording behavior.
 
@@ -258,12 +259,18 @@ itself part of the match key, so the two causes never collapse into each other. 
 exemption, unrelated safe stops that share a cause — regardless of their step or actual stop
 reason — would all collapse into a single incident Issue per cause (Issue #405).
 
-An interrupted run ends with `workflow_end status=ERROR`, so `kaji recover` can select it as a triage
-target (`user_interrupted` maps to the `comment_only` decision; it is never auto-resumed). The
-interruption is recorded at run level only — no `result.json` is written for the in-flight attempt.
-The interactive terminal runner leaves the agent pane alive and surfaces its `pane_id` in the triage
-evidence (see the [interactive terminal runner guide](./interactive-terminal-runner.md) § session
-continuation). Only an in-flight attempt — one without a `result.json` — contributes orphan pane
+When the operator stops `kaji run` with Ctrl-C (`user_interrupted`), the run ends with
+`workflow_end status=ERROR` and `kaji recover` can select it for triage. The decision is
+`comment_only` and the run is never auto-resumed. The interruption is recorded at run level
+only, with no `result.json` for the in-flight attempt. The interactive terminal runner leaves
+the agent pane alive and includes its `pane_id` in the triage evidence
+(see the [interactive terminal runner guide](./interactive-terminal-runner.md) § session continuation).
+`agent_pane_interrupted` also maps to `comment_only` and is never auto-resumed, but unlike
+`user_interrupted` it does not make `kaji recover --retry-failed-step` / `kaji run-series --resume`
+refuse on the cause (it is not in the safety gate table above; the other gates such as worktree,
+branch, live runs, and sensitive patterns still apply). When the agent pane disappears but
+`terminal.log` does not end with an interruption, the failure stays `dispatch_failure` and is
+recorded as an incident. Only an in-flight attempt — one without a `result.json` — contributes orphan pane
 evidence; a completed attempt's pane has already been cleaned up. Without that distinction an
 interruption that lands before the next attempt directory exists would report the previous,
 already-killed pane as an orphan.

@@ -48,6 +48,9 @@ FailureCause = Literal[
     # Issue #403: 利用者の Ctrl-C による run 中断。harness の不具合ではないため
     # incident 記録の対象外にする。
     "user_interrupted",
+    # Issue #579: agent が中断された後に Herdr の agent pane が消えた。incident 記録の対象外に
+    # するが、``user_interrupted`` と違い手動再開は拒否しない（``REFUSING_CAUSES`` に入れない）。
+    "agent_pane_interrupted",
     # 予約値。セッション異常の機械判定は pure code では不可能なため初期 classifier は
     # emit しない（将来の深掘り調査 agent 導入時に使用）。
     "external_upstream_anomaly",
@@ -83,6 +86,7 @@ FAILURE_CAUSES: frozenset[str] = frozenset(
         "unknown_external_error",
         "user_precondition_error",
         "user_interrupted",
+        "agent_pane_interrupted",
         "external_upstream_anomaly",
         "process_vanished",
     }
@@ -92,11 +96,12 @@ FAILURE_CAUSES: frozenset[str] = frozenset(
 #: triage コメント・run artifact・console 表示は維持する（Issue #322 / #403 / #405）。
 #: 「ユーザー起因で調査を要さない」cause（#322 / #403）に加え、「契約上の正常終端であり
 #: 識別署名が定数へ退化する」cause（#405）も対象になる。他の cause の一般化は scope 外
-#: であり、要素追加は別 Issue で判断する。
+#: であり、要素追加は別 Issue で判断する（#579 で ``agent_pane_interrupted`` を追加）。
 INCIDENT_EXEMPT_CAUSES: frozenset[str] = frozenset(
     {
         "user_precondition_error",
         "user_interrupted",
+        "agent_pane_interrupted",
         "agent_declared_abort",
         "cycle_exhausted",
     }
@@ -110,6 +115,10 @@ INCIDENT_SUPPRESSION_REASONS: dict[str, str] = {
     ),
     "user_interrupted": (
         "run interrupted by the operator (KeyboardInterrupt); excluded from incident recording"
+    ),
+    "agent_pane_interrupted": (
+        'agent pane disappeared after the agent was interrupted (e.g. Codex "Conversation '
+        'interrupted" then "Shutting down..."); excluded from incident recording'
     ),
     "agent_declared_abort": (
         "agent returned a legitimate ABORT verdict (safe stop / manual confirmation "

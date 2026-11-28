@@ -7,6 +7,7 @@ Herdr pane with ``HERDR_ENV=1`` and an explicit ``HERDR_PANE_ID``.
 
 from __future__ import annotations
 
+import errno
 import json
 import logging
 import os
@@ -27,6 +28,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from . import interactive_terminal_recorder
 from .agents import AGENT_CAPABILITIES
 from .errors import (
+    AgentPaneInterruptedError,
     CLIExecutionError,
     CLINotFoundError,
     HerdrSessionRequiredError,
@@ -41,6 +43,7 @@ from .interactive_terminal_common import (
     _wrapper_path,
     _wrapper_skill_invocation,
     read_terminal_diagnostic,
+    transcript_ends_with_agent_interrupt,
 )
 from .models import CLIResult, Step
 
@@ -62,6 +65,14 @@ _HERDR_LAUNCHER_START_POLL_INTERVAL_SECONDS = 0.1
 _HERDR_LAUNCHER_STARTED_FILENAME = "herdr-launcher-started"
 # Issue #532: issue 単位の未追跡 session holder 記録（session-state.json と同じディレクトリ）。
 HERDR_UNTRACKED_SESSIONS_FILENAME = "herdr-untracked-sessions.json"
+# Issue #579: verdict 待ちで agent pane が消えたときの例外文言（transcript を載せない固定文）。
+_AGENT_PANE_INTERRUPTED_DETAIL = (
+    "Herdr agent pane disappeared after the agent was interrupted, before writing verdict.yaml"
+)
+_AGENT_PANE_VANISHED_DETAIL = (
+    "Herdr agent pane disappeared before writing verdict.yaml "
+    "(pane_not_found confirmed by pane get)"
+)
 
 UntrackedSessionReason = Literal[
     "marker_failed_close_failed",
@@ -95,6 +106,22 @@ class _HerdrResponseEnvelope(BaseModel):
     model_config = ConfigDict(extra="ignore", strict=True)
 
     result: _HerdrResultEnvelope
+
+
+class _HerdrErrorDetail(BaseModel):
+    """Validated ``error`` object of a failed Herdr CLI request (Issue #579)."""
+
+    model_config = ConfigDict(extra="ignore", strict=True)
+
+    code: str = Field(min_length=1)
+
+
+class _HerdrErrorResponseEnvelope(BaseModel):
+    """Validated outer envelope of a failed Herdr CLI request's stderr (Issue #579)."""
+
+    model_config = ConfigDict(extra="ignore", strict=True)
+
+    error: _HerdrErrorDetail
 
 
 class UntrackedSessionEntry(BaseModel):
@@ -349,13 +376,14 @@ def execute_interactive_terminal_herdr(
     try:
         while time.monotonic() < deadline:
             if verdict_path.is_file():
-                result_session_id = session_id or launch_session_id or None
-                if result_session_id is None and step.agent == "codex":
-                    result_session_id = _extract_codex_session_id(
-                        terminal_log,
-                        prompt_path=prompt_path,
-                        verdict_path=verdict_path,
-                    )
+                result_session_id = _verdict_session_id(
+                    step,
+                    terminal_log=terminal_log,
+                    prompt_path=prompt_path,
+                    verdict_path=verdict_path,
+                    session_id=session_id,
+                    launch_session_id=launch_session_id,
+                )
                 # 既知 session の pane も ownership 変更で kaji_session を失いうるため、
                 # session が分かる全 pane を追跡対象にする（PR #533 review point 1）。
                 close_error, marker, tracking = _finish_verdict_pane(
@@ -384,7 +412,58 @@ def execute_interactive_terminal_herdr(
                 )
                 return CLIResult(full_output="", session_id=result_session_id)
 
-            process_info = _get_herdr_process_info(herdr, pane_id)
+            try:
+                process_info = _get_herdr_process_info(herdr, pane_id)
+            except CLIExecutionError as error:
+                if not _is_herdr_pane_not_found(error):
+                    raise
+                absent = _confirm_herdr_pane_absent(herdr, pane_id)
+                if absent is None:
+                    # pane get でも確かめられない: 推測で分類せず現状どおり送出する。
+                    raise
+                if not absent:
+                    # process-info の一時的な pane_not_found。消失として扱わない。
+                    shell_only_observations = 0
+                    time.sleep(_VERDICT_POLL_INTERVAL_SECONDS)
+                    continue
+                # Issue #579: verdict 公開 → agent 終了 → pane 消失が poll の間に起きうる。
+                if verdict_path.is_file():
+                    result_session_id = _verdict_session_id(
+                        step,
+                        terminal_log=terminal_log,
+                        prompt_path=prompt_path,
+                        verdict_path=verdict_path,
+                        session_id=session_id,
+                        launch_session_id=launch_session_id,
+                    )
+                    _write_herdr_metadata(
+                        metadata_path,
+                        herdr_version=herdr_version,
+                        pane_id=pane_id,
+                        origin_pane=origin_pane,
+                        run_id=run_id,
+                        close_on_verdict=close_on_verdict,
+                        marker_confirmed=True,
+                        terminal_log=terminal_log,
+                        layout=launch,
+                    )
+                    return CLIResult(full_output="", session_id=result_session_id)
+                _raise_agent_pane_vanished(
+                    step=step,
+                    pane_id=pane_id,
+                    origin_pane=origin_pane,
+                    run_id=run_id,
+                    herdr_version=herdr_version,
+                    metadata_path=metadata_path,
+                    terminal_log=terminal_log,
+                    prompt_path=prompt_path,
+                    verdict_path=verdict_path,
+                    session_id=session_id,
+                    launch_session_id=launch_session_id,
+                    close_on_verdict=close_on_verdict,
+                    process_info=process_info,
+                    layout=launch,
+                )
             liveness = _classify_herdr_process_liveness(process_info)
             if liveness == "confirmed_shell_only":
                 shell_only_observations += 1
@@ -480,6 +559,138 @@ def execute_interactive_terminal_herdr(
         layout=launch,
         untracked_sessions_path=untracked_sessions_path,
     )
+
+
+def _verdict_session_id(
+    step: Step,
+    *,
+    terminal_log: Path,
+    prompt_path: Path,
+    verdict_path: Path,
+    session_id: str | None,
+    launch_session_id: str,
+) -> str | None:
+    """verdict を得た attempt の provider session ID を決める。"""
+    result_session_id = session_id or launch_session_id or None
+    if result_session_id is None and step.agent == "codex":
+        result_session_id = _extract_codex_session_id(
+            terminal_log,
+            prompt_path=prompt_path,
+            verdict_path=verdict_path,
+        )
+    return result_session_id
+
+
+def _is_herdr_pane_not_found(error: CLIExecutionError) -> bool:
+    """Herdr CLI の失敗が ``pane_not_found`` の応答かを返す（Issue #579）。
+
+    Herdr 0.9.5 は存在しない pane に exit 1 と
+    ``{"error":{"code":"pane_not_found",...},"id":"cli:pane:..."}`` を stderr で返し、
+    ``_run_herdr`` はそれを ``CLIExecutionError.stderr`` に入れる。応答は成功応答と同じく
+    Pydantic の envelope（``_HerdrErrorResponseEnvelope``）で検証し、JSON でない・形が違う応答は
+    ``False``。
+    """
+    try:
+        response = _HerdrErrorResponseEnvelope.model_validate_json(error.stderr)
+    except ValidationError:
+        return False
+    return response.error.code == "pane_not_found"
+
+
+def _confirm_herdr_pane_absent(herdr: str, pane_id: str) -> bool | None:
+    """``pane get`` で pane の消失を確かめる（Issue #579）。
+
+    Returns:
+        pane が無い（``pane_not_found``）なら ``True``、pane があれば ``False``。
+        それ以外の失敗で確かめられない場合は ``None``。
+    """
+    try:
+        _get_herdr_pane(herdr, pane_id)
+    except CLIExecutionError as error:
+        return True if _is_herdr_pane_not_found(error) else None
+    except OSError:
+        return None
+    return False
+
+
+def _terminal_log_ends_with_agent_interrupt(terminal_log: Path) -> bool:
+    """recorder が完了した ``terminal.log`` の末尾が agent の中断表示で終わるかを返す。
+
+    recorder state が ``complete`` のときだけ判定する。``recording`` / ``incomplete`` /
+    ``unknown``、ファイルが無い・読めない場合は ``False``（中断と判定しない）。``complete`` は
+    子プロセスの relay を終えた後にだけ書かれるので、それ以外では末尾が確定しない。
+    recorder の state を読むため、共用 helper module（recorder を import しない）ではなく
+    本 module に置く。
+    """
+    state, _error = interactive_terminal_recorder.read_recorder_state(terminal_log)
+    if state != "complete":
+        return False
+    try:
+        text = terminal_log.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
+    return transcript_ends_with_agent_interrupt(text)
+
+
+def _raise_agent_pane_vanished(
+    *,
+    step: Step,
+    pane_id: str,
+    origin_pane: str,
+    run_id: str,
+    herdr_version: str,
+    metadata_path: Path,
+    terminal_log: Path,
+    prompt_path: Path,
+    verdict_path: Path,
+    session_id: str | None,
+    launch_session_id: str,
+    close_on_verdict: bool,
+    process_info: dict[str, object] | None,
+    layout: HerdrPaneLaunch,
+) -> NoReturn:
+    """verdict 前に消えた agent pane を実際の step の失敗として後処理し送出する（Issue #579）。
+
+    shell に戻る経路の後処理のうち、pane が無いと意味を持たない close と未追跡 holder の記録を
+    除いて同じ順で行う。例外の文言は固定文と recorder state の付記だけにし、transcript 由来の
+    文字列を載せない（文言は classifier の transient 判定と再開ゲートの sensitive 判定の入力に
+    なるため）。transcript の診断は ``pane-metadata.json`` の ``terminal_diagnostic`` に残す。
+
+    Raises:
+        AgentPaneInterruptedError: ``terminal.log`` が agent の中断表示で終わる場合。
+        CLIExecutionError: それ以外の消失。
+    """
+    resolved = _resolve_abnormal_exit_session(
+        cast(str, step.agent),
+        prompt_path=prompt_path,
+        verdict_path=verdict_path,
+        resume_session_id=session_id,
+        launch_session_id=launch_session_id,
+        pane_alive=False,
+    )
+    _write_herdr_metadata(
+        metadata_path,
+        herdr_version=herdr_version,
+        pane_id=pane_id,
+        origin_pane=origin_pane,
+        run_id=run_id,
+        close_on_verdict=close_on_verdict,
+        marker_confirmed=True,
+        process_info=process_info,
+        terminal_log=terminal_log,
+        include_diagnostic=True,
+        layout=layout,
+    )
+    # 中断表示の判定は Codex の終了表示だけを対象にする（設計「制約・前提条件」）。他 agent の
+    # step では子コマンド等が Codex 形式の表示を出しても中断と扱わず ``dispatch_failure`` に残す。
+    interrupted = step.agent == "codex" and _terminal_log_ends_with_agent_interrupt(terminal_log)
+    detail = _AGENT_PANE_INTERRUPTED_DETAIL if interrupted else _AGENT_PANE_VANISHED_DETAIL
+    state, _error = interactive_terminal_recorder.read_recorder_state(terminal_log)
+    if state in ("incomplete", "unknown"):
+        detail += f"; transcript may be incomplete (recorder state: {state})"
+    if interrupted:
+        raise AgentPaneInterruptedError(step.id, 1, detail, session_resolution=resolved)
+    raise CLIExecutionError(step.id, 1, detail, session_resolution=resolved)
 
 
 def _finish_verdict_pane(
@@ -1988,6 +2199,13 @@ def _transcript_metadata(terminal_log: Path) -> dict[str, object]:
     return metadata
 
 
+def _os_error_name(error: OSError) -> str:
+    """``OSError`` を errno 名（不明なら例外型名）で返す。path 等の実行環境の値は載せない。"""
+    if error.errno is not None and error.errno in errno.errorcode:
+        return errno.errorcode[error.errno]
+    return type(error).__name__
+
+
 def _write_herdr_metadata(
     destination: Path,
     *,
@@ -2033,13 +2251,19 @@ def _write_herdr_metadata(
     if process_info is not None:
         metadata["process_info"] = process_info
     if terminal_log is not None and include_diagnostic:
-        diagnostic = read_terminal_diagnostic(terminal_log)
-        metadata["terminal_diagnostic"] = {
-            "kind": diagnostic.kind,
-            "matched_pattern": diagnostic.matched_pattern,
-            "clean_excerpt": diagnostic.clean_excerpt,
-            "clean_tail": diagnostic.clean_tail,
-        }
+        try:
+            diagnostic = read_terminal_diagnostic(terminal_log)
+        except OSError as error:
+            # Issue #579: transcript が読めなくても metadata と実 step の失敗記録は残す。
+            # 診断の 4 値（``TerminalDiagnostic.kind``）とは別の key に読取失敗の errno 名を置く。
+            metadata["terminal_diagnostic_error"] = _os_error_name(error)
+        else:
+            metadata["terminal_diagnostic"] = {
+                "kind": diagnostic.kind,
+                "matched_pattern": diagnostic.matched_pattern,
+                "clean_excerpt": diagnostic.clean_excerpt,
+                "clean_tail": diagnostic.clean_tail,
+            }
     if close_error is not None:
         metadata["close_error"] = close_error
     if layout is not None:

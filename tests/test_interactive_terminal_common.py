@@ -30,6 +30,7 @@ from kaji_harness.interactive_terminal_common import (
     _wrapper_skill_invocation,
     extract_terminal_diagnostic,
     read_terminal_diagnostic,
+    transcript_ends_with_agent_interrupt,
 )
 from kaji_harness.models import Step
 from kaji_harness.recovery import (
@@ -1475,3 +1476,211 @@ def test_wrapper_echoes_banner_end_constant() -> None:
     """banner 終端行の文言は wrapper.sh と module 定数の契約（Issue #527）。"""
     assert interactive_terminal_common._WRAPPER_BANNER_END == _BANNER_END
     assert f'echo "{_BANNER_END}"' in WRAPPER.read_text(encoding="utf-8")
+
+
+# --- Issue #579: agent の中断で終わる transcript の判定 --------------------------------------
+
+_CODEX_SESSION = "01a1de49-001e-7fa1-97da-f3b71c1443d9"
+
+
+def _ansi(text: str) -> str:
+    """Wrap ``text`` in the color / cursor codes a TUI redraw scatters around it."""
+    return f"\x1b[2K\x1b[1G\x1b[38;5;245m{text}\x1b[39m"
+
+
+def _interrupted_shutdown_transcript(
+    *, usage: str = "total=25,773 input=24,917 (+ 18,048 cached) output=856 (reasoning 512)"
+) -> str:
+    """Real run ``261115171806`` tail shape (kamo2#2292 quote 3) with ANSI control codes.
+
+    ``■ Conversation interrupted - use /feedback ...`` → ``› Shutting down...`` →
+    ``Token usage: ...`` → ``To continue this session, run: codex resume <id>``.
+    """
+    return (
+        _ansi("• Running the staging deploy plan skill...") + "\r\n\r\n"
+        + _ansi("■ Conversation interrupted - use /feedback if something went wrong") + "\r\n"
+        + _ansi("› ") + _ansi("Shutting down...") + "\r\n"
+        + _ansi(f"Token usage: {usage}") + "\r\n"
+        + _ansi(f"To continue this session, run: codex resume {_CODEX_SESSION}") + "\r\n"
+    )  # fmt: skip
+
+
+def _interrupted_redraw_transcript() -> str:
+    """Real run ``260822045554`` tail shape: wrapped notice, prompt redraw, same-line hint."""
+    return (
+        "スキル指示と prompt を全文確認し、最後に指定パスへ純粋な YAML だけを書き込みます。\n\n"
+        "\x1b[31m■ Conversation interrupted - tell the model what to do differently. "
+        "Something went wrong? Hit `/\nfeedback` to report the issue.\x1b[0m\n\n\n\n\n"
+        "  › Ask Codex to do anything   gpt-5.6-sol medium · ~/dev/kaji/main · main · "
+        "Context 100% left · weekly 65% left · Full Access ·…  \x1b[1G› Shutting down... "
+        "To continue this session, run codex resume 01a025e4-edb2-71d3-a17c-864c51aa2c09\n"
+    )
+
+
+@pytest.mark.small
+class TestTranscriptEndsWithAgentInterrupt:
+    """Issue #579: 中断表示 → 終了表示 → 終了案内で終わる transcript だけを中断とみなす。"""
+
+    def test_real_failure_shape_with_ansi_is_interrupt(self) -> None:
+        assert transcript_ends_with_agent_interrupt(_interrupted_shutdown_transcript())
+
+    def test_redraw_shape_with_same_line_resume_hint_is_interrupt(self) -> None:
+        assert transcript_ends_with_agent_interrupt(_interrupted_redraw_transcript())
+
+    def test_usage_numbers_like_http_status_are_not_sensitive(self) -> None:
+        text = _interrupted_shutdown_transcript(usage="total=401 input=403 output=401").replace(
+            _CODEX_SESSION, "01a1de49-0401-7fa1-97da-f3b71c140301"
+        )
+        assert transcript_ends_with_agent_interrupt(text)
+
+    def test_usage_with_parenthesized_details_is_interrupt(self) -> None:
+        text = _interrupted_shutdown_transcript(
+            usage="total=1,200 input=1,000 (+ 800 cached) output=200 (reasoning 50)"
+        )
+        assert transcript_ends_with_agent_interrupt(text)
+
+    def test_quoted_marker_mid_transcript_with_other_tail_is_not_interrupt(self) -> None:
+        # run 261128140031 の形: agent が Issue 本文を読み語が途中に何度も出るが、末尾は verdict 公開。
+        quoted = "› Shutting down... ■ Conversation interrupted を含む Issue 本文の引用\n" * 11
+        text = quoted + "verdict published: /tmp/verdict.yaml\n"
+        assert not transcript_ends_with_agent_interrupt(text)
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "",
+            "Token usage: total=10\n",
+            "■ Conversation interrupted - use /feedback if something went wrong\n",
+            (
+                "■ Conversation interrupted - use /feedback if something went wrong\n"
+                "› Shutting down...\nToken usage: total=10\nsome later output\n"
+            ),
+        ],
+    )
+    def test_missing_marker_shutdown_or_extra_tail_is_not_interrupt(self, text: str) -> None:
+        assert not transcript_ends_with_agent_interrupt(text)
+
+    def test_new_turn_after_interrupt_is_not_interrupt(self) -> None:
+        text = (
+            "■ Conversation interrupted - use /feedback if something went wrong\n\n"
+            "• Continuing with the review as requested.\n"
+            "› Shutting down...\nToken usage: total=10 output=2\n"
+        )
+        assert not transcript_ends_with_agent_interrupt(text)
+
+    def test_capacity_failure_after_interrupt_is_not_interrupt(self) -> None:
+        text = (
+            "■ Conversation interrupted - use /feedback if something went wrong\n\n"
+            + _ansi_noisy_capacity_line()
+        )
+        assert not transcript_ends_with_agent_interrupt(text)
+
+    def test_error_item_between_interrupt_and_shutdown_is_not_interrupt(self) -> None:
+        text = (
+            "■ Conversation interrupted - use /feedback if something went wrong\n\n"
+            "■ stream disconnected before completion\n"
+            "› Shutting down...\nToken usage: total=10\n"
+        )
+        assert not transcript_ends_with_agent_interrupt(text)
+
+    def test_plain_error_line_after_blank_is_not_interrupt(self) -> None:
+        text = (
+            "■ Conversation interrupted - use /feedback if something went wrong\n\n"
+            "error: connection reset by peer\n"
+            "› Shutting down...\nToken usage: total=10\n"
+            f"To continue this session, run: codex resume {_CODEX_SESSION}\n"
+        )
+        assert not transcript_ends_with_agent_interrupt(text)
+
+    def test_plain_error_line_without_blank_is_not_interrupt(self) -> None:
+        text = (
+            "■ Conversation interrupted - use /feedback if something went wrong\n"
+            "error: connection reset by peer\n"
+            "› Shutting down...\nToken usage: total=10\n"
+        )
+        assert not transcript_ends_with_agent_interrupt(text)
+
+    def test_capacity_joined_to_usage_line_is_not_interrupt(self) -> None:
+        text = (
+            "■ Conversation interrupted - use /feedback if something went wrong\n"
+            "› Shutting down...\n"
+            "Token usage: total=400 input=300 output=100\x1b[0m\x1b[33m"
+            "⚠ Selected model is at capacity. Please try a different model.\n"
+        )
+        assert not transcript_ends_with_agent_interrupt(text)
+
+    def test_unknown_word_after_usage_is_not_interrupt(self) -> None:
+        text = (
+            "■ Conversation interrupted - use /feedback if something went wrong\n"
+            "› Shutting down...\n"
+            "Token usage: total=400 output=100 error: stream closed\n"
+        )
+        assert not transcript_ends_with_agent_interrupt(text)
+
+    def test_notice_wrapped_right_after_marker_is_interrupt(self) -> None:
+        # 指摘 4（Issue #579 review）: マーカーの直後で折り返すと、マーカー行の残りは空になる。
+        # それを最初の空行に数えず、続く折り返し行を中断表示の続きとして受理する。
+        text = (
+            "• Reading the skill instructions\n\n"
+            "■ Conversation interrupted\n"
+            "- use /feedback if something went wrong\n"
+            "› Shutting down...\nToken usage: total=10 output=2\n"
+            f"To continue this session, run: codex resume {_CODEX_SESSION}\n"
+        )
+        assert transcript_ends_with_agent_interrupt(text)
+
+    def test_notice_wrapped_right_after_marker_with_ansi_is_interrupt(self) -> None:
+        text = (
+            _ansi("■ Conversation interrupted") + "\r\n"
+            + _ansi("- use /feedback if something went wrong") + "\r\n"
+            + _ansi("› Shutting down...") + "\r\n"
+        )  # fmt: skip
+        assert transcript_ends_with_agent_interrupt(text)
+
+    def test_failure_after_true_blank_following_wrapped_marker_is_not_interrupt(self) -> None:
+        text = (
+            "■ Conversation interrupted\n"
+            "- use /feedback if something went wrong\n\n"
+            "stream disconnected before completion\n"
+            "› Shutting down...\nToken usage: total=10\n"
+        )
+        assert not transcript_ends_with_agent_interrupt(text)
+
+    def test_failure_after_blank_right_after_marker_is_not_interrupt(self) -> None:
+        text = (
+            "■ Conversation interrupted\n\n"
+            "upstream returned an unexpected response\n"
+            "› Shutting down...\nToken usage: total=10\n"
+        )
+        assert not transcript_ends_with_agent_interrupt(text)
+
+    @pytest.mark.parametrize(
+        "tail",
+        [
+            "",
+            "\r\n",
+            "\nToken usage: total=1\n",
+            "\nTo continue this session, run codex resume abc\n",
+            "\nToken usage: total=1 \n  \nTo continue this session, run: codex resume abc  \n\n",
+            "Token usage: total=1To continue this session, run: codex resume a",
+        ],
+    )
+    def test_shutdown_tail_accepts_optional_usage_and_resume_hint(self, tail: str) -> None:
+        text = "■ Conversation interrupted - use /feedback\n› Shutting down..." + tail
+        assert transcript_ends_with_agent_interrupt(text)
+
+    @pytest.mark.parametrize(
+        "tail",
+        [
+            "\nTo continue this session, run: codex resume abc\nToken usage: total=1\n",
+            " " * 5000 + "x",
+            "\nToken usage: total=1" + " " * 5000 + "x",
+            "\n" + "\t \n" * 2500 + "To continue this session, run: codex resume abc x",
+        ],
+    )
+    def test_shutdown_tail_mismatch_with_long_whitespace_is_rejected(self, tail: str) -> None:
+        # 指摘 5（Issue #579 review）: 省略可能な要素の前後の空白を複数の ``\s*`` が分け合うと、
+        # 不一致の入力で空白長の 3 乗に比例して backtrack した（空白 800 文字で約 0.22 秒、
+        # 5000 文字では数十秒）。空白を要素と組にした照合は線形で、結果だけを確かめる。
+        text = "■ Conversation interrupted - use /feedback\n› Shutting down..." + tail
+        assert not transcript_ends_with_agent_interrupt(text)

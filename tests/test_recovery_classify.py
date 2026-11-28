@@ -22,6 +22,7 @@ from kaji_harness.cli import (
 from kaji_harness.errors import CLIExecutionError
 from kaji_harness.interactive_terminal_common import _terminal_exit_detail
 from kaji_harness.recovery.classify import classify_failure
+from kaji_harness.recovery.gates import is_sensitive_failure_text
 from kaji_harness.recovery.snapshot import FailureEvent, FailureSnapshot
 from tests.conftest import capacity_terminal_log_text
 
@@ -187,6 +188,57 @@ def test_dispatch_cli_error_transient_is_candidate() -> None:
     )
     assert c.cause == "dispatch_failure"
     assert c.recoverability_hint == "candidate"
+
+
+@pytest.mark.parametrize(
+    ("detail", "hint"),
+    [
+        ("Herdr agent pane disappeared before writing verdict.yaml", "no"),
+        ("upstream overloaded, retry later", "candidate"),
+    ],
+)
+def test_dispatch_cli_error_step_id_is_not_a_transient_signal(detail: str, hint: str) -> None:
+    # 指摘 1（Issue #579 review）: step ID の ``overloaded`` は自動再開候補にしない。
+    # 文言本体の transient pattern は引き続き候補にする（ID だけを除き、信号は除かない）。
+    step_id = "check-overloaded-queue"
+    snapshot = _snapshot(
+        failure_event=FailureEvent(
+            kind="dispatch_exception", step_id=step_id, exception_type="CLIExecutionError"
+        ),
+        failed_step=step_id,
+        attempt_error=f"Step '{step_id}' CLI exited with code 1: {detail}",
+    )
+    assert classify_failure(snapshot).recoverability_hint == hint
+    # 記録と fingerprint の入力（attempt_error）は実 step ID を保つ。
+    assert snapshot.attempt_error is not None
+    assert f"Step '{step_id}'" in snapshot.attempt_error
+
+
+@pytest.mark.parametrize(
+    ("detail", "sensitive"),
+    [
+        ("Herdr agent pane disappeared before writing verdict.yaml", False),
+        ("HTTP 401 Unauthorized", True),
+        ("invalid token", True),
+    ],
+)
+def test_failure_error_text_excludes_failed_step_id_only(detail: str, sensitive: bool) -> None:
+    # 指摘 1（Issue #579 review）: sensitive gate の入力から step ID（``refresh-token``）だけを除く。
+    step_id = "refresh-token"
+    snapshot = _snapshot(
+        failed_step=step_id,
+        attempt_error=f"Step '{step_id}' CLI exited with code 1: {detail}",
+        workflow_end_error=f"CLIExecutionError: Step '{step_id}' CLI exited with code 1: {detail}",
+    )
+    assert step_id not in snapshot.failure_error_text
+    assert is_sensitive_failure_text(snapshot.failure_error_text) is sensitive
+
+
+def test_failure_error_text_keeps_other_step_ids() -> None:
+    # 除くのは失敗 step の ``Step '<id>'`` だけ。失敗 step が不明なら文言をそのまま使う。
+    text = "Step 'refresh-token' timed out after 30s"
+    assert _snapshot(failed_step="implement", attempt_error=text).failure_error_text == text
+    assert _snapshot(failed_step=None, attempt_error=text).failure_error_text == text
 
 
 def test_dispatch_cli_error_non_transient_is_not_candidate() -> None:
@@ -545,3 +597,46 @@ def test_classifier_never_emits_reserved_external_upstream_anomaly() -> None:
             _snapshot(failure_event=event, failed_step="s", attempt_result_present=True)
         )
         assert c.cause != "external_upstream_anomaly"
+
+
+# --- Issue #579: agent の中断後の agent pane 消失 ---------------------------------------
+
+
+def test_agent_pane_interrupted_error_is_exempt_cause() -> None:
+    c = classify_failure(
+        _snapshot(
+            failure_event=FailureEvent(
+                kind="dispatch_exception",
+                step_id="staging-deploy-plan",
+                exception_type="AgentPaneInterruptedError",
+            ),
+            failed_step="staging-deploy-plan",
+            attempt_error=(
+                "Step 'staging-deploy-plan' CLI exited with code 1: Herdr agent pane disappeared "
+                "after the agent was interrupted, before writing verdict.yaml"
+            ),
+        )
+    )
+    assert c.cause == "agent_pane_interrupted"
+    assert c.synthetic is True
+    assert c.source == "external"
+    assert c.recoverability_hint == "no"
+
+
+def test_agent_pane_vanished_cli_execution_error_stays_dispatch_failure() -> None:
+    c = classify_failure(
+        _snapshot(
+            failure_event=FailureEvent(
+                kind="dispatch_exception",
+                step_id="staging-deploy-plan",
+                exception_type="CLIExecutionError",
+            ),
+            failed_step="staging-deploy-plan",
+            attempt_error=(
+                "Step 'staging-deploy-plan' CLI exited with code 1: Herdr agent pane disappeared "
+                "before writing verdict.yaml (pane_not_found confirmed by pane get)"
+            ),
+        )
+    )
+    assert c.cause == "dispatch_failure"
+    assert c.recoverability_hint == "no"

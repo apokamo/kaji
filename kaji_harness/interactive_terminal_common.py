@@ -69,6 +69,25 @@ _CAUSE_TAIL_LINES = 40
 # transient guard が一致箇所の空白に置く印。``<`` ``>`` は transient pattern に含まれない。
 _TRANSIENT_WHITESPACE_MARKER = "<WS>"
 _NO_AGENT_OUTPUT_SUMMARY = "no agent output line in transcript tail"
+# Issue #579: Codex の中断表示と終了表示。``■`` 付きで照合し、agent が Issue 本文やログを読んで
+# transcript の途中に出した ``Conversation interrupted`` の語（引用）と区別する。
+_AGENT_INTERRUPT_MARKER = "■ Conversation interrupted"
+_AGENT_SHUTDOWN_MARKER = "Shutting down..."
+_AGENT_PROMPT_REDRAW_PREFIX = "›"
+# 中断から終了までの区間に出たら別のターン・障害表示とみなす Codex のターン項目の記号
+# （``•`` agent メッセージ / ``■`` エラー項目 / ``⚠`` 警告項目）。
+_AGENT_TURN_ITEM_SYMBOLS = ("•", "■", "⚠")
+# 終了表示の後ろに許す終了案内（使用量と再開案内）。数値・固定語・session ID 以外を許さない。
+_AGENT_USAGE_NUMBER = r"[0-9][0-9,]*"
+_AGENT_USAGE_ITEM = (
+    rf"[a-z_]+={_AGENT_USAGE_NUMBER}"
+    rf"(?:[ \t]+\((?:\+ {_AGENT_USAGE_NUMBER} cached|reasoning {_AGENT_USAGE_NUMBER})\))?"
+)
+_AGENT_USAGE = rf"Token usage:(?:[ \t]+{_AGENT_USAGE_ITEM})+"
+_AGENT_RESUME_HINT = r"To continue this session, run:?[ \t]+codex resume [0-9A-Za-z-]+"
+# 空白は直前の要素と組にし、possessive（``*+``）で取り直さない。省略可能な要素の前後の空白を
+# 複数の ``\s*`` が分け合うと、不一致の入力で空白長の 3 乗に比例して backtrack する（Issue #579）。
+_AGENT_SHUTDOWN_TAIL_RE = re.compile(rf"\s*+(?:{_AGENT_USAGE}\s*+)?(?:{_AGENT_RESUME_HINT}\s*+)?")
 # Issue #238: pane scoped user options (`set-option -p`) are used as the kaji
 
 
@@ -233,6 +252,67 @@ def _strip_run_specific(line: str) -> str:
     """file URI の path と Rust panic の thread ID を除く（Issue #527 review-design R2/R1）。"""
     line = _FILE_URI_PATH_RE.sub("file://<PATH>", line)
     return _RUST_PANIC_THREAD_ID_RE.sub(r"\1\2", line)
+
+
+def transcript_ends_with_agent_interrupt(text: str) -> bool:
+    """transcript の末尾が agent の中断表示で終わるかを判定する純関数（Issue #579）。
+
+    ANSI/制御文字を除いた全文に対し、次をすべて満たすときだけ ``True`` を返す。
+
+    1. ``■ Conversation interrupted`` の最後の出現より後に ``Shutting down...`` がある
+    2. その間の空でない行が、中断表示の続き（マーカー行の残りと、最初の空行までの行。マーカー行の
+       残りが空でも空行に数えない）か、
+       入力欄の再描画（先頭の空白を除くと ``›`` で始まる行）だけである（許可リスト）
+    3. その区間にターン項目の記号（``•`` / ``■`` / ``⚠``）、原因行（``_ERROR_LINE_RE``）、
+       transient provider pattern、高確信の sensitive marker が無い
+    4. 最後の ``Shutting down...`` の後ろが、空白と終了案内（``Token usage:`` の数値項目、
+       ``To continue this session, run[:] codex resume <id>``）だけで構成される
+
+    障害語の走査（3）は ``Shutting down...`` より前の区間に限る。後ろは 4 の構文が数値・固定語・
+    session ID 以外を許さないので、``total=401`` のような使用量の数値を sensitive marker と
+    誤認しない。どれかが外れたら「中断でない」（incident 記録の対象）になる。
+
+    Args:
+        text: recorder の ``terminal.log`` 全文（ANSI 制御文字を含んでよい）。
+
+    Returns:
+        末尾が中断表示 → 終了表示 → 終了案内で終わる場合 ``True``。
+    """
+    clean = _strip_ansi(text)
+    interrupt_at = clean.rfind(_AGENT_INTERRUPT_MARKER)
+    if interrupt_at < 0:
+        return False
+    segment_start = interrupt_at + len(_AGENT_INTERRUPT_MARKER)
+    shutdown_at = clean.rfind(_AGENT_SHUTDOWN_MARKER)
+    if shutdown_at < segment_start:
+        return False
+    segment = clean[segment_start:shutdown_at]
+    if not _is_interrupt_segment(segment):
+        return False
+    tail = clean[shutdown_at + len(_AGENT_SHUTDOWN_MARKER) :]
+    return _AGENT_SHUTDOWN_TAIL_RE.fullmatch(tail) is not None
+
+
+def _is_interrupt_segment(segment: str) -> bool:
+    """中断マーカーと終了表示の間が中断表示の続きと入力欄の再描画だけかを返す。"""
+    in_interrupt_notice = True
+    for index, line in enumerate(segment.splitlines()):
+        stripped = line.strip()
+        if not stripped:
+            # 先頭の要素はマーカー行の残り。マーカーの直後で折り返すと空になるが、空行ではない。
+            if index > 0:
+                in_interrupt_notice = False
+            continue
+        if not in_interrupt_notice and not stripped.startswith(_AGENT_PROMPT_REDRAW_PREFIX):
+            return False
+        if any(symbol in line for symbol in _AGENT_TURN_ITEM_SYMBOLS):
+            return False
+        if _ERROR_LINE_RE.match(line) is not None:
+            return False
+    return (
+        find_transient_pattern(segment) is None
+        and find_high_confidence_sensitive_pattern(segment) is None
+    )
 
 
 def read_terminal_diagnostic(terminal_log: Path) -> TerminalDiagnostic:
