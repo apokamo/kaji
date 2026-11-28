@@ -5,7 +5,7 @@ Issue: #593
 ## 概要
 
 `issue-close` skill の Step 2 は、`git worktree list | head -1` でシェル変数 `$MAIN_REPO` に代入し、別のコードブロック（= 別の Bash 呼び出し）の `cd "$MAIN_REPO"` と Step 4 の `git worktree remove "$MAIN_REPO/../kaji-…"` がそれを参照している。
-これを、Step 5.6 と同じ方法（`git worktree list --porcelain` のうち `branch refs/heads/[default_branch]` を持つ checkout がちょうど 1 件）で main checkout を求めて `cd` までを 1 ブロックで済ませる形に改める。値は文脈変数 `[main_repo]` として記録し、Step 4 はそれを埋め込んで自分のブロック内で検証する。特定できないときは推測で進まず ABORT する。
+これを、Step 5.6 と同じ方法（`git worktree list --porcelain` のうち `branch refs/heads/[default_branch]` を持つ checkout がちょうど 1 件）で main checkout を求めて `cd` までを 1 ブロックで済ませる形に改める。porcelain は `-z`（NUL 区切り）で読み、改行を含むパスを途中で切らない。値は文脈変数 `[main_repo]` として記録し、Step 4 はそれを埋め込んだうえで、削除の直前に同じ方法で checkout を数え直し、ちょうど 1 件かつ記録値と物理パスが一致するときだけ削除する。Step 4 より後の各ブロックは、先頭で `[main_repo]` に `cd` してから実行する（削除済みの worktree を作業ディレクトリにしない）。特定できないときは推測で進まず ABORT する。
 
 ## 背景・目的
 
@@ -70,7 +70,7 @@ skill の手順（agent が従う契約）だけを変える。公開 CLI、harn
 
 | 文脈変数 | 値 | 記録する場所 | 使う場所 |
 |---------|----|-------------|---------|
-| `[main_repo]` | main checkout（`refs/heads/[default_branch]` を持つ唯一の checkout）の物理絶対パス | Step 2 のブロックが `MAIN_REPO=<path>` として stdout に出した値 | Step 4 のブロック |
+| `[main_repo]` | main checkout（`refs/heads/[default_branch]` を持つ唯一の checkout）の物理絶対パス | Step 2 のブロックが `MAIN_REPO=<path>` として stdout に出した値 | Step 4 のブロック、Step 4 より後の各ブロックの先頭の `cd` |
 
 既存の `[review_poll_mode]` / `[reviewed_sha]` / `[follow_up_issue_id]` と同じく、harness ではなく agent が記録して後の Step で実値に置き換える placeholder である。`[default_branch]` は harness が注入する既存の文脈変数（手動起動では agent が `main` 等に置き換える。Step 5.6 と同じ扱い）。
 
@@ -79,12 +79,13 @@ skill の手順（agent が従う契約）だけを変える。公開 CLI、harn
 | 箇所 | 変更前 | 変更後 |
 |------|--------|--------|
 | Step 2 の説明 | 「`git worktree list` の最初の行が常に main worktree を示す」 | 「main checkout は `git worktree list --porcelain` のうち `branch refs/heads/[default_branch]` を持つ checkout（ちょうど 1 件）。先頭行は bare 構成では `.bare` になるため使わない。Step 5.6 と同じ方法」 |
-| Step 2 のブロック | 代入ブロックと `cd` ブロックの 2 つ | 求める・検証する・`MAIN_REPO=<path>` を出す・`cd` する、を 1 ブロックで行う（下記使用例）。非 0 で終わったら ABORT し、Step 2.5 以降へ進まない |
+| Step 2 のブロック | 代入ブロックと `cd` ブロックの 2 つ | `git worktree list --porcelain -z` を NUL 区切りで読んで求める・検証する（改行または `'` を含むパスは ABORT）・`MAIN_REPO=<path>` を出す・`cd` する、を 1 ブロックで行う（下記使用例）。非 0 で終わったら ABORT し、Step 2.5 以降へ進まない |
 | Step 2 の記録 | なし | 「出力された `MAIN_REPO=` の値を `[main_repo]` として記録する。後のブロックからシェル変数 `$MAIN_REPO` を参照しない」 |
-| Step 4 のブロック | `git worktree remove "$MAIN_REPO/../kaji-[prefix]-[issue_id]"` | `[main_repo]` を埋め込んで同じブロック内で検証してから `git -C` で削除する（下記使用例） |
-| Step 4 の注記 | 「`$MAIN_REPO` は Step 2 で取得済み」 | 「`[main_repo]` は Step 2 で記録した値。未記録・未置換・不正なら削除せず ABORT」 |
+| Step 4 のブロック | `git worktree remove "$MAIN_REPO/../kaji-[prefix]-[issue_id]"` | `[main_repo]` を埋め込み、同じブロック内で `git -C "$MAIN_REPO" worktree list --porcelain -z` から default branch の checkout を数え直す。ちょうど 1 件で、その物理パスが記録値と一致するときだけ `git -C` で削除する（下記使用例） |
+| Step 4 の注記 | 「`$MAIN_REPO` は Step 2 で取得済み」 | 「`[main_repo]` は Step 2 で記録した値。未記録・未置換・相対パス、一覧の取得失敗、checkout が 0 件・複数件、記録値と現在の checkout の不一致のいずれかなら削除せず ABORT。merge 済みのため、停止時は Step 2 を再実行して得た値で Step 4 から再開する」 |
+| Step 4.5 / 5 / 5.4（共通節）/ 5.5 / 5.5.1 / 5.6 / 6a の各ブロック | 作業ディレクトリは呼び出し側任せ（Step 2 の `cd` の引き継ぎに依存） | 各ブロックの先頭に `cd -- '[main_repo]' \|\| { echo "ABORT: cannot enter main checkout: [main_repo]"; exit 1; }` を置く（下記使用例）。`_shared/skill-tmp-resolve.md` のブロックは、Step 5.4 で `cd -- '[main_repo]' &&` を前置して 1 回の呼び出しで実行すると書く |
 | Step 5.6 の注記 | 「Step 2 の `$MAIN_REPO` は使わない（bare 構成では `.bare` になるため）」 | 「Step 2 と同じ方法で、このブロック内で独立に求める（POSIX sh で自己完結させるため `[main_repo]` は使わない）」。ブロック本体は変えない |
-| status の選択基準（ABORT 行） | main checkout の特定失敗なし | 「main checkout の特定失敗（`[default_branch]` の checkout が 0 件・複数件、`git worktree list` の失敗、`[main_repo]` の未記録・不正）」を追記 |
+| status の選択基準（ABORT 行） | main checkout の特定失敗なし | 「main checkout の特定失敗（`[default_branch]` の checkout が 0 件・複数件、`git worktree list` の失敗、改行または `'` を含むパス、`[main_repo]` の未記録・不正・現在の checkout との不一致、Step 4 より後のブロックで `[main_repo]` に `cd` できない）」を追記 |
 
 ### 使用例
 
@@ -93,28 +94,27 @@ Step 2（1 回の Bash 呼び出しで実行する。`[default_branch]` は実�
 ```bash
 # kaji-close-main-repo
 DEFAULT_BRANCH='[default_branch]'
-PORCELAIN=$(git worktree list --porcelain) \
-  || { echo "ABORT: git worktree list failed"; exit 1; }
-MAINS=$(printf '%s\n' "$PORCELAIN" | while IFS= read -r line || [ -n "$line" ]; do
-  case $line in
-    'worktree '*) wt=${line#worktree } ;;
-    "branch refs/heads/$DEFAULT_BRANCH") printf '%s\n' "$wt" ;;
-  esac
-done)
 NL='
 '
-case $MAINS in
-  '') echo "ABORT: no checkout of $DEFAULT_BRANCH"; exit 1 ;;
-  *"$NL"*) echo "ABORT: multiple checkouts of $DEFAULT_BRANCH"; exit 1 ;;
+git worktree list --porcelain -z >/dev/null \
+  || { echo "ABORT: git worktree list failed"; exit 1; }
+MAINS=()
+while IFS= read -r -d '' rec; do
+  case $rec in
+    'worktree '*) wt=${rec#worktree } ;;
+    "branch refs/heads/$DEFAULT_BRANCH") MAINS+=("$wt") ;;
+  esac
+done < <(git worktree list --porcelain -z)
+[ "${#MAINS[@]}" -eq 1 ] \
+  || { echo "ABORT: expected exactly one checkout of $DEFAULT_BRANCH, found ${#MAINS[@]}"; exit 1; }
+case ${MAINS[0]} in
+  *"$NL"* | *"'"*) echo "ABORT: main checkout path contains a newline or single quote"; exit 1 ;;
 esac
-MAIN_REPO=$(CDPATH= cd -P -- "$MAINS" && pwd -P) \
-  || { echo "ABORT: cannot resolve main checkout: $MAINS"; exit 1; }
+MAIN_REPO=$(CDPATH= cd -P -- "${MAINS[0]}" && pwd -P) \
+  || { echo "ABORT: cannot resolve main checkout"; exit 1; }
 case $MAIN_REPO in
   /*) ;;
-  *) echo "ABORT: main checkout is not an absolute path: $MAIN_REPO"; exit 1 ;;
-esac
-case $MAIN_REPO in
-  *"'"*) echo "ABORT: main checkout path contains a single quote: $MAIN_REPO"; exit 1 ;;
+  *) echo "ABORT: not absolute: $MAIN_REPO"; exit 1 ;;
 esac
 echo "MAIN_REPO=$MAIN_REPO"
 cd -- "$MAIN_REPO"
@@ -124,52 +124,83 @@ Step 4（`[main_repo]` を Step 2 で記録した値に、`[default_branch]` / `
 
 ```bash
 MAIN_REPO='[main_repo]'
+DEFAULT_BRANCH='[default_branch]'
+NL='
+'
 case $MAIN_REPO in
   /*) ;;
   *) echo "ABORT: main checkout is not recorded or not absolute: '$MAIN_REPO'"; exit 1 ;;
 esac
-[ "$(git -C "$MAIN_REPO" symbolic-ref -q HEAD)" = 'refs/heads/[default_branch]' ] \
-  || { echo "ABORT: $MAIN_REPO is not the [default_branch] checkout"; exit 1; }
+git -C "$MAIN_REPO" worktree list --porcelain -z >/dev/null \
+  || { echo "ABORT: git worktree list failed"; exit 1; }
+MAINS=()
+while IFS= read -r -d '' rec; do
+  case $rec in
+    'worktree '*) wt=${rec#worktree } ;;
+    "branch refs/heads/$DEFAULT_BRANCH") MAINS+=("$wt") ;;
+  esac
+done < <(git -C "$MAIN_REPO" worktree list --porcelain -z)
+[ "${#MAINS[@]}" -eq 1 ] \
+  || { echo "ABORT: expected exactly one checkout of $DEFAULT_BRANCH, found ${#MAINS[@]}"; exit 1; }
+CURRENT=$(CDPATH= cd -P -- "${MAINS[0]}" && pwd -P) \
+  || { echo "ABORT: cannot resolve main checkout"; exit 1; }
+[ "$CURRENT" = "$MAIN_REPO" ] \
+  || { echo "ABORT: recorded main checkout does not match the current one: $MAIN_REPO != $CURRENT"; exit 1; }
 git -C "$MAIN_REPO" worktree remove "$MAIN_REPO/../kaji-[prefix]-[issue_id]"
+```
+
+Step 4 より後の各ブロックの先頭（例: Step 5）:
+
+```bash
+cd -- '[main_repo]' || { echo "ABORT: cannot enter main checkout: [main_repo]"; exit 1; }
+git pull [git_remote] [default_branch]
 ```
 
 （上記は方針を示す疑似コード。文言・細部は実装で調整してよいが、下の「方針」の不変条件は守る。）
 
 ## 制約・前提条件
 
-- Claude Code / Codex の Bash tool は呼び出しごとに新しいシェルを起動する（シェル変数は次の呼び出しに残らない）。Claude Code では `cd` だけは、成功して作業ディレクトリ内で終わった場合に次の呼び出しへ引き継がれうる。Step 2 の `cd` は後続 Step（3 / 4.5 / 5）の作業ディレクトリを main checkout にする既存の意図を保つために残すが、Step 4 はそれに依存しないよう `git -C` を使う
-- Step 2 のブロックは agent のシェルで直接実行する（`sh -s` の子プロセスにすると `cd` が親に効かない）。そのため bash のフェンスに置くが、構文は POSIX の範囲（`case` / `cd -P` / `pwd -P` / `read`）に限り、`realpath` / `readlink -f` を使わない（Step 5.6 と同じ GNU / BSD 両対応方針）
-- `[main_repo]` はシングルクォートで埋め込むため、パスに `'` を含む場合は Step 2 で ABORT する（埋め込み時の引用崩れを防ぐ）。改行を含むパスは porcelain 上で複数行に見え、複数件として ABORT する
+- Claude Code / Codex の Bash tool は呼び出しごとに新しいシェルを起動する（シェル変数は次の呼び出しに残らない）。Claude Code では `cd` だけは、成功して作業ディレクトリ内で終わった場合に次の呼び出しへ引き継がれうるが、保証はない（各呼び出しが起動時の cwd に戻る実行環境もある）。起動時の cwd が削除対象の feature worktree だと、Step 4 の削除後の呼び出しは `ENOENT` で起動できないか、存在しない cwd で git / kaji が失敗する（review-design の再現）。そのため Step 2 の `cd` は既存の意図として残すが、Step 4 は `git -C` を使い、Step 4 より後のブロックは自分で `[main_repo]` に `cd` する。Step 2.5〜Step 3 は削除前で、起動時の cwd（feature worktree または main checkout。どちらも同じリポジトリ）が存在するため変えない
+- Step 2 のブロックは agent のシェルで直接実行する（`sh -s` の子プロセスにすると `cd` が親に効かない）。そのため bash のフェンスに置き、NUL 区切りの読み取りに bash の `read -r -d ''`・配列・プロセス置換を使う（macOS 標準の bash 3.2 でも使える構文に限り、`mapfile -d` は使わない）。`realpath` / `readlink -f` は使わない（Step 5.6 と同じ GNU / BSD 両対応方針）
+- `git worktree list --porcelain -z` は Git 2.36 以降（開発環境は Git 2.43.0）。プロセス置換では git の終了状態を取れないため、同じブロックで先に `git worktree list --porcelain -z >/dev/null` を実行し、失敗したら ABORT する
+- `[main_repo]` はシングルクォートで埋め込むため、パスに `'` を含む場合は Step 2 で ABORT する（埋め込み時の引用崩れを防ぐ）。改行を含むパスは、行単位で読むと最初の行で切れ、同名の兄弟ディレクトリがあると別パスとして成功してしまう（review-design の再現）。`-z` で完全なパスを読み、改行を含むパスは `[main_repo]` に埋め込めないため ABORT する
 - worktree のパス規約 `<main checkout>/../kaji-[prefix]-[issue_id]` は変えない。bare 構成（`/home/aki/dev/kaji/main` と `/home/aki/dev/kaji/kaji-fix-593` が兄弟）と非 bare 構成（main repo と worktree が兄弟）のどちらでも、main checkout を基点にすると現行の Issue NOTE `../kaji-[prefix]-[issue_id]` と同じ場所を指す（`issue-start` の規約 `<repo_root>/../<worktree_prefix>-<branch_prefix>-<issue_id>` と一致）
-- Step 2.5〜Step 3・Step 4.5 以降の手順、Step 5.6 のブロック本体は変えない（スコープ外）
+- Step 2.5〜Step 3 の手順、Step 4.5 以降のブロックの先頭の `cd` 以外、Step 5.6 のブロック本体は変えない（スコープ外）
+- Step 5.6 と `_shared/skill-tmp-resolve.md` の選択ループも行単位で読むため、改行を含む main checkout では同じ短縮が起こりうる。本 Issue の完了条件（Step 2 / Step 4）の外のため、別 Issue として報告する
 
 ## 方針
 
-1. **Step 2 を 1 ブロックに統合**: main checkout の決定・検証・stdout への記録・`cd` を 1 回の Bash 呼び出しで終える。`git worktree list --porcelain` の失敗は空の結果と区別して ABORT する（Step 5.6 は削除をスキップするだけなので `2>/dev/null` で握りつぶすが、Step 2 は以降の merge / 削除の前提なので fail-loud にする）。
+1. **Step 2 を 1 ブロックに統合**: main checkout の決定・検証・stdout への記録・`cd` を 1 回の Bash 呼び出しで終える。`git worktree list --porcelain -z` を NUL 区切りで読み、改行を含むパスを切らずに扱う（含む場合は ABORT）。一覧の失敗は空の結果と区別して ABORT する（Step 5.6 は削除をスキップするだけなので `2>/dev/null` で握りつぶすが、Step 2 は以降の merge / 削除の前提なので fail-loud にする）。
 2. **値の受け渡しは文脈変数**: Step 2 が出した `MAIN_REPO=<path>` を `[main_repo]` として記録し、Step 4 はシェル変数を引き継がずに埋め込む。これは同 SKILL の `[reviewed_sha]`（#537）・`[follow_up_issue_id]` と同じ慣習で、Issue EB が挙げる選択肢の一つ。
-3. **Step 4 は自己完結で検証**: 埋め込んだ値が絶対パスであること（未置換の `[main_repo]`・空値は `/` で始まらないので弾ける）と、そのパスが `refs/heads/[default_branch]` の checkout であることを確かめてから、`git -C "$MAIN_REPO" worktree remove` で削除する。検証に失敗したら削除せず ABORT する。
-4. **不変条件**:
+3. **Step 4 は削除直前に再検証**: 埋め込んだ値が絶対パスであること（未置換の `[main_repo]`・空値は `/` で始まらないので弾ける）を確かめ、`git -C "$MAIN_REPO" worktree list --porcelain -z` から Step 2 と同じ方法で default branch の checkout を数え直す。ちょうど 1 件で、その物理パスが記録値と一致するときだけ `git -C "$MAIN_REPO" worktree remove` で削除する。Step 2 の後に checkout が 0 件・複数件になった場合、記録値に `.bare` など別のパスを渡した場合（bare の HEAD が `refs/heads/main` を指していても、一覧上の checkout と一致しない）は削除せず ABORT する。
+4. **Step 4 より後は main checkout から実行**: Step 4.5 / 5 / 5.4（共通節）/ 5.5 / 5.5.1 / 5.6 / 6a の各ブロックの先頭で `cd -- '[main_repo]'` し、失敗したら ABORT する。起動時の cwd が削除済みでも `cd` は絶対パスで成功するため、後続の git / kaji は main checkout で動く。
+5. **不変条件**:
    - Step 2 / Step 4 の各ブロックは、別ブロックで代入したシェル変数を参照しない
    - SKILL 内に `git worktree list | head -1` を残さない。main checkout の求め方は Step 2 / Step 5.6（と Step 4 の再確認）で `refs/heads/[default_branch]` を持つ checkout に揃える
-   - 0 件・複数件・`git worktree list` 失敗では `cd` も `git worktree remove` も実行しない
-5. **ABORT の扱い**: Step 2 の ABORT は merge 前なので副作用なし。Step 4 の ABORT は Step 3 の merge 後に起こりうる（`[main_repo]` の記録・置換の誤りのときだけ）。この場合の verdict の suggestion は「`[main_repo]` を Step 2 の出力で置き換えて Step 4 から再実行する」とし、status の選択基準の ABORT 行に追記する。
+   - 0 件・複数件・`git worktree list` 失敗・改行を含むパス・記録値と現在の checkout の不一致では `cd`（Step 2）も `git worktree remove`（Step 4）も実行しない
+   - Step 4 より後のブロックは、起動時の cwd に依存しない
+6. **ABORT の扱い**: Step 2 の ABORT は merge 前なので副作用なし。Step 4 の ABORT は Step 3 の merge 後に起こりうる（記録・置換の誤り、または Step 2 の後に worktree 構成が変わった場合）。このときの verdict には、PR は merge 済み・worktree は未削除であることと停止理由を evidence に書き、suggestion は「`git worktree list --porcelain` で default branch の checkout を 1 件に戻したうえで Step 2 のブロックを再実行し、得た値を `[main_repo]` として Step 4 から再開する（Step 3 の merge は再実行しない）」とする。Step 4 より後のブロックで `cd` に失敗した場合も、同じく完了済みの Step を evidence に書いて ABORT する。status の選択基準の ABORT 行に追記する。
 
 ### 検討した代替案
 
 | 案 | 内容 | 採否 |
 |----|------|------|
 | A. 各ブロックで `git worktree list \| head -1` を再代入 | ブロックまたぎは解消 | 不採用。bare 構成で `.bare` を指したままになる（Issue 重要判断「理由」） |
-| B. Step 4 でも porcelain の選択ループを丸ごと再実行 | 文脈変数の記録誤りに依存しない | 不採用。同じループを SKILL 内に 3 か所持つことになる。代わりに Step 4 では埋め込んだ値が default branch の checkout であることを `symbolic-ref` で確かめ、記録誤りを検出する |
+| B. Step 4 でも porcelain の選択ループを丸ごと再実行 | 文脈変数の記録誤りに依存しない | **採用（D と併用）**。初版では重複を避けて `symbolic-ref` による HEAD の確認にとどめたが、review-design で、Step 2 の後に checkout が複数になった場合と `.bare` を渡した場合に削除が進むことが再現された。削除直前の一意性と記録値との一致は、数え直さないと保証できない。ループの重複（Step 2 / Step 4 / Step 5.6）は受け入れる |
 | C. Step 4 で harness 注入の `[worktree_dir]` を使う | main checkout を経由しない | 不採用。手動起動では注入されず、Step 1 が Issue 本文から得る相対パス規約と二重化する。Issue の完了条件（Step 4 の main checkout の求め方を揃える）の外に出る |
-| D.（採用）Step 2 で決定して `[main_repo]` を記録、Step 4 は埋め込み + 検証 | — | 採用 |
+| D.（採用）Step 2 で決定して `[main_repo]` を記録、Step 4 は埋め込み + 再検証（B） | — | 採用 |
+| E. 改行を含むパスを行単位のまま「曖昧」と判定して ABORT | `-z` を使わない | 不採用。行単位の出力からは、改行を含む 1 件と、`worktree` 行に続く無関係な行を区別できない。`-z` なら完全なパスを得たうえで改行の有無を判定できる |
+| F. 後続 Step の作業ディレクトリを tool の cwd 指定に任せる | ブロックを変えない | 不採用。Bash tool の cwd 指定の可否は実行環境で異なり、skill の手順として検査できない。ブロック先頭の `cd` なら独立したプロセスでも検証できる |
 
 ## 重要判断 provenance
 
 | 判断 | 方針 | 出典または仮定 | 設計で行った詳細化 |
 |------|------|----------------|--------------------|
 | Step 2 / Step 4 で使う main checkout の求め方 | Step 5.6 と同じ（porcelain で `branch refs/heads/[default_branch]` を持つ checkout がちょうど 1 件）。特定できなければ ABORT | Issue #593 本文「重要判断」（保守者の決定、2026-11-28）と「完了条件」3・4 項目目 | `git worktree list` の失敗も ABORT に含める。物理パス化（`cd -P && pwd -P`）、絶対パスと `'` を含まないことの検証を追加 |
-| 値をブロック内で求めるか文脈変数で埋め込むか | Step 2 は 1 ブロックで決定して `cd`、Step 4 は文脈変数 `[main_repo]` を埋め込みブロック内で検証 | AI の仮定。Issue 本文「重要判断 / 未決事項」が「設計で決める可逆な判断」と明記。根拠: 同 SKILL の `[reviewed_sha]`（#537）・`[follow_up_issue_id]` の慣習。検査先: review-design / review-code | Step 4 で `symbolic-ref` による default branch checkout の再確認を加える（代替案 B の利点を少ないコードで得る） |
+| 値をブロック内で求めるか文脈変数で埋め込むか | Step 2 は 1 ブロックで決定して `cd`、Step 4 は文脈変数 `[main_repo]` を埋め込みブロック内で検証 | AI の仮定。Issue 本文「重要判断 / 未決事項」が「設計で決める可逆な判断」と明記。根拠: 同 SKILL の `[reviewed_sha]`（#537）・`[follow_up_issue_id]` の慣習。検査先: review-design / review-code | Step 4 で削除直前に checkout を数え直し、1 件かつ記録値と物理パスが一致することを確かめる（代替案 B を併用。review-design 指摘 1） |
 | Step 4 を cwd に依存させない | `git -C "$MAIN_REPO" worktree remove` | AI の仮定。根拠: Step 2 の `cd` の引き継ぎは Claude Code では作業ディレクトリ内の場合に限られ、Codex では保証されない（制約・前提条件）。削除対象のパスは変えないため挙動の範囲は広がらない。検査先: review-design | — |
+| Step 4 より後のブロックの作業ディレクトリ | 各ブロックの先頭で `cd -- '[main_repo]'`、失敗なら ABORT | AI の仮定。根拠: review-design 指摘 3 の再現（削除済み feature worktree を cwd にした次の呼び出しが `ENOENT`）。Issue 目的「手順どおりに実行したとき…意図した main checkout / worktree を指す」の範囲内で、Step 4 の削除が後続を壊さないための最小の追加。検査先: verify-design / review-code | 対象を Step 4.5 / 5 / 5.4（共通節）/ 5.5 / 5.5.1 / 5.6 / 6a に限定し、削除前の Step 2.5〜3 は変えない |
+| porcelain の読み方 | `--porcelain -z` を NUL 区切りで読み、改行・`'` を含むパスは ABORT | AI の仮定。根拠: review-design 指摘 2 の再現と Git 公式の `-z` の説明。Issue の決定（ちょうど 1 件の checkout）の判定を正確にする詳細化。検査先: verify-design / review-code | Git 2.36 以降を前提とする |
 | Step 5.6 の扱い | ブロック本体は変えず、注記の理由だけを現状に合わせる | AI の仮定。根拠: 修正後は Step 2 が `.bare` を返さないため現行注記の理由が誤りになる。本体は POSIX sh で自己完結させる既存設計（#509）でテスト済み。検査先: review-design | — |
 | Step 2.5 の他のブロックまたぎ変数 | 変えない | 既存契約: #537 設計書 § 同根箇所の調査（fail-closed・変えない）。Issue #593 の完了条件は Step 2 / Step 4 に限る | — |
 
@@ -188,9 +219,10 @@ git -C "$MAIN_REPO" worktree remove "$MAIN_REPO/../kaji-[prefix]-[issue_id]"
 ### Medium テスト（SKILL.md の読み込み。既存 `test_issue_close_reviewed_sha.py` と同じく file I/O を伴う静的検査を medium とする）
 
 - **ブロックまたぎの回帰（完了条件 1・2）**: `### Step 2:` 〜 `### Step 2.5`、`### Step 4:` 〜 `### Step 4.5` の各節で、`MAIN_REPO` を含むブロックがあり、`find_cross_block_references(..., "MAIN_REPO") == []`。修正前の `a88dc93` ではそれぞれ `[1]` / `[0]` を返して FAIL する（Red 証跡は本設計書 OB の実測）。全体走査ではなく節単位にするのは、`extract_shell_blocks` がファイル全体では言語指定なしの閉じフェンスを取り違えるため
-- **求め方の統一（完了条件 3）**: SKILL 全体に `git worktree list | head -1` が無い。Step 2 のブロックが `git worktree list --porcelain` と `branch refs/heads/$DEFAULT_BRANCH`（または `[default_branch]`）を含み、`MAIN_REPO=` を echo し、`cd` を同じブロックで行う。Step 4 のブロックが `MAIN_REPO='[main_repo]'` を代入し `git -C "$MAIN_REPO" worktree remove` を使う
+- **求め方の統一（完了条件 3）**: SKILL 全体に `git worktree list | head -1` が無い。Step 2 のブロックが `git worktree list --porcelain -z`・`read -r -d ''` と `branch refs/heads/$DEFAULT_BRANCH`（または `[default_branch]`）を含み、`MAIN_REPO=` を echo し、`cd` を同じブロックで行う。Step 4 のブロックが `MAIN_REPO='[main_repo]'` を代入し、`git -C "$MAIN_REPO" worktree list --porcelain -z` で数え直してから `git -C "$MAIN_REPO" worktree remove` を使う（数え直しが削除より前にある）
 - **ABORT の明記（完了条件 4）**: Step 2 節に「0 件または複数件なら ABORT し Step 2.5 以降へ進まない」旨、Step 4 節に `[main_repo]` が未記録・不正なら削除しない旨が書かれている。status の選択基準の ABORT 行（1 行だけであることは既存テストが検査）に main checkout の特定失敗が含まれる
 - Step 5.6 の注記から「bare 構成では `.bare` になるため」という Step 2 前提の記述が消えている
+- **Step 4 より後の作業ディレクトリ（指摘 3）**: `### Step 4.5` 〜 `## Verdict 出力` と「共通: ワークフロー完了後の確認項目の移管」節の bash / sh ブロックのうち、git / kaji / python / sh を実行するものすべてが、最初の実行行で `cd -- '[main_repo]'` し、失敗時に ABORT する。Step 5.4 に skill-tmp-resolve を `cd -- '[main_repo]' &&` 付きで実行する旨がある。修正前の SKILL では FAIL する
 
 ### Large テスト（`large` + `large_local`。subprocess で実 `bash` / 実 `git` を使い、ネットワークなし）
 
@@ -201,7 +233,10 @@ fixture は `test_issue_close_tmp_cleanup.py` と同じく `outside_project_tmp_
 - **Step 2 の複数件**: `git worktree add --force` で main をもう 1 か所に checkout → 同上
 - **Step 2 の `git worktree list` 失敗**: git repo 外（`outside_project_tmp_path` 直下）を cwd にする → exit 非 0、`ABORT`、作業ディレクトリ不変
 - **Step 4 正常系**: `[main_repo]` を main の物理パスに置換し、cwd を main 以外（例: fixture のルート）にして実行 → exit 0、feature worktree が削除され `git worktree list --porcelain` から消える
-- **Step 4 の不正値**: `[main_repo]` が未置換・空文字・相対パス・feature worktree のパス（default branch でない）の各場合 → exit 非 0、`ABORT`、feature worktree は残る
+- **Step 4 の不正値**: `[main_repo]` が未置換・空文字・相対パス・feature worktree のパス（default branch でない）・`.bare` のパス（bare の HEAD は `refs/heads/main` を指す）の各場合 → exit 非 0、`ABORT`、feature worktree は残る
+- **Step 2 の後に構成が変わった場合（指摘 1）**: Step 2 で `[main_repo]` を得た後、`git worktree add --force` で main の checkout を 2 件にする、または main を detach して 0 件にする → Step 4 は exit 非 0、`ABORT`、feature worktree は残る
+- **改行を含むパス（指摘 2）**: main checkout を `main<改行>checkout` の名前で作り、兄弟に通常のディレクトリ `main` を置く → Step 2 は exit 非 0、`ABORT`、`MAIN_REPO=` を出さず、`main` へ移動しない。初版の行単位の読み方では exit 0 で `main` を出力していた（review-design の再現）
+- **削除後の後続呼び出し（指摘 3）**: fixture に local の bare を `origin` として用意する。feature worktree を cwd にした独立プロセスで Step 2 と Step 4 を順に実行し、続けて feature worktree（削除済み）を起動時の cwd にした bash で Step 5 のブロック（先頭の `cd -- '[main_repo]'` 付き）を実行する → exit 0 で `git pull` が main checkout で成功する。Python の `subprocess` は存在しない cwd では起動できないため、bash を feature worktree で起動し、同じプロセス内で別の git プロセスに worktree を削除させてから Step 5 のブロックを実行する形にする
 
 修正前の SKILL では、Step 2 のブロックが `MAIN_REPO=` を出さず `.bare` を代入するだけ、Step 4 のブロックは `$MAIN_REPO` 空で `/../kaji-…` を指すため、これらの Large テストは FAIL する。
 
@@ -235,5 +270,7 @@ fixture は `test_issue_close_tmp_cleanup.py` と同じく `outside_project_tmp_
 | tmp 削除テストの fixture | `tests/test_issue_close_tmp_cleanup.py`（`repo` fixture、`outside_project_tmp_path`） | 実 `git` で bare + main / feature の linked worktree を作り、抽出ブロックを実 shell で実行する既存パターン。fixture を repo 外に置く理由も記載 |
 | issue-start の worktree 配置規約 | `.claude/skills/issue-start/SKILL.md:56` | 「ディレクトリ: `<repo_root>/../<worktree_prefix>-<branch_prefix>-<issue_id>`」。main checkout 基点の `../kaji-[prefix]-[issue_id]` が現行と同じ場所を指す根拠 |
 | git-worktree 公式ドキュメント | https://git-scm.com/docs/git-worktree#_porcelain_format | porcelain 形式は各 worktree を `worktree <path>` 行から始め、checkout 中の branch を `branch refs/heads/<name>` 行で示し、bare の場合は `bare` 行を持つ（branch 行なし）。先頭のエントリは main worktree（bare 構成では bare repository）であることも同ページの `list` の説明にある |
-| git-symbolic-ref 公式ドキュメント | https://git-scm.com/docs/git-symbolic-ref | `-q` は HEAD が symbolic ref でない（detached）ときにエラーメッセージを出さず非 0 で終わる。Step 4 の default branch checkout 確認に使う |
+| git-worktree 公式ドキュメント（`-z`） | https://git-scm.com/docs/git-worktree#_options | `-z`: `--porcelain` と併用すると各行を改行ではなく NUL で終える。改行を含むパスでも porcelain を解析できる。Step 2 / Step 4 の読み方の根拠 |
+| GNU Bash マニュアル（`read`） | https://www.gnu.org/software/bash/manual/bash.html#index-read | `-d delim`: 改行ではなく delim の最初の文字で入力行を終える。delim が空文字列なら NUL で終える。NUL 区切りの読み取りの根拠 |
+| review-design の指摘 | https://github.com/apokamo/kaji/issues/593#issuecomment-7241184133 | 指摘 1〜3 の再現（Step 2 後の複数 checkout と `.bare` で Step 4 が削除、改行パスで短い別パスへ移動、削除済み cwd で `ENOENT`） |
 | テスト規約 | `docs/dev/testing-convention.md` | S/M/L の判定基準（ファイル I/O は Medium、subprocess は Large の `large_local`）とドメイン命名 |
