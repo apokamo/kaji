@@ -201,25 +201,35 @@ transcript の末尾が確定せず、「末尾が中断で終わる」と言え
 
 1. 中断マーカー `■ Conversation interrupted` の **最後の** 出現位置 `I` を探す。無ければ `False`
 2. `I` より後で、終了表示 `Shutting down...` の最後の出現位置 `S` を探す。無ければ `False`
-3. **中断と終了が同じ出来事であること**: 区間 `clean[I + len(マーカー) : S]` が次のどれも含まないこと。
-   含めば `False`
-   - Codex のターン項目の記号 `•`（U+2022。agent のメッセージ、`• Ran ...` のツール実行、
-     `• Working (... esc to interrupt)` の進行表示はすべてこの記号で始まる）= 中断の後に別のターンが動いた
-   - 別の `■`（エラー項目）や `⚠`（警告項目。#296 の capacity 表示 `⚠ Selected model is at capacity` の形）
-     = 中断の後に別の障害表示が出た
-4. **障害の形跡が無いこと**: `clean[I:]` に transient provider pattern（`find_transient_pattern`）と
-   高確信の sensitive marker（`find_high_confidence_sensitive_pattern`）が無いこと。あれば `False`
-   （記号を伴わずに障害文言だけが描画される形への保険。判定関数は既存の `cli.py` のものを再利用する）
+3. **中断と終了の間が許可した表示だけであること（許可リスト）**: 区間 `seg = clean[I + len(マーカー) : S]` を
+   行に分け、次のどちらかに当たらない空でない行が 1 行でもあれば `False`
+   - **中断表示の続き**: マーカーと同じ行の残りと、そこから最初の空行までに続く行（中断表示の折り返し。
+     `- tell the model what to do differently. Something went wrong? Hit `/` → `feedback` to report the issue.` /
+     `- use /feedback if something went wrong`）
+   - **入力欄の再描画**: 先頭の空白を除くと `›` で始まる行（`› Ask Codex to do anything <model> · <cwd> · ... · Full Access ·…  ›`）
+4. **区間に障害の形跡が無いこと（拒否リスト。走査対象は `seg` だけ）**: 次のどれかに当たれば `False`
+   - `seg` の行に Codex のターン項目の記号 `•`（U+2022。agent のメッセージ・`• Ran ...`・`• Working (...)`）、
+     エラー項目の `■`、警告項目の `⚠`（#296 の capacity 表示）がある = 別のターンや障害表示
+   - `seg` の行が既存の原因行の正規表現 `_ERROR_LINE_RE`（`interactive_terminal_common.py`。
+     `error:` / `fatal:` / `<Name>Error:` 等。`_transcript_cause_summary` が原因行の抽出に使うもの）に一致する
+     （例: `error: connection reset by peer`）
+   - `seg` に transient provider pattern（`find_transient_pattern`）または高確信の sensitive marker
+     （`find_high_confidence_sensitive_pattern`）がある
+   - 走査を `seg` に限り、`S` 以降は含めない。`S` 以降は手順 5 の終了案内の構文だけを許すので、そこに障害文言は
+     入りえない。逆に `S` 以降を走査すると、`Token usage: total=401` / `total=403` の数値や session ID が
+     sensitive marker の `\b401\b` / `\b403\b` に当たり、正常な中断を誤って起票する
 5. `S` の後ろの文字列が、空白と次の終了案内だけで構成されていれば `True`、それ以外は `False`
    - `Token usage:` で始まる 1 行分（改行まで）
    - `To continue this session, run` の後に任意の `:`、続けて `codex resume <session-id>`
      （session ID は英数字と `-`）
 
-3 で許すのは、中断表示の続き（`- tell the model what to do differently ...` / `- use /feedback ...`）と
-Codex の入力欄の再描画（`› Ask Codex to do anything <model> · <cwd> · ... · Full Access ·…`）だけになる。
-run `260822045554` の実例ではこの区間に `•` / `■` / `⚠` は出ない（入力欄の区切りは U+00B7 の `·`）。
-中断の後に会話を続け、別のターンで capacity エラーから終了した場合は、区間に `•`（新しいターン）や
-`⚠`（capacity）が入り、4 の transient pattern にも当たるので `False` になる。
+3 は「中断表示と入力欄の再描画しか無い」ことを許可リストで要求する。中断の後に会話を続けた・別の障害が出た
+場合は、そのどちらにも当たらない行（agent の出力、`error: connection reset by peer` のような記号の無い
+エラー行、capacity 表示）が区間に入るので `False` になる。4 は、許可した 2 種類の行の中に障害文言が紛れる
+場合（中断表示の直後に空行なしでエラー行が続く等）への二重の防御である。run `260822045554` の実例では
+区間は中断表示の折り返し 2 行・空行・入力欄 1 行（区切りは U+00B7 の `·`）で、3・4 を通る。実障害 run
+`261115171806` の引用 3 も、中断表示 1 行の直後が `› Shutting down...`（入力欄）で、3・4 を通る。
+未知の描画（TUI の最適化で行が結合・欠落した形）は許可リストに当たらず「中断でない」= 起票側に倒れる。
 
 マーカーは `■` 付きで照合する。agent が Issue 本文やログを読むと `Conversation interrupted` の語が
 transcript の途中に出る（本 Issue の review-ready run `261128140031` attempt-001 では 11 回出現し、
@@ -316,7 +326,7 @@ transcript の診断は `pane-metadata.json` の `terminal_diagnostic`（`kind` 
 | cause の名前と抑止理由の文言 | `agent_pane_interrupted`。文言は「インターフェース」節のとおり | AI の仮定。Issue が「設計で決める可逆な判断」と委任。既存値（`user_interrupted` は kaji の pane の Ctrl-C）と区別でき、人の操作なしの中断も含む中立な語にした。検査先: review-design | 全 cause 集合・表への反映先を「インターフェース」の表で列挙 |
 | 分類の信号 | `CLIExecutionError` のサブクラス `AgentPaneInterruptedError` を送出し、型名で分類する | AI の仮定。根拠: classifier の入力は `failure_event.exception_type` の型名だけで、`HerdrSessionRequiredError` → `user_precondition_error` の前例がある。文字列一致に依存しない既存原則（failure-recovery.ja.md）。検査先: review-design / review-code | 型名を artifact 契約面として docs に記載 |
 | 消失確認でのエラー処理 | `pane get` が `pane_not_found` なら消失、成功なら継続、それ以外の失敗なら元の例外を再送出 | AI の仮定。根拠: Issue「期待する動き」2（`pane get` で確かめる）と完了条件 3。判定不能を推測で分類しない最小侵襲。検査先: review-design | 判定は JSON の `error.code`。応答形は Herdr 0.9.5 で確認 |
-| 中断の判定規則 | recorder state が `complete` のときだけ、末尾固定: `■ Conversation interrupted` の最後の出現 → 間に `•` / `■` / `⚠` を挟まない `Shutting down...` → 終了案内（`Token usage:` / `codex resume`）と空白だけ。中断以降に transient / sensitive pattern が無い | 人間決定の詳細化: Issue「期待する動き」3 と完了条件 4・5。末尾固定・`■` の要求・区間の制約・`complete` の要求は AI の仮定（根拠: run `261128140031` で語が途中に 11 回出現、#296 の capacity + 終了表示同居の fixture、recorder の `mark_complete` の位置）。検査先: review-design / review-code | 外れたら中断でない（起票）。Codex 以外は対象外 |
+| 中断の判定規則 | recorder state が `complete` のときだけ、末尾固定: `■ Conversation interrupted` の最後の出現 → `Shutting down...` の間は中断表示の続きと入力欄（`›`）の行だけ（許可リスト）で、その区間に `•` / `■` / `⚠`・原因行（`_ERROR_LINE_RE`）・transient / sensitive pattern が無い → 終了案内（`Token usage:` / `codex resume`）と空白だけ。障害語の走査は `Shutting down...` より前の区間に限る | 人間決定の詳細化: Issue「期待する動き」3 と完了条件 4・5。末尾固定・`■` の要求・区間の制約・`complete` の要求は AI の仮定（根拠: run `261128140031` で語が途中に 11 回出現、#296 の capacity + 終了表示同居の fixture、記号の無いエラー行と `total=401` の誤検出（verify-design 指摘 1・退行 1）、recorder の `mark_complete` の位置）。検査先: review-design / review-code | 外れたら中断でない（起票）。Codex 以外は対象外 |
 | 例外文言に transcript を載せない（中断・中断でないの両方） | 固定文 + recorder state のみ。診断は `pane-metadata.json` | AI の仮定。根拠: 例外文言が classifier の transient 判定と再開ゲートの sensitive 判定の入力になり、載せると修正前の消失と再開判定が変わる（review-design 指摘 3 の確認結果）。検査先: review-code | 再開判定は修正前の消失と同じ（`dispatch_failure` / `no` / sensitive 非該当）を保つ |
 | 消失確定前の verdict 再確認 | 消失を確かめた後に `verdict.yaml` を再確認し、あれば正常終了 | AI の仮定。根拠: verdict 公開 → agent 終了 → pane 消失が poll の間に起きうる。公開済み verdict を失敗にしない。検査先: review-code | close 系は呼ばず、metadata は close なしで書く |
 | 消失時の pane close / 未追跡 holder 記録 | 行わない | AI の仮定。根拠: 消失を `pane get` で確認済みで、閉じる対象も holder も無い。検査先: review-code | `close_error=None`、`untracked=None` で metadata を書く |
@@ -356,6 +366,11 @@ bug.md の escape clause を使う。Issue 本文「再現 A」と kamo2#2292 �
     `_ansi_noisy_capacity_line()`（#296 の実障害由来。`⚠ ... at capacity ... › Shutting down... Token usage: ...` を
     1 文字ずつ truecolor ANSI で包んだ 1 行）で終わる。`⚠` と transient pattern の両方で `False`
   - 負: 中断と終了の間に `■` の別のエラー項目が入る
+  - 負（記号の無い別の障害）: 中断 → 空行 → `error: connection reset by peer` → `› Shutting down...` →
+    正常な終了案内。許可リスト（手順 3）で `False`。中断表示の直後に空行なしで同じエラー行が続く形も
+    `_ERROR_LINE_RE`（手順 4）で `False`
+  - 正（終了案内の数値）: 実障害 run の正例の `Token usage: total=...` を `total=401` / `total=403` にし、
+    session ID にも `401` を含めても `True`（sensitive marker の走査が `S` 以降に及ばないこと）
 - **ラッパ（recorder state）**: 正の transcript でも state が `recording` / `incomplete ENOSPC` / state ファイル無し
   なら `False`、`complete` なら `True`（`tmp_path` に `terminal.log` と `terminal.log.state` を置くので Medium）
 - **例外文言と再開判定**: 中断でない消失の例外文言を `classify_failure` と retry plan のゲートに通したとき、
@@ -392,8 +407,10 @@ bug.md の escape clause を使う。Issue 本文「再現 A」と kamo2#2292 �
   side effect で `verdict.yaml` を書き、`pane get` も `pane_not_found` → 例外にならず `CLIResult` が返る。
   `_close_owned_herdr_pane` / `_report_session_token_if_owned` / 未追跡 holder 記録を呼ばず、
   `pane-metadata.json` に `close_error` が無い
-- 中断でない消失 + capacity / 認証エラーの transcript: 例外文言に transcript 由来の文字列が無く、
-  `pane-metadata.json` の `terminal_diagnostic` に `provider_error` の診断が残る
+- 中断でない消失 + capacity / 認証エラーの transcript: 例外文言に transcript 由来の文字列が無い。
+  診断は `pane-metadata.json` の `terminal_diagnostic` に残る（capacity を含む transcript は `kind=provider_error` で
+  `matched_pattern` あり。`error: invalid token` だけの transcript は既存の `extract_terminal_diagnostic` の挙動どおり
+  `kind=no_pattern` で、`clean_tail` に残る）
 - 既存の shell に戻る経路のテストは変更せずに通る（完了条件 8）
 - **handler**: `tests/test_recovery_handler.py` の既存の起票抑止テスト（`user_interrupted` 等）と同じ形で、
   `failure_event(exception_type="AgentPaneInterruptedError")` の run が `incident_suppressed=True`・
