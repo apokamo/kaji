@@ -6,6 +6,54 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.26.0] - 2026-11-28
+
+### Added
+
+- **Series monitoring with `kaji watch`** (#543). `kaji watch` monitors the
+  Issues queued in a series without an LLM: every poll (180 s) it recomputes
+  each Issue's `state:*` label from `kaji status` facts and fixes only the
+  difference on GitHub. When a run stops (`aborted` / `pane_idle` /
+  `log_stall`), it posts a report comment, sends an optional external
+  notification (`notify_command`), and opens the `/watch-triage` skill in a
+  new Herdr tab. Subcommands: `start`, `status`, `once [--dry-run]`,
+  `record`, `retry`, `events`. The feature is **opt-in**: it works only in
+  repositories that declare a `[watch]` table in the tracked
+  `.kaji/config.toml`; the six `state:*` contract labels must exist on
+  GitHub (kaji does not create them). See `docs/cli-guides/watch.md`.
+- **`/run-watched` skill** (#543): the entry point that queues the
+  maintainer-specified Issues as a series, labels them `state:planned`,
+  resolves each Issue's workflow from its `wf:<name>` label, and launches the
+  series under `kaji watch`.
+- **`issue-close` manages `state:*` labels in `[watch]` repositories**
+  (#543). After closing, it adds `state:done` and removes the other
+  `state:*` labels; a follow-up Issue gets `state:needs-maintainer`. Both go
+  through `python -m kaji_harness.scripts.watch_labels`, which prints
+  `watch labels: skipped (no [watch])` and does nothing in repositories
+  without `[watch]`.
+- **Bounded automatic recovery in `/watch-triage`** (#545). `/watch-triage`
+  may undo exactly five kinds of stop without the maintainer's approval:
+  `continue-sent` (transient provider error), `wait` (usage limit with a
+  reset time), `dialog-answered` (trust / import dialog for a path inside the
+  checkout or a worktree), `question-answered` (agent question of class 1 or
+  2), and `retry-sent` (environment-caused member failure, via
+  `kaji watch retry` → `kaji recover --retry-failed-step`). Each action is
+  recorded first and counted against a per-unit limit; `kaji watch record` /
+  `retry` exit 5 when the limit is reached. `kaji watch recoveries` lists the
+  records. Any other recovery still needs the maintainer's approval.
+- **`kaji status` facts are available as a library query**
+  (`kaji_harness.runstate.query`, #543), the same path `kaji watch` uses. The
+  `kaji status --json` output is unchanged.
+
+### Changed / Docs / Internal
+
+- New label groups `state:*` (6) and `wf:*` (4) in `.github/labels.yml` and
+  `docs/dev/labels.md` (#543).
+- The kaji repository itself declares `[watch]` in `.kaji/config.toml`.
+- New guides: `docs/cli-guides/watch.md` / `watch.ja.md`; `[watch]` in
+  `docs/reference/configuration.md`; workflow guide, architecture, and
+  README updated (#543, #545).
+
 ## [0.25.0] - 2026-11-15
 
 ### BREAKING CHANGE
