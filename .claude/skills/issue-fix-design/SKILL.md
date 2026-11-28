@@ -63,6 +63,7 @@ $ARGUMENTS = <issue_id>
 ## 共通ルール
 
 - [_shared/report-unrelated-issues.md](../_shared/report-unrelated-issues.md) — 作業中に発見した無関係な問題の報告ルール
+- [_shared/rebuttal.md](../_shared/rebuttal.md) — 処置表・反論の条件・残件表の受け渡し（反論の扱いの正本）
 
 ## 実行手順
 
@@ -70,15 +71,35 @@ $ARGUMENTS = <issue_id>
 
 1. [_shared/worktree-resolve.md](../_shared/worktree-resolve.md) の手順に従い、Worktree の絶対パスを取得。
 
-2. **レビュー結果の取得**:
-   1. コンテキスト変数 `previous_verdict` が存在する場合はそれを確認（ハーネス経由）
-   2. 存在しない場合は Issue コメントから最新のレビュー結果を取得（手動実行時）
+2. **入力（残件表）の取得**: [_shared/rebuttal.md](../_shared/rebuttal.md) § 1.2 に従い、body 1 行目が
+   `step=review-design` または `step=verify-design` の marker 付き `RETRY` コメントのうち **最新の 1 件** の
+   残件表だけを入力にする（それより前の報告は読まない）。`previous_verdict`（ハーネス経由）は参考にとどめ、
+   入力の正本はこのコメントとする。
 
-3. **レビュー内容の取得**:
-   ```bash
-   kaji issue view [issue_id] --comments
-   ```
-   最新の「設計レビュー結果」を取得。
+```bash
+# rebuttal: fix-input
+INPUT=$(kaji issue view [issue_id] --json comments \
+  | jq -r '[
+      .comments[]
+      | select(.body | test("^<!-- kaji-verdict: step=(review-design|verify-design) status=RETRY -->"))
+    ] | if length == 0 then "NONE" else (last | .body) end')
+if [ -z "$INPUT" ] || [ "$INPUT" = "NONE" ]; then
+    cat <<'VERDICT_BLOCK'
+---VERDICT---
+status: ABORT
+reason: |
+  修正の入力（review-design / verify-design の RETRY コメント）を特定できない。
+evidence: |
+  kaji issue view [issue_id] --json comments | jq ... が失敗した、または該当する marker 付き RETRY コメントが無い。
+suggestion: |
+  kaji CLI と GitHub API の接続、および review-design / verify-design の RETRY コメントの有無を確認し、再実行する。
+---END_VERDICT---
+VERDICT_BLOCK
+    exit 1
+fi
+```
+
+   修正開始時の HEAD を修正前 SHA として控える（処置表の版。§ 1.1）。
 
 3. **設計書の現状確認**:
    ```bash
@@ -121,24 +142,26 @@ $ARGUMENTS = <issue_id>
 | ログイン必須/有償 | ローカルにダウンロードしてリポジトリに配置、または該当箇所を引用 |
 | 社内限定/NDA | 使用不可。公開版ドキュメントを探すか、該当箇所のスクリーンショット・引用で代替 |
 
-#### その他の指摘事項
+#### 処置表を作る
 
-- **A: 修正する (Agree)**
-  - 指摘により設計がより明確になる、矛盾が解消される、使い勝手が向上する場合。
+残件表の行ごとに `同意` か `反論` を決め、[_shared/rebuttal.md](../_shared/rebuttal.md) に従い処置表を作る。
 
-- **B: 反論する/議論する (Discuss)**
-  - 指摘が要件定義から逸脱している、実装コストが過大になる、あるいは別のトレードオフがある場合。
-  - 設計には「正解」がないことが多いため、なぜその設計にしたかの **Rationale（根拠）** を明確にして回答する。
+- 処置表の書式・版・子 ID の分割: § 1.1 / § 1.2
+- 反論してよい条件: § 2（条件に当たらない反論はしない）
+- `反論` の行に書くこと: § 3
+- 人の判断が要る指摘（未決の one-way door を含む）は反論にせず `ABORT` で返す
 
 ### Step 3: 設計書の更新
 
-指摘を受け入れる場合、設計書を修正します。
+`同意` の行だけ設計書を修正する。`反論` の行は修正しない。
 
 ### Step 4: コミット
 
 ```bash
 cd [worktree_dir] && git add draft/design/ && git commit -m "docs: update design for [issue_ref]"
 ```
+
+すべての行が `反論` で差分が無い場合は commit を作らない（処置表の版は修正前と修正後に同じ SHA を書く）。
 
 ### Step 5: 結果報告
 
@@ -152,15 +175,15 @@ kaji issue comment [issue_id] --commit \
   --body-file - <<'EOF'
 # 設計修正報告
 
-## 対応済み
+### 処置表
 
-- **(指摘内容)**
-  - 修正: (どのように設計を変更したか)
+- 入力: <入力にした残件表のコメント URL>
+- 版: 修正前 <SHA> → 修正後 <SHA>
 
-## 議論/見送り
-
-- **(指摘内容)**
-  - 理由: (なぜその設計を維持するのか、トレードオフの説明)
+| 指摘 | 処置 | 理由 | 証跡 |
+|------|------|------|------|
+| 指摘 1: (要旨) | 同意 | (なぜ直すか) | (設計書の変えた節、commit SHA) |
+| 指摘 2: (要旨) | 反論 | 条件 N | 証跡: … 代わりの案: … 残るリスク: … |
 
 ## 次のステップ
 
@@ -178,8 +201,8 @@ EOF
 | 項目 | 値 |
 |------|-----|
 | Issue | [issue_ref] |
-| 対応済み | N 件 |
-| 見送り | M 件 |
+| 同意 | N 件 |
+| 反論 | M 件 |
 
 ### 次のステップ
 
@@ -196,7 +219,7 @@ status: PASS
 reason: |
   修正完了
 evidence: |
-  全指摘事項に対応済み
+  残件表の全行を処置表に載せた（同意は修正、反論は _shared/rebuttal.md に従う）
 suggestion: |
 ---END_VERDICT---
 ```

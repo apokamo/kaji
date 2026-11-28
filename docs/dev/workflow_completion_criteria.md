@@ -155,7 +155,7 @@ Issue の `type:` ラベルに応じて、前段スキルが確認する完了�
 
 **type:docs の扱い**: dev workflow ではなく docs-only workflow（`/i-doc-*`）が担当する。dev workflow の各スキルでは対象外として処理を停止し、`/i-doc-update` に誘導する。
 
-**fix/verify 系スキル（`issue-fix-*` / `issue-verify-*` / `pr-fix` / `pr-verify` / `i-doc-fix` / `i-doc-verify`）では type 別追加確認を行わない**。レビューサイクルの収束保証のため、新規指摘を行わないという原則に従う。
+**fix/verify 系スキル（`issue-fix-*` / `issue-verify-*` / `pr-fix` / `pr-verify` / `i-doc-fix` / `i-doc-verify`）では type 別追加確認を行わない**。レビューサイクルの収束保証のため、確認側の新規指摘は修正による退行に限るという [`_shared/rebuttal.md`](../../.claude/skills/_shared/rebuttal.md) の決まりに従う。
 
 ### docs-only / metadata-only / packaging-only の追加確認
 

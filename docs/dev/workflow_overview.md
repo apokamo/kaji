@@ -43,7 +43,7 @@ dev workflow は単一のフロー図で表現されるが、Issue の `type:` �
 
 **分岐対象スキル**: `issue-review-ready` / `issue-create` / `issue-design` / `issue-implement` / `issue-review-design` / `issue-review-code`
 
-**分岐対象外スキル**: `issue-fix-ready` / `issue-fix-design` / `issue-fix-code` / `issue-verify-design` / `issue-verify-code` / `pr-fix` / `pr-verify` — レビューサイクルの収束保証（`issue-verify-code` の「新規指摘は行わない」原則）を損なうため、type 分岐を**入れない**。
+**分岐対象外スキル**: `issue-fix-ready` / `issue-fix-design` / `issue-fix-code` / `issue-verify-design` / `issue-verify-code` / `pr-fix` / `pr-verify` — レビューサイクルの収束保証（[`_shared/rebuttal.md`](../../.claude/skills/_shared/rebuttal.md) の修正による退行の扱い）を損なうため、type 分岐を**入れない**。
 
 **canonical 外 type のフォールバック**: `type:test` / `type:chore` / `type:perf` / `type:security` を受け取った場合、上記の分岐対象スキルは `type:feature` と同等の経路を適用する。
 

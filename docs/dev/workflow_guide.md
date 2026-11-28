@@ -347,6 +347,8 @@ kaji run .kaji/wf/official/dev.yaml 247 --agent-runner headless
 コード変更を伴う Issue のワークフロー。設計 → 設計レビュー → deterministic baseline → 実装 → コードレビュー →
 最終チェック → PR → review-poll → close。`custom/dev/dev-thorough.yaml` は同じ骨格を
 モデル / effort を厚めにした、このリポジトリ固有の custom variant（kaji の pytest 回帰対象外）。
+最終チェック（`i-dev-final-check` / `i-doc-final-check`）が前段へ戻す `BACK` 系は、2 回目以降は理由を
+[`_shared/rebuttal.md`](../../.claude/skills/_shared/rebuttal.md) § 6 の 3 つ（未充足の完了条件・閉じていない前回の指摘・直前の修正による退行）に限る。final-check 自身の `RETRY` は回数に数えない。
 各 step の割り当ては [§ モデル割り当てルール](#モデル割り当てルール) を参照。
 
 `official/dev.yaml` と custom の dev-thorough 系は
@@ -455,6 +457,8 @@ kaji run .kaji/wf/custom/dev/dev-small.yaml 431      # 原因を解消して dev
 - `change` は実装前の適用判定（Step 2）で検出し、方針・編集・commit に進まず ABORT する
 - `review-change` / `verify-change` は、他の blocking finding の有無に関係なく RETRY より優先して ABORT する
   （同時に見つかった finding は ABORT 報告に併記する）。`verify-change` の確認範囲の限定はこの検査に適用しない
+- `verify-change` は fix-change の処置表の行ごとに [`_shared/rebuttal.md`](../../.claude/skills/_shared/rebuttal.md) の結果区分で採否を決め、
+  修正による退行を判定に含める。全体レビュー（全体レビュー済み SHA が無い・ancestor でない場合）と HEAD 時点の検査の範囲は変えない
 - いずれも Issue 本文の項目を書き換え・削除・チェックしない。人間が、該当項目を dev-small に合わせて本文から変更するか、
   標準 dev に切り替えるかを決める
 

@@ -323,6 +323,12 @@ kaji issue view [issue_id] --json comments \
 
 判定根拠（どの指摘を設計起因と判定したか）はコメントに必ず含める。
 
+**final-check 発の差し戻し（`BACK_DESIGN`）の場合**: 直近 BACK verdict の発行元が `final-check`（`step=final-check status=BACK_DESIGN`）なら、
+その残件表を入力に [_shared/rebuttal.md](../_shared/rebuttal.md) § 1 の処置表を作り、下記の設計再確認コメントに載せる。
+`反論` の行は設計書を直さない。このコメント（`step=design status=PASS`）が差し戻しの消費 marker になり、
+次の `i-dev-final-check` はこの処置表を読んで反論の採否を判定する（`_shared/rebuttal.md` § 6）。
+発行元が `review-code` / `implement` の場合は従来どおり（処置表は不要）。
+
 > **verdict マーカーの付与（必須）**: 下記いずれのコメント書式を投稿する場合も、`kaji issue comment [issue_id] --commit --verdict-step design --verdict-status <STATUS> --body-file - <<'EOF' ... EOF` の形で verdict マーカーを付与する。`<STATUS>` は本サブステップで返す status（`PASS` 復帰なら `PASS`、根本的に修正不能なら `ABORT`）に置換する。`status=PASS` / `status=ABORT` はいずれも Step 1.6 の BACK 再入検出（`BACK` / `BACK_DESIGN` のみ計数）にヒットしないため、この「設計再確認結果」コメント自身が次回の BACK 検出母集団を汚すことは構造的に起きない（旧実装ではこのコメントが regex を引用して誤検出源になっていた）。
 
 #### コメント書式（修正なし: 設計変更不要）

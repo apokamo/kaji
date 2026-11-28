@@ -168,7 +168,11 @@ commit する。commit 後に `git status --porcelain` が空であることと 
 
 change との差分だけを示す。Step 1 と Step 6〜9 は共通。
 
-- 入力は直近の review 系 `RETRY` 報告 1 件。特定できなければ ABORT。指摘ごとに修正するか、根拠を示して反論する。指摘外の改善を混ぜない。
+- 入力は直近の review 系 `RETRY` 報告 1 件（body 1 行目が `step=review-change` または `step=verify-change` の
+  marker 付き `RETRY` コメントの最新 1 件）の残件表。特定できなければ ABORT。
+  [_shared/rebuttal.md](../_shared/rebuttal.md) に従い、残件表の行ごとに `同意` か `反論` を決めて処置表を作る
+  （書式・版・子 ID は § 1.1 / § 1.2、反論してよい条件は § 2、`反論` の行に書くことは § 3）。`同意` の行だけ修正し、
+  指摘外の改善を混ぜない。人の判断が要る指摘は反論にせず ABORT。修正開始時の HEAD を修正前 SHA として控える。
 - 「報告 SHA と HEAD の不一致」指摘は、追加 commit の差分を確認し、Step 6〜7 を行って報告に含める。
   HEAD が確認済みの差分をすでに含み working tree が clean なら、Step 8 の commit は行わない（空 commit を作らない）。
 - 全指摘を反論で対応した場合など、修正による差分が生じなければ Step 8 の commit は行わない。
@@ -177,7 +181,7 @@ change との差分だけを示す。Step 1 と Step 6〜9 は共通。
   - review の検証が生成・変更した path: 原因（テストや設定が tracked file を書き換える等）を修正したうえで、
     報告で検証由来と特定された path に限り HEAD の内容へ戻す
   - scope 外・意図を判断できない変更: 保全して ABORT
-  - どの扱いにしたかを指摘対応表に記録する
+  - どの扱いにしたかを処置表に記録する
 - 修正で大きな設計判断が必要と判明したら適用外 ABORT。検証失敗を解消できない場合も ABORT（`fix-change` は `RETRY` を持たない）。
 - Step 4 の scope 評価は、修正で変更対象 path が増えた場合だけ増えた path で再実行する。
 
@@ -219,7 +223,20 @@ EOF
 
 本文の項目:
 
-- change: 方針（Step 3）。fix-change: 指摘対応表（`指摘 N` → 修正 / 反論と根拠 / 引き継いだ dirty path の扱い）
+- change: 方針（Step 3）。fix-change: 次の `### 処置表`（[_shared/rebuttal.md](../_shared/rebuttal.md) § 1.1）と、
+  引き継いだ dirty path の扱い
+
+  ```markdown
+  ### 処置表
+
+  - 入力: <入力にした残件表のコメント URL>
+  - 版: 修正前 <SHA> → 修正後 <SHA>（commit を作らなかった場合は同じ SHA）
+
+  | 指摘 | 処置 | 理由 | 証跡 |
+  |------|------|------|------|
+  | 指摘 1: (要旨) | 同意 | (なぜ直すか) | (path、commit SHA) |
+  | 指摘 2: (要旨) | 反論 | 条件 N | 証跡: … 代わりの案: … 残るリスク: … |
+  ```
 - 対象 commit（full SHA）と変更ファイル要約
 - 検証: コマンド・終了状態・pytest 集計・`--evaluate` / `--compare` JSON の要点。成功時はログ全文を貼らず、失敗時は関連部分を引用
 - docs 更新、未解決事項
@@ -256,5 +273,5 @@ suggestion: |
 | change | PASS | 実装・必須検証・commit・報告が完了し、working tree が clean |
 | change | RETRY | 新しい session で解消できる実装・検証・報告の失敗が残る（dirty path は原因付きで報告） |
 | change | ABORT | 適用外（完了条件と dev-small の不整合を含む）、type ラベル不正、baseline 前提違反・停止、引き継ぎ条件を満たさない dirty tree・HEAD 不一致、provider 障害 |
-| fix-change | PASS | 全指摘に対応（修正または反論）し、必須検証・報告が完了し（差分があれば commit 済み）、working tree が clean |
+| fix-change | PASS | 残件表の全行を処置表に載せ（同意は修正、反論は § 2・§ 3 に従う）、必須検証・報告が完了し（差分があれば commit 済み）、working tree が clean |
 | fix-change | ABORT | 適用外、検証失敗を解消できない、入力の RETRY 報告を特定できない、引き継ぎ条件を満たさない dirty tree・HEAD 不一致、scope 外・意図不明の未 commit 変更、provider 障害 |

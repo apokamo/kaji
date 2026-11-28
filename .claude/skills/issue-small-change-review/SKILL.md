@@ -61,6 +61,7 @@ marker が欠落して `source: "artifact"` で返った場合は
 | 例外 | `docs/dev/testing-convention.md` / `docs/reference/python/*.md` 該当節 | テストの妥当性・規約逸脱の判断が必要な場合 |
 | 例外 | `docs/dev/shared_skill_rules.md` § auto close keyword 回避 | hazard pattern の判定に迷う場合 |
 | 例外 | `docs/dev/workflow_completion_criteria.md` § 本文にチェックボックスがない場合 | 完了条件がチェックボックス形式でない場合 |
+| 通常 | [_shared/rebuttal.md](../_shared/rebuttal.md)（処置表・反論の判定・結果区分・修正による退行の扱いの正本） | verify-change |
 | 例外 | [_shared/report-unrelated-issues.md](../_shared/report-unrelated-issues.md) | 無関係な問題を発見した場合 |
 
 設計書、Pre-Handoff Review 報告、final-check 報告は読まず、要求もしない。Issue の全コメント履歴を無条件に読み直さない。
@@ -180,10 +181,17 @@ review-change との差分だけを示す。Step 1 の入力報告は最新の `
   記録が無い（初回の全体レビューが未完了）、またはその SHA が HEAD の ancestor でない
   （`git merge-base --is-ancestor <SHA> HEAD` が非 0）場合は、Step 3 の全体レビューを `[git_remote]/[default_branch]...HEAD` に対して
   review-change と同じ規則（新規指摘可）で行い、完了を報告に記録する。
-- 全体レビュー済み SHA がある場合の確認範囲は、直前 RETRY 報告の各指摘の解消（または反論の妥当性）と、
-  `git diff <全体レビュー済み SHA>..HEAD` の修正影響（回帰・scope・auto-close 規約）。解消済み指摘を再開しない。
-  新たに RETRY にしてよいのは、修正差分起因の問題・HEAD での検証失敗・HEAD で未充足の完了条件・報告と実物の不一致・
-  working tree の dirty に限る（レビューサイクル収束のため）。
+- 全体レビュー済み SHA がある場合の確認範囲は、直前 RETRY 報告の各指摘（残件表の行）に対する fix-change の
+  **処置表** の判定と、`git diff <全体レビュー済み SHA>..HEAD` の修正影響（回帰・scope・auto-close 規約）。
+  処置表の行ごとに [_shared/rebuttal.md](../_shared/rebuttal.md) § 4 の 3 観点（論理・技術・トレードオフ）で判定し、
+  結果区分（`修正済み` / `未解消 / 残存` / `反論採用 / 指摘撤回` / `反論不採用 / 残存` / `一部採用`）で記録する。
+  処置表・版が欠けている場合は § 1.4 に従い該当行を `未解消 / 残存` とする。処置表の版は報告と実物の照合に使う。
+  閉じた指摘を再開しない。
+  新たに RETRY にしてよいのは、修正による退行・HEAD での検証失敗・HEAD で未充足の完了条件・報告と実物の不一致・
+  working tree の dirty に限る（レビューサイクル収束のため）。**修正による退行** は元の指摘と区別して `退行 N` の
+  番号で記録し、**判定に含める**（`RETRY`）。前回の指摘とも修正とも関係のない発見は判定に含めず、
+  [_shared/report-unrelated-issues.md](../_shared/report-unrelated-issues.md) § 確認側での使い方 に従って報告だけする
+  （上の全体レビューと HEAD 時点の検査には、この制限を適用しない）。
 - ただし Step 5 先頭の「軽量経路で満たせない完了条件」の検査には、この確認範囲の限定を適用しない。
   HEAD 時点の Issue 本文に対して毎回行い、検出すれば RETRY より優先して ABORT する。
 - 報告の全体レビュー済み範囲は、確認を終えた HEAD に更新する。
@@ -208,7 +216,9 @@ EOF
 本文の項目:
 
 - レビュー対象 full SHA、入力報告の参照（step・created_at）、判定
-- 指摘（`指摘 N`: file:line・根拠・期待する修正）または所見。verify-change は前回指摘ごとの解消状況
+- 指摘（`指摘 N`: file:line・根拠・期待する修正）または所見。verify-change は処置表の行ごとの結果区分と、修正による退行（`退行 N`）
+- RETRY 時: 残件表（`| ID | 要旨 | 根拠 | 由来 |`。閉じていない行と、判定に含める退行・新規指摘）
+- verify-change の判定外の観察（前回の指摘とも修正とも関係のない発見。判定に含めない）
 - 自身の検証: コマンド・終了状態・集計・`--evaluate` / `--compare` JSON の要点、または未実施とその理由
 - 完了条件の照合結果と本文更新結果、PR 前提
 - **全体レビュー済み範囲**: `[default_branch]...<SHA>` の全体レビューを完了した SHA。完了していなければ「未完了」と未実施の範囲・理由

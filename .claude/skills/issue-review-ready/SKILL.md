@@ -49,6 +49,7 @@ $ARGUMENTS = <issue_id>
 
 ## 共通ルール
 
+- [_shared/rebuttal.md](../_shared/rebuttal.md) — 処置表・反論の判定・結果区分・修正による退行の扱い（正本。fix-ready の後の再レビューで使う）
 - [_shared/report-unrelated-issues.md](../_shared/report-unrelated-issues.md) — 作業中に発見した無関係な問題の報告ルール
 - [_shared/critical-decision-checklist.md](../_shared/critical-decision-checklist.md) — 人間の重要判断、AI の仮定、one-way door の分類と停止条件の正本。レビュー前に必ず読み込む
 
@@ -179,6 +180,52 @@ kaji issue view [issue_id] --json title,body,labels,comments \
 取得した本文と人間のコメントを以降のステップで分析する。コメントが AI / bot の出力か
 人間決定かを識別できない場合、そのコメントだけを人間決定の根拠にしない。
 
+### Step 1.5: fix-ready の後の再レビューかの判定
+
+最新の `step=review-ready status=RETRY` の後に `step=fix-ready status=PASS` があり、その後に `step=review-ready`
+marker が無ければ「fix-ready の後の再レビュー」とする。処理済みの `RETRY → fix-ready PASS → review-ready PASS` は
+再レビュー扱いにしない（通常レビュー）。判定は body 1 行目の verdict marker だけを comment 単位で照合し、
+取得に失敗したら `ABORT` する。
+
+```bash
+# rebuttal: review-ready-rereview
+REREVIEW=$(kaji issue view [issue_id] --json comments \
+  | jq -r '[
+      .comments[].body
+      | capture("^<!-- kaji-verdict: step=(?<step>[a-z][a-z0-9_-]*) status=(?<status>[A-Z_]+) -->")?
+    ]
+    | to_entries
+    | (map(select(.value.step == "review-ready" and .value.status == "RETRY")) | last | .key // -1) as $r
+    | (map(select(.key > $r and .value.step == "fix-ready" and .value.status == "PASS")) | length) as $fixed
+    | (map(select(.key > $r and .value.step == "review-ready")) | length) as $later
+    | if $r >= 0 and $fixed > 0 and $later == 0 then "rereview" else "normal" end')
+if [ -z "$REREVIEW" ]; then
+    cat <<'VERDICT_BLOCK'
+---VERDICT---
+status: ABORT
+reason: |
+  fix-ready の後の再レビューかを判定できない（kaji issue view / jq の失敗）。
+evidence: |
+  kaji issue view [issue_id] --json comments | jq ... の評価に失敗し REREVIEW が空文字になった。
+  判定不能のまま通常レビューとして扱うと、fix-ready の処置表の判定を落としてしまう。
+suggestion: |
+  kaji CLI と GitHub API の接続を確認し、/issue-review-ready [issue_id] を再実行する。
+---END_VERDICT---
+VERDICT_BLOCK
+    exit 1
+fi
+# rereview → fix-ready の後の再レビュー（本文全体の再レビューに加え、処置表の行を判定する）
+# normal   → 通常レビュー
+```
+
+`rereview` の場合は、Step 2 の本文全体の再レビュー（既存手順のまま。新規指摘可。範囲を狭めない）に加えて、
+最新の `step=fix-ready` の報告の **処置表** を、入力にした残件表（最新の `step=review-ready status=RETRY` の
+コメント）の行ごとに [_shared/rebuttal.md](../_shared/rebuttal.md) § 4 の 3 観点（論理・技術・トレードオフ）で判定し、
+結果区分（`修正済み` / `未解消 / 残存` / `反論採用 / 指摘撤回` / `反論不採用 / 残存` / `一部採用`）を報告に記録する。
+処置表・版（変更前の文と変更後の文）が欠けている場合は § 1.4 に従い該当行を `未解消 / 残存` とする。
+fix-ready の本文修正が新しく持ち込んだ矛盾・不足は **修正による退行**（`退行 N`）として元の指摘と区別して記録し、
+**判定に含める**（`RETRY`）。本文全体の再レビューで見つけた指摘は通常の `指摘 N` として扱う。
+
 ### Step 2: チェック観点に基づくレビュー
 
 #### Step 2a: 共通観点 1〜7・14・15 の確認
@@ -209,7 +256,7 @@ Step 1 で取得した labels から type を判定し（上記「ラベル取�
 
 | status | 条件 |
 |--------|------|
-| PASS | 共通観点 1〜7・14・15 と該当 type 追加観点をクリア → 作業着手に進行可 |
+| PASS | 共通観点 1〜7・14・15 と該当 type 追加観点をクリア（再レビューでは、加えて処置表の全行が `修正済み` または `反論採用 / 指摘撤回` で、修正による退行が無い）→ 作業着手に進行可 |
 | RETRY | 人間決定は存在するが記述・参照が不足、またはその他の修正可能な矛盾・不足・根拠不明あり → 具体的指摘を提示、修正後に再レビュー |
 | ABORT | one-way door が人間未決、source of truth 間の優先順位が未決、または Issue 自体が不適切（重複、目的不明で修正不能等） |
 
@@ -228,6 +275,13 @@ kaji issue comment [issue_id] --commit \
 ## レディネスレビュー
 
 全観点クリア。作業着手に進行可。
+
+<!-- 再レビュー（Step 1.5 で rereview）の場合だけ、次の表を載せる -->
+### 処置表の判定
+
+| 指摘 | 結果 | 理由 |
+|------|------|------|
+| 指摘 1 | `修正済み` / `反論採用 / 指摘撤回` | (判定の根拠) |
 EOF
 ```
 
@@ -243,6 +297,20 @@ kaji issue comment [issue_id] --commit \
 
 1. **[観点名]**: 具体的な指摘内容
 2. **[観点名]**: 具体的な指摘内容
+
+<!-- 再レビュー（Step 1.5 で rereview）の場合だけ、次の表を載せる -->
+### 処置表の判定
+
+| 指摘 | 結果 | 理由 |
+|------|------|------|
+| 指摘 1 | `修正済み` / `未解消 / 残存` / `反論採用 / 指摘撤回` / `反論不採用 / 残存` / `一部採用` | (判定の根拠) |
+| 退行 1 | （判定に含める） | (fix-ready のどの処置表の行の修正が持ち込んだか) |
+
+### 残件表
+
+| ID | 要旨 | 根拠 | 由来 |
+|----|------|------|------|
+| 指摘 N / 退行 N | (求める最小の修正) | (本文の該当箇所) | `初回` / 結果区分 / `退行` |
 
 ### 判定
 
