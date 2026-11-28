@@ -353,19 +353,22 @@ Bash tool は呼び出しごとに新しいシェルを起動するため、main
 `[default_branch]` を、引用符で囲まれた here-document の中の行に実値のまま置き換え（`'` などを
 エスケープしない）、1 回の Bash 呼び出しで実行する。here-document の終端 `KAJI:DEFAULT_BRANCH:EOF` は
 Git の ref 名に使えない `:` を含むため、有効なブランチ名がどれであっても終端と一致しない（終端を変えるときも
-ref 名に使えない文字を含める）。一覧は `-z`（NUL 区切り）で 1 回だけ取得し、git の
+ref 名に使えない文字を含める）。値は変換せずに検証する。`$(...)` は末尾の改行をすべて落とすため、番兵を付けて受け取り、here-document が足した改行 1 つだけを外す（末尾に改行を持つ値は `main` などに変わらず、`git check-ref-format` で ABORT する）。一覧は `-z`（NUL 区切り）で 1 回だけ取得し、git の
 終了状態を同じストリームの末尾レコード（`kaji-list-exit`）で受け取る。
 
 ```bash
 # kaji-close-main-repo
-DEFAULT_BRANCH=$(cat <<'KAJI:DEFAULT_BRANCH:EOF'
+NL='
+'
+# here-document は値の行の後に改行 1 つを足し、$(...) は末尾の改行をすべて落とす。番兵の "." を付けて
+# 受け取り、番兵と here-document が足した改行 1 つだけを外す（値は変換せずに検証する）
+DEFAULT_BRANCH=$(cat <<'KAJI:DEFAULT_BRANCH:EOF' && printf .
 [default_branch]
 KAJI:DEFAULT_BRANCH:EOF
 )
+DEFAULT_BRANCH=${DEFAULT_BRANCH%.}; DEFAULT_BRANCH=${DEFAULT_BRANCH%"$NL"}
 git check-ref-format "refs/heads/$DEFAULT_BRANCH" \
   || { printf 'ABORT: invalid default branch name: %s\n' "$DEFAULT_BRANCH"; exit 1; }
-NL='
-'
 # $(...) は末尾の改行を落とすため、番兵の "." を付けて取得し、番兵と出力末尾の改行 1 つだけを外す
 phys() { # $IN の物理パスを PHYS に得る
   PHYS=$(CDPATH= cd -P -- "$IN" && pwd -P && printf .) || return 1
@@ -729,20 +732,23 @@ kaji pr merge [branch_name]
 ### Step 4: worktree削除
 
 `[main_repo]` を Step 2 で記録した値に、`[default_branch]`（here-document の中の行。Step 2 と同じく
-エスケープせず、終端も Step 2 と同じ `KAJI:DEFAULT_BRANCH:EOF`）/ `[prefix]` / `[issue_id]` を実値に置き換え、1 回の Bash 呼び出しで実行する。削除の直前に、
+エスケープせず、終端と変換せずに検証する受け取り方も Step 2 と同じ）/ `[prefix]` / `[issue_id]` を実値に置き換え、1 回の Bash 呼び出しで実行する。削除の直前に、
 起動元が main checkout であること、default branch の checkout がちょうど 1 件で prunable でなく、その物理パスが
 記録値と文字を失わずに一致すること、main checkout と削除する feature worktree が同じリポジトリに属することを
 確かめ直し、`git -C` で削除する:
 
 ```bash
 MAIN_REPO='[main_repo]'
-DEFAULT_BRANCH=$(cat <<'KAJI:DEFAULT_BRANCH:EOF'
+NL='
+'
+# here-document は値の行の後に改行 1 つを足し、$(...) は末尾の改行をすべて落とす。番兵の "." を付けて
+# 受け取り、番兵と here-document が足した改行 1 つだけを外す（値は変換せずに検証する）
+DEFAULT_BRANCH=$(cat <<'KAJI:DEFAULT_BRANCH:EOF' && printf .
 [default_branch]
 KAJI:DEFAULT_BRANCH:EOF
 )
+DEFAULT_BRANCH=${DEFAULT_BRANCH%.}; DEFAULT_BRANCH=${DEFAULT_BRANCH%"$NL"}
 FEAT="$MAIN_REPO/../kaji-[prefix]-[issue_id]"
-NL='
-'
 # $(...) は末尾の改行を落とすため、番兵の "." を付けて取得し、番兵と出力末尾の改行 1 つだけを外す
 phys() { # $IN の物理パスを PHYS に得る
   PHYS=$(CDPATH= cd -P -- "$IN" && pwd -P && printf .) || return 1

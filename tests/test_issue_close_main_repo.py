@@ -40,11 +40,16 @@ _PREAMBLE_ASSIGN = "MAIN_REPO='[main_repo]'"
 _PREAMBLE_CD = 'cd -- "$MAIN_REPO" || {'
 # here-document の終端は Git の ref 名に使えない文字（``:``）を含み、有効なブランチ名と一致しない
 _DEFAULT_BRANCH_TERMINATOR = "KAJI:DEFAULT_BRANCH:EOF"
+# $(...) が値の末尾の改行まで落とさないよう、番兵 "." を付けて受け取り、番兵と here-document が
+# 足した改行 1 つだけを外す（末尾に改行を持つ値は変換されずに check-ref-format で拒否される）
 _DEFAULT_BRANCH_HEREDOC = (
-    f"DEFAULT_BRANCH=$(cat <<'{_DEFAULT_BRANCH_TERMINATOR}'\n"
-    f"[default_branch]\n{_DEFAULT_BRANCH_TERMINATOR}\n)"
+    f"DEFAULT_BRANCH=$(cat <<'{_DEFAULT_BRANCH_TERMINATOR}' && printf .\n"
+    f"[default_branch]\n{_DEFAULT_BRANCH_TERMINATOR}\n)\n"
+    'DEFAULT_BRANCH=${DEFAULT_BRANCH%.}; DEFAULT_BRANCH=${DEFAULT_BRANCH%"$NL"}'
 )
-_HEREDOC_TERMINATOR_RE = re.compile(r"^DEFAULT_BRANCH=\$\(cat <<'(?P<word>[^'\n]+)'$", re.MULTILINE)
+_HEREDOC_TERMINATOR_RE = re.compile(
+    r"^DEFAULT_BRANCH=\$\(cat <<'(?P<word>[^'\n]+)' && printf \.$", re.MULTILINE
+)
 _ISSUE = "593"
 _FEAT_NAME = f"kaji-fix-{_ISSUE}"
 
@@ -712,7 +717,8 @@ def test_blocks_abort_when_foreign_repo_occupies_old_main_path(repo: _Repo) -> N
 _QUOTED_BRANCH = "release'o"
 
 
-@pytest.mark.medium
+@pytest.mark.large
+@pytest.mark.large_local
 @pytest.mark.parametrize("which", ["step_2", "step_4"])
 def test_blocks_parse_with_quoted_default_branch(which: str) -> None:
     block = {"step_2": _step_2_block, "step_4": _step_4_block}[which]()
@@ -758,7 +764,8 @@ def test_blocks_abort_on_unreplaced_default_branch(repo: _Repo) -> None:
 _FORMER_TERMINATOR_BRANCH = "KAJI_DEFAULT_BRANCH_EOF"
 
 
-@pytest.mark.medium
+@pytest.mark.large
+@pytest.mark.large_local
 @pytest.mark.parametrize("which", ["step_2", "step_4"])
 def test_default_branch_heredoc_terminator_is_not_a_valid_branch_name(which: str) -> None:
     block = {"step_2": _step_2_block, "step_4": _step_4_block}[which]()
@@ -793,3 +800,35 @@ def test_blocks_select_checkout_of_branch_named_like_former_terminator(repo: _Re
     )
     assert step_4.returncode == 0, step_4.stdout + step_4.stderr
     assert not repo.feat.exists()
+
+
+# ---- review-code（2 回目）指摘 1: default branch 名を変換せずに検証する ----
+
+
+@pytest.mark.medium
+@pytest.mark.parametrize("which", ["step_2", "step_4"])
+def test_default_branch_is_defined_after_nl_and_validated_verbatim(which: str) -> None:
+    block = {"step_2": _step_2_block, "step_4": _step_4_block}[which]()
+    nl = block.index("NL='\n'")
+    heredoc = block.index(_DEFAULT_BRANCH_HEREDOC)
+    check = block.index('git check-ref-format "refs/heads/$DEFAULT_BRANCH"')
+    assert nl < heredoc < check
+
+
+@pytest.mark.large
+@pytest.mark.large_local
+@pytest.mark.parametrize("branch", ["main\n", "main\n\n"])
+def test_blocks_abort_on_default_branch_with_trailing_newline(repo: _Repo, branch: str) -> None:
+    # Git は末尾に改行を持つ名前を拒否する。ブロックも同じ値を変換せずに検証し、移動・削除しない
+    check = subprocess.run(
+        ["git", "check-ref-format", f"refs/heads/{branch}"], capture_output=True, text=True
+    )
+    assert check.returncode != 0
+
+    step_2 = _run(_render(_step_2_block(), branch=branch), repo.feat)
+    _assert_step_2_aborted(step_2, repo.feat)
+    assert "invalid default branch name" in step_2.stdout
+
+    step_4 = _run(_render(_step_4_block(), main_repo=repo.main_real, branch=branch), repo.main)
+    _assert_step_4_aborted(step_4, repo)
+    assert "invalid default branch name" in step_4.stdout
