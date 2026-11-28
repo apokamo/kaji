@@ -275,20 +275,22 @@ def test_design_repost_of_unmarked_back_after_pass_is_selected(tmp_path: Path) -
 # ============================================================
 
 _FAKE_KAJI = """#!/usr/bin/env bash
-# kaji pr <reviews|review-comments> <pr_id> --jq <expr> を fixture JSON への jq に置き換える
+# kaji pr <reviews|review-comments> <pr_id> --jq <expr> を、全ページを連結した fixture 配列への jq に置き換える
+# （CLI は全ページを 1 つの配列にしてから --jq を適用する。ページ分割は tests/test_cli_main.py で検証）
 set -eu
 case "$2" in
   reviews) data="$FIXTURE_DIR/reviews.json" ;;
   review-comments) data="$FIXTURE_DIR/review-comments.json" ;;
   *) echo "unexpected: $*" >&2; exit 2 ;;
 esac
-[ "$4" = "--jq" ] || { echo "unexpected: $*" >&2; exit 2; }
+[ "$1" = "pr" ] && [ "$3" = "7" ] && [ "$4" = "--jq" ] || { echo "unexpected: $*" >&2; exit 2; }
+if [ "${FAIL_ON:-}" = "$2" ]; then echo "HTTP 502" >&2; exit 1; fi
 jq -c -r "$5" "$data"
 """
 
 
 def _run_pr_fix(
-    reviews: object, comments: object, tmp_path: Path
+    reviews: object, comments: object, tmp_path: Path, fail_on: str = ""
 ) -> subprocess.CompletedProcess[str]:
     assert shutil.which("jq"), "jq is required"
     text = (_SKILLS / "pr-fix" / "SKILL.md").read_text(encoding="utf-8")
@@ -307,10 +309,7 @@ def _run_pr_fix(
     (tmp_path / "review-comments.json").write_text(json.dumps(comments), encoding="utf-8")
     script = blocks[0].replace("[pr_id]", "7")
     script += '\nprintf "RESULT=%s\\n" "$REVIEW_ID"\n'
-    env = {
-        "PATH": f"{bin_dir}:/usr/bin:/bin",
-        "FIXTURE_DIR": str(tmp_path),
-    }
+    env = {"PATH": f"{bin_dir}:/usr/bin:/bin", "FIXTURE_DIR": str(tmp_path), "FAIL_ON": fail_on}
     return subprocess.run(
         ["bash", "-c", script], capture_output=True, text=True, timeout=30, check=False, env=env
     )
@@ -321,7 +320,7 @@ def _review(review_id: int, state: str, body: str) -> dict[str, object]:
         "id": review_id,
         "user": {"login": "alice"},
         "state": state,
-        "submitted_at": f"2026-11-0{review_id % 9 + 1}T00:00:00Z",
+        "submitted_at": f"2026-11-01T00:{review_id // 60 % 60:02d}:{review_id % 60:02d}Z",
         "body": body,
     }
 
@@ -363,14 +362,43 @@ def test_pr_fix_maps_only_latest_changes_requested_review(tmp_path: Path) -> Non
         assert other not in proc.stdout
 
 
+def test_pr_fix_selects_latest_review_beyond_first_30(tmp_path: Path) -> None:
+    """31 件目以降（API の 2 ページ目相当）に最新の Changes Requested があっても、古いレビューを選ばない。"""
+    reviews = [_review(2, "CHANGES_REQUESTED", "古いレビュー本文")]
+    reviews += [_review(i, "COMMENTED", f"コメント {i}") for i in range(3, 31)]
+    reviews += [_review(31, "APPROVED", "途中の承認"), _review(32, "CHANGES_REQUESTED", "最新本文")]
+    comments = [_comment(1, 2, "古いレビューの inline"), _comment(40, 32, "最新の inline")]
+    proc = _run_pr_fix(reviews, comments, tmp_path)
+    assert _result(proc) == "32"
+    assert "最新本文" in proc.stdout
+    assert "最新の inline" in proc.stdout
+    assert "古いレビュー" not in proc.stdout
+
+
+def test_pr_fix_keeps_root_comments_beyond_first_30(tmp_path: Path) -> None:
+    """最新レビューの根コメントが 31 件目以降にあっても漏らさず、id 順に並べる。"""
+    reviews = [_review(1, "COMMENTED", "前のコメント"), _review(2, "CHANGES_REQUESTED", "本文")]
+    comments = [_comment(i, 1, f"前のレビューの inline {i}") for i in range(1, 30)]
+    comments += [_comment(31, 2, "最新の inline B"), _comment(30, 2, "最新の inline A")]
+    comments += [_comment(32, 2, "最新の返信", reply_to=31)]
+    proc = _run_pr_fix(reviews, comments, tmp_path)
+    assert _result(proc) == "2"
+    assert proc.stdout.index("最新の inline A") < proc.stdout.index("最新の inline B")
+    assert "前のレビューの inline" not in proc.stdout
+    assert "最新の返信" not in proc.stdout
+
+
 def test_pr_fix_aborts_without_changes_requested(tmp_path: Path) -> None:
     proc = _run_pr_fix([_review(101, "APPROVED", "ok")], [], tmp_path)
     assert proc.returncode != 0
     assert "status: ABORT" in proc.stdout
 
 
-def test_pr_fix_aborts_on_fetch_failure(tmp_path: Path) -> None:
-    (tmp_path / "pre").mkdir()
-    proc = _run_pr_fix({"broken": True}, [], tmp_path / "pre")
+@pytest.mark.parametrize("fail_on", ["reviews", "review-comments"])
+def test_pr_fix_aborts_on_fetch_failure(tmp_path: Path, fail_on: str) -> None:
+    """レビュー・inline comment のどちらの取得に失敗しても、一部だけで番号を振らずに ABORT する。"""
+    reviews = [_review(1, "CHANGES_REQUESTED", "最新本文")]
+    proc = _run_pr_fix(reviews, [_comment(1, 1, "inline")], tmp_path, fail_on=fail_on)
     assert proc.returncode != 0
     assert "status: ABORT" in proc.stdout
+    assert "最新本文" not in proc.stdout

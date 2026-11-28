@@ -251,6 +251,9 @@ def test_pr_fix_maps_external_review_to_finding_ids() -> None:
     assert "pull_request_review_id: .pull_request_review_id" in text
     assert "kaji pr reviews [pr_id] --jq '.[] | {id: .id," in text
     assert "# rebuttal: pr-fix-external-review" in text
+    # 対応付けは全ページ分のレビュー・inline comment から行う（CLI が全ページを 1 つの配列にする）
+    assert "全ページを取得して 1 つの配列にしてから `--jq` を適用する" in text
+    assert "sort_by(.submitted_at, .id) | last" in text
 
 
 @pytest.mark.medium

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import argparse
+import json
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -741,25 +743,73 @@ class TestPrReviewCommentsBuiltin:
 
         which, detect, run = self._patches()
         with which, detect, run as mock_run:
-            mock_run.return_value = MagicMock(returncode=0)
+            mock_run.return_value = MagicMock(returncode=0, stdout='[[{"id": 1}], [{"id": 2}]]')
             rc = _handle_pr(["review-comments", "153", "--json", "id,body", "--jq", ".[]"])
             assert rc == 0
-            cmd = mock_run.call_args[0][0]
-            assert cmd[:2] == ["gh", "api"]
-            assert cmd[2] == "repos/owner/repo/pulls/153/comments"
-            assert "--jq" in cmd
-            assert cmd[cmd.index("--jq") + 1] == "[.[] | {id: .id, body: .body}] | .[]"
+            gh_call, jq_call = mock_run.call_args_list
+            assert gh_call[0][0] == [
+                "gh",
+                "api",
+                "--paginate",
+                "--slurp",
+                "repos/owner/repo/pulls/153/comments",
+            ]
+            # jq は全ページを平坦化した 1 つの配列に適用する
+            assert jq_call[0][0] == ["jq", "-r", "-c", "[.[] | {id: .id, body: .body}] | .[]"]
+            assert json.loads(jq_call[1]["input"]) == [{"id": 1}, {"id": 2}]
 
-    def test_argv_omits_jq_when_neither_flag(self) -> None:
+    def test_argv_omits_jq_when_neither_flag(self, capsys: pytest.CaptureFixture[str]) -> None:
         from kaji_harness.commands.pr import _handle_pr
 
         which, detect, run = self._patches()
         with which, detect, run as mock_run:
-            mock_run.return_value = MagicMock(returncode=0)
-            _handle_pr(["review-comments", "153"])
+            mock_run.return_value = MagicMock(returncode=0, stdout='[[{"id": 1}], [{"id": 2}]]')
+            rc = _handle_pr(["review-comments", "153"])
+            assert rc == 0
+            mock_run.assert_called_once()
             cmd = mock_run.call_args[0][0]
             assert "--jq" not in cmd
             assert cmd[-1] == "repos/owner/repo/pulls/153/comments"
+        assert json.loads(capsys.readouterr().out) == [{"id": 1}, {"id": 2}]
+
+    def test_gh_failure_returns_gh_exit_code_without_jq(self) -> None:
+        """途中のページで gh が失敗したら、一部のページで jq を実行せず gh の終了コードを返す。"""
+        from kaji_harness.commands.pr import _handle_pr
+
+        which, detect, run = self._patches()
+        with which, detect, run as mock_run:
+            mock_run.return_value = MagicMock(returncode=1, stdout="[[]]")
+            rc = _handle_pr(["review-comments", "153", "--jq", ".[]"])
+            assert rc == 1
+            mock_run.assert_called_once()
+
+    @pytest.mark.parametrize("stdout", ["not json", '{"message": "x"}', '[{"id": 1}]'])
+    def test_unexpected_page_shape_returns_runtime_error(self, stdout: str) -> None:
+        from kaji_harness.commands.exit_codes import EXIT_RUNTIME_ERROR
+        from kaji_harness.commands.pr import _handle_pr
+
+        which, detect, run = self._patches()
+        with which, detect, run as mock_run:
+            mock_run.return_value = MagicMock(returncode=0, stdout=stdout)
+            rc = _handle_pr(["review-comments", "153", "--jq", ".[]"])
+            assert rc == EXIT_RUNTIME_ERROR
+            mock_run.assert_called_once()
+
+    def test_missing_jq_with_jq_flag_returns_runtime_error(self) -> None:
+        from kaji_harness.commands.exit_codes import EXIT_RUNTIME_ERROR
+        from kaji_harness.commands.pr import _handle_pr
+
+        def which(name: str) -> str | None:
+            return "/usr/bin/gh" if name == "gh" else None
+
+        with (
+            patch("shutil.which", side_effect=which),
+            patch("kaji_harness.commands.pr._detect_repo", return_value="o/r"),
+            patch("subprocess.run") as mock_run,
+        ):
+            rc = _handle_pr(["review-comments", "153", "--jq", ".[]"])
+            assert rc == EXIT_RUNTIME_ERROR
+            mock_run.assert_not_called()
 
     def test_non_numeric_pr_id_returns_invalid_input(self) -> None:
         from kaji_harness.commands.exit_codes import EXIT_INVALID_INPUT
@@ -843,11 +893,56 @@ class TestPrReviewsBuiltin:
             patch("kaji_harness.commands.pr._detect_repo", return_value="o/r"),
             patch("subprocess.run") as mock_run,
         ):
-            mock_run.return_value = MagicMock(returncode=0)
+            mock_run.return_value = MagicMock(returncode=0, stdout="[[]]")
             _handle_pr(["reviews", "42", "-q", ".[].state"])
-            cmd = mock_run.call_args[0][0]
-            assert cmd[2] == "repos/o/r/pulls/42/reviews"
-            assert cmd[cmd.index("--jq") + 1] == ".[].state"
+            gh_call, jq_call = mock_run.call_args_list
+            assert gh_call[0][0] == [
+                "gh",
+                "api",
+                "--paginate",
+                "--slurp",
+                "repos/o/r/pulls/42/reviews",
+            ]
+            assert jq_call[0][0] == ["jq", "-r", "-c", ".[].state"]
+
+
+@pytest.mark.medium
+class TestPrApiListPaginationWithRealJq:
+    """全ページを平坦化した配列に実 jq を適用し、集約式がページをまたいで効くことを確認する。"""
+
+    @pytest.fixture(autouse=True)
+    def _isolate_config(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(
+            "kaji_harness.commands.pr._load_config_for_dispatch",
+            _stub_github_config,
+        )
+
+    def test_aggregate_jq_sees_items_on_second_page(
+        self, capfd: pytest.CaptureFixture[str]
+    ) -> None:
+        import subprocess as sp
+
+        from kaji_harness.commands.pr import _handle_pr
+
+        assert shutil.which("jq"), "jq is required"
+        page1 = [{"id": i, "state": "COMMENTED"} for i in range(1, 31)]
+        page2 = [{"id": 31, "state": "CHANGES_REQUESTED"}, {"id": 32, "state": "APPROVED"}]
+        real_run = sp.run
+
+        def fake_run(argv: list[str], **kwargs: object) -> object:
+            if argv[0] == "gh":
+                return sp.CompletedProcess(argv, 0, stdout=json.dumps([page1, page2]))
+            return real_run(argv, **kwargs)  # type: ignore[call-overload]
+
+        expr = '[.[] | select(.state == "CHANGES_REQUESTED")] | last | .id'
+        with (
+            patch("kaji_harness.commands.pr._detect_repo", return_value="o/r"),
+            patch("subprocess.run", side_effect=fake_run),
+        ):
+            rc = _handle_pr(["reviews", "42", "--jq", expr])
+            rc_len = _handle_pr(["reviews", "42", "--jq", "length"])
+        assert (rc, rc_len) == (0, 0)
+        assert capfd.readouterr().out.split() == ["31", "32"]
 
 
 @pytest.mark.small

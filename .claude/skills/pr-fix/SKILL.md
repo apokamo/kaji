@@ -122,6 +122,9 @@ $ARGUMENTS = <issue_id>
 
    **注意**: inline comment の `id` を控えておく。Step 5 で thread 返信に使用する。
 
+   `kaji pr reviews` / `kaji pr review-comments` は全ページを取得して 1 つの配列にしてから `--jq` を適用する
+   （GitHub API の既定は 1 ページ 30 件。2 ページ目以降のレビュー・inline comment も漏らさない）。
+
    **入力（残件表）**: [_shared/rebuttal.md](../_shared/rebuttal.md) § 1.2 に従い、PR 上の最新の Changes Requested
    1 件を入力にする。`pr-verify` の結果コメントが最新なら、その残件表だけを入力にする（それより前の報告は読まない）。
    スレッドに属さない `退行 N` は残件表の行として本文に載る。修正開始時の HEAD を修正前 SHA として控える。
@@ -130,31 +133,38 @@ $ARGUMENTS = <issue_id>
    持たない場合は、レビュー ID で対象のレビューと inline comment を結び付けてから番号を振る。レビュアー名や
    投稿時刻では結び付けない（同じレビュアーが複数回 Changes Requested を出すと、どのレビューの指摘か判別できないため）。
 
-   1. `kaji pr reviews` の `state == "CHANGES_REQUESTED"` のうち配列末尾（最新）のレビューの `id` を `REVIEW_ID` とする
-   2. `kaji pr review-comments` のうち `pull_request_review_id == REVIEW_ID` かつ `in_reply_to_id == null`
+   1. `kaji pr reviews` / `kaji pr review-comments` で PR のレビューと inline comment を全ページ分取得する。
+      取得が失敗した場合は、一部のページだけで選ばないよう ABORT する
+   2. `state == "CHANGES_REQUESTED"` のうち `submitted_at`（同時刻なら `id`）が最新のレビューの `id` を `REVIEW_ID` とする
+   3. inline comment のうち `pull_request_review_id == REVIEW_ID` かつ `in_reply_to_id == null`
       （スレッドの根コメント）のものだけを、そのレビューの inline 指摘とする。別のレビューに属するコメントと
       返信は番号を振る対象に入れない
-   3. そのレビューの本文の指摘を上から順に、続けて 2. の inline comment を `kaji pr review-comments` の並び順に、
+   4. そのレビューの本文の指摘を上から順に、続けて 3. の inline comment を `id` の昇順に、
       `指摘 1`、`指摘 2` … と番号を振って入力の残件表とする（1 つの指摘が本文と inline の両方にある場合は
       1 行にまとめ、根拠に両方を書く）
 
    ```bash
    # rebuttal: pr-fix-external-review
-   REVIEW_ID=$(kaji pr reviews [pr_id] --jq '[.[] | select(.state == "CHANGES_REQUESTED")] | if length == 0 then "NONE" else (last | .id | tostring) end')
+   # kaji pr reviews / review-comments は全ページを 1 つの配列にしてから --jq を適用する
+   abort_mapping() {
+     printf '%s\n' '---VERDICT---' 'status: ABORT' 'reason: |' \
+       '  対応付ける Changes Requested のレビューと inline comment を特定できない。' \
+       'evidence: |' \
+       '  kaji pr reviews / review-comments が失敗した、または state が CHANGES_REQUESTED のレビューが無かった' \
+       'suggestion: |' \
+       '  PR のレビュー状態と kaji の接続を確認してから /pr-fix [issue_id] を再実行する' \
+       '---END_VERDICT---'
+     exit 1
+   }
+   REVIEW_ID=$(kaji pr reviews [pr_id] --jq '[.[] | select(.state == "CHANGES_REQUESTED")] | if length == 0 then "NONE" else (sort_by(.submitted_at, .id) | last | .id | tostring) end') || REVIEW_ID=""
    # 空文字（取得失敗）・NONE（Changes Requested が無い）・数字以外なら、別のレビューの指摘を拾わないよう ABORT
    case "$REVIEW_ID" in
-     ''|NONE|*[!0-9]*)
-       printf '%s\n' '---VERDICT---' 'status: ABORT' 'reason: |' \
-         '  対応付ける Changes Requested のレビュー ID を特定できない。' \
-         'evidence: |' \
-         '  kaji pr reviews [pr_id] が失敗した、または state が CHANGES_REQUESTED のレビューが無かった' \
-         'suggestion: |' \
-         '  PR のレビュー状態と kaji / gh の接続を確認してから /pr-fix [issue_id] を再実行する' \
-         '---END_VERDICT---'
-       exit 1 ;;
+     ''|NONE|*[!0-9]*) abort_mapping ;;
    esac
-   kaji pr reviews [pr_id] --jq ".[] | select(.id == ${REVIEW_ID}) | {id: .id, user: .user.login, submitted_at: .submitted_at, body: .body}"
-   kaji pr review-comments [pr_id] --jq ".[] | select(.pull_request_review_id == ${REVIEW_ID} and .in_reply_to_id == null) | {id: .id, path: .path, line: .line, body: .body}"
+   REVIEW_BODY=$(kaji pr reviews [pr_id] --jq ".[] | select(.id == ${REVIEW_ID}) | {id: .id, user: .user.login, submitted_at: .submitted_at, body: .body}") || abort_mapping
+   ROOT_COMMENTS=$(kaji pr review-comments [pr_id] --jq "[.[] | select(.pull_request_review_id == ${REVIEW_ID} and .in_reply_to_id == null)] | sort_by(.id) | .[] | {id: .id, path: .path, line: .line, body: .body}") || abort_mapping
+   printf '%s\n' "$REVIEW_BODY"
+   [ -z "$ROOT_COMMENTS" ] || printf '%s\n' "$ROOT_COMMENTS"
    ```
 
    この対応表（`REVIEW_ID`、`指摘 N` ↔ 本文の項目 / inline comment ID）を処置表の前に「入力の対応付け」として載せ、
