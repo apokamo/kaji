@@ -38,7 +38,7 @@ $ARGUMENTS = <issue_id>
 | `issue_id` | str | 正規化済み Issue ID（GitHub 数値） |
 | `issue_ref` | str | 人間可読の Issue 参照 |
 | `provider_type` | str | `github`（現行唯一の provider）。Step 0 のガード判定に使用 |
-| `default_branch` | str | default branch 名（`main` 等）。Step 3.5 の一時ディレクトリ解決（`_shared/skill-tmp-resolve.md`）に使用 |
+| `default_branch` | str | default branch 名（`main` 等）。Step 3.5 の一時ディレクトリ解決（`_shared/skill-tmp-resolve.md`）に使用。手動起動では注入されないため、Step 3.5 で `kaji config default-branch` から取得する |
 
 ### 解決ルール
 
@@ -224,6 +224,21 @@ Step 2 の判定に従い、確認済みのインライン指摘のレビュー�
 `[skill_tmp_dir]` を **1 回だけ** 解決し、各スレッドのブロックで使い回す（0 件なら解決しない）。
 解決に失敗した（非 0 終了・stdout 空）場合は resolve-thread を実行せず、解決対象の各スレッドを
 「失敗: 一時ディレクトリを解決できない」として Step 4 の表と Step 5 の完了報告に転記する（verdict は変えない）。
+
+解決手順に渡す `[default_branch]` は次のとおり決める。
+
+- コンテキスト変数 `default_branch` が注入されている（harness 経由）: その値を使う。
+- 注入されていない（手動の `/pr-verify <issue_id>`）: 解決手順の前に次のコマンドを worktree で 1 回実行し、
+  標準出力の 1 行（`.kaji/config.toml` と overlay から決まる `provider.github.default_branch`。未設定なら `main`）を
+  `[default_branch]` として使う。`main` を仮定して代入しない（既定ブランチが `main` 以外の repo では
+  default branch の checkout を特定できず、解決に失敗する）。
+
+```bash
+cd [worktree_dir] && kaji config default-branch
+```
+
+このコマンドが非 0 終了、または標準出力が空のときは、一時ディレクトリの解決に失敗した場合と同じく扱う
+（resolve-thread を実行せず「失敗: 一時ディレクトリを解決できない」と転記し、verdict は変えない）。
 
 **実行**: 解決対象のスレッドごとに **1 回だけ**、根コメント ID で実行する。
 Bash の呼び出しごとにシェル状態は消えるため、stderr の保存先はこのブロック内で作る（ブロックをまたいで変数を渡さない）。

@@ -120,6 +120,18 @@ def _register_config(subparsers: argparse._SubParsersAction[argparse.ArgumentPar
         default=Path.cwd(),
         help="Starting directory for config discovery (default: current directory)",
     )
+    # Issue #589: 手動起動の skill が harness 注入の `[default_branch]` の代わりに
+    # overlay 込みの `provider.github.default_branch` を副作用なく取得するための read-only エントリ。
+    db = config_subs.add_parser(
+        "default-branch",
+        help="Print resolved provider.github.default_branch (default: 'main')",
+    )
+    db.add_argument(
+        "--workdir",
+        type=Path,
+        default=Path.cwd(),
+        help="Starting directory for config discovery (default: current directory)",
+    )
     # Issue #305: incident-* skill 群が main worktree 基準の artifact root を
     # 副作用なく取得するための read-only エントリ。`kaji run` と同じ
     # `resolve_artifacts_dir()` を経由するため、feature worktree から呼んでも

@@ -77,6 +77,41 @@ def cmd_config_provider_type(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def cmd_config_default_branch(args: argparse.Namespace) -> int:
+    """Print resolved ``provider.github.default_branch`` to stdout.
+
+    Issue #589 で導入。手動起動の skill（例: ``/pr-verify``）は harness が注入する
+    ``[default_branch]`` を持たないため、overlay 込みの実効値を副作用なく取得する
+    read-only エントリ。``cmd_config_provider_type`` と同じく ``KajiConfig.discover()``
+    と ``get_provider()`` の検証を経由する。未設定時は config の既定値 ``main`` を返す。
+
+    Exit codes:
+        0: 解決成功（stdout に branch 名 + ``"\\n"``）
+        2: config 不在 or 不正（stderr に診断メッセージ）
+    """
+    start_dir = args.workdir.resolve()
+    if not start_dir.is_dir():
+        print(
+            f"Error: --workdir '{args.workdir}' is not a valid directory",
+            file=sys.stderr,
+        )
+        return EXIT_INVALID_INPUT
+    try:
+        config = KajiConfig.discover(start_dir=start_dir)
+    except (ConfigNotFoundError, ConfigLoadError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return EXIT_INVALID_INPUT
+    try:
+        get_provider(config)
+    except ValueError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return EXIT_INVALID_INPUT
+    assert config.provider is not None  # get_provider() は provider 不在を ValueError にする
+    _emit_provider_overlay_divergence_warning(config)
+    sys.stdout.write(f"{config.provider.github.default_branch}\n")
+    return EXIT_OK
+
+
 def cmd_config_artifacts_dir(args: argparse.Namespace) -> int:
     """Print the resolved artifacts dir (main-worktree-based) to stdout.
 

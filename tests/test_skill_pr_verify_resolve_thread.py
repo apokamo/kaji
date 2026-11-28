@@ -4,19 +4,24 @@
   キー文字列の存在確認で検出する（文面の言い回しに過度に依存しない）
 - large (large_local): Step 3.5 の resolve-thread ブロックを抽出し、``kaji`` スタブを置いた実 ``bash``
   （通常 / ``-e``）で実行して、CLI の起動回数・出力行・一時ファイルの後始末を検証する（Issue #589）
+- large (large_local): 手動起動（``KAJI_TMP_DIR`` / ``default_branch`` 未注入）で既定ブランチが ``trunk`` の
+  repo でも、``kaji config default-branch`` → 共通 resolver → resolve-thread ブロックが通ることを検証する
 """
 
 from __future__ import annotations
 
 import os
 import re
+import shlex
 import stat
 import subprocess
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
 
+import kaji_harness
 from tests.test_issue_close_reviewed_sha import extract_shell_blocks, find_cross_block_references
 
 _SKILL = Path(__file__).resolve().parent.parent / ".claude" / "skills" / "pr-verify" / "SKILL.md"
@@ -127,6 +132,26 @@ def test_step_3_5_resolves_skill_tmp_dir_before_running(text: str) -> None:
     assert "skill-tmp-resolve.md" in step
     # 解決できなければ resolve-thread を実行せず失敗として転記する
     assert "一時ディレクトリを解決できない" in step
+
+
+_DEFAULT_BRANCH_CMD = "cd [worktree_dir] && kaji config default-branch"
+
+
+@pytest.mark.medium
+def test_step_3_5_resolves_default_branch_when_not_injected(text: str) -> None:
+    """手動起動では ``[default_branch]`` が注入されないため、provider 設定から取得する。"""
+    step = _step_3_5(text)
+    assert any(block.strip() == _DEFAULT_BRANCH_CMD for block in extract_shell_blocks(step)), step
+    # 取得手順は resolver の参照より後、resolve-thread ブロックより前にある
+    assert step.index("skill-tmp-resolve.md") < step.index(_DEFAULT_BRANCH_CMD)
+    assert step.index(_DEFAULT_BRANCH_CMD) < step.index(_RESOLVE_CALL)
+    # 取得に失敗したら resolve-thread を実行しない（一時ディレクトリの解決失敗と同じ扱い）
+    after = step.split(_DEFAULT_BRANCH_CMD, 1)[1].split(_RESOLVE_CALL, 1)[0]
+    assert "非 0 終了" in after
+    assert "一時ディレクトリを解決できない" in after
+    # 入力表にも手動起動時の取得元を書く
+    row = next(ln for ln in text.splitlines() if ln.startswith("| `default_branch` |"))
+    assert "kaji config default-branch" in row
 
 
 # `kaji` スタブ: 呼び出しごとに引数を 1 行で追記し、KAJI_STUB_MODE に応じて応答する
@@ -247,3 +272,130 @@ def test_resolve_block_does_not_run_cli_without_stderr_file(
     assert run.returncode != 0
     assert run.calls == []
     assert run.stdout.splitlines() == ["456: 失敗 (stderr の保存先を作成できない)"]
+
+
+# ============================================================
+# Issue #589 review: 手動起動で既定ブランチが main 以外の repo
+# ============================================================
+
+_TMP_RESOLVE_DOC = _SKILL.parent.parent / "_shared" / "skill-tmp-resolve.md"
+_TMP_RESOLVE_RE = re.compile(r"```(?:bash|sh)\n(# kaji-skill-tmp-resolve\n.*?)\n```", re.DOTALL)
+_TRUNK_CONFIG = (
+    '[paths]\nartifacts_dir = ".kaji-artifacts"\nskill_dir = ".claude/skills"\n\n'
+    "[execution]\ndefault_timeout = 1800\n\n"
+    '[provider]\ntype = "github"\n\n[provider.github]\nrepo = "owner/name"\n'
+    'default_branch = "trunk"\n'
+)
+
+
+def _git_env() -> dict[str, str]:
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    env.pop("KAJI_TMP_DIR", None)
+    env["GIT_CONFIG_GLOBAL"] = os.devnull
+    env["GIT_CONFIG_NOSYSTEM"] = "1"
+    for role in ("AUTHOR", "COMMITTER"):
+        env[f"GIT_{role}_NAME"] = "kaji-test"
+        env[f"GIT_{role}_EMAIL"] = "kaji-test@example.com"
+    return env
+
+
+def _git(cwd: Path, *args: str) -> None:
+    subprocess.run(["git", *args], cwd=cwd, env=_git_env(), capture_output=True, check=True)
+
+
+@dataclass(frozen=True)
+class _TrunkRepo:
+    trunk: Path
+    feat: Path
+
+
+@pytest.fixture()
+def trunk_repo(outside_project_tmp_path: Path) -> _TrunkRepo:
+    """既定ブランチ ``trunk`` の checkout と feature worktree。config は ``default_branch = "trunk"``。"""
+    trunk = outside_project_tmp_path / "trunk checkout"
+    trunk.mkdir()
+    _git(trunk, "init", "-q", "-b", "trunk")
+    (trunk / ".kaji").mkdir()
+    (trunk / ".kaji" / "config.toml").write_text(_TRUNK_CONFIG, encoding="utf-8")
+    _git(trunk, "add", ".kaji/config.toml")
+    _git(trunk, "commit", "-q", "-m", "init")
+    feat = outside_project_tmp_path / "feat"
+    _git(trunk, "worktree", "add", "-q", "-b", "fix/589", str(feat))
+    return _TrunkRepo(trunk=trunk, feat=feat)
+
+
+def _manual_env() -> dict[str, str]:
+    """手動起動の環境: ``KAJI_TMP_DIR`` 未設定。tmp repo から対象 checkout の kaji_harness を import させる。"""
+    env = _git_env()
+    env["PYTHONPATH"] = str(Path(kaji_harness.__file__).resolve().parent.parent)
+    return env
+
+
+def _kaji_config_default_branch(cwd: Path) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, "-m", "kaji_harness.cli_main", "config", "default-branch"],
+        cwd=cwd,
+        env=_manual_env(),
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+
+
+def _run_tmp_resolver(cwd: Path, *, default_branch: str) -> subprocess.CompletedProcess[str]:
+    blocks = _TMP_RESOLVE_RE.findall(_TMP_RESOLVE_DOC.read_text(encoding="utf-8"))
+    assert len(blocks) == 1, blocks
+    script = (
+        blocks[0]
+        .replace("'[issue_id]'", shlex.quote("589"))
+        .replace("'[default_branch]'", shlex.quote(default_branch))
+    )
+    return subprocess.run(
+        ["sh", "-c", script],
+        cwd=cwd,
+        env=_manual_env(),
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+
+
+@pytest.mark.large
+@pytest.mark.large_local
+@pytest.mark.parametrize("assumed", ["[default_branch]", "main"])
+def test_resolver_fails_without_configured_default_branch(
+    trunk_repo: _TrunkRepo, assumed: str
+) -> None:
+    """プレースホルダーのまま、または main を仮定すると trunk の checkout を特定できない（指摘の再現）。"""
+    result = _run_tmp_resolver(trunk_repo.feat, default_branch=assumed)
+    assert result.returncode == 1, result.stdout
+    assert result.stdout == ""
+
+
+@pytest.mark.large
+@pytest.mark.large_local
+def test_manual_path_resolves_trunk_and_runs_resolve_thread(
+    trunk_repo: _TrunkRepo, tmp_path: Path
+) -> None:
+    branch = _kaji_config_default_branch(trunk_repo.feat)
+    assert branch.returncode == 0, branch.stderr
+    assert branch.stdout == "trunk\n"
+
+    resolved = _run_tmp_resolver(trunk_repo.feat, default_branch=branch.stdout.strip())
+    assert resolved.returncode == 0, resolved.stderr
+    lines = resolved.stdout.splitlines()
+    assert len(lines) == 1, resolved.stdout
+    skill_tmp_dir = Path(lines[0])
+    issue_dir = (trunk_repo.trunk / "tmp" / "kaji" / "589").resolve()
+    assert skill_tmp_dir.parent == issue_dir
+    assert skill_tmp_dir.name.startswith("manual-")
+
+    run = _run_resolve_block(
+        tmp_path, mode="resolved", shell_flags=["-e"], skill_tmp_dir=skill_tmp_dir
+    )
+    assert run.returncode == 0
+    assert run.calls == ["pr resolve-thread 123 --comment 456"]
+    assert run.stdout.splitlines() == ["456: resolved (rc=0)"]
+    assert list(skill_tmp_dir.iterdir()) == []

@@ -136,7 +136,9 @@ suggestion: |
    - stderr 要旨は先頭 3 行を空白で連結し、出力を 1 行に保つ。
    - 使い終わった `err_file` を `rm -f` で削除する。
 3. 直後の説明箇条書き（成功時 stdout / 失敗時 rc の意味）を、出力に `(rc=…)` が付くことに合わせて最小限更新する。Step 4 / Step 5 への転記規定は変えない。
-4. `tests/test_skill_tmp_paths.py` の `_TMP_USERS` に `pr-verify/SKILL.md` を追加する（`skill-tmp-resolve.md` の参照と `"[skill_tmp_dir]/` の使用を検査する既存テストの対象に入れる）。
+4. `[default_branch]` の取得元を定める（review-code cycle 1 の Must Fix を受けて追加）。harness 経由では注入値を使う。手動の `/pr-verify <issue_id>` では注入されないため、解決手順の前に worktree で `kaji config default-branch` を 1 回実行し、その 1 行を使う。非 0 終了・stdout 空なら一時ディレクトリの解決失敗と同じ扱い（resolve-thread を実行せず転記、verdict は変えない）。`main` を仮定して代入しない。
+   - `kaji config default-branch` は新設の read-only サブコマンド。`kaji config provider-type` と同じく `KajiConfig.discover()`（overlay 込み）と `get_provider()` の検証を経由し、`provider.github.default_branch`（未設定なら `main`）を標準出力に 1 行で出す。config 不在・不正・`--workdir` 不正は exit 2。
+5. `tests/test_skill_tmp_paths.py` の `_TMP_USERS` に `pr-verify/SKILL.md` を追加する（`skill-tmp-resolve.md` の参照と `"[skill_tmp_dir]/` の使用を検査する既存テストの対象に入れる）。
 
 ### B. issue-close
 
@@ -159,13 +161,14 @@ suggestion: |
 | `mktemp` 失敗時の扱い | CLI を起動せず失敗行を出して非 0 終了。verdict は変えない | AI の仮定。根拠: 保存先なしで CLI を起動すると stderr 要旨を報告できず、空パスへのリダイレクトを避ける目的とも合う。Step 3.5 既存の「失敗時は verdict を変えない」契約の範囲内。検査先: review-code | 失敗行の文言を定めた |
 | 終了コードの捕捉 | CLI 呼び出しを `if` の条件に置き、`else` の最初のコマンドで `rc=$?` | AI の仮定（two-way door）。根拠: GNU Bash Manual の「代入のみのコマンドの終了状態は最後のコマンド置換の終了状態」と「`-e` は `if` の条件部の失敗では終了しない」。初版の裸の代入は `bash -e` で CLI 失敗時に報告・後始末なしで終了すると review-design（cycle 1）で指摘され、それを受け入れた。検査先: 回帰テスト（通常の bash と `bash -e` の両方で rc を assert） | `echo` 引数内での `$?` 展開を避ける |
 | issue-close の記録先 | PASS 経路は Step 6a / 6b の表に「watch ラベル」行、ABORT 経路はコメントを投稿せず verdict の evidence / suggestion に記録 | Issue #589 本文 EB の表と完了条件 3〜5 項目目（人間決定） | 行の挿入位置（Issue 行の直後）、記述箇所（Step 5.5.1 の exit 2 / 3 説明 + Verdict 出力節の ABORT 例）を定めた |
+| 手動起動での `[default_branch]` の取得元 | 新設の `kaji config default-branch` で overlay 込みの `provider.github.default_branch` を取得する | review-code（cycle 1）の Must Fix（既定ブランチが `trunk` の隔離 repo で、プレースホルダーのまま／`main` 代入では共通 resolver が exit 1）を受け入れた。`grep` による config.toml 直読みは overlay と既定値を取りこぼし、`gh repo view` は provider 設定ではなく remote 側の値を返すため採らない。既存の `kaji config provider-type` / `design-dir` と同じ read-only エントリの形に揃える（`release/SKILL.md` も同種 CLI の追加余地に言及） | exit code 契約（0 / 2）と、取得失敗時は一時ディレクトリの解決失敗と同じ扱いにすることを定めた |
 | `$MAIN_REPO` のブロックまたぎ参照 | 本 Issue では修正せず別 Issue #593 で扱う | AI の判断。根拠: Issue #589 の完了条件に含まれず、取り込むとスコープ変更になる（`_shared/critical-decision-checklist.md` § 運用・互換性「スコープ変更」）。検査先: review-design | — |
 
 ## テスト戦略
 
 ### 変更タイプ
 
-- 実行時コード変更（agent が実行する skill の shell 手順の修正）。Python コードの変更はない。bug Issue のため再現テストを必須とする。
+- 実行時コード変更（agent が実行する skill の shell 手順の修正）と、手動起動用の read-only CLI `kaji config default-branch` の追加（review-code cycle 1 で追加）。bug Issue のため再現テストを必須とする。
 
 #### Small テスト
 
@@ -178,6 +181,8 @@ suggestion: |
 - pr-verify Step 3.5 の shell ブロックのうち `kaji pr resolve-thread` を含むものが 1 つで、`err_file` を参照するならそのブロック内で代入している（ブロックをまたぐ参照がない）。修正前は FAIL。
 - 同ブロックで `kaji pr resolve-thread` の呼び出しが `if` の条件にあり、`err_file` を `"[skill_tmp_dir]/` 配下に作成している。修正前は FAIL。
 - Step 3.5 が `skill-tmp-resolve.md` を参照している（`tests/test_skill_tmp_paths.py` の `_TMP_USERS` に `pr-verify/SKILL.md` を追加することで既存テストが検査する）。修正前は FAIL。
+- Step 3.5 に `cd [worktree_dir] && kaji config default-branch` のブロックが resolver 参照の後・resolve-thread ブロックの前にあり、取得失敗時に「一時ディレクトリを解決できない」として扱う記述がある。入力表の `default_branch` 行に取得元が書かれている。修正前は FAIL。
+- `kaji config default-branch`（新規 `tests/test_config_default_branch.py`）: 未設定で `main`、設定値 `trunk`、overlay の値が優先、config 不在・provider 不在・`--workdir` 不正で exit 2。修正前は FAIL（サブコマンドが存在しない）。
 - 既存の `kaji pr resolve-thread [pr_id] --comment [root_comment_id]` 文字列検査と、`test_no_fixed_tmp_paths_in_skills` / `test_tmp_dir_is_quoted_in_skill_commands` が引き続き通る。
 
 issue-close 用（既存の `tests/test_watch_skills.py` または `tests/test_issue_close_*.py` の流儀で追加）:
@@ -198,6 +203,11 @@ issue-close 用（既存の `tests/test_watch_skills.py` または `tests/test_i
 - 一時ファイルの後始末: 各経路の実行後、`[skill_tmp_dir]` に置換した dir 内のファイルが 0 個。
 - 保存先を作れない経路: `[skill_tmp_dir]` を存在しない dir に置換 → スタブ呼び出し 0 回、ブロックは非 0 終了、stdout に `失敗 (stderr の保存先を作成できない)`。
 
+手動起動の経路（review-code cycle 1 の再現）: `default_branch = "trunk"` を commit した `trunk` checkout と feature worktree を作り、`KAJI_TMP_DIR` 未設定で次を実行する。
+
+- `_shared/skill-tmp-resolve.md` のブロックに `[default_branch]` のまま、または `main` を入れると exit 1・stdout 空（指摘の再現。修正前後とも同じで、仮定の代入が誤りであることを固定する）。
+- 実 subprocess の `kaji config default-branch` が `trunk` を出し、その値で resolver が `trunk` checkout の `tmp/kaji/589/manual-*` を返し、続く resolve-thread ブロック（`bash -e` + スタブ）が CLI を 1 回起動して `456: resolved (rc=0)` を出す。修正前は FAIL（サブコマンドが存在しない）。
+
 実 GitHub への疎通（`large_forge`）は追加しない。`kaji pr resolve-thread` 自体は #528 の `tests/test_pr_resolve_thread_large_local.py` で検証済みで、本 Issue の不具合はスキル側のシェル手順に閉じているため。
 
 ### 長時間 acceptance の配置
@@ -213,7 +223,7 @@ issue-close 用（既存の `tests/test_watch_skills.py` または `tests/test_i
 | docs/adr/ | なし | 技術選定の変更なし |
 | docs/ARCHITECTURE.md | なし | アーキテクチャ変更なし |
 | docs/dev/ | なし | `skill-authoring.md` 等に該当ブロックや `watch_labels_result` の記述なし（`grep -rn 'err_file\|watch_labels_result' docs` ヒットなし） |
-| docs/reference/ | なし | API 仕様・規約の変更なし |
+| docs/reference/configuration.md / .ja.md | あり | `[provider.github]` の `default_branch` の説明に `kaji config default-branch` で実効値を取得できることを追記 |
 | docs/cli-guides/ | なし | `kaji pr resolve-thread` の CLI 契約は変えない（`github-mode.md` / `.ja.md` の記述はそのまま正しい） |
 | AGENTS.md / CLAUDE.md | なし | 規約変更なし |
 | starter（kaji-starter-python / -typescript） | あり（事後） | Release 後の starter 追随で反映。Issue の「ワークフロー完了後の確認項目」 |

@@ -246,6 +246,8 @@ provider 解決経路では `[provider]` は必須（未設定は exit 2。
 
 - `repo` は `gh --repo <owner>/<name>` / `gh api repos/<owner>/<name>/...` に渡される。設定すると
   worktree の git remote が fork を指していても書き先がズレない。
+- `default_branch` の実効値（overlay 込み、未設定なら `main`）は `kaji config default-branch` で取得できる。
+  harness が `[default_branch]` を注入しない手動起動の skill（`/pr-verify` 等）はこれを使う。
 - `git_remote` は skill 内の `git push` / `git fetch` が対象とする git remote 名。`default_branch` と組み合わせた
   fetch 後の `<git_remote>/<default_branch>` が、`issue-start` の worktree 基点と、review 系 skill・baseline check の
   feature branch 差分範囲の基点になる。release 運用では
