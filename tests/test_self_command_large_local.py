@@ -6,7 +6,6 @@ GitHub API にアクセスする経路は使わない。
 
 from __future__ import annotations
 
-import ast
 import shutil
 import subprocess
 from importlib.metadata import version
@@ -32,28 +31,50 @@ FIXTURE_WORKFLOW = ".kaji/wf/official/fixture-590.yaml"
 FIXTURE_ISSUE = 590
 
 
+def _source_from_matches_line(body: str) -> str | None:
+    """``<pyc> matches <source>`` から source を取り出す。
+
+    パス自体に `` matches `` が含まれても誤分割しないよう、すべての分割位置を試し、
+    ``<dir>/__pycache__/<name>.<tag>.pyc`` と ``<dir>/<name>.py`` の構造が成り立つ位置だけを採用する。
+    """
+    separator = " matches "
+    start = body.find(separator)
+    while start != -1:
+        pyc, source = Path(body[:start]), Path(body[start + len(separator) :])
+        if (
+            pyc.suffix == ".pyc"
+            and pyc.parent.name == "__pycache__"
+            and source.suffix == ".py"
+            and pyc.parent.parent == source.parent
+            and pyc.name.split(".", 1)[0] == source.stem
+        ):
+            return str(source)
+        start = body.find(separator, start + 1)
+    return None
+
+
 def _loaded_kaji_init_paths(verbose_stderr: str) -> set[Path]:
     """``python -v`` の stderr から読み込まれた ``kaji_harness/__init__.py`` のパスを集める。
 
-    パスに空白が含まれても壊れないよう、行単位で次の 2 形式だけを解析する。
-    - ``# <pyc> matches <source>``（キャッシュ利用時。source は行末まで）
-    - ``# code object from '<source>'``（キャッシュ未使用時。repr 形式）
+    パスに空白や `` matches `` が含まれても壊れないよう、行単位で次の形式だけを解析する
+    （CPython ``importlib._bootstrap_external`` の出力形式）。
+    - ``# <pyc> matches <source>``（キャッシュ利用時。構造で分割位置を決める）
+    - ``# code object from <source>``（キャッシュ未使用時。引用符なしで行末まで）
+    - ``# code object from '<pyc>'``（キャッシュから読んだ code object。repr 形式で pyc を指すため対象外）
     """
     found: set[Path] = set()
     for line in verbose_stderr.splitlines():
         if not line.startswith("# "):
             continue
-        if " matches " in line:
-            candidate = line.rsplit(" matches ", 1)[1]
-        elif line.startswith("# code object from "):
-            literal = line.removeprefix("# code object from ")
-            try:
-                candidate = ast.literal_eval(literal)
-            except (ValueError, SyntaxError):
-                continue
-            if not isinstance(candidate, str):
-                continue
+        body = line.removeprefix("# ")
+        candidate: str | None
+        if body.startswith("code object from "):
+            rest = body.removeprefix("code object from ")
+            # repr 形式（引用符で始まる）は bytecode のパス。source は引用符なしで出る。
+            candidate = None if rest[:1] in {"'", '"'} else rest
         else:
+            candidate = _source_from_matches_line(body)
+        if candidate is None:
             continue
         path = Path(candidate)
         if path.parts[-2:] == ("kaji_harness", "__init__.py"):
@@ -241,9 +262,27 @@ def test_loaded_kaji_init_paths_handles_spaces_in_both_verbose_formats() -> None
     stderr = "\n".join(
         [
             f"# {pyc} matches {source}",
-            f"# code object from {source!r}",
+            f"# code object from {pyc!r}",
+            f"# code object from {source}",
             "# /tmp/x/other/__pycache__/m.pyc matches /tmp/x/other/m.py",
             "import 'kaji_harness' # <SourceFileLoader object at 0x0>",
         ]
     )
     assert _loaded_kaji_init_paths(stderr) == {Path(source)}
+
+
+@pytest.mark.parametrize(
+    "checkout",
+    [
+        "/tmp/checkout matches source",
+        "/tmp/a matches b matches c",
+        "/tmp/x.pyc matches y",
+    ],
+)
+def test_loaded_kaji_init_paths_handles_matches_in_checkout_path(checkout: str) -> None:
+    source = f"{checkout}/kaji_harness/__init__.py"
+    pyc = f"{checkout}/kaji_harness/__pycache__/__init__.cpython-312.pyc"
+    cached = f"# {pyc} matches {source}\n# code object from {pyc!r}"
+    uncached = f"# code object from {source}"
+    assert _loaded_kaji_init_paths(cached) == {Path(source)}
+    assert _loaded_kaji_init_paths(uncached) == {Path(source)}
