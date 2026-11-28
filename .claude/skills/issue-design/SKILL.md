@@ -210,7 +210,9 @@ NON_DESIGN=$(git -C [worktree_dir] log --oneline [git_remote]/[default_branch]..
 #        marker 文法（kaji_harness/providers/markers.py の `_VERDICT_MARKER_RE`。
 #        metadata token を含む）と `^...-->$` で照合する。2 行目以降の marker
 #        引用も、1 行目の marker の後ろに説明文が続く行（例:
-#        `<!-- kaji-verdict: step=design status=PASS --> は例です。`）も検出しない
+#        `<!-- kaji-verdict: step=design status=PASS --> は例です。`）も検出しない。
+#        metadata のキーが重複する行（例: `... run=r1 run=r2 -->`）も、CLI の
+#        `parse_kaji_verdict_marker` と同じく marker として扱わない
 #    (b) comment 単位フィルタ: `.comments[]` イテレーションで comment 境界
 #        を維持する（複数 comment を改行連結した stream の grep 誤検出を排除）
 #    (c) fail-loud: kaji / jq が失敗した場合に「BACK 検出ゼロ＝初回起動」と
@@ -235,12 +237,14 @@ NON_DESIGN=$(git -C [worktree_dir] log --oneline [git_remote]/[default_branch]..
 ```bash
 # rebuttal: design-back-count
 # body 1 行目全体を CLI の marker 文法（kaji_harness/providers/markers.py）で照合する（後ろに文字が続く行は marker でない）。
+# metadata のキーが重複する行も、CLI の parse_kaji_verdict_marker と同じく marker でない。
 # 取得（kaji issue view）と jq は別々に終了状態を見る。どちらかが失敗したら BACK_COUNT は空のまま（下で ABORT）
 BACK_COUNT=""
 if COMMENTS_JSON=$(kaji issue view [issue_id] --json comments); then
     BACK_COUNT=$(printf '%s\n' "$COMMENTS_JSON" | jq '
       def marker: split("\n")[0] | rtrimstr("\r")
-        | capture("^<!-- kaji-verdict: step=(?<step>[a-z][a-z0-9_-]*) status=(?<status>PASS|RETRY|ABORT|BACK|BACK_[A-Z0-9_]+)(?: [a-z][a-z0-9_]*=[A-Za-z0-9][A-Za-z0-9._/-]*)* -->$")?;
+        | capture("^<!-- kaji-verdict: step=(?<step>[a-z][a-z0-9_-]*) status=(?<status>PASS|RETRY|ABORT|BACK|BACK_[A-Z0-9_]+)(?<meta>(?: [a-z][a-z0-9_]*=[A-Za-z0-9][A-Za-z0-9._/-]*)*) -->$")?
+        | select([.meta | scan(" ([a-z][a-z0-9_]*)=") | .[0]] | length == (unique | length));
       [.comments[].body] | to_entries
       | (map(select(.value | marker | .step == "design" and .status == "PASS")) | last | .key // -1) as $done
       | [ .[]
@@ -345,12 +349,14 @@ Step 1.6 で BACK 経由再起動と判定された場合のみ実行する。`P
 ```bash
 # rebuttal: design-back-select
 # body 1 行目全体を CLI の marker 文法（kaji_harness/providers/markers.py）で照合する（後ろに文字が続く行は marker でない）。
+# metadata のキーが重複する行も、CLI の parse_kaji_verdict_marker と同じく marker でない。
 # 取得（kaji issue view）と jq は別々に終了状態を見る。どちらかが失敗したら LAST_BACK は空のまま（下で ABORT）
 LAST_BACK=""
 if COMMENTS_JSON=$(kaji issue view [issue_id] --json comments); then
     LAST_BACK=$(printf '%s\n' "$COMMENTS_JSON" | jq -r '
       def marker: split("\n")[0] | rtrimstr("\r")
-        | capture("^<!-- kaji-verdict: step=(?<step>[a-z][a-z0-9_-]*) status=(?<status>PASS|RETRY|ABORT|BACK|BACK_[A-Z0-9_]+)(?: [a-z][a-z0-9_]*=[A-Za-z0-9][A-Za-z0-9._/-]*)* -->$")?;
+        | capture("^<!-- kaji-verdict: step=(?<step>[a-z][a-z0-9_-]*) status=(?<status>PASS|RETRY|ABORT|BACK|BACK_[A-Z0-9_]+)(?<meta>(?: [a-z][a-z0-9_]*=[A-Za-z0-9][A-Za-z0-9._/-]*)*) -->$")?
+        | select([.meta | scan(" ([a-z][a-z0-9_]*)=") | .[0]] | length == (unique | length));
       [.comments[].body] | to_entries
       | (map(select(.value | marker | .step == "design" and .status == "PASS")) | last | .key // -1) as $done
       | [ .[]

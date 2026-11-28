@@ -115,7 +115,8 @@ cross-skill 契約（BACK 再入検出など）は SKILL.md の散文ではな�
     自身の verdict marker へ meta を付けない。key は `^[a-z][a-z0-9_]*$`、value は
     `^[A-Za-z0-9][A-Za-z0-9._/-]*$`。meta 無し marker は従来どおり有効
 - **consumer（`issue-design` Step 1.6 / 1.7）**: このマーカーのみを参照する。body
-  1 行目を厳密照合し（`test()` の `^`、`m` フラグなし）、design を戻し先とする status
+  1 行目全体を CLI の marker 文法で厳密照合し（`capture` の `^...-->$`、`m` フラグなし。
+  metadata キーの重複は `parse_kaji_verdict_marker` と同じく拒否）、design を戻し先とする status
   集合 `{BACK, BACK_DESIGN}` を design 再入として数える。旧来の判定見出しゲート・
   regex は残さない（ADR 008 決定 1）。
 - **resolve-verdict consumer**: `kaji issue resolve-verdict <issue_id> --step <step>

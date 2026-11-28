@@ -180,12 +180,14 @@ quickref の「状況 → 正本」表に従い、まず必要なセクション
 ```bash
 # rebuttal: implement-reentry
 # body 1 行目全体を CLI の marker 文法（kaji_harness/providers/markers.py）で照合する（後ろに文字が続く行は marker でない）。
+# metadata のキーが重複する行も、CLI の parse_kaji_verdict_marker と同じく marker でない。
 # 取得（kaji issue view）と jq は別々に終了状態を見る。どちらかが失敗したら REENTRY は空のまま（下で ABORT）
 REENTRY=""
 if COMMENTS_JSON=$(kaji issue view [issue_id] --json comments); then
     REENTRY=$(printf '%s\n' "$COMMENTS_JSON" | jq -r '
       def marker: split("\n")[0] | rtrimstr("\r")
-        | capture("^<!-- kaji-verdict: step=(?<step>[a-z][a-z0-9_-]*) status=(?<status>PASS|RETRY|ABORT|BACK|BACK_[A-Z0-9_]+)(?: [a-z][a-z0-9_]*=[A-Za-z0-9][A-Za-z0-9._/-]*)* -->$")?;
+        | capture("^<!-- kaji-verdict: step=(?<step>[a-z][a-z0-9_-]*) status=(?<status>PASS|RETRY|ABORT|BACK|BACK_[A-Z0-9_]+)(?<meta>(?: [a-z][a-z0-9_]*=[A-Za-z0-9][A-Za-z0-9._/-]*)*) -->$")?
+        | select([.meta | scan(" ([a-z][a-z0-9_]*)=") | .[0]] | length == (unique | length));
       [.comments[].body | marker]
       | to_entries
       | (map(select(.value.step == "final-check" and .value.status == "BACK_IMPLEMENT")) | last | .key // -1) as $back

@@ -7,12 +7,15 @@ fixture JSON の ``cat`` に差し替えて実行する（subprocess のため l
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 
+from kaji_harness.providers.markers import parse_kaji_verdict_marker
 from tests.test_issue_close_reviewed_sha import extract_shell_blocks
 
 _SKILLS = Path(__file__).resolve().parent.parent / ".claude" / "skills"
@@ -283,6 +286,7 @@ def test_design_repost_of_unmarked_back_after_pass_is_selected(tmp_path: Path) -
 # ============================================================
 
 _EXAMPLE = " は例です。"
+_Line = Callable[[str, str], str]
 
 # (skill, tag, 変数) — Issue のコメントから verdict marker を読む判定ブロックすべて
 _MARKER_BLOCKS = [
@@ -303,40 +307,58 @@ def _example(step: str, status: str) -> str:
     return f"<!-- kaji-verdict: step={step} status={status} -->{_EXAMPLE}\n説明 {step} {status}"
 
 
+def _duplicate_key(step: str, status: str) -> str:
+    """1 行目の metadata に同じキーが 2 回ある行（CLI の parse_kaji_verdict_marker が拒否する。marker ではない）。"""
+    return (
+        f"<!-- kaji-verdict: step={step} status={status} run=r1 attempt=a1 run=r2 -->"
+        f"\n説明 {step} {status}"
+    )
+
+
+# 1 行目が marker に見えるが CLI が拒否する行の 2 種類
+_INVALID = pytest.mark.parametrize("invalid", [_example, _duplicate_key], ids=["text", "dup-key"])
+
+
 @pytest.mark.parametrize("skill", ["i-dev-final-check", "i-doc-final-check"])
-def test_final_check_ignores_marker_followed_by_text(skill: str, tmp_path: Path) -> None:
+@_INVALID
+def test_final_check_ignores_marker_followed_by_text(
+    skill: str, invalid: _Line, tmp_path: Path
+) -> None:
     """1 行目の marker の後ろに説明文が続く BACK は数えない。metadata 付きの正規の marker は数える。"""
     bodies = [
-        _example("final-check", "BACK_IMPLEMENT"),
-        _example("final-check", "BACK"),
-        "<!-- kaji-verdict: step=final-check status=BACK_DESIGN run=r1 -->\n本文",
+        invalid("final-check", "BACK_IMPLEMENT"),
+        invalid("final-check", "BACK"),
+        "<!-- kaji-verdict: step=final-check status=BACK_DESIGN run=r1 attempt=a1 -->\n本文",
     ]
     assert _result(_run(skill, "final-check-back-count", "PRIOR", bodies, tmp_path)) == "1"
 
 
-def test_implement_reentry_ignores_pass_followed_by_text(tmp_path: Path) -> None:
-    bodies = [_marker("final-check", "BACK_IMPLEMENT"), _example("implement", "PASS")]
+@_INVALID
+def test_implement_reentry_ignores_pass_followed_by_text(invalid: _Line, tmp_path: Path) -> None:
+    bodies = [_marker("final-check", "BACK_IMPLEMENT"), invalid("implement", "PASS")]
     assert _result(_run("issue-implement", "implement-reentry", "REENTRY", bodies, tmp_path)) == (
         "open"
     )
-    bodies = [_example("final-check", "BACK_IMPLEMENT")]
+    bodies = [invalid("final-check", "BACK_IMPLEMENT")]
     assert _result(_run("issue-implement", "implement-reentry", "REENTRY", bodies, tmp_path)) == (
         "none"
     )
 
 
-def test_doc_update_reentry_ignores_pass_followed_by_text(tmp_path: Path) -> None:
-    bodies = [_marker("final-check", "BACK"), _example("doc-update", "PASS")]
+@_INVALID
+def test_doc_update_reentry_ignores_pass_followed_by_text(invalid: _Line, tmp_path: Path) -> None:
+    bodies = [_marker("final-check", "BACK"), invalid("doc-update", "PASS")]
     assert _result(_run("i-doc-update", "doc-update-reentry", "REENTRY", bodies, tmp_path)) == (
         "open"
     )
 
 
-def test_review_ready_ignores_marker_followed_by_text(tmp_path: Path) -> None:
+@_INVALID
+def test_review_ready_ignores_marker_followed_by_text(invalid: _Line, tmp_path: Path) -> None:
     bodies = [
         _marker("review-ready", "RETRY"),
         _marker("fix-ready", "PASS"),
-        _example("review-ready", "PASS"),
+        invalid("review-ready", "PASS"),
     ]
     proc = _run("issue-review-ready", "review-ready-rereview", "REREVIEW", bodies, tmp_path)
     assert _result(proc) == "rereview"
@@ -349,28 +371,67 @@ def test_review_ready_ignores_marker_followed_by_text(tmp_path: Path) -> None:
         ("issue-fix-design", "review-design", "verify-design"),
     ],
 )
+@_INVALID
 def test_fix_input_ignores_retry_followed_by_text(
-    skill: str, review: str, verify: str, tmp_path: Path
+    skill: str, review: str, verify: str, invalid: _Line, tmp_path: Path
 ) -> None:
-    bodies = [_marker(review, "RETRY"), _example(verify, "RETRY")]
+    bodies = [_marker(review, "RETRY"), invalid(verify, "RETRY")]
     proc = _run(skill, "fix-input", "INPUT", bodies, tmp_path)
     assert proc.returncode == 0, proc.stderr + proc.stdout
     assert f"本文 {review} RETRY" in proc.stdout
     assert "説明" not in proc.stdout
 
 
-def test_design_ignores_marker_followed_by_text(tmp_path: Path) -> None:
+@_INVALID
+def test_design_ignores_marker_followed_by_text(invalid: _Line, tmp_path: Path) -> None:
     """説明文の続く design PASS は差し戻しを消費しない。説明文の続く BACK は数えない。"""
     bodies = [
         _marker("final-check", "BACK_DESIGN"),
-        _example("design", "PASS"),
-        _example("review-code", "BACK"),
+        invalid("design", "PASS"),
+        invalid("review-code", "BACK"),
     ]
     assert _result(_run("issue-design", "design-back-count", "BACK_COUNT", bodies, tmp_path)) == "1"
     proc = _run("issue-design", "design-back-select", "LAST_BACK", bodies, tmp_path)
     assert proc.returncode == 0, proc.stderr + proc.stdout
     assert "本文 final-check BACK_DESIGN" in proc.stdout
     assert "説明" not in proc.stdout
+
+
+_MARKER_LINES = [
+    "<!-- kaji-verdict: step=implement status=PASS -->",
+    "<!-- kaji-verdict: step=final-check status=BACK_IMPLEMENT run=r1 -->",
+    "<!-- kaji-verdict: step=final-check status=BACK attempt=a1 run=r1 -->",
+    "<!-- kaji-verdict: step=implement status=PASS run=r1 run=r2 -->",
+    "<!-- kaji-verdict: step=implement status=PASS run=r1 run=r1 -->",
+    "<!-- kaji-verdict: step=implement status=PASS run=r1 attempt=a1 run=r2 -->",
+    "<!-- kaji-verdict: step=implement status=PASS run=r1 runx=r2 -->",
+    "<!-- kaji-verdict: step=implement status=PASS --> は例です。",
+    "<!-- kaji-verdict: step=implement status=DONE -->",
+    "<!-- kaji-verdict: step=Implement status=PASS -->",
+    "<!-- kaji-verdict: step=implement status=PASS run=-x -->",
+    " <!-- kaji-verdict: step=implement status=PASS -->",
+    "本文",
+]
+
+
+@pytest.mark.parametrize(("skill", "tag", "variable"), _MARKER_BLOCKS)
+def test_marker_def_matches_cli_parser(skill: str, tag: str, variable: str) -> None:
+    """各ブロックの ``def marker`` が受理する 1 行目は、CLI の parse_kaji_verdict_marker と一致する。"""
+    match = re.search(r"def marker:.*?;", _block(skill, tag), re.S)
+    assert match is not None
+    program = f"{match.group(0)} .[] | [marker] | length"
+    proc = subprocess.run(
+        ["jq", "-c", program],
+        input=json.dumps(_MARKER_LINES),
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    got = [line == "1" for line in proc.stdout.split()]
+    expected = [parse_kaji_verdict_marker(line) is not None for line in _MARKER_LINES]
+    assert got == expected
 
 
 @pytest.mark.parametrize(("skill", "tag", "variable"), _MARKER_BLOCKS)

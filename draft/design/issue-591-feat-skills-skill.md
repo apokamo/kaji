@@ -252,7 +252,8 @@ fix-change の処置表の版は報告と実物の照合に使う。
 ```text
 PRIOR = その Issue のコメントのうち、body 1 行目全体が CLI の marker 文法に一致し
         step=final-check かつ status が BACK / BACK_DESIGN / BACK_IMPLEMENT のものの件数
-        （1 行目の後ろに説明文が続く行は marker でない。取得・jq のどちらかが失敗 → ABORT）
+        （1 行目の後ろに説明文が続く行と、metadata のキーが重複する行は marker でない。
+         取得・jq のどちらかが失敗 → ABORT）
 if PRIOR >= 1:
     直近の該当コメント（前回の自分の差し戻し）と、その後の差し戻し先 phase の報告の処置表を読む
     各反論を rebuttal.md の 3 観点で判定し、指摘ごとの結果区分を報告「前回の差し戻しへの判定」に記録
@@ -270,7 +271,9 @@ RETRY（final-check 内で閉じる修正）は数えず、理由も制限しな
 - jq は `issue-design` Step 1.6 と同じ「`.comments[]` 単位・1 行目厳密照合・stderr を捨てない」形にする。
   1 行目厳密照合 = body を改行で切った 1 行目全体を、CLI の `parse_kaji_verdict_marker`
   （`kaji_harness/providers/markers.py` の `_VERDICT_MARKER_RE`、metadata token を含む）と同じ文法で
-  `^...-->$` 照合すること。取得（`kaji issue view`）と jq の終了状態は別々に確かめる（取得が JSON を
+  `^...-->$` 照合し、metadata のキーが重複する行も `parse_kaji_verdict_marker` と同じく拒否すること
+  （jq の `def marker` が受理する行と CLI が受理する行の一致をテストで確かめる）。
+  取得（`kaji issue view`）と jq の終了状態は別々に確かめる（取得が JSON を
   出力してから非 0 で終了した場合も失敗）
 - 同じ Issue に過去の workflow run の final-check `BACK` が残っている場合も数える（理由の制限が強まる方向で、
   完了条件の未充足は常に理由にできるため、正しい差し戻しを妨げない）
