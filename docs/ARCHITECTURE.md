@@ -633,7 +633,7 @@ triage（`kaji run` 終了時の handler と `--retry-failed-step` なしの `ka
   ended_at}`。`ended_at` は `result.json` の記録値（tz 付き ISO 8601）で、取得できなければ `null`
   （mtime や現在時刻で補完しない）。`--require-meta` 指定時は meta を推測せず exit 6
 
-#### review-poll の承認証跡（`review-poll-evidence.json`, Issue #429 / #473 / #557）
+#### review-poll の承認証跡（`review-poll-evidence.json`, Issue #429 / #473 / #557 / #572）
 
 `review-poll`（`exec: [kaji, pr, review-poll]` → `review_poll_entry` → `codex_review_poll`）が `PASS` を返すとき、
 承認した PR・完全な head SHA・承認シグナルを schema version 付きの JSON として
@@ -661,6 +661,10 @@ triage（`kaji run` 終了時の handler と `--retry-failed-step` なしの `ka
     依存するので、上流が null の意味を定義・修正したら見直す
   - state があるのに解析できない（版が未知・複数・JSON 破損・検証失敗。code_review の `completed`・`has_any_findings: null`
     や、`completed` なのに `commit_sha` が null の review を含む）場合は判定せず、即時 `BACK_FALLBACK` にする
+  - 現在 head（full SHA 一致）の `code_review` / `security_review` が `status: "failed"`（bot がレビューを完了できなかった）
+    場合は、`completed`・指摘ありの `RETRY` 判定の後に即時 `BACK_FALLBACK` にする。`eyes` が残っていても
+    `IN_PROGRESS_TIMEOUT_SEC` を待たない。`failed` は PASS 候補にも RETRY にもならず、`has_any_findings` は見ない。
+    `commit_sha` が null の security の `failed` は承認保留のまま待つ（Issue #572）
   - summary に state がない場合は PASS / RETRY を判定しない（terminal シグナルなし）。`eyes` を観測しなければ
     `NO_REACTION_TIMEOUT_SEC`（60s）で `BACK_FALLBACK`、観測後は `IN_PROGRESS_TIMEOUT_SEC`（1800s）で `ABORT` になる
     （Issue #478）

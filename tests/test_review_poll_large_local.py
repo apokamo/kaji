@@ -292,3 +292,39 @@ class TestReviewPollEntrySecurityNull:
         assert verdict is not None and verdict.status == "BACK_FALLBACK", proc.stdout
         assert "unresolved_head_bot_threads=1" in verdict.evidence
         assert not evidence_path.exists()
+
+
+# Issue #572: PR #571 の実 summary（code_review が head で failed、security_review が completed/null）
+PR571_HEAD = "476c7b51c7a6ef3abb0f5eda61b6507f5152ae2e"
+PR571_HEAD_AT = "2026-11-14T07:55:36Z"
+PR571_COMMENTS = json.loads(
+    (REPO_ROOT / "tests" / "fixtures" / "codex_review_poll" / "kaji_pr571_comments.json").read_text(
+        encoding="utf-8"
+    )
+)
+
+
+def _pr571_failed_data() -> dict[str, Any]:
+    eyes = {"id": 572, "user": BOT, "content": "eyes", "created_at": "2026-11-14T08:00:00Z"}
+    return {
+        "pulls": {"head": {"sha": PR571_HEAD}, "state": "open", "html_url": PR_URL},
+        "pr_view": {"headRefOid": PR571_HEAD, "committedDate": PR571_HEAD_AT},
+        "pages": {
+            "reactions": [[eyes]],
+            "reviews": [[]],
+            "comments": [PR571_COMMENTS],
+        },
+    }
+
+
+class TestReviewPollEntryFailedReview:
+    """Issue #572: 現在 head の review `failed` は `eyes` が残っていても即時 BACK_FALLBACK。"""
+
+    def test_failed_code_review_falls_back_without_evidence(self, tmp_path: Path) -> None:
+        proc, evidence_path = _run_entry(tmp_path, _pr571_failed_data())
+        assert proc.returncode == 0, proc.stderr
+        verdict = parse_verdict_block(proc.stdout, VALID_STATUSES)
+        assert verdict is not None and verdict.status == "BACK_FALLBACK", proc.stdout
+        assert "codex-review-state: code review failed on head 476c7b5" in verdict.evidence
+        assert not evidence_path.exists()
+        assert not list(tmp_path.rglob(EVIDENCE_FILENAME))

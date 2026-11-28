@@ -20,6 +20,12 @@ thread with a trusted bot comment on the head may exist (GraphQL `reviewThreads`
 null stays fail-closed. This relies on undocumented bot behaviour and must be revisited once
 upstream defines or changes the meaning of the null.
 
+A review `failed` on the current head (full SHA match) means the bot could not finish that
+review and will not without a new trigger, so it is terminal: the poll falls back to the
+independent `review` step at once (`BACK_FALLBACK`) instead of waiting for the in-progress
+timeout. It is never turned into PASS or RETRY, and `has_any_findings` of a failed review is
+not read (Issue #572).
+
 Since #234 the workflow runner (`script_exec.py`) launches review-poll as an
 exec step (`exec: [kaji, pr, review-poll]`), which dispatches to
 `kaji_harness.scripts.review_poll_entry`; this module is invoked by that entry
@@ -110,6 +116,11 @@ class ReviewStateEntry(BaseModel):
     @property
     def completed(self) -> bool:
         return self.status == "completed"
+
+    @property
+    def failed(self) -> bool:
+        """bot がその commit の review を完了できなかった（`failed`）かを返す。完全一致のみ。"""
+        return self.status == "failed"
 
 
 class _ReviewStatePayload(BaseModel):
@@ -356,21 +367,25 @@ def _classify_state(
     """`codex-review-state:v1` で RETRY / PASS / FALLBACK を判定する。terminal でなければ None。
 
     full SHA が head と一致する `completed` の state だけを head の完了として扱う。
+    full SHA が head と一致する `failed` は「bot がその review を完了できなかった」終了状態として
+    即時 fallback にする（findings は見ない。Issue #572）。
     PASS には、summary comment の `updated_at` より後の秒（`>= floor(updated_at) + 1s`）かつ
     head commit 以降の trusted bot `+1` が要る（state は comment 本文の一部なので、遅くとも
     `updated_at` には書かれている）。
 
-    評価順（Issue #557。RETRY を最優先にする）:
+    評価順（Issue #557 / #572。RETRY を最優先にする）:
       1. code が head で completed / 指摘あり -> done_retry
       2. security が head 向けで completed / 指摘あり -> done_retry
-      3. security が completed / null で head 以外 -> done_fallback（即時）
-      4. code が head で completed / 指摘なしでない -> None
-      5. security が head 向けで未完了 -> None
-      6. security が head の completed / null（null 経路）で、trusted bot の summary 以外の
+      3. code が head（full SHA 一致）で failed -> done_fallback（即時）
+      4. security が head（full SHA 一致）で failed -> done_fallback（即時。sha=null は対象外）
+      5. security が completed / null で head 以外 -> done_fallback（即時）
+      6. code が head で completed / 指摘なしでない -> None
+      7. security が head 向けで未完了 -> None（sha=null の failed を含む）
+      8. security が head の completed / null（null 経路）で、trusted bot の summary 以外の
          Issue comment が 1 件以上 -> done_fallback（即時。👍 を待たない）
-      7. head に bot review がある -> None
-      8. fresh な bot `+1` がない -> None
-      9. PASS 候補。null 経路の追加確認（未解決の head bot thread）は `_finalize_pass` が行う
+      9. head に bot review がある -> None
+      10. fresh な bot `+1` がない -> None
+      11. PASS 候補。null 経路の追加確認（未解決の head bot thread）は `_finalize_pass` が行う
     """
     code, security = state.code_review, state.security_review
     code_for_head = code.commit_sha == head_sha
@@ -388,6 +403,18 @@ def _classify_state(
         return PollResult(
             "done_retry",
             f"codex-review-state: security review found issues on head {short}",
+            signal="state",
+        )
+    if code_for_head and code.failed:
+        return PollResult(
+            "done_fallback",
+            f"codex-review-state: code review failed on head {short}",
+            signal="state",
+        )
+    if security.commit_sha == head_sha and security.failed:
+        return PollResult(
+            "done_fallback",
+            f"codex-review-state: security review failed on head {short}",
             signal="state",
         )
     if security_null and security.commit_sha != head_sha:
@@ -455,7 +482,8 @@ def classify(
          -> done_pass (a `+1` alone, or one that is stale / from another head, never passes).
          A security review `completed` with `has_any_findings: null` is accepted only on the
          head and only without trusted bot non-summary comments; otherwise -> done_fallback
-         (Issue #557, see `_classify_state`)
+         (Issue #557, see `_classify_state`). A code / security review `failed` on the current
+         head (full SHA match) -> done_fallback, even while the bot `eyes` remains (Issue #572)
       3. bot `eyes` reaction -> in_progress
       4. otherwise -> prev_state unchanged
 
@@ -1021,8 +1049,9 @@ def run_polling(
     observation only).
 
     A `done_fallback` from an unusable `codex-review-state` (or from a security review null
-    that cannot be accepted, Issue #557) returns immediately without waiting for
-    `NO_REACTION_TIMEOUT_SEC`. A summary without the state is not terminal, so
+    that cannot be accepted, Issue #557, or from a review `failed` on the current head,
+    Issue #572) returns immediately without waiting for `NO_REACTION_TIMEOUT_SEC` or
+    `IN_PROGRESS_TIMEOUT_SEC`. A summary without the state is not terminal, so
     it ends through the existing timeouts (`done_fallback` from init, `done_abort` after
     `eyes`).
     """
@@ -1167,7 +1196,8 @@ _VERDICT_MAP: dict[State, tuple[str, str]] = {
         "BACK_FALLBACK",
         "codex auto-review シグナルを判定できない"
         "（NO_REACTION_TIMEOUT_SEC 経過、codex-review-state を解析できない、"
-        "または security_review の null を受け入れる条件を満たさない）",
+        "security_review の null を受け入れる条件を満たさない、"
+        "または bot が現在 head の review を failed と報告）",
     ),
     "done_abort": ("ABORT", "codex auto-review polling failed"),
 }
