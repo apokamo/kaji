@@ -218,10 +218,20 @@ transcript の末尾が確定せず、「末尾が中断で終わる」と言え
    - 走査を `seg` に限り、`S` 以降は含めない。`S` 以降は手順 5 の終了案内の構文だけを許すので、そこに障害文言は
      入りえない。逆に `S` 以降を走査すると、`Token usage: total=401` / `total=403` の数値や session ID が
      sensitive marker の `\b401\b` / `\b403\b` に当たり、正常な中断を誤って起票する
-5. `S` の後ろの文字列が、空白と次の終了案内だけで構成されていれば `True`、それ以外は `False`
-   - `Token usage:` で始まる 1 行分（改行まで）
-   - `To continue this session, run` の後に任意の `:`、続けて `codex resume <session-id>`
+5. `S` の後ろの文字列が、空白と次の終了案内だけで構成されていれば `True`、それ以外は `False`。
+   各案内は**行（または次の案内の直前）まで構文全体が一致すること**を要求し、任意の文字列を許す部分を持たない
+   - 使用量: `Token usage:` の後に `<key>=<数値>` の項目が 1 個以上（区切りは空白）。`<key>` は英小文字と `_`、
+     `<数値>` は数字と桁区切りの `,`。各項目の後ろに任意で `(+ <数値> cached)` / `(reasoning <数値>)` の
+     括弧書きを 1 個まで許す（Codex の使用量表示 `total=… input=… (+ … cached) output=… (reasoning …)` の形）。
+     これ以外の文字（`⚠`・英単語・記号など）が同じ行に続けば一致しない
+   - 再開案内: `To continue this session, run` の後に任意の `:`、続けて `codex resume <session-id>`
      （session ID は英数字と `-`）
+   - 実装は「空白 → 使用量（任意）→ 空白 → 再開案内（任意）→ 空白」を 1 つの正規表現で `fullmatch` する。
+     使用量と再開案内が同じ行に並ぶ形（run `260822045554` の `Shutting down... To continue ...`）も
+     この構文で一致する
+   - `S` 以降を障害語の走査に掛けない（手順 4）のは、この構文が数値・固定語・session ID 以外を許さないため。
+     `Token usage: total=400 input=300 output=100` の直後に ANSI CSI と `⚠ Selected model is at capacity` が
+     続き、`_strip_ansi` で同じ行に結合した形は、`⚠ ...` の部分が使用量の構文に合わず `False` になる
 
 3 は「中断表示と入力欄の再描画しか無い」ことを許可リストで要求する。中断の後に会話を続けた・別の障害が出た
 場合は、そのどちらにも当たらない行（agent の出力、`error: connection reset by peer` のような記号の無い
@@ -326,7 +336,7 @@ transcript の診断は `pane-metadata.json` の `terminal_diagnostic`（`kind` 
 | cause の名前と抑止理由の文言 | `agent_pane_interrupted`。文言は「インターフェース」節のとおり | AI の仮定。Issue が「設計で決める可逆な判断」と委任。既存値（`user_interrupted` は kaji の pane の Ctrl-C）と区別でき、人の操作なしの中断も含む中立な語にした。検査先: review-design | 全 cause 集合・表への反映先を「インターフェース」の表で列挙 |
 | 分類の信号 | `CLIExecutionError` のサブクラス `AgentPaneInterruptedError` を送出し、型名で分類する | AI の仮定。根拠: classifier の入力は `failure_event.exception_type` の型名だけで、`HerdrSessionRequiredError` → `user_precondition_error` の前例がある。文字列一致に依存しない既存原則（failure-recovery.ja.md）。検査先: review-design / review-code | 型名を artifact 契約面として docs に記載 |
 | 消失確認でのエラー処理 | `pane get` が `pane_not_found` なら消失、成功なら継続、それ以外の失敗なら元の例外を再送出 | AI の仮定。根拠: Issue「期待する動き」2（`pane get` で確かめる）と完了条件 3。判定不能を推測で分類しない最小侵襲。検査先: review-design | 判定は JSON の `error.code`。応答形は Herdr 0.9.5 で確認 |
-| 中断の判定規則 | recorder state が `complete` のときだけ、末尾固定: `■ Conversation interrupted` の最後の出現 → `Shutting down...` の間は中断表示の続きと入力欄（`›`）の行だけ（許可リスト）で、その区間に `•` / `■` / `⚠`・原因行（`_ERROR_LINE_RE`）・transient / sensitive pattern が無い → 終了案内（`Token usage:` / `codex resume`）と空白だけ。障害語の走査は `Shutting down...` より前の区間に限る | 人間決定の詳細化: Issue「期待する動き」3 と完了条件 4・5。末尾固定・`■` の要求・区間の制約・`complete` の要求は AI の仮定（根拠: run `261128140031` で語が途中に 11 回出現、#296 の capacity + 終了表示同居の fixture、記号の無いエラー行と `total=401` の誤検出（verify-design 指摘 1・退行 1）、recorder の `mark_complete` の位置）。検査先: review-design / review-code | 外れたら中断でない（起票）。Codex 以外は対象外 |
+| 中断の判定規則 | recorder state が `complete` のときだけ、末尾固定: `■ Conversation interrupted` の最後の出現 → `Shutting down...` の間は中断表示の続きと入力欄（`›`）の行だけ（許可リスト）で、その区間に `•` / `■` / `⚠`・原因行（`_ERROR_LINE_RE`）・transient / sensitive pattern が無い → 構文全体が一致する終了案内（`Token usage:` の数値項目 / `codex resume`）と空白だけ。障害語の走査は `Shutting down...` より前の区間に限る | 人間決定の詳細化: Issue「期待する動き」3 と完了条件 4・5。末尾固定・`■` の要求・区間の制約・`complete` の要求は AI の仮定（根拠: run `261128140031` で語が途中に 11 回出現、#296 の capacity + 終了表示同居の fixture、記号の無いエラー行と `total=401` の誤検出（verify-design 指摘 1・退行 1）、recorder の `mark_complete` の位置）。検査先: review-design / review-code | 外れたら中断でない（起票）。Codex 以外は対象外 |
 | 例外文言に transcript を載せない（中断・中断でないの両方） | 固定文 + recorder state のみ。診断は `pane-metadata.json` | AI の仮定。根拠: 例外文言が classifier の transient 判定と再開ゲートの sensitive 判定の入力になり、載せると修正前の消失と再開判定が変わる（review-design 指摘 3 の確認結果）。検査先: review-code | 再開判定は修正前の消失と同じ（`dispatch_failure` / `no` / sensitive 非該当）を保つ |
 | 消失確定前の verdict 再確認 | 消失を確かめた後に `verdict.yaml` を再確認し、あれば正常終了 | AI の仮定。根拠: verdict 公開 → agent 終了 → pane 消失が poll の間に起きうる。公開済み verdict を失敗にしない。検査先: review-code | close 系は呼ばず、metadata は close なしで書く |
 | 消失時の pane close / 未追跡 holder 記録 | 行わない | AI の仮定。根拠: 消失を `pane get` で確認済みで、閉じる対象も holder も無い。検査先: review-code | `close_error=None`、`untracked=None` で metadata を書く |
@@ -371,6 +381,11 @@ bug.md の escape clause を使う。Issue 本文「再現 A」と kamo2#2292 �
     `_ERROR_LINE_RE`（手順 4）で `False`
   - 正（終了案内の数値）: 実障害 run の正例の `Token usage: total=...` を `total=401` / `total=403` にし、
     session ID にも `401` を含めても `True`（sensitive marker の走査が `S` 以降に及ばないこと）
+  - 負（使用量と同じ行の障害）: 正例の `Token usage: total=400 input=300 output=100` の直後に ANSI CSI
+    （例: `\x1b[0m\x1b[33m`）を挟んで `⚠ Selected model is at capacity. Please try a different model.` を同じ行に
+    置く → `_strip_ansi` 後に同じ行へ結合し、使用量の構文に合わないので `False`
+  - 負（使用量の後の未知の語）: `Token usage: total=400 output=100 error: stream closed` → `False`
+  - 正（括弧書き）: `Token usage: total=1,200 input=1,000 (+ 800 cached) output=200 (reasoning 50)` → `True`
 - **ラッパ（recorder state）**: 正の transcript でも state が `recording` / `incomplete ENOSPC` / state ファイル無し
   なら `False`、`complete` なら `True`（`tmp_path` に `terminal.log` と `terminal.log.state` を置くので Medium）
 - **例外文言と再開判定**: 中断でない消失の例外文言を `classify_failure` と retry plan のゲートに通したとき、
