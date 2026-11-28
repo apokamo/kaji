@@ -258,7 +258,10 @@ user に以下を提示して終了:
 - 採番した version と tag URL
 - GitHub Release ページ URL
 - PyPI publish workflow の状態または URL
-- PyPI 公開後の install 確認: `uv tool install kaji && kaji --help`
+- PyPI 公開後の install 確認: `uvx kaji@X.Y.Z --version` を実行し、出力が `kaji X.Y.Z` であること
+  （既存の kaji のインストールに左右されない。公開直後に index のキャッシュで版が見つからない場合は
+  `uvx --refresh kaji@X.Y.Z --version` で再確認する。`uv tool install kaji` はインストール済みの環境では
+  古い版のまま成功するため、確認に使わない）
 - consumer 側に `uv lock --upgrade-package kaji` を案内する一文（kamo2 等の dependency consumer 向け）
 
 managed starter ごとに、公開した version を追随タスクとして tracking Issue へ反映する。

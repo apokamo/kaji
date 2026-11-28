@@ -167,6 +167,39 @@ kaji --help
 uv tool install git+https://github.com/apokamo/kaji.git
 ```
 
+### kajiを更新する
+
+インストール済みのkajiは `uv tool upgrade` で更新し、uvが更新した `kaji` の版を確かめます。
+
+```bash
+uv tool upgrade kaji
+"$(uv tool dir --bin)/kaji" --version
+```
+
+2行目は、uv toolのbin directory（既定は `~/.local/bin`）にある `kaji` を直接実行します。
+単に `kaji --version` を実行すると、PATHで最初に見つかる `kaji` の版が表示されます。
+これはプロジェクトの `.venv` の `kaji` など、別のインストールのことがあります。
+
+インストール済みの状態で `uv tool install kaji` をもう一度実行しても更新されません。
+exit 0で `Installed 1 executable: kaji` と表示しますが、古い版のままです。
+
+版を固定してインストールした場合（例: `uv tool install kaji==0.23.0`）、
+`uv tool upgrade kaji` は `Nothing to upgrade` と表示して更新しません。
+最新版を入れ直します。
+
+```bash
+uv tool install kaji@latest
+"$(uv tool dir --bin)/kaji" --version
+```
+
+workflowをプロジェクトの `.venv` など別の `kaji` で実行する場合も、globalの `kaji` を更新してください。
+interactive terminal runnerでは、agent stepは `kaji verdict publish` でverdictを公開します。
+このときagentがコマンドを実行するshellのPATHで最初に見つかる `kaji` が使われます。
+このshellはshellのprofileを読み込み、`uv tool` が `kaji` を置く `~/.local/bin` をPATHの先頭に置くことがあります。
+globalの `kaji` が古いと、`invalid choice: 'verdict'` などで失敗し、stepはverdictを公開できません。
+globalの `kaji` は、workflowを実行する `kaji` と同じ版以上にそろえてください。
+PATH上の `kaji` は `which -a kaji` で一覧できます。
+
 ### 対象リポジトリを設定する
 
 kajiを実行したいリポジトリに `.kaji/config.toml` を追加します。
