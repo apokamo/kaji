@@ -940,8 +940,18 @@ Step 5.5 までに ABORT した場合は実行しない（調査用に残す）�
 ブロック冒頭の `[main_repo]`（Step 2 で記録した値）と、`[default_branch]` / `[issue_id]` / `[close_via_harness]` を実値に置き換えて実行する。`[close_via_harness]` は、プロンプトに
 `[verdict_path]` がある（Step 2.5.1 と同じ判定）なら `1`、ない手動起動なら `0` にする。
 `[default_branch]` は、引用符で囲まれた here-document の中の行に実値を 1 行としてそのまま置く（`'` などを
-**エスケープしない**。Step 2 と同じ）。値が改行を 1 つでも含む場合（末尾の改行だけの場合も含む）は、値全体の代わりに
-`:` 1 文字を置く（有効な ref 名は改行を含まず、`:` は `git check-ref-format` を通らないため、スキップになる）。
+**エスケープしない**。Step 2 と同じ）。値が ASCII 制御文字（0x00–0x1F・0x7F。NUL・LF・CR を含む）または `:` を
+1 つでも含む場合（末尾の LF だけの場合も含む）は、値全体の代わりに `:` 1 文字を置く（有効な ref 名は制御文字も `:` も含めず、
+`:` は `git check-ref-format` を通らないため、スキップになる。終端 `KAJI:DEFAULT_BRANCH:EOF` は `:` を含むため、
+置き換えた後の値の行と一致しない）。
+
+- この判定は、値がシェルに入る前のバイト列に対して行う（シェルは NUL を保持できず、NUL を落とした残りが有効な名前に
+  なりうるため。例: `ma`+NUL+`in` → `main`）。手動で `kaji config default-branch` から値を得る場合は、出力をパイプのまま
+  次で調べ、どちらかが成り立てば `:` を置く（`$(...)` で受けてから調べると NUL が既に失われているため不可）。
+  harness が渡す値など他の取得元の値も、同じ基準（バイト列に制御文字または `:` があるか）で判定する
+  - `kaji config default-branch | LC_ALL=C tr -cd '\000-\011\013-\037\177:' | wc -c` が 0 でない（LF 以外の制御文字または `:`）
+  - `kaji config default-branch | wc -l` が 1 でない（CLI が足す末尾の LF 以外に LF がある）
+
 ブロックは先頭で `[main_repo]` に移動してから掃除処理を実行する（Step 4 で削除した worktree を cwd にしない。
 移動できない場合だけは、下記の「ABORT にしない」の例外として **ABORT** する）。本体は POSIX sh で実行する（GNU / BSD 両対応。`realpath` / `readlink -f` を使わない）。
 
@@ -951,13 +961,13 @@ MAIN_REPO='[main_repo]'
 cd -- "$MAIN_REPO" || { echo "ABORT: cannot enter main checkout: $MAIN_REPO"; exit 1; }
 NL='
 '
-# 次の here-document の値の行に default branch 名を 1 行としてそのまま置く（エスケープしない。値が改行を含む場合は値全体の代わりに : を置く）。
-# here-document の終端 KAJI:DEFAULT_BRANCH:EOF は ref 名に使えない : を含むため有効な値と一致しない。
-# 値が終端と一致しても外側の errexit で止まらないよう、cat の失敗を || : で吸収してから番兵 . を付ける
-DEFAULT_BRANCH=$( { cat <<'KAJI:DEFAULT_BRANCH:EOF'
+# 次の here-document の値の行に default branch 名を 1 行としてそのまま置く（エスケープしない。値が制御文字（NUL・LF・CR を含む）
+# または : を含む場合は値全体の代わりに : を置く。判定は値がシェルに入る前のバイト列で行う）。
+# here-document の終端 KAJI:DEFAULT_BRANCH:EOF は : を含むため、置き換えた後の値の行と一致しない
+DEFAULT_BRANCH=$(cat <<'KAJI:DEFAULT_BRANCH:EOF' && printf .
 [default_branch]
 KAJI:DEFAULT_BRANCH:EOF
-} 2>/dev/null || :; printf . )
+)
 DEFAULT_BRANCH=${DEFAULT_BRANCH%.}; DEFAULT_BRANCH=${DEFAULT_BRANCH%"$NL"}
 ISSUE_ID='[issue_id]' \
 DEFAULT_BRANCH=$DEFAULT_BRANCH \

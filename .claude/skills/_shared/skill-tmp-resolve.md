@@ -17,10 +17,17 @@ cwd は repo 内の既存 dir（worktree または main checkout）にする。�
 （GNU / BSD 両対応。`realpath` / `readlink -f` / `mktemp --tmpdir` を使わない）。
 
 - `[issue_id]` はシングルクォートの中に置き換える。`[default_branch]` は、引用符で囲まれた here-document の中の
-  行に実値を 1 行としてそのまま置く（`'` などを **エスケープしない**）。値が改行を 1 つでも含む場合（末尾の改行だけの
-  場合も含む）は、値全体の代わりに `:` 1 文字を置く。有効な ref 名は改行を含まず、`:` も
-  `git check-ref-format` を通らないため、どちらの値も手動経路では不正な名前として扱われる。
-  here-document の終端 `KAJI:DEFAULT_BRANCH:EOF` は ref 名に使えない `:` を含むため、有効な値と一致しない
+  行に実値を 1 行としてそのまま置く（`'` などを **エスケープしない**）。値が ASCII 制御文字（0x00–0x1F・0x7F。
+  NUL・LF・CR を含む）または `:` を 1 つでも含む場合（末尾の LF だけの場合も含む）は、値全体の代わりに `:` 1 文字を置く。
+  有効な ref 名は制御文字も `:` も含めず（git-check-ref-format(1)）、`:` は `git check-ref-format` を通らないため、
+  この値は手動経路では不正な名前として扱われる。here-document の終端 `KAJI:DEFAULT_BRANCH:EOF` は `:` を含むため、
+  置き換えた後の値の行（`:` を含まない値か `:` 1 文字）と一致しない
+- この判定は、値がシェルに入る前のバイト列に対して行う（シェルは NUL を保持できず、NUL を落とした残りが有効な名前に
+  なりうるため。例: `ma`+NUL+`in` → `main`）。手動で `kaji config default-branch` から値を得る場合は、出力をパイプのまま
+  次で調べ、どちらかが成り立てば `:` を置く（`$(...)` で受けてから調べると NUL が既に失われているため不可）。
+  harness が渡す値など他の取得元の値も、同じ基準（バイト列に制御文字または `:` があるか）で判定する
+  - `kaji config default-branch | LC_ALL=C tr -cd '\000-\011\013-\037\177:' | wc -c` が 0 でない（LF 以外の制御文字または `:`）
+  - `kaji config default-branch | wc -l` が 1 でない（CLI が足す末尾の LF 以外に LF がある）
 - 手動経路は、issue-close Step 2 / Step 5.6 と同じ選択条件で default branch の checkout を選ぶ:
   `git check-ref-format "refs/heads/<名前>"` を通る名前で、`git worktree list --porcelain -z` のうち
   `branch refs/heads/<名前>` を持つ checkout がちょうど 1 件、登録が prunable でない、パス（解決の前後）が絶対パスで
@@ -32,13 +39,13 @@ cwd は repo 内の既存 dir（worktree または main checkout）にする。�
 # kaji-skill-tmp-resolve
 NL='
 '
-# 次の here-document の値の行に default branch 名を 1 行としてそのまま置く（エスケープしない。値が改行を含む場合は値全体の代わりに : を置く）。
-# here-document の終端 KAJI:DEFAULT_BRANCH:EOF は ref 名に使えない : を含むため有効な値と一致しない。
-# 値が終端と一致しても外側の errexit で止まらないよう、cat の失敗を || : で吸収してから番兵 . を付ける
-DEFAULT_BRANCH=$( { cat <<'KAJI:DEFAULT_BRANCH:EOF'
+# 次の here-document の値の行に default branch 名を 1 行としてそのまま置く（エスケープしない。値が制御文字（NUL・LF・CR を含む）
+# または : を含む場合は値全体の代わりに : を置く。判定は値がシェルに入る前のバイト列で行う）。
+# here-document の終端 KAJI:DEFAULT_BRANCH:EOF は : を含むため、置き換えた後の値の行と一致しない
+DEFAULT_BRANCH=$(cat <<'KAJI:DEFAULT_BRANCH:EOF' && printf .
 [default_branch]
 KAJI:DEFAULT_BRANCH:EOF
-} 2>/dev/null || :; printf . )
+)
 DEFAULT_BRANCH=${DEFAULT_BRANCH%.}; DEFAULT_BRANCH=${DEFAULT_BRANCH%"$NL"}
 DEFAULT_BRANCH=$DEFAULT_BRANCH ISSUE_ID='[issue_id]' sh -s <<'KAJI_SKILL_TMP_EOF'
 set -eu
