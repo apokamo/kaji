@@ -13,8 +13,8 @@ kaji does not ship compatibility layers. It does not keep readers for old
 formats, fallbacks to old behavior, or version branches. When a contract
 changes, the old form stops working in the release that ships the change.
 
-Instead, every breaking change is announced with enough information for you
-to check whether you are affected and to migrate (see
+Instead, the policy requires each breaking change to be announced with enough
+information for you to check whether you are affected and to migrate (see
 [How breaking changes are announced](#how-breaking-changes-are-announced)).
 
 Fail-safe stops are not compatibility layers and stay in place. For example,
@@ -47,9 +47,9 @@ migration is described in terms of the contract that changed, not only as
 
 ## How breaking changes are announced
 
-Every breaking change is listed under `### BREAKING CHANGE` in
-[CHANGELOG.md](../../CHANGELOG.md) and in the GitHub Release notes of the
-release that ships it. Each entry has three parts:
+ADR 008 requires each breaking change to be listed under
+`### BREAKING CHANGE` in [CHANGELOG.md](../../CHANGELOG.md) and in the GitHub
+Release notes of the release that ships it, with three parts:
 
 1. **Broken contract**: what stops working, and what it relied on.
 2. **How to check whether you are affected**: a way to check your repository,
@@ -62,6 +62,14 @@ release that ships it. Each entry has three parts:
 The maintainer's release procedure checks that every `### BREAKING CHANGE`
 entry has all three parts before the release is published.
 
+That is the requirement, not a record that every past change was filed this
+way. Some contract changes have been listed in other sections. For example,
+v0.27.0 listed under `### Added` the shared rebuttal rules (#591): from that
+release, `i-doc-fix` requires a table of remaining findings that the review
+report format of v0.26.0 did not have, and `i-doc-verify` requires the new
+disposition table. When you upgrade, read the whole entry of each release, not
+only its `### BREAKING CHANGE` section.
+
 So far, every release with a `### BREAKING CHANGE` section has been a minor
 release (`0.Y.0`). This describes current practice, not a guarantee.
 
@@ -71,16 +79,23 @@ release (`0.Y.0`). This describes current practice, not a guarantee.
    installed version with `"$(uv tool dir --bin)/kaji" --version`. A plain
    `kaji --version` shows the first `kaji` on your `PATH`, which can be another
    installation.
-2. Read the `### BREAKING CHANGE` sections of every release between your
-   version and the new one in [CHANGELOG.md](../../CHANGELOG.md), and run the
-   check of each entry.
-3. Upgrade, then apply the migrations that apply to you:
+2. Read the entries of every release between your version and the new one in
+   [CHANGELOG.md](../../CHANGELOG.md), including sections other than
+   `### BREAKING CHANGE`. Run the check of each `### BREAKING CHANGE` entry,
+   and see whether contract changes listed in other sections touch files you
+   have customized.
+3. Do the migration steps that must happen before the upgrade. Follow the
+   order each migration gives. For example, v0.23.0 asked you to move the
+   `.kaji/issues/` Issues you still need to GitHub Issues before upgrading,
+   because that release no longer reads them.
+4. Upgrade:
    - a normal installation: `uv tool upgrade kaji`
    - a pinned installation (for example `uv tool install kaji==<version>`):
      `uv tool upgrade kaji` prints `Nothing to upgrade` and keeps the pinned
      version. Run `uv tool install kaji@latest`, or
      `uv tool install kaji==<version>` for a specific version, instead.
-4. Check the version again with `"$(uv tool dir --bin)/kaji" --version`.
+5. Check the version again with `"$(uv tool dir --bin)/kaji" --version`.
+6. Do the remaining migration steps that apply to you.
 
 [Update kaji](../../README.md#update-kaji) in the README has the details.
 

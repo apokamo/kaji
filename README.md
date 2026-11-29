@@ -260,11 +260,12 @@ flowchart TB
 
   Start --> Design["Design"]
   Design --> DesignReview{"Design review"}
-  DesignReview -- "PASS" --> Implement["Implement"]
+  DesignReview -- "PASS" --> Baseline["Baseline check"]
   DesignReview -- "RETRY" --> FixDesign["Fix design"]
   FixDesign --> VerifyDesign["Verify design"]
-  VerifyDesign -- "PASS" --> Implement
+  VerifyDesign -- "PASS" --> Baseline
   VerifyDesign -- "RETRY" --> FixDesign
+  Baseline -- "PASS" --> Implement["Implement"]
 
   Implement -- "PASS" --> CodeReview{"Code review"}
   Implement -- "RETRY" --> Implement
