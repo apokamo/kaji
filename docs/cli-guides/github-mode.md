@@ -127,6 +127,18 @@ compatibility contract.
 - `kaji pr create`, `view`, `list`, `comment`, `review`, `merge`,
   `review-comments`, `reviews`, `reply-to-comment`, `resolve-thread`, and
   `review-poll` work with the same invocation style on GitHub.
+- `kaji pr review-comments <pr>` and `kaji pr reviews <pr>` fetch every page
+  (`gh api --paginate --slurp`) and merge the pages into one array, so PRs with
+  more than 30 reviews / inline comments are returned in full. If any page fails
+  to load, the command exits non-zero and prints nothing.
+  - `--json <fields>` reduces each item of that array to the given top-level
+    fields inside kaji (no `jq` needed). Field names are identifiers (`id`) or
+    double-quoted strings (`'"user.login"'`, a top-level key name).
+  - `--jq <expr>` is applied to the whole merged array (after `--json`, if both
+    are given) with the external `jq` command, so `jq` must be installed when you
+    pass `--jq`. Without `jq`, the command exits 3 and prints nothing. The output
+    keeps the `gh --jq` format: strings unquoted, `null` as an empty line, other
+    values as one-line JSON.
 - `kaji pr resolve-thread <pr> --comment <comment_id>` resolves the review
   thread that contains the inline review comment `<comment_id>` (the REST `id`
   from `kaji pr review-comments`, the same ID `reply-to-comment --to` takes; the

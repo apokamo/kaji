@@ -9,25 +9,6 @@ from ..providers.models import Issue
 from .exit_codes import EXIT_OK, EXIT_RUNTIME_ERROR
 
 
-def _compose_json_and_jq(fields: list[str] | None, jq: str | None) -> str | None:
-    """Compose ``--json FIELDS`` and ``--jq EXPR`` into a single ``gh api --jq`` expression.
-
-    `gh api` does not accept ``--json`` (only ``--jq``), so kaji turns
-    ``--json`` into a jq projection and chains it before the user expression.
-
-    - fields only          -> ``[.[] | {f1: .f1, f2: .f2}]``
-    - jq only              -> ``<jq>``
-    - both                 -> ``[.[] | {f1: .f1, ...}] | <jq>``
-    - neither              -> None (do not pass ``--jq`` to gh)
-    """
-    if fields is None and jq is None:
-        return None
-    field_proj = "[.[] | {" + ", ".join(f"{f}: .{f}" for f in fields) + "}]" if fields else None
-    if field_proj and jq:
-        return f"{field_proj} | {jq}"
-    return field_proj or jq
-
-
 def _read_body_arg(body: str | None, body_file: str | None) -> str | None:
     """``--body`` / ``--body-file`` を解決する。両方指定 / 不在の扱いは呼出側。
 

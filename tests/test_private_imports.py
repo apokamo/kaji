@@ -234,7 +234,6 @@ SYNTHETIC_TRANSITIONAL_ALLOWLIST: frozenset[Signature] = frozenset(
             "kaji_harness.commands.output",
             (
                 "_apply_jq",
-                "_compose_json_and_jq",
                 "_emit_json",
                 "_format_jq_results",
                 "_issue_to_json_dict",

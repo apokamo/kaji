@@ -124,8 +124,9 @@ $ARGUMENTS = <issue_id>
    返信・閉じた指摘のコメントも含む）。Step 5.1 の返信先は、下の入力（残件表、または外部レビューの対応付け）の
    行に結び付いた inline comment ID だけとする。
 
-   `kaji pr reviews` / `kaji pr review-comments` は GitHub API の最初の 1 ページ（既定 30 件）だけを返す
-   （古い順。2 ページ目以降は取得しない）。下の外部レビューの対応付けでは、1 ページ目が埋まった場合を扱う。
+   `kaji pr reviews` / `kaji pr review-comments` は全ページを取得して 1 つの配列にしてから `--jq` を適用する
+   （GitHub API の既定は 1 ページ 30 件。2 ページ目以降のレビュー・inline comment も漏らさない）。
+   途中のページで取得に失敗した場合は非 0 で終了し、一部の結果を出さない。
 
    **入力（残件表）**: [_shared/rebuttal.md](../_shared/rebuttal.md) § 1.2 に従い、PR 上の最新の Changes Requested
    1 件を入力にする。`pr-verify` の結果コメントが最新なら、その残件表だけを入力にする（それより前の報告は読まない）。
@@ -137,10 +138,9 @@ $ARGUMENTS = <issue_id>
    持たない場合は、レビュー ID で対象のレビューと inline comment を結び付けてから番号を振る。レビュアー名や
    投稿時刻では結び付けない（同じレビュアーが複数回 Changes Requested を出すと、どのレビューの指摘か判別できないため）。
 
-   1. `kaji pr reviews` / `kaji pr review-comments` で PR のレビューと inline comment を取得する。
-      取得が失敗した場合、またはどちらかが 30 件以上（1 ページ目が埋まり、2 ページ目以降の有無を確かめられない）
-      の場合は、一部だけで選ばないよう ABORT する。30 件以上の PR は人が最新の Changes Requested と所属する
-      inline comment を確認して対応付ける
+   1. `kaji pr reviews` / `kaji pr review-comments` で PR のレビューと inline comment を全ページ分取得する。
+      取得が失敗した場合（非 0 で終了）は、一部だけで選ばないよう ABORT する。取得に成功した場合は件数にかかわらず
+      対応付けを進める
    2. `state == "CHANGES_REQUESTED"` のうち `submitted_at`（同時刻なら `id`）が最新のレビューの `id` を `REVIEW_ID` とする
    3. inline comment のうち `pull_request_review_id == REVIEW_ID` かつ `in_reply_to_id == null`
       （スレッドの根コメント）のものだけを、そのレビューの inline 指摘とする。別のレビューに属するコメントと
@@ -151,33 +151,25 @@ $ARGUMENTS = <issue_id>
 
    ```bash
    # rebuttal: pr-fix-external-review
-   # kaji pr reviews / review-comments は最初の 1 ページ（既定 30 件、古い順）だけを返す。
-   # 30 件以上なら 2 ページ目以降に最新のレビューや根コメントがありうるため、一部だけで選ばず ABORT する
-   MAPPING_EVIDENCE='kaji pr reviews / review-comments が失敗した、または state が CHANGES_REQUESTED のレビューが無かった'
-   MAPPING_SUGGESTION='PR のレビュー状態と kaji の接続を確認してから /pr-fix [issue_id] を再実行する'
+   # kaji pr reviews / review-comments は全ページを 1 つの配列にしてから --jq を適用する。
+   # 途中のページで取得に失敗すると非 0 で終了するため、一部だけで選ばず ABORT する
    abort_mapping() {
      printf '%s\n' '---VERDICT---' 'status: ABORT' 'reason: |' \
        '  対応付ける Changes Requested のレビューと inline comment を特定できない。' \
-       'evidence: |' "  ${MAPPING_EVIDENCE}" \
-       'suggestion: |' "  ${MAPPING_SUGGESTION}" \
+       'evidence: |' \
+       '  kaji pr reviews / review-comments が失敗した、または state が CHANGES_REQUESTED のレビューが無かった' \
+       'suggestion: |' \
+       '  PR のレビュー状態と kaji の接続を確認してから /pr-fix [issue_id] を再実行する' \
        '---END_VERDICT---'
      exit 1
    }
-   abort_full_page() {
-     MAPPING_EVIDENCE='kaji pr reviews / review-comments が 30 件以上を返した（1 ページ目が埋まり、2 ページ目以降の有無を確かめられない）'
-     MAPPING_SUGGESTION='人が PR 上で最新の Changes Requested と所属する inline comment を確認し、入力の対応付けを作ってから /pr-fix [issue_id] を再実行する'
-     abort_mapping
-   }
-   REVIEW_ID=$(kaji pr reviews [pr_id] --jq 'if length >= 30 then "FULL_PAGE" else ([.[] | select(.state == "CHANGES_REQUESTED")] | if length == 0 then "NONE" else (sort_by(.submitted_at, .id) | last | .id | tostring) end) end') || REVIEW_ID=""
-   # FULL_PAGE（1 ページ目が埋まった）・空文字（取得失敗）・NONE（Changes Requested が無い）・数字以外なら、
-   # 別のレビューの指摘を拾わないよう ABORT
+   REVIEW_ID=$(kaji pr reviews [pr_id] --jq '[.[] | select(.state == "CHANGES_REQUESTED")] | if length == 0 then "NONE" else (sort_by(.submitted_at, .id) | last | .id | tostring) end') || REVIEW_ID=""
+   # 空文字（取得失敗）・NONE（Changes Requested が無い）・数字以外なら、別のレビューの指摘を拾わないよう ABORT
    case "$REVIEW_ID" in
-     FULL_PAGE) abort_full_page ;;
      ''|NONE|*[!0-9]*) abort_mapping ;;
    esac
    REVIEW_BODY=$(kaji pr reviews [pr_id] --jq ".[] | select(.id == ${REVIEW_ID}) | {id: .id, user: .user.login, submitted_at: .submitted_at, body: .body}") || abort_mapping
-   ROOT_COMMENTS=$(kaji pr review-comments [pr_id] --jq "if length >= 30 then \"FULL_PAGE\" else ([.[] | select(.pull_request_review_id == ${REVIEW_ID} and .in_reply_to_id == null)] | sort_by(.id) | .[] | {id: .id, path: .path, line: .line, body: .body}) end") || abort_mapping
-   [ "$ROOT_COMMENTS" != "FULL_PAGE" ] || abort_full_page
+   ROOT_COMMENTS=$(kaji pr review-comments [pr_id] --jq "[.[] | select(.pull_request_review_id == ${REVIEW_ID} and .in_reply_to_id == null)] | sort_by(.id) | .[] | {id: .id, path: .path, line: .line, body: .body}") || abort_mapping
    # 返信先（Step 5.1）は、このレビューに属する根コメントの ID だけ
    REPLY_IDS=$(printf '%s\n' "$ROOT_COMMENTS" | jq -s -r 'map(.id | tostring) | join(" ")') || abort_mapping
    printf '%s\n' "$REVIEW_BODY"
