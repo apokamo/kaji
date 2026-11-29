@@ -7,6 +7,7 @@ reachable through the CLI dispatcher.
 
 from __future__ import annotations
 
+import json
 import re
 import subprocess
 from pathlib import Path
@@ -145,21 +146,34 @@ class TestPrReviewCommentsCliRunnerIntegration:
 
         monkeypatch.setattr("kaji_harness.commands.pr._load_config_for_dispatch", _stub)
 
-    def test_review_comments_invokes_gh_with_composed_jq(self) -> None:
+    def test_review_comments_fetches_all_pages_then_applies_jq(self) -> None:
         from kaji_harness.commands.main import main
 
-        completed = subprocess.CompletedProcess(args=[], returncode=0)
+        def fake_run(argv: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+            if argv[0] == "gh":
+                return subprocess.CompletedProcess(
+                    args=argv, returncode=0, stdout='[[{"id": 1, "body": "x", "user": {}}]]'
+                )
+            return subprocess.CompletedProcess(args=argv, returncode=0, stdout='{"id":1}\n')
+
         with (
             patch("shutil.which", return_value="/usr/bin/gh"),
             patch("kaji_harness.commands.pr._detect_repo", return_value="acme/widgets"),
-            patch("subprocess.run", return_value=completed) as m,
+            patch("subprocess.run", side_effect=fake_run) as m,
         ):
             rc = main(["pr", "review-comments", "153", "--json", "id,body", "--jq", ".[]"])
 
         assert rc == 0
-        m.assert_called_once()
-        argv = m.call_args.args[0]
-        assert argv[:3] == ["gh", "api", "repos/acme/widgets/pulls/153/comments"]
-        assert "--jq" in argv
-        composed = argv[argv.index("--jq") + 1]
-        assert composed == "[.[] | {id: .id, body: .body}] | .[]"
+        assert m.call_count == 2
+        gh_argv = m.call_args_list[0].args[0]
+        assert gh_argv == [
+            "gh",
+            "api",
+            "--paginate",
+            "--slurp",
+            "repos/acme/widgets/pulls/153/comments",
+        ]
+        jq_call = m.call_args_list[1]
+        assert jq_call.args[0][:2] == ["jq", "-c"]
+        assert jq_call.args[0][2].strip() == ".[]"
+        assert json.loads(jq_call.kwargs["input"]) == [{"id": 1, "body": "x"}]

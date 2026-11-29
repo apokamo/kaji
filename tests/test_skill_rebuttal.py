@@ -261,12 +261,23 @@ def test_pr_fix_maps_external_review_to_finding_ids() -> None:
     assert "pull_request_review_id: .pull_request_review_id" in text
     assert "kaji pr reviews [pr_id] --jq '.[] | {id: .id," in text
     assert "# rebuttal: pr-fix-external-review" in text
-    # kaji pr reviews / review-comments は最初の 1 ページ（30 件）だけを返す。
-    # 1 ページ目が埋まったら 2 ページ目以降の有無を確かめられないため、一部だけで選ばず ABORT する
-    assert "最初の 1 ページ（既定 30 件）だけを返す" in text
-    assert "if length >= 30 then" in text
-    assert "全ページ" not in text
+    # kaji pr reviews / review-comments は全ページを 1 つの配列にして返す（Issue #597）。
+    # 件数による ABORT（1 ページ目が埋まったら止める暫定扱い）は外し、取得失敗（非 0）だけで ABORT する
+    assert "全ページを取得して 1 つの配列にしてから `--jq` を適用する" in text
+    assert "取得に成功した場合は件数にかかわらず" in text
+    for removed in ("最初の 1 ページ", "length >= 30", "FULL_PAGE", "abort_full_page", "30 件以上"):
+        assert removed not in text, removed
     assert "sort_by(.submitted_at, .id) | last" in text
+
+
+@pytest.mark.medium
+def test_rebuttal_pr_fix_row_requires_all_pages_without_count_abort() -> None:
+    """共有ルール § 1.2 の pr-fix 行も、全ページ取得・取得失敗で ABORT・件数では止めないで pr-fix と一致する。"""
+    text = _REBUTTAL.read_text(encoding="utf-8")
+    row = next(line for line in text.splitlines() if line.startswith("| `pr-fix` |"))
+    assert "全ページ取得し（取得に失敗したら `ABORT`）" in row
+    for removed in ("1 ページ", "30 件"):
+        assert removed not in row, removed
 
 
 @pytest.mark.medium

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -13,7 +14,7 @@ from ..providers import get_provider
 from ..providers.github import build_kaji_review_marker
 from .config import _load_config_for_dispatch
 from .exit_codes import EXIT_INVALID_INPUT, EXIT_OK, EXIT_RUNTIME_ERROR
-from .output import _compose_json_and_jq, _read_body_arg
+from .output import _read_body_arg
 from .pr_review_thread import (
     GitHubGraphQLRequestError,
     ReviewThreadError,
@@ -112,6 +113,15 @@ _GH_MISSING_GUIDANCE = (
     "'reply-to-comment' / 'resolve-thread' / 'review-poll' (Phase 2).\n"
 )
 
+_JQ_MISSING_GUIDANCE = (
+    "Error: 'jq' command not found in PATH. "
+    "'kaji pr reviews' / 'review-comments' apply --jq with the external 'jq' command.\n"
+    "Install jq (https://jqlang.org/download/), or use --json alone, which does not need jq.\n"
+)
+
+# 外部 jq の式エラー（構文・実行時）。修正前の gh 内蔵 jq のエラーと同じ 1 を返す
+_EXIT_JQ_ERROR = 1
+
 
 def _detect_repo(*, override: str | None = None) -> str | None:
     """Return repository in `owner/name` form.
@@ -193,15 +203,178 @@ def _forward_pr_api_list(
             "Run 'gh repo view --json nameWithOwner' in a checked-out repo first.\n"
         )
         return EXIT_RUNTIME_ERROR
-    cmd = ["gh", "api", f"repos/{repo}/pulls/{pr_id}/{path_suffix}"]
-    effective_jq = _compose_json_and_jq(json_fields, jq_expr)
-    if effective_jq is not None:
-        cmd.extend(["--jq", effective_jq])
+    if jq_expr is not None and shutil.which("jq") is None:
+        # 空文字の --jq も明示指定として扱い、gh を呼ぶ前に止める
+        sys.stderr.write(_JQ_MISSING_GUIDANCE)
+        return EXIT_RUNTIME_ERROR
+    # 一覧 API は既定 30 件/ページ。--paginate --slurp で全ページを取り、1 つの配列に平坦化する。
+    # gh は --slurp と --jq を併用できないため、--jq は平坦化後の配列全体に外部 jq で適用する
+    # （ページごとに適用すると length / sort_by / last などの集約が壊れる）。
+    cmd = ["gh", "api", "--paginate", "--slurp", f"repos/{repo}/pulls/{pr_id}/{path_suffix}"]
     try:
-        return subprocess.run(cmd, check=False).returncode
+        proc = subprocess.run(cmd, stdout=subprocess.PIPE, text=True, encoding="utf-8", check=False)
     except OSError as exc:
         sys.stderr.write(f"Error: failed to invoke 'gh': {exc}\n")
         return EXIT_RUNTIME_ERROR
+    if proc.returncode != 0:
+        # 途中ページの失敗を含む。一部の結果を出さないよう stdout は捨てる
+        return proc.returncode
+    try:
+        items = _flatten_api_pages(proc.stdout)
+        if json_fields:
+            items = _project_fields(items, json_fields)
+    except ValueError as exc:
+        sys.stderr.write(f"Error: unexpected response from 'gh api {cmd[-1]}': {exc}\n")
+        return EXIT_RUNTIME_ERROR
+    payload = json.dumps(items, ensure_ascii=False, separators=(",", ":"))
+    if not jq_expr:
+        # --jq なし、または空の --jq（jq の存在は確認済み。修正前と同じく式の評価を省略する）
+        _write_stdout_utf8(payload + "\n")
+        return EXIT_OK
+    try:
+        # 先頭の空白は、式が "-" で始まっても jq のオプションと解釈させないため（jq の意味は変わらない）。
+        # -c（-r なし）で値ごとに 1 行を受け取り、gh 内蔵 jq と同じ形に整形し直す
+        jq_proc = subprocess.run(
+            ["jq", "-c", f" {jq_expr}"],
+            input=payload,
+            stdout=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            check=False,
+        )
+    except OSError as exc:
+        sys.stderr.write(f"Error: failed to invoke 'jq': {exc}\n")
+        return EXIT_RUNTIME_ERROR
+    if jq_proc.returncode != 0:
+        # jq の stderr は端末へ流れる。jq の終了コード（3 / 5）は kaji の終了コードと衝突するため 1 に写す
+        return _EXIT_JQ_ERROR
+    _write_stdout_utf8(_format_jq_lines(jq_proc.stdout))
+    return EXIT_OK
+
+
+def _write_stdout_utf8(text: str) -> None:
+    """``text`` を Python の stdout エンコーディングに依らず UTF-8 のバイト列で書く。
+
+    修正前は ``gh`` の標準出力（UTF-8）をそのまま流していたため、パイプ・ファイルへの出力は
+    ``PYTHONIOENCODING`` やロケールに関係なく UTF-8 だった。その互換性を保つ。
+    バイナリ層を持たない差し替え済みの stdout（``io.StringIO`` など）にはテキストのまま書く。
+
+    Args:
+        text: 書き出す文字列。
+    """
+    sys.stdout.flush()
+    buffer = getattr(sys.stdout, "buffer", None)
+    if buffer is None:
+        sys.stdout.write(text)
+        sys.stdout.flush()
+        return
+    buffer.write(text.encode("utf-8"))
+    buffer.flush()
+
+
+def _flatten_api_pages(stdout: str) -> list[object]:
+    """``gh api --paginate --slurp`` の出力（ページの配列）を 1 つの配列に平坦化する。
+
+    Args:
+        stdout: ``gh`` の標準出力。``[[page1...], [page2...]]`` の形を期待する。
+
+    Returns:
+        全ページの要素を順に連結した配列。
+
+    Raises:
+        ValueError: JSON でない、外側が配列でない、またはページが配列でない場合。
+    """
+    try:
+        pages = json.loads(stdout)
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"invalid JSON ({exc.msg})") from exc
+    if not isinstance(pages, list):
+        raise ValueError(f"expected a list of pages, got {type(pages).__name__}")
+    items: list[object] = []
+    for page in pages:
+        if not isinstance(page, list):
+            raise ValueError(f"expected each page to be a list, got {type(page).__name__}")
+        items.extend(page)
+    return items
+
+
+def _project_fields(items: list[object], fields: list[str]) -> list[object]:
+    """各要素をトップレベルの ``fields`` に絞る（修正前の jq ``[.[] | {f: .f}]`` と同じ形）。
+
+    Args:
+        items: 平坦化した一覧 API の要素。
+        fields: 残すトップレベルのキー名。要素に無いキーは ``None`` にする。
+
+    Returns:
+        各要素を ``fields`` のキーだけにした辞書の配列。
+
+    Raises:
+        ValueError: 要素がオブジェクトでない場合。
+    """
+    projected: list[object] = []
+    for item in items:
+        if not isinstance(item, dict):
+            raise ValueError(f"expected each item to be an object, got {type(item).__name__}")
+        projected.append({field: item.get(field) for field in fields})
+    return projected
+
+
+def _format_jq_lines(stdout: str) -> str:
+    """``jq -c`` の出力を ``gh api --jq`` と同じ形式に整形する。
+
+    ``jq -c`` は値ごとに 1 行を出し、文字列内の改行は ``\\n`` にエスケープされるため、
+    行で区切っても値の境界は崩れない。
+
+    - JSON 文字列 → デコードした文字列をそのまま（文字列内の改行も保持）
+    - ``null`` → 空行
+    - それ以外 → ``jq -c`` の 1 行 JSON をそのまま
+    - 各結果の後に改行を 1 つ付ける。結果が 0 件なら空文字列
+
+    Args:
+        stdout: ``jq -c`` の標準出力。
+
+    Returns:
+        整形した標準出力の全文。
+    """
+    lines = stdout.split("\n")
+    if lines and lines[-1] == "":
+        lines.pop()
+    formatted: list[str] = []
+    for line in lines:
+        if line.startswith('"'):
+            formatted.append(json.loads(line))
+        elif line == "null":
+            formatted.append("")
+        else:
+            formatted.append(line)
+    return "".join(f"{value}\n" for value in formatted)
+
+
+_JSON_FIELD_IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+
+
+def _parse_json_field(raw: str) -> str | None:
+    """``--json`` の項目名 1 つを解釈し、トップレベルのキー名を返す。
+
+    修正前に jq の ``{f: .f}`` として受け付けた名前だけを受け付ける。
+
+    Args:
+        raw: カンマで区切り、前後の空白を除いた項目名。
+
+    Returns:
+        jq の識別子ならその名前、二重引用符の JSON 文字列リテラルならデコードした名前。
+        どちらでもなければ ``None``。
+    """
+    if _JSON_FIELD_IDENTIFIER.fullmatch(raw):
+        return raw
+    if raw.startswith('"'):
+        try:
+            decoded = json.loads(raw)
+        except json.JSONDecodeError:
+            return None
+        if isinstance(decoded, str):
+            return decoded
+    return None
 
 
 def _forward_pr_reply_to_comment(
@@ -321,14 +494,16 @@ def _dispatch_pr_builtin(sub: str, rest: list[str], *, repo_override: str | None
             "--json",
             dest="json_fields",
             default=None,
-            help="Comma-separated field list (composed into gh api --jq projection)",
+            help="Comma-separated top-level field list; each item of the merged "
+            "all-pages array is reduced to these fields (no jq required)",
         )
         p.add_argument(
             "--jq",
             "-q",
             dest="jq_expr",
             default=None,
-            help="jq expression applied after --json projection",
+            help="jq expression applied to the merged all-pages array (after --json "
+            "projection) with the external 'jq' command, which must be installed",
         )
     elif sub == "reply-to-comment":
         p.add_argument("--to", dest="comment_id", required=True, type=str, help="Review comment ID")
@@ -363,7 +538,16 @@ def _dispatch_pr_builtin(sub: str, rest: list[str], *, repo_override: str | None
                 f"fields, got: {raw_json!r}\n"
             )
             return EXIT_INVALID_INPUT
-        fields = parts
+        fields = []
+        for part in parts:
+            field = _parse_json_field(part)
+            if field is None:
+                sys.stderr.write(
+                    f"Error: invalid --json field name: {part!r} "
+                    "(use an identifier like 'id' or a double-quoted string like '\"user.login\"')\n"
+                )
+                return EXIT_INVALID_INPUT
+            fields.append(field)
     if sub == "review-comments":
         return _forward_pr_review_comments(
             ns.pr_id, json_fields=fields, jq_expr=ns.jq_expr, repo_override=repo_override

@@ -21,7 +21,6 @@ import pytest
 
 from kaji_harness.commands.exit_codes import EXIT_RUNTIME_ERROR
 from kaji_harness.commands.issue import _has_verdict_flags
-from kaji_harness.commands.output import _compose_json_and_jq
 from kaji_harness.commands.pr import (
     _detect_repo,
     _forward_to_gh,
@@ -282,24 +281,3 @@ class TestHasVerdictFlags:
     @pytest.mark.small
     def test_absent_is_false(self) -> None:
         assert _has_verdict_flags(["--body", "x", "--commit"]) is False
-
-
-# ---------------------------------------------------------------------------
-# _compose_json_and_jq — --json FIELDS / --jq EXPR の合成（4 分岐）
-# ---------------------------------------------------------------------------
-class TestComposeJsonAndJq:
-    @pytest.mark.small
-    def test_neither_returns_none(self) -> None:
-        assert _compose_json_and_jq(None, None) is None
-
-    @pytest.mark.small
-    def test_fields_only_projects(self) -> None:
-        assert _compose_json_and_jq(["a", "b"], None) == "[.[] | {a: .a, b: .b}]"
-
-    @pytest.mark.small
-    def test_jq_only_passthrough(self) -> None:
-        assert _compose_json_and_jq(None, ".foo") == ".foo"
-
-    @pytest.mark.small
-    def test_both_chained(self) -> None:
-        assert _compose_json_and_jq(["a"], "length") == "[.[] | {a: .a}] | length"

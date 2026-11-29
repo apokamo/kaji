@@ -408,13 +408,13 @@ class TestForwardToGhRepoInjection:
                 )._detect_repo,
             ) as spy_detect,
         ):
-            mock_run.return_value = MagicMock(returncode=0)
+            mock_run.return_value = MagicMock(returncode=0, stdout="[[]]")
             _handle_pr(["review-comments", "153"])
         # _detect_repo が呼ばれたことは構わないが、override 経由で auto-detect
         # subprocess を踏まないことを構造的に確認: 呼ばれた gh subprocess は
         # `gh api repos/kamo/kaji/pulls/...` のみ
         cmd = mock_run.call_args[0][0]
-        assert cmd[:3] == ["gh", "api", "repos/kamo/kaji/pulls/153/comments"]
+        assert cmd == ["gh", "api", "--paginate", "--slurp", "repos/kamo/kaji/pulls/153/comments"]
         # spy には override="kamo/kaji" で呼ばれたはず
         spy_detect.assert_called_once_with(override="kamo/kaji")
 

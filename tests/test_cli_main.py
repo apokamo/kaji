@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import argparse
+import json
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -693,33 +695,6 @@ class TestIssuePrPassthrough:
 
 
 @pytest.mark.small
-class TestComposeJsonAndJq:
-    """`_compose_json_and_jq` — `--json FIELDS` + `--jq EXPR` の合成。"""
-
-    def test_fields_only_produces_projection(self) -> None:
-        from kaji_harness.commands.output import _compose_json_and_jq
-
-        assert (
-            _compose_json_and_jq(["title", "body"], None) == "[.[] | {title: .title, body: .body}]"
-        )
-
-    def test_jq_only_passes_through(self) -> None:
-        from kaji_harness.commands.output import _compose_json_and_jq
-
-        assert _compose_json_and_jq(None, ".[]") == ".[]"
-
-    def test_both_chains_projection_then_user_jq(self) -> None:
-        from kaji_harness.commands.output import _compose_json_and_jq
-
-        assert _compose_json_and_jq(["id", "body"], ".[]") == "[.[] | {id: .id, body: .body}] | .[]"
-
-    def test_neither_returns_none(self) -> None:
-        from kaji_harness.commands.output import _compose_json_and_jq
-
-        assert _compose_json_and_jq(None, None) is None
-
-
-@pytest.mark.small
 class TestPrReviewCommentsBuiltin:
     """`kaji pr review-comments` の argv 組み立てと異常系。"""
 
@@ -736,30 +711,44 @@ class TestPrReviewCommentsBuiltin:
         run = patch("subprocess.run")
         return which, detect, run
 
-    def test_argv_contains_repo_path_and_composed_jq(self) -> None:
+    def test_argv_paginates_and_passes_user_jq_after_projection(self) -> None:
+        """gh は --paginate --slurp で呼び、--jq は gh に渡さず絞った配列に外部 jq で当てる。"""
         from kaji_harness.commands.pr import _handle_pr
 
         which, detect, run = self._patches()
         with which, detect, run as mock_run:
-            mock_run.return_value = MagicMock(returncode=0)
+            mock_run.side_effect = [
+                MagicMock(returncode=0, stdout='[[{"id": 1, "body": "a", "x": 0}]]'),
+                MagicMock(returncode=0, stdout='{"id":1,"body":"a"}\n'),
+            ]
             rc = _handle_pr(["review-comments", "153", "--json", "id,body", "--jq", ".[]"])
             assert rc == 0
-            cmd = mock_run.call_args[0][0]
-            assert cmd[:2] == ["gh", "api"]
-            assert cmd[2] == "repos/owner/repo/pulls/153/comments"
-            assert "--jq" in cmd
-            assert cmd[cmd.index("--jq") + 1] == "[.[] | {id: .id, body: .body}] | .[]"
+            gh_cmd = mock_run.call_args_list[0].args[0]
+            assert gh_cmd == [
+                "gh",
+                "api",
+                "--paginate",
+                "--slurp",
+                "repos/owner/repo/pulls/153/comments",
+            ]
+            jq_call = mock_run.call_args_list[1]
+            assert jq_call.args[0][:2] == ["jq", "-c"]
+            assert jq_call.args[0][2].strip() == ".[]"
+            assert json.loads(jq_call.kwargs["input"]) == [{"id": 1, "body": "a"}]
 
-    def test_argv_omits_jq_when_neither_flag(self) -> None:
+    def test_argv_omits_jq_when_neither_flag(self, capsys: pytest.CaptureFixture[str]) -> None:
         from kaji_harness.commands.pr import _handle_pr
 
         which, detect, run = self._patches()
         with which, detect, run as mock_run:
-            mock_run.return_value = MagicMock(returncode=0)
-            _handle_pr(["review-comments", "153"])
+            mock_run.return_value = MagicMock(returncode=0, stdout='[[{"id": 1}], [{"id": 2}]]')
+            rc = _handle_pr(["review-comments", "153"])
+            assert rc == 0
+            mock_run.assert_called_once()
             cmd = mock_run.call_args[0][0]
             assert "--jq" not in cmd
             assert cmd[-1] == "repos/owner/repo/pulls/153/comments"
+        assert capsys.readouterr().out == '[{"id":1},{"id":2}]\n'
 
     def test_non_numeric_pr_id_returns_invalid_input(self) -> None:
         from kaji_harness.commands.exit_codes import EXIT_INVALID_INPUT
@@ -843,11 +832,259 @@ class TestPrReviewsBuiltin:
             patch("kaji_harness.commands.pr._detect_repo", return_value="o/r"),
             patch("subprocess.run") as mock_run,
         ):
-            mock_run.return_value = MagicMock(returncode=0)
+            mock_run.side_effect = [
+                MagicMock(returncode=0, stdout='[[{"state": "APPROVED"}]]'),
+                MagicMock(returncode=0, stdout='"APPROVED"\n'),
+            ]
             _handle_pr(["reviews", "42", "-q", ".[].state"])
-            cmd = mock_run.call_args[0][0]
-            assert cmd[2] == "repos/o/r/pulls/42/reviews"
-            assert cmd[cmd.index("--jq") + 1] == ".[].state"
+            cmd = mock_run.call_args_list[0].args[0]
+            assert cmd == ["gh", "api", "--paginate", "--slurp", "repos/o/r/pulls/42/reviews"]
+            jq_cmd = mock_run.call_args_list[1].args[0]
+            assert jq_cmd[0] == "jq"
+            assert jq_cmd[-1].strip() == ".[].state"
+
+
+@pytest.mark.small
+class TestFlattenApiPages:
+    """``_flatten_api_pages`` — ``gh api --paginate --slurp`` の出力の平坦化（Issue #597）。"""
+
+    @pytest.mark.parametrize(
+        ("stdout", "expected"),
+        [
+            ('[[{"id": 1}]]', [{"id": 1}]),
+            ('[[{"id": 1}, {"id": 2}], [{"id": 3}]]', [{"id": 1}, {"id": 2}, {"id": 3}]),
+            ("[[]]", []),
+        ],
+    )
+    def test_flattens_pages(self, stdout: str, expected: list[object]) -> None:
+        from kaji_harness.commands.pr import _flatten_api_pages
+
+        assert _flatten_api_pages(stdout) == expected
+
+    @pytest.mark.parametrize("stdout", ["not json", '{"id": 1}', '[{"id": 1}]', "[[1], 2]"])
+    def test_rejects_unexpected_shape(self, stdout: str) -> None:
+        from kaji_harness.commands.pr import _flatten_api_pages
+
+        with pytest.raises(ValueError):
+            _flatten_api_pages(stdout)
+
+
+@pytest.mark.small
+class TestFormatJqLines:
+    """``_format_jq_lines`` — ``jq -c`` の出力を gh 内蔵 jq と同じ形式にする（Issue #597）。"""
+
+    @pytest.mark.parametrize(
+        ("jq_stdout", "expected"),
+        [
+            ('"42"\n', "42\n"),
+            ('"a\\nb"\n', "a\nb\n"),
+            ("null\n", "\n"),
+            ("1\n", "1\n"),
+            ("true\nfalse\n", "true\nfalse\n"),
+            ("[1,2]\n", "[1,2]\n"),
+            ('{"a":1,"b":"x"}\n', '{"a":1,"b":"x"}\n'),
+            ('"x"\nnull\n3\n', "x\n\n3\n"),
+            ('"\u2028"\n', "\u2028\n"),
+            ("", ""),
+        ],
+    )
+    def test_formats_like_gh_builtin_jq(self, jq_stdout: str, expected: str) -> None:
+        from kaji_harness.commands.pr import _format_jq_lines
+
+        assert _format_jq_lines(jq_stdout) == expected
+
+
+def _which_only(*names: str) -> Any:
+    """``shutil.which`` の差し替え: ``names`` だけが PATH にある状態を作る。"""
+    return patch("shutil.which", side_effect=lambda n: f"/usr/bin/{n}" if n in names else None)
+
+
+@pytest.mark.small
+class TestPrListAllPages:
+    """``kaji pr reviews`` / ``review-comments`` の全ページ取得と --json / --jq（Issue #597）。"""
+
+    @pytest.fixture(autouse=True)
+    def _isolate_config(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(
+            "kaji_harness.commands.pr._load_config_for_dispatch",
+            _stub_github_config,
+        )
+
+    _PAGES = '[[{"id": 1, "user": {"login": "a"}}], [{"id": 2}]]'
+
+    def _run(
+        self, args: list[str], which_names: tuple[str, ...], outputs: list[MagicMock]
+    ) -> tuple[int, MagicMock]:
+        from kaji_harness.commands.pr import _handle_pr
+
+        with (
+            _which_only(*which_names),
+            patch("kaji_harness.commands.pr._detect_repo", return_value="o/r"),
+            patch("subprocess.run", side_effect=outputs) as mock_run,
+        ):
+            rc = _handle_pr(args)
+        return rc, mock_run
+
+    @pytest.mark.parametrize("sub", ["reviews", "review-comments"])
+    def test_json_only_works_without_jq(self, sub: str, capsys: pytest.CaptureFixture[str]) -> None:
+        rc, mock_run = self._run(
+            [sub, "7", "--json", "id,user"],
+            ("gh",),
+            [MagicMock(returncode=0, stdout=self._PAGES)],
+        )
+        assert rc == 0
+        mock_run.assert_called_once()
+        assert capsys.readouterr().out == '[{"id":1,"user":{"login":"a"}},{"id":2,"user":null}]\n'
+
+    @pytest.mark.parametrize("sub", ["reviews", "review-comments"])
+    @pytest.mark.parametrize("field", ["user.login", "not-a-field", "1a"])
+    def test_invalid_json_field_rejected_before_gh(
+        self, sub: str, field: str, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        from kaji_harness.commands.exit_codes import EXIT_INVALID_INPUT
+
+        rc, mock_run = self._run([sub, "7", "--json", field], ("gh",), [])
+        assert rc == EXIT_INVALID_INPUT
+        mock_run.assert_not_called()
+        captured = capsys.readouterr()
+        assert captured.out == ""
+        assert field in captured.err
+
+    @pytest.mark.parametrize("sub", ["reviews", "review-comments"])
+    @pytest.mark.parametrize(
+        ("json_arg", "expected"),
+        [
+            ("if", [{"if": None}]),
+            ("_a", [{"_a": None}]),
+            ("a1", [{"a1": None}]),
+            ('"id"', [{"id": 1}]),
+            ('"user.login"', [{"user.login": None}]),
+            ('"id","user.login"', [{"id": 1, "user.login": None}]),
+        ],
+    )
+    def test_accepted_json_fields_project_top_level_keys(
+        self,
+        sub: str,
+        json_arg: str,
+        expected: list[dict[str, object]],
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        rc, _ = self._run(
+            [sub, "7", "--json", json_arg],
+            ("gh",),
+            [MagicMock(returncode=0, stdout='[[{"id": 1, "user": {"login": "a"}}]]')],
+        )
+        assert rc == 0
+        assert json.loads(capsys.readouterr().out) == expected
+
+    @pytest.mark.parametrize("sub", ["reviews", "review-comments"])
+    @pytest.mark.parametrize(
+        ("extra", "expected"),
+        [
+            ([], '[{"id":1,"user":{"login":"a"}},{"id":2}]\n'),
+            (["--json", "id"], '[{"id":1},{"id":2}]\n'),
+        ],
+    )
+    def test_empty_jq_skips_evaluation_when_jq_present(
+        self, sub: str, extra: list[str], expected: str, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        rc, mock_run = self._run(
+            [sub, "7", *extra, "--jq="],
+            ("gh", "jq"),
+            [MagicMock(returncode=0, stdout=self._PAGES)],
+        )
+        assert rc == 0
+        mock_run.assert_called_once()
+        assert mock_run.call_args.args[0][0] == "gh"
+        assert capsys.readouterr().out == expected
+
+    @pytest.mark.parametrize("sub", ["reviews", "review-comments"])
+    @pytest.mark.parametrize(
+        "args",
+        [["--jq="], ["--json", "id", "--jq="], ["--jq", "length"], ["-q", ".[]"]],
+    )
+    def test_jq_flag_without_jq_command_fails_before_gh(
+        self, sub: str, args: list[str], capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        from kaji_harness.commands.exit_codes import EXIT_RUNTIME_ERROR
+
+        rc, mock_run = self._run([sub, "7", *args], ("gh",), [])
+        assert rc == EXIT_RUNTIME_ERROR
+        mock_run.assert_not_called()
+        captured = capsys.readouterr()
+        assert captured.out == ""
+        assert "jq" in captured.err
+        assert "Install" in captured.err
+
+    @pytest.mark.parametrize("sub", ["reviews", "review-comments"])
+    def test_gh_failure_returns_its_code_and_prints_nothing(
+        self, sub: str, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        rc, mock_run = self._run(
+            [sub, "7", "--jq", "length"],
+            ("gh", "jq"),
+            [MagicMock(returncode=4, stdout='[[{"id": 1}]]')],
+        )
+        assert rc == 4
+        mock_run.assert_called_once()
+        assert capsys.readouterr().out == ""
+
+    @pytest.mark.parametrize("sub", ["reviews", "review-comments"])
+    def test_jq_failure_returns_1_and_prints_nothing(
+        self, sub: str, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        rc, mock_run = self._run(
+            [sub, "7", "--jq", ".[] | error"],
+            ("gh", "jq"),
+            [
+                MagicMock(returncode=0, stdout=self._PAGES),
+                MagicMock(returncode=5, stdout="1\n"),
+            ],
+        )
+        assert rc == 1
+        assert mock_run.call_count == 2
+        assert capsys.readouterr().out == ""
+
+    @pytest.mark.parametrize("sub", ["reviews", "review-comments"])
+    @pytest.mark.parametrize("stdout", ["oops", '{"id": 1}', '[{"id": 1}]', "[[1]]"])
+    def test_unexpected_response_returns_3_and_prints_nothing(
+        self, sub: str, stdout: str, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        from kaji_harness.commands.exit_codes import EXIT_RUNTIME_ERROR
+
+        args = [sub, "7", "--json", "id"] if stdout == "[[1]]" else [sub, "7"]
+        rc, _ = self._run(args, ("gh",), [MagicMock(returncode=0, stdout=stdout)])
+        assert rc == EXIT_RUNTIME_ERROR
+        assert capsys.readouterr().out == ""
+
+    def test_jq_receives_projected_array_and_user_expression_only(self) -> None:
+        """評価順序（項目選択 → 式）。削除した ``_compose_json_and_jq`` の契約を呼び出し境界で固定する。"""
+        rc, mock_run = self._run(
+            ["reviews", "7", "--json", "id,body", "--jq", ".[]"],
+            ("gh", "jq"),
+            [
+                MagicMock(returncode=0, stdout='[[{"id": 1, "body": "b", "x": 9}], [{"id": 2}]]'),
+                MagicMock(returncode=0, stdout=""),
+            ],
+        )
+        assert rc == 0
+        jq_call = mock_run.call_args_list[1]
+        assert jq_call.args[0][2].strip() == ".[]"
+        assert json.loads(jq_call.kwargs["input"]) == [
+            {"id": 1, "body": "b"},
+            {"id": 2, "body": None},
+        ]
+
+    def test_jq_expression_starting_with_dash_is_not_an_option(self) -> None:
+        rc, mock_run = self._run(
+            ["reviews", "7", "--jq", "-1"],
+            ("gh", "jq"),
+            [MagicMock(returncode=0, stdout="[[]]"), MagicMock(returncode=0, stdout="-1\n")],
+        )
+        assert rc == 0
+        jq_argv = mock_run.call_args_list[1].args[0]
+        assert not jq_argv[-1].startswith("-")
+        assert jq_argv[-1].strip() == "-1"
 
 
 @pytest.mark.small
