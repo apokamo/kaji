@@ -337,10 +337,11 @@ def _kaji_config_default_branch(cwd: Path) -> subprocess.CompletedProcess[str]:
 def _run_tmp_resolver(cwd: Path, *, default_branch: str) -> subprocess.CompletedProcess[str]:
     blocks = _TMP_RESOLVE_RE.findall(_TMP_RESOLVE_DOC.read_text(encoding="utf-8"))
     assert len(blocks) == 1, blocks
+    # [default_branch] は here-document の値の行に実値をそのまま置く（Issue #602 の置換規則）
     script = (
         blocks[0]
         .replace("'[issue_id]'", shlex.quote("589"))
-        .replace("'[default_branch]'", shlex.quote(default_branch))
+        .replace("[default_branch]", default_branch)
     )
     return subprocess.run(
         ["sh", "-c", script],

@@ -106,8 +106,9 @@ Step 1〜6 を順に実行する（`kaji pr merge` / worktree 削除 / branch �
 
 未チェック項目が 1 件以上ある場合は、§ 2 の検索より前に
 [`_shared/skill-tmp-resolve.md`](../_shared/skill-tmp-resolve.md) で一時ファイルの置き場
-`[skill_tmp_dir]` を 1 回だけ解決し（同ファイルのブロックは前に `MAIN_REPO='[main_repo]'; cd -- "$MAIN_REPO" &&` を
-付けて 1 回の Bash 呼び出しで実行する。Step 5.4 参照）、§ 2〜§ 4 の一時ファイルはすべてその配下に置く。
+`[skill_tmp_dir]` を 1 回だけ解決し（同ファイルのブロックの前に
+`MAIN_REPO='[main_repo]'; cd -- "$MAIN_REPO" || { echo "ABORT: cannot enter main checkout: $MAIN_REPO" >&2; exit 1; }` の 1 行を置き、
+改行して同ファイルのブロックを続けた全体を 1 回の Bash 呼び出しで実行する。Step 5.4 参照）、§ 2〜§ 4 の一時ファイルはすべてその配下に置く。
 解決に失敗した場合（終了コードが非 0、または出力が空）は `ABORT` とし、親 Issue の close を実行しない。
 
 ### 2. 親マーカーと既存 Issue の確認
@@ -872,9 +873,12 @@ git pull [git_remote] [default_branch]
 
 「共通: ワークフロー完了後の確認項目の移管」を実行する。各ブロックは先頭で `[main_repo]` に `cd` する。
 [`_shared/skill-tmp-resolve.md`](../_shared/skill-tmp-resolve.md) のブロックは、前に
-`MAIN_REPO='[main_repo]'; cd -- "$MAIN_REPO" &&` を付けて 1 回の Bash 呼び出しで実行する
-（Step 4 で削除した worktree を作業ディレクトリにしない）。失敗時は `ABORT` とし、
-Step 5.5 へ進まない。
+`MAIN_REPO='[main_repo]'; cd -- "$MAIN_REPO" || { echo "ABORT: cannot enter main checkout: $MAIN_REPO" >&2; exit 1; }` の 1 行を置き、
+改行して同ファイルのブロックを続けた全体を 1 回の Bash 呼び出しで実行する
+（Step 4 で削除した worktree を作業ディレクトリにしない）。`cd` の失敗は `&&` ではなくこの `|| { …; exit 1; }` で
+終了させる（同ファイルのブロックは複数の文から成るため、`&&` では先頭の文しか条件付けられず、`cd` に失敗しても
+解決が進んで成功を返す）。`ABORT` の文言は標準エラーに出し、標準出力は空のままにする（標準出力は解決したパスの受け取りに使う）。
+失敗時（終了コードが非 0、または出力が空）は `ABORT` とし、Step 5.5 へ進まない。
 
 ### Step 5.5: Issue クローズ
 
@@ -918,21 +922,40 @@ Step 5.5 で Issue をクローズできた場合だけ、その Issue の一時
 正本: [`docs/ARCHITECTURE.md`](../../../docs/ARCHITECTURE.md) § attempt 固有の一時作業ディレクトリ）を削除する。
 Step 5.5 までに ABORT した場合は実行しない（調査用に残す）。
 
-- 基点は `git worktree list --porcelain` のうち `branch refs/heads/[default_branch]` を持つ checkout
+- 基点は `git worktree list --porcelain -z` のうち `branch refs/heads/[default_branch]` を持つ checkout
   （ちょうど 1 件）。ブロックの先頭（マーカー行の直後）で `MAIN_REPO='[main_repo]'` に `cd` して起動時の cwd を
-  揃えるが、削除の基点は内側の掃除処理が Step 2 と同じ方法で独立に求める（POSIX sh で自己完結させるため
-  `[main_repo]` は基点に使わない）
+  揃えるが、削除の基点は内側の掃除処理が Step 2 と同じ選択条件で独立に求める（POSIX sh で自己完結させるため
+  `[main_repo]` は基点に使わない）。選択処理（`kaji-select-main` の範囲）は
+  [`_shared/skill-tmp-resolve.md`](../_shared/skill-tmp-resolve.md) と同一テキストで、`CLOSE_VIA_HARNESS` によらず
+  default branch 名を `git check-ref-format "refs/heads/[default_branch]"` で検証してから選ぶ。
+  前提: Git 2.36 以上（`git worktree list -z`）と `tr`
 - harness 経由では、実行中の close step 自身の `$KAJI_TMP_DIR` と、Issue dir からそこへ至る親 dir を残し、
   それ以外を削除する。手動起動（`KAJI_TMP_DIR` 未設定）では Issue dir ごと削除する
-- 安全条件を満たさない場合は何も削除しない: `issue_id` が数字以外、default branch の checkout を 1 件に
-  特定できない、`tmp` / `tmp/kaji` / `tmp/kaji/[issue_id]` のいずれかが symlink または dir でない、
+- 安全条件を満たさない場合は何も削除しない: `issue_id` が数字以外、default branch 名が不正・未置換、
+  `git worktree list` の失敗、default branch の checkout を 1 件に特定できない、その登録が prunable、
+  checkout のパス（解決の前または後）が改行・`'` を含む・絶対パスでない、checkout が cwd と別のリポジトリ・
+  worktree の最上位でない・default branch を checkout していない、
+  `tmp` / `tmp/kaji` / `tmp/kaji/[issue_id]` のいずれかが symlink または dir でない、
   `KAJI_TMP_DIR` が設定済みなのに解決できない・Issue dir 自身またはその祖先を指す、harness 経由なのに
   `KAJI_TMP_DIR` が未設定、削除を始める前に辿る dir を列挙できない（読取権限がない等）
 - 一部を削除した後で辿る dir を列挙できなくなった場合は、その dir を一部削除失敗として報告する
 - 削除の失敗・スキップで close 全体を **ABORT にしない**。結果を記録して Step 6 へ進む
 
-ブロック冒頭の `[main_repo]`（Step 2 で記録した値）と、続く 3 行のプレースホルダーを実値に置き換えて実行する。`[close_via_harness]` は、プロンプトに
+ブロック冒頭の `[main_repo]`（Step 2 で記録した値）と、`[default_branch]` / `[issue_id]` / `[close_via_harness]` を実値に置き換えて実行する。`[close_via_harness]` は、プロンプトに
 `[verdict_path]` がある（Step 2.5.1 と同じ判定）なら `1`、ない手動起動なら `0` にする。
+`[default_branch]` は、引用符で囲まれた here-document の中の行に実値を 1 行としてそのまま置く（`'` などを
+**エスケープしない**。Step 2 と同じ）。値が ASCII 制御文字（0x00–0x1F・0x7F。NUL・LF・CR を含む）または `:` を
+1 つでも含む場合（末尾の LF だけの場合も含む）は、値全体の代わりに `:` 1 文字を置く（有効な ref 名は制御文字も `:` も含めず、
+`:` は `git check-ref-format` を通らないため、スキップになる。終端 `KAJI:DEFAULT_BRANCH:EOF` は `:` を含むため、
+置き換えた後の値の行と一致しない）。
+
+- この判定は、値がシェルに入る前のバイト列に対して行う（シェルは NUL を保持できず、NUL を落とした残りが有効な名前に
+  なりうるため。例: `ma`+NUL+`in` → `main`）。手動で `kaji config default-branch` から値を得る場合は、出力をパイプのまま
+  次で調べ、どちらかが成り立てば `:` を置く（`$(...)` で受けてから調べると NUL が既に失われているため不可）。
+  harness が渡す値など他の取得元の値も、同じ基準（バイト列に制御文字または `:` があるか）で判定する
+  - `kaji config default-branch | LC_ALL=C tr -cd '\000-\011\013-\037\177:' | wc -c` が 0 でない（LF 以外の制御文字または `:`）
+  - `kaji config default-branch | wc -l` が 1 でない（CLI が足す末尾の LF 以外に LF がある）
+
 ブロックは先頭で `[main_repo]` に移動してから掃除処理を実行する（Step 4 で削除した worktree を cwd にしない。
 移動できない場合だけは、下記の「ABORT にしない」の例外として **ABORT** する）。本体は POSIX sh で実行する（GNU / BSD 両対応。`realpath` / `readlink -f` を使わない）。
 
@@ -940,10 +963,121 @@ Step 5.5 までに ABORT した場合は実行しない（調査用に残す）�
 # kaji-issue-tmp-cleanup
 MAIN_REPO='[main_repo]'
 cd -- "$MAIN_REPO" || { echo "ABORT: cannot enter main checkout: $MAIN_REPO"; exit 1; }
+NL='
+'
+# 次の here-document の値の行に default branch 名を 1 行としてそのまま置く（エスケープしない。値が制御文字（NUL・LF・CR を含む）
+# または : を含む場合は値全体の代わりに : を置く。判定は値がシェルに入る前のバイト列で行う）。
+# here-document の終端 KAJI:DEFAULT_BRANCH:EOF は : を含むため、置き換えた後の値の行と一致しない
+DEFAULT_BRANCH=$(cat <<'KAJI:DEFAULT_BRANCH:EOF' && printf .
+[default_branch]
+KAJI:DEFAULT_BRANCH:EOF
+)
+DEFAULT_BRANCH=${DEFAULT_BRANCH%.}; DEFAULT_BRANCH=${DEFAULT_BRANCH%"$NL"}
 ISSUE_ID='[issue_id]' \
-DEFAULT_BRANCH='[default_branch]' \
+DEFAULT_BRANCH=$DEFAULT_BRANCH \
 CLOSE_VIA_HARNESS='[close_via_harness]' \
 sh -s <<'KAJI_TMP_CLEANUP_EOF'
+# >>> kaji-select-main（issue-close Step 5.6 と _shared/skill-tmp-resolve.md で同一テキスト）
+# default branch の checkout をちょうど 1 件選ぶ。選択条件は issue-close Step 2 と同じ。
+# 成功時は KAJI_MAIN に物理パスを入れて 0、失敗時は KAJI_REASON に理由を入れて 1 を返す
+km_nl='
+'
+kaji_list_pass() { # KM_LF = パス中の LF の写し先（'\001' または '\002'）
+  # NUL 区切りの一覧を 1 レコード 1 行に写す。git の終了状態は末尾レコード kaji-list-exit で受け取る
+  { git worktree list --porcelain -z 2>/dev/null; printf 'kaji-list-exit %s\000' "$?"; } \
+    | LC_ALL=C tr '\000\n' "\\n$KM_LF" \
+    | {
+      kl_exit=''; kl_count=0; kl_pruned=0; kl_cand=''; kl_wt=''; kl_seen=0; kl_main=0; kl_prune=0
+      while IFS= read -r kl_rec || [ -n "$kl_rec" ]; do
+        case $kl_rec in
+          'worktree '* | 'kaji-list-exit '*)
+            # 直前の worktree を集計する（prunable は branch より後に来る）
+            if [ "$kl_main" = 1 ]; then
+              kl_count=$((kl_count + 1)); kl_cand=$kl_wt
+              if [ "$kl_prune" = 1 ]; then kl_pruned=1; fi
+            fi
+            kl_main=0; kl_prune=0
+            case $kl_rec in
+              'worktree '*) kl_seen=1; kl_wt=${kl_rec#worktree } ;;
+              *) kl_exit=${kl_rec#kaji-list-exit } ;;
+            esac ;;
+          "branch refs/heads/$DEFAULT_BRANCH") if [ "$kl_seen" = 1 ]; then kl_main=1; fi ;;
+          prunable | 'prunable '*) kl_prune=1 ;;
+        esac
+      done
+      printf '%s\n%s\n%s\n%s.' "$kl_exit" "$kl_count" "$kl_pruned" "$kl_cand"
+    }
+}
+kaji_phys() { # km_in の物理パスを KAJI_PHYS に得る（$(...) の末尾改行落ちを番兵で防ぐ）
+  KAJI_PHYS=$(CDPATH= cd -P -- "$km_in" 2>/dev/null && pwd -P && printf .) || return 1
+  KAJI_PHYS=${KAJI_PHYS%.}; KAJI_PHYS=${KAJI_PHYS%"$km_nl"}
+}
+kaji_git_dir() { # git -C "$km_in" rev-parse --path-format=absolute "$km_opt" の物理パスを KAJI_PHYS に得る
+  km_gp=$(git -C "$km_in" rev-parse --path-format=absolute "$km_opt" 2>/dev/null && printf .) || return 1
+  km_gp=${km_gp%.}; km_gp=${km_gp%"$km_nl"}
+  km_in=$km_gp; kaji_phys
+}
+kaji_select_main() {
+  KAJI_MAIN=''; KAJI_REASON=''
+  if ! git check-ref-format "refs/heads/$DEFAULT_BRANCH" >/dev/null 2>&1; then
+    KAJI_REASON="default branch 名が不正: $DEFAULT_BRANCH"; return 1
+  fi
+  # 一覧を 2 回読み、パス中の LF の写し先だけを変える（1 回目 \001、2 回目 \002）。元からあるバイトは
+  # 両方で同じになるため、結果が 1 バイトでも違えば候補のパスは改行を含む（または一覧が途中で変わった）
+  km_a=$(KM_LF='\001'; kaji_list_pass) || km_a=''
+  km_b=$(KM_LF='\002'; kaji_list_pass) || km_b=''
+  case $km_a in
+    *.) ;;
+    *) KAJI_REASON='git worktree list の結果を読めない'; return 1 ;;
+  esac
+  km_r=${km_a%.}
+  km_exit=${km_r%%"$km_nl"*}; km_r=${km_r#*"$km_nl"}
+  km_count=${km_r%%"$km_nl"*}; km_r=${km_r#*"$km_nl"}
+  km_pruned=${km_r%%"$km_nl"*}; km_cand=${km_r#*"$km_nl"}
+  if [ "$km_exit" != 0 ]; then
+    KAJI_REASON="git worktree list が失敗（exit ${km_exit:-不明}）"; return 1
+  fi
+  case $km_count in
+    1) ;;
+    0) KAJI_REASON="$DEFAULT_BRANCH の checkout が見つからない"; return 1 ;;
+    *) KAJI_REASON="$DEFAULT_BRANCH の checkout が複数ある"; return 1 ;;
+  esac
+  if [ "$km_pruned" != 0 ]; then
+    KAJI_REASON='main checkout の登録が prunable（実体がない）'; return 1
+  fi
+  if [ "$km_a" != "$km_b" ]; then
+    KAJI_REASON='main checkout のパスが改行を含む（または一覧が読み取り中に変わった）'; return 1
+  fi
+  case $km_cand in
+    *"'"* | *"$km_nl"*) KAJI_REASON="main checkout のパスが ' を含む"; return 1 ;;
+    /*) ;;
+    *) KAJI_REASON='main checkout のパスが絶対パスでない'; return 1 ;;
+  esac
+  # cd -P は候補そのものを解決するため、解決後のパスは候補と同じ dir を指す
+  km_in=$km_cand; kaji_phys || { KAJI_REASON='main checkout を解決できない'; return 1; }
+  km_main=$KAJI_PHYS
+  case $km_main in
+    *"'"* | *"$km_nl"*) KAJI_REASON="解決した main checkout のパスが改行または ' を含む"; return 1 ;;
+    /*) ;;
+    *) KAJI_REASON='解決した main checkout のパスが絶対パスでない'; return 1 ;;
+  esac
+  # 選択先が作業 dir と同じリポジトリの、default branch を checkout した worktree の最上位であること
+  km_in=.; km_opt=--git-common-dir; kaji_git_dir || { KAJI_REASON='作業 dir のリポジトリを特定できない'; return 1; }
+  km_start=$KAJI_PHYS
+  km_in=$km_main; km_opt=--git-common-dir
+  if ! kaji_git_dir || [ "$KAJI_PHYS" != "$km_start" ]; then
+    KAJI_REASON='main checkout が作業 dir と別のリポジトリ'; return 1
+  fi
+  km_in=$km_main; km_opt=--show-toplevel
+  if ! kaji_git_dir || [ "$KAJI_PHYS" != "$km_main" ]; then
+    KAJI_REASON='main checkout が worktree の最上位でない'; return 1
+  fi
+  if [ "$(git -C "$km_main" symbolic-ref -q HEAD 2>/dev/null)" != "refs/heads/$DEFAULT_BRANCH" ]; then
+    KAJI_REASON='main checkout が default branch を checkout していない'; return 1
+  fi
+  KAJI_MAIN=$km_main
+}
+# <<< kaji-select-main
 cleanup() {
   case $ISSUE_ID in
     '' | *[!0123456789]*) RESULT="スキップ（issue_id が数字でない: $ISSUE_ID）"; return ;;
@@ -952,20 +1086,10 @@ cleanup() {
     0 | 1) ;;
     *) RESULT="スキップ（CLOSE_VIA_HARNESS が 0 / 1 でない）"; return ;;
   esac
-  MAINS=$(git worktree list --porcelain 2>/dev/null | while IFS= read -r line || [ -n "$line" ]; do
-    case $line in
-      'worktree '*) wt=${line#worktree } ;;
-      "branch refs/heads/$DEFAULT_BRANCH") printf '%s\n' "$wt" ;;
-    esac
-  done)
-  case $MAINS in
-    '') RESULT="スキップ（$DEFAULT_BRANCH の checkout が見つからない）"; return ;;
-    *"$NL"*) RESULT="スキップ（$DEFAULT_BRANCH の checkout が複数ある）"; return ;;
-  esac
+  # default branch 名を検証し、その checkout をちょうど 1 件特定する（Step 2 と同じ選択条件）。
   # 基点は default branch checkout の物理パスだけを信頼し、下の各段は実 dir であることを要求する
-  BASE=$(CDPATH= cd -P -- "$MAINS" 2>/dev/null && pwd -P) || {
-    RESULT="スキップ（main checkout を解決できない: $MAINS）"; return
-  }
+  if ! kaji_select_main; then RESULT="スキップ（$KAJI_REASON）"; return; fi
+  BASE=$KAJI_MAIN
   TARGET=$BASE/tmp/kaji/$ISSUE_ID
   if [ ! -e "$TARGET" ] && [ ! -L "$TARGET" ]; then RESULT="対象なし"; return; fi
   for p in "$BASE/tmp" "$BASE/tmp/kaji" "$TARGET"; do

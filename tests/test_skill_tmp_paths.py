@@ -16,7 +16,10 @@ from __future__ import annotations
 import os
 import re
 import shlex
+import shutil
 import subprocess
+import sys
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -99,6 +102,68 @@ def test_resolve_block_avoids_non_bsd_commands() -> None:
     assert "realpath" not in block
     assert "readlink" not in block
     assert "--tmpdir" not in block
+
+
+_DEFAULT_BRANCH_RECEIVE = (
+    "DEFAULT_BRANCH=$(cat <<'KAJI:DEFAULT_BRANCH:EOF' && printf .\n"
+    "[default_branch]\n"
+    "KAJI:DEFAULT_BRANCH:EOF\n"
+    ")\n"
+)
+_CLOSE_SKILL = _SKILL_DIR / "issue-close" / "SKILL.md"
+_CLEANUP_BLOCK_RE = re.compile(r"```(?:bash|sh)\n(# kaji-issue-tmp-cleanup\n.*?)\n```", re.DOTALL)
+_SELECT_MAIN_RE = re.compile(r"# >>> kaji-select-main.*?# <<< kaji-select-main\n", re.DOTALL)
+
+
+@pytest.mark.small
+def test_resolve_block_receives_default_branch_via_heredoc() -> None:
+    # Issue #602: '[default_branch]' の埋め込みは ' を含む有効な名前で構文エラーになる。
+    # 受け取りは issue-close Step 2 と同じ字面にし、コマンド解決の失敗を || : で吸収する形に戻さない
+    block = _resolve_block()
+    receive = block.split("sh -s <<")[0]
+    assert block.count("[default_branch]") == 1
+    assert block.count(_DEFAULT_BRANCH_RECEIVE) == 1
+    assert "DEFAULT_BRANCH='" not in block
+    assert "2>/dev/null || :" not in receive
+    assert "|| :" not in receive
+    assert "DEFAULT_BRANCH=$DEFAULT_BRANCH ISSUE_ID='[issue_id]' sh -s <<" in block
+
+
+@pytest.mark.small
+def test_resolve_block_reads_worktree_list_nul_separated() -> None:
+    block = _resolve_block()
+    assert "git worktree list --porcelain -z" in block
+    assert re.search(r"git worktree list --porcelain(?! -z)", block) is None
+
+
+@pytest.mark.small
+def test_select_main_is_identical_in_resolver_and_issue_close() -> None:
+    cleanup = _CLEANUP_BLOCK_RE.findall(_CLOSE_SKILL.read_text(encoding="utf-8"))
+    assert len(cleanup) == 1
+    resolver_regions = _SELECT_MAIN_RE.findall(_resolve_block())
+    cleanup_regions = _SELECT_MAIN_RE.findall(cleanup[0])
+    assert len(resolver_regions) == 1
+    assert resolver_regions == cleanup_regions
+
+
+@pytest.mark.small
+def test_resolve_doc_states_default_branch_substitution_rule() -> None:
+    text = _RESOLVE_DOC.read_text(encoding="utf-8")
+    procedure = text[text.index("## 手順") : text.index("```sh")]
+    assert "エスケープしない" in procedure
+    assert "`:`" in procedure
+    assert "制御文字" in procedure
+    assert "NUL" in procedure
+    assert "シェルに入る前のバイト列" in procedure
+    assert "Git 2.36" in procedure
+
+
+@pytest.mark.small
+def test_resolve_doc_states_byte_level_judgement_pipeline() -> None:
+    text = _RESOLVE_DOC.read_text(encoding="utf-8")
+    procedure = text[text.index("## 手順") : text.index("```sh")]
+    assert "LC_ALL=C tr -cd '\\000-\\011\\013-\\037\\177:' | wc -c" in procedure
+    assert "kaji config default-branch | wc -l" in procedure
 
 
 @pytest.mark.small
@@ -264,31 +329,64 @@ def _tree(path: Path) -> list[str]:
     return sorted(entries)
 
 
+# 置換規則で値全体を ":" に写すバイト: ASCII 制御文字（0x00–0x1F・0x7F。NUL・LF・CR を含む）と ":"
+_REPLACED_BYTES = frozenset([*range(0x00, 0x20), 0x7F, ord(":")])
+
+
+def _substitute_default_branch(block: str, value: str | bytes) -> str:
+    """SKILL の置換規則どおりに ``[default_branch]`` を置く（Issue #602）。
+
+    判定は値がシェルに入る前のバイト列で行う。値はエスケープせずそのまま 1 行として置き、
+    制御文字または ``:`` を 1 つでも含む値は値全体の代わりに ``:`` を置く。
+    """
+    raw = value.encode("utf-8") if isinstance(value, str) else value
+    line = ":" if any(byte in _REPLACED_BYTES for byte in raw) else raw.decode("utf-8")
+    return block.replace("[default_branch]", line)
+
+
+def _render(issue_id: str = _ISSUE, default_branch: str | bytes = "main") -> str:
+    return _substitute_default_branch(
+        _resolve_block().replace("'[issue_id]'", shlex.quote(issue_id)), default_branch
+    )
+
+
 def _run(
     repo: _Repo,
     *,
     issue_id: str = _ISSUE,
-    default_branch: str = "main",
+    default_branch: str | bytes = "main",
     kaji_tmp_dir: str | Path | None = None,
     cwd: Path | None = None,
+    errexit: bool = False,
+    trap: _TerminatorTrap | None = None,
 ) -> _Result:
-    script = (
-        _resolve_block()
-        .replace("'[issue_id]'", shlex.quote(issue_id))
-        .replace("'[default_branch]'", shlex.quote(default_branch))
-    )
+    script = _render(issue_id, default_branch)
+    if errexit:
+        # 外側シェルで errexit が有効でも、default branch 名の受け取りで止まらないことを確かめる
+        script = "set -e\n" + script
     env = _git_env()
     # 解決ブロックが /tmp（TMPDIR）に何も作らないことを fixture 内で観測する
     env["TMPDIR"] = str(repo.root / "systmp")
     if kaji_tmp_dir is not None:
         env["KAJI_TMP_DIR"] = str(kaji_tmp_dir)
-    proc = subprocess.run(
-        ["sh", "-c", script],
-        cwd=repo.feat if cwd is None else cwd,
-        env=env,
-        capture_output=True,
-        text=True,
-    )
+    if trap is not None:
+        env["PATH"] = f"{trap.bin_dir}{os.pathsep}{env['PATH']}"
+    # スクリプトはファイルに書いて渡す（エージェントが書き込んで実行する経路と同じ）。argv は NUL を
+    # 渡せず、置換規則が NUL を見落とした場合にシェルが NUL を落とす挙動を観測できないため
+    with tempfile.TemporaryDirectory() as script_dir:
+        script_path = Path(script_dir) / "block.sh"
+        script_path.write_bytes(script.encode("utf-8"))
+        proc = subprocess.run(
+            ["sh", str(script_path)],
+            cwd=repo.feat if cwd is None else cwd,
+            env=env,
+            capture_output=True,
+            text=True,
+        )
+    if trap is not None:
+        assert not trap.marker.exists(), (
+            "外側シェルで here-document の終端行がコマンドとして実行された"
+        )
     return _Result(proc.returncode, proc.stdout, proc.stderr)
 
 
@@ -480,3 +578,289 @@ def test_issue_body_commands_use_resolved_dir_with_spaces(spaced_repo: _Repo, re
     created = set(_tree(spaced_repo.root)) - set(before)
     tmp_rel = str(tmp_dir.relative_to(spaced_repo.root.resolve()))
     assert created == {f"{tmp_rel}/issue-body.md", "systmp/edited.md", "systmp/args.txt"}
+
+
+# ============================================================
+# Large (large_local): main checkout の選択と default branch 名の受け取り（Issue #602）
+# ============================================================
+
+_QUOTED_BRANCH = "release'o"
+# 検証を通らない default branch 名。改行を含む値は置換規則で ":" になる
+_INVALID_BRANCHES = [
+    "bad..name",
+    "[default_branch]",
+    "KAJI:DEFAULT_BRANCH:EOF",
+    "main\n",
+    "KAJI:DEFAULT_BRANCH:EOF\necho (",
+    "ma\nin",
+    "feat:x",
+    "ma\rin",
+]
+_NUL_BRANCHES = ["ma\x00in", "main\x00"]
+# 設定（TOML の基本文字列）に書く NUL 含有値。NUL を除くと有効な ``main`` になる
+_CLI_NUL_BRANCHES = ["ma\\u0000in", "main\\u0000"]
+_TERMINATOR = "KAJI:DEFAULT_BRANCH:EOF"
+_SHELLS = [["sh"], ["bash"], ["bash", "--posix"]]
+
+
+@dataclass(frozen=True)
+class _TerminatorTrap:
+    """PATH の先頭に置く、here-document の終端と同名の実行ファイル。"""
+
+    bin_dir: Path
+    marker: Path
+
+
+@pytest.fixture()
+def terminator_trap(tmp_path: Path) -> _TerminatorTrap:
+    """呼ばれたら印のファイルを作り、有効なブランチ名 ``main`` を出力するコマンドを用意する。
+
+    外側シェルで終端行がコマンドとして解決されると、印が残り、出力がブランチ名として使われうる。
+    """
+    bin_dir = tmp_path / "trap-bin"
+    bin_dir.mkdir()
+    assert os.pathsep not in str(bin_dir)
+    marker = tmp_path / "terminator-called"
+    command = bin_dir / _TERMINATOR
+    command.write_text(f"#!/bin/sh\n: > {shlex.quote(str(marker))}\necho main\n", encoding="utf-8")
+    command.chmod(0o755)
+    return _TerminatorTrap(bin_dir=bin_dir, marker=marker)
+
+
+_KAJI_CLI = "import sys; from kaji_harness.cli_main import main; sys.exit(main())"
+_KAJI_CONFIG = (
+    '[paths]\nartifacts_dir = ".kaji-artifacts"\nskill_dir = ".claude/skills"\n\n'
+    '[execution]\ndefault_timeout = 1800\n\n[provider]\ntype = "github"\n\n'
+    '[provider.github]\nrepo = "owner/name"\n'
+)
+
+
+def _cli_default_branch(workdir: Path, toml_value: str) -> bytes:
+    """隔離した ``.kaji/config.toml`` から ``kaji config default-branch`` で値を bytes のまま取得する。
+
+    CLI は値の後に LF を 1 つ付けて出力するため、末尾が LF であることを確かめてから
+    ちょうど 1 バイトだけ除く（``rstrip`` で値自体の末尾 LF まで除かない）。
+
+    Args:
+        workdir: 設定を置く dir（存在しなくてよい）。
+        toml_value: TOML の基本文字列としての値（``ma\\u0000in`` のようなエスケープを含めてよい）。
+
+    Returns:
+        CLI の stdout から、CLI が付けた末尾 LF 1 バイトだけを除いた bytes。
+    """
+    (workdir / ".kaji").mkdir(parents=True)
+    (workdir / ".kaji" / "config.toml").write_text(
+        f'{_KAJI_CONFIG}default_branch = "{toml_value}"\n', encoding="utf-8"
+    )
+    proc = subprocess.run(
+        [sys.executable, "-c", _KAJI_CLI, "config", "default-branch", "--workdir", str(workdir)],
+        cwd=workdir,
+        env={**os.environ, "PYTHONPATH": str(_REPO_ROOT)},
+        capture_output=True,
+        check=True,
+    )
+    assert proc.stdout.endswith(b"\n"), proc.stdout
+    return proc.stdout[:-1]
+
+
+def _make_plain_repo(root: Path, main_name: str) -> _Repo:
+    """非 bare の main checkout（名前は ``main_name``）+ feature worktree の fixture。"""
+    root.mkdir(parents=True, exist_ok=True)
+    (root / "systmp").mkdir(exist_ok=True)
+    main = root / main_name
+    _git(root, "init", "-q", "-b", "main", str(main))
+    _git(main, "commit", "-q", "--allow-empty", "-m", "init")
+    feat = root / "feat"
+    _git(main, "worktree", "add", "-q", "-b", "fix/602", str(feat))
+    return _Repo(root=root, bare=main / ".git", main=main, feat=feat)
+
+
+@pytest.mark.large
+@pytest.mark.large_local
+@pytest.mark.parametrize("branch", [_QUOTED_BRANCH, *_INVALID_BRANCHES, *_NUL_BRANCHES])
+@pytest.mark.parametrize("shell", _SHELLS, ids=" ".join)
+def test_resolve_block_parses_with_any_default_branch(branch: str, shell: list[str]) -> None:
+    syntax = subprocess.run(
+        [*shell, "-n", "-c", _render(default_branch=branch)], capture_output=True, text=True
+    )
+
+    assert syntax.returncode == 0, syntax.stderr
+
+
+@pytest.mark.large
+@pytest.mark.large_local
+def test_manual_does_not_use_sibling_of_main_checkout_path_with_newline(
+    outside_project_tmp_path: Path,
+) -> None:
+    # 再現手順 A: 行単位の読み取りでは "main<改行>checkout" が兄弟 dir "main" に切り詰められる
+    repo = _make_plain_repo(outside_project_tmp_path, "main\ncheckout")
+    sibling = repo.root / "main"
+    (sibling / "tmp" / "kaji" / _ISSUE / "keep-me").mkdir(parents=True)
+    before = _tree(repo.root)
+
+    result = _run(repo)
+
+    assert result.returncode != 0, result.stdout
+    assert result.stdout == ""
+    assert "改行" in result.stderr
+    assert _tree(repo.root) == before
+
+
+@pytest.mark.large
+@pytest.mark.large_local
+def test_manual_uses_checkout_of_quoted_default_branch(repo: _Repo) -> None:
+    _git(repo.root, "check-ref-format", "--branch", _QUOTED_BRANCH)
+    rel = repo.root / "rel"
+    _git(repo.bare, "worktree", "add", "-q", "-b", _QUOTED_BRANCH, str(rel), "main")
+
+    resolved = _single_line(_run(repo, default_branch=_QUOTED_BRANCH, errexit=True))
+
+    assert resolved.parent == rel.resolve() / "tmp" / "kaji" / _ISSUE
+    assert resolved.name.startswith("manual-")
+    assert not (repo.main / "tmp").exists()
+
+
+@pytest.mark.large
+@pytest.mark.large_local
+@pytest.mark.parametrize("branch", _INVALID_BRANCHES)
+def test_manual_fails_on_invalid_default_branch(
+    repo: _Repo, branch: str, terminator_trap: _TerminatorTrap
+) -> None:
+    before = _tree(repo.root)
+
+    result = _run(repo, default_branch=branch, errexit=True, trap=terminator_trap)
+
+    assert result.returncode != 0, result.stdout
+    assert result.stdout == ""
+    assert "default branch 名が不正" in result.stderr
+    assert _tree(repo.root) == before
+
+
+@pytest.mark.large
+@pytest.mark.large_local
+@pytest.mark.parametrize("branch", [_QUOTED_BRANCH, *_INVALID_BRANCHES])
+def test_harness_returns_kaji_tmp_dir_without_validating_default_branch(
+    repo: _Repo, branch: str, terminator_trap: _TerminatorTrap
+) -> None:
+    attempt = repo.root / "attempt" / "0001"
+    attempt.mkdir(parents=True)
+
+    resolved = _single_line(
+        _run(repo, default_branch=branch, kaji_tmp_dir=attempt, errexit=True, trap=terminator_trap)
+    )
+
+    assert resolved == attempt.resolve()
+    assert not (repo.main / "tmp").exists()
+
+
+@pytest.mark.large
+@pytest.mark.large_local
+@pytest.mark.parametrize(
+    ("toml_value", "embedded"),
+    [
+        ("main", "main"),
+        (_QUOTED_BRANCH, _QUOTED_BRANCH),
+        ("main\\n", ":"),
+        *[(value, ":") for value in _CLI_NUL_BRANCHES],
+    ],
+)
+def test_cli_default_branch_follows_substitution_rule(
+    outside_project_tmp_path: Path, toml_value: str, embedded: str
+) -> None:
+    # CLI が付けた末尾 LF を 1 バイトだけ除いた値に置換規則を適用する。生の stdout を渡すと、
+    # CLI の LF だけで ":" になり NUL の判定が欠けていても区別できない
+    branch = _cli_default_branch(outside_project_tmp_path / "cli-config", toml_value)
+
+    assert _substitute_default_branch("[default_branch]", branch) == embedded
+    if embedded != ":":
+        _git(outside_project_tmp_path, "check-ref-format", f"refs/heads/{embedded}")
+    if b"\x00" in branch:
+        # NUL の判定だけで ":" になる（LF・":"・他の制御文字を含まない）
+        others = _REPLACED_BYTES - {0x00}
+        assert not any(byte in others for byte in branch), branch
+
+
+@pytest.mark.large
+@pytest.mark.large_local
+@pytest.mark.parametrize("toml_value", _CLI_NUL_BRANCHES)
+def test_manual_fails_on_nul_default_branch_from_config(
+    repo: _Repo, toml_value: str, tmp_path: Path, terminator_trap: _TerminatorTrap
+) -> None:
+    # シェルは NUL を保持できず、NUL を落とした "main" は実在する checkout を選んでしまう
+    branch = _cli_default_branch(tmp_path / "cli-config", toml_value)
+    assert branch.replace(b"\x00", b"") == b"main"
+    before = _tree(repo.root)
+
+    result = _run(repo, default_branch=branch, errexit=True, trap=terminator_trap)
+
+    assert result.returncode != 0, result.stdout
+    assert result.stdout == ""
+    assert "default branch 名が不正" in result.stderr
+    assert _tree(repo.root) == before
+    assert not (repo.main / "tmp").exists()
+
+
+@pytest.mark.large
+@pytest.mark.large_local
+@pytest.mark.parametrize("toml_value", _CLI_NUL_BRANCHES)
+def test_harness_returns_kaji_tmp_dir_with_nul_default_branch_from_config(
+    repo: _Repo, toml_value: str, tmp_path: Path, terminator_trap: _TerminatorTrap
+) -> None:
+    branch = _cli_default_branch(tmp_path / "cli-config", toml_value)
+    attempt = repo.root / "attempt" / "0001"
+    attempt.mkdir(parents=True)
+
+    resolved = _single_line(
+        _run(repo, default_branch=branch, kaji_tmp_dir=attempt, errexit=True, trap=terminator_trap)
+    )
+
+    assert resolved == attempt.resolve()
+    assert not (repo.main / "tmp").exists()
+
+
+@pytest.mark.large
+@pytest.mark.large_local
+def test_manual_uses_main_checkout_path_with_control_byte(outside_project_tmp_path: Path) -> None:
+    # Step 2 と同じく、改行と ' 以外のバイト（0x01 を含む）は受け入れる
+    repo = _make_plain_repo(outside_project_tmp_path, "ma\x01in")
+
+    resolved = _single_line(_run(repo))
+
+    assert resolved.parent == repo.main.resolve() / "tmp" / "kaji" / _ISSUE
+    assert resolved.is_dir()
+
+
+@pytest.mark.large
+@pytest.mark.large_local
+@pytest.mark.parametrize(
+    ("main_name", "reason"),
+    [("m\x01a\nb\x02c", "改行"), ("ma'in", "' を含む")],
+    ids=["newline-with-control-bytes", "single-quote"],
+)
+def test_manual_rejects_unsafe_main_checkout_path(
+    outside_project_tmp_path: Path, main_name: str, reason: str
+) -> None:
+    repo = _make_plain_repo(outside_project_tmp_path, main_name)
+    before = _tree(repo.root)
+
+    result = _run(repo)
+
+    assert result.returncode != 0, result.stdout
+    assert result.stdout == ""
+    assert reason in result.stderr
+    assert _tree(repo.root) == before
+
+
+@pytest.mark.large
+@pytest.mark.large_local
+def test_manual_rejects_prunable_main_checkout(repo: _Repo) -> None:
+    shutil.rmtree(repo.main)
+    assert "prunable" in _git(repo.bare, "worktree", "list", "--porcelain")
+    before = _tree(repo.root)
+
+    result = _run(repo)
+
+    assert result.returncode != 0, result.stdout
+    assert result.stdout == ""
+    assert "prunable" in result.stderr
+    assert _tree(repo.root) == before
