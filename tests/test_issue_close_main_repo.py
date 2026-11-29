@@ -29,6 +29,7 @@ from pathlib import Path
 import pytest
 
 from tests.test_issue_close_reviewed_sha import extract_shell_blocks, find_cross_block_references
+from tests.test_skill_tmp_paths import _resolve_block
 
 _SKILL = Path(__file__).resolve().parent.parent / ".claude/skills/issue-close/SKILL.md"
 # 言語指定のある bash / sh フェンスだけを対象にする（verdict 例・報告例の言語指定なしフェンスは実行しない）
@@ -283,11 +284,36 @@ def test_main_repo_placeholder_is_always_single_quoted() -> None:
         assert block.count("[main_repo]") == block.count("'[main_repo]'"), block
 
 
+_RESOLVE_PREFIX_RE = re.compile(r"`(MAIN_REPO='\[main_repo\]'; cd -- [^`\n]*)`")
+
+
+def _resolve_prefixes() -> list[str]:
+    """共通移管手順と Step 5.4 が skill-tmp-resolve のブロックの前に置く 1 行を返す。"""
+    text = _skill_text()
+    sections = [
+        _between(text, "## 共通: ワークフロー完了後の確認項目の移管", "### 2. 親マーカー"),
+        _between(text, "### Step 5.4:", "### Step 5.5:"),
+    ]
+    return [p for section in sections for p in _RESOLVE_PREFIX_RE.findall(section)]
+
+
+def _resolve_prefix() -> str:
+    prefixes = _resolve_prefixes()
+    assert len(prefixes) == 2, prefixes
+    assert prefixes[0] == prefixes[1], prefixes
+    return prefixes[0]
+
+
 @pytest.mark.medium
 def test_step_5_4_runs_skill_tmp_resolve_from_main_checkout() -> None:
     step_5_4 = _between(_skill_text(), "### Step 5.4:", "### Step 5.5:")
-    assert """MAIN_REPO='[main_repo]'; cd -- "$MAIN_REPO" &&""" in step_5_4
     assert "skill-tmp-resolve" in step_5_4
+    prefix = _resolve_prefix()
+    # 共有ブロックは複数の文から成るため、`&&` では cd の失敗で後続の解決を止められない（review-code 指摘 1）
+    assert not prefix.rstrip().endswith("&&"), prefix
+    assert 'cd -- "$MAIN_REPO" || {' in prefix
+    assert "exit 1; }" in prefix
+    assert ">&2" in prefix
 
 
 # ============================================================
@@ -832,3 +858,48 @@ def test_blocks_abort_on_default_branch_with_trailing_newline(repo: _Repo, branc
     step_4 = _run(_render(_step_4_block(), main_repo=repo.main_real, branch=branch), repo.main)
     _assert_step_4_aborted(step_4, repo)
     assert "invalid default branch name" in step_4.stdout
+
+
+# ---- review-code 指摘 1（cycle 2）: Step 5.4 で main checkout へ移動できなければ解決に進まない ----
+
+
+def _run_step_5_4_resolve(
+    main_repo: str, kaji_tmp_dir: Path, cwd: Path, *, errexit: bool
+) -> subprocess.CompletedProcess[str]:
+    """Step 5.4 の手順どおり、前置きの 1 行と skill-tmp-resolve のブロックを 1 回の bash で実行する。"""
+    script = _render(_resolve_prefix() + "\n" + _resolve_block(), main_repo=main_repo)
+    env = _git_env()
+    env["KAJI_TMP_DIR"] = str(kaji_tmp_dir)
+    argv = ["bash", "-e", "-c", script] if errexit else ["bash", "-c", script]
+    return subprocess.run(argv, cwd=cwd, env=env, capture_output=True, text=True)
+
+
+@pytest.mark.large
+@pytest.mark.large_local
+@pytest.mark.parametrize("errexit", [True, False])
+def test_step_5_4_resolve_stops_when_main_checkout_is_unreachable(
+    outside_project_tmp_path: Path, errexit: bool
+) -> None:
+    attempt = outside_project_tmp_path / "attempt"
+    attempt.mkdir()
+    isolated = outside_project_tmp_path / "isolated"
+    isolated.mkdir()
+    missing = outside_project_tmp_path / "no-such-main"
+
+    proc = _run_step_5_4_resolve(str(missing), attempt, isolated, errexit=errexit)
+
+    assert proc.returncode != 0, proc.stdout + proc.stderr
+    assert proc.stdout == ""
+    assert "ABORT: cannot enter main checkout" in proc.stderr
+
+
+@pytest.mark.large
+@pytest.mark.large_local
+def test_step_5_4_resolve_returns_kaji_tmp_dir_from_main_checkout(repo: _Repo) -> None:
+    attempt = repo.root / "attempt"
+    attempt.mkdir()
+
+    proc = _run_step_5_4_resolve(repo.main_real, attempt, repo.root, errexit=True)
+
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert proc.stdout.splitlines() == [os.path.realpath(attempt)]

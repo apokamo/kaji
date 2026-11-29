@@ -106,8 +106,9 @@ Step 1〜6 を順に実行する（`kaji pr merge` / worktree 削除 / branch �
 
 未チェック項目が 1 件以上ある場合は、§ 2 の検索より前に
 [`_shared/skill-tmp-resolve.md`](../_shared/skill-tmp-resolve.md) で一時ファイルの置き場
-`[skill_tmp_dir]` を 1 回だけ解決し（同ファイルのブロックは前に `MAIN_REPO='[main_repo]'; cd -- "$MAIN_REPO" &&` を
-付けて 1 回の Bash 呼び出しで実行する。Step 5.4 参照）、§ 2〜§ 4 の一時ファイルはすべてその配下に置く。
+`[skill_tmp_dir]` を 1 回だけ解決し（同ファイルのブロックの前に
+`MAIN_REPO='[main_repo]'; cd -- "$MAIN_REPO" || { echo "ABORT: cannot enter main checkout: $MAIN_REPO" >&2; exit 1; }` の 1 行を置き、
+改行して同ファイルのブロックを続けた全体を 1 回の Bash 呼び出しで実行する。Step 5.4 参照）、§ 2〜§ 4 の一時ファイルはすべてその配下に置く。
 解決に失敗した場合（終了コードが非 0、または出力が空）は `ABORT` とし、親 Issue の close を実行しない。
 
 ### 2. 親マーカーと既存 Issue の確認
@@ -872,9 +873,12 @@ git pull [git_remote] [default_branch]
 
 「共通: ワークフロー完了後の確認項目の移管」を実行する。各ブロックは先頭で `[main_repo]` に `cd` する。
 [`_shared/skill-tmp-resolve.md`](../_shared/skill-tmp-resolve.md) のブロックは、前に
-`MAIN_REPO='[main_repo]'; cd -- "$MAIN_REPO" &&` を付けて 1 回の Bash 呼び出しで実行する
-（Step 4 で削除した worktree を作業ディレクトリにしない）。失敗時は `ABORT` とし、
-Step 5.5 へ進まない。
+`MAIN_REPO='[main_repo]'; cd -- "$MAIN_REPO" || { echo "ABORT: cannot enter main checkout: $MAIN_REPO" >&2; exit 1; }` の 1 行を置き、
+改行して同ファイルのブロックを続けた全体を 1 回の Bash 呼び出しで実行する
+（Step 4 で削除した worktree を作業ディレクトリにしない）。`cd` の失敗は `&&` ではなくこの `|| { …; exit 1; }` で
+終了させる（同ファイルのブロックは複数の文から成るため、`&&` では先頭の文しか条件付けられず、`cd` に失敗しても
+解決が進んで成功を返す）。`ABORT` の文言は標準エラーに出し、標準出力は空のままにする（標準出力は解決したパスの受け取りに使う）。
+失敗時（終了コードが非 0、または出力が空）は `ABORT` とし、Step 5.5 へ進まない。
 
 ### Step 5.5: Issue クローズ
 
