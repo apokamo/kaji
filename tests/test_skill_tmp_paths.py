@@ -16,6 +16,7 @@ from __future__ import annotations
 import os
 import re
 import shlex
+import shutil
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
@@ -99,6 +100,53 @@ def test_resolve_block_avoids_non_bsd_commands() -> None:
     assert "realpath" not in block
     assert "readlink" not in block
     assert "--tmpdir" not in block
+
+
+_DEFAULT_BRANCH_RECEIVE = (
+    "DEFAULT_BRANCH=$( { cat <<'KAJI:DEFAULT_BRANCH:EOF'\n"
+    "[default_branch]\n"
+    "KAJI:DEFAULT_BRANCH:EOF\n"
+    "} 2>/dev/null || :; printf . )\n"
+)
+_CLOSE_SKILL = _SKILL_DIR / "issue-close" / "SKILL.md"
+_CLEANUP_BLOCK_RE = re.compile(r"```(?:bash|sh)\n(# kaji-issue-tmp-cleanup\n.*?)\n```", re.DOTALL)
+_SELECT_MAIN_RE = re.compile(r"# >>> kaji-select-main.*?# <<< kaji-select-main\n", re.DOTALL)
+
+
+@pytest.mark.small
+def test_resolve_block_receives_default_branch_via_heredoc() -> None:
+    # Issue #602: '[default_branch]' の埋め込みは ' を含む有効な名前で構文エラーになる
+    block = _resolve_block()
+    assert block.count(_DEFAULT_BRANCH_RECEIVE) == 1
+    assert "DEFAULT_BRANCH='" not in block
+    assert "&& printf ." not in block.split("sh -s <<")[0]
+    assert "DEFAULT_BRANCH=$DEFAULT_BRANCH ISSUE_ID='[issue_id]' sh -s <<" in block
+
+
+@pytest.mark.small
+def test_resolve_block_reads_worktree_list_nul_separated() -> None:
+    block = _resolve_block()
+    assert "git worktree list --porcelain -z" in block
+    assert re.search(r"git worktree list --porcelain(?! -z)", block) is None
+
+
+@pytest.mark.small
+def test_select_main_is_identical_in_resolver_and_issue_close() -> None:
+    cleanup = _CLEANUP_BLOCK_RE.findall(_CLOSE_SKILL.read_text(encoding="utf-8"))
+    assert len(cleanup) == 1
+    resolver_regions = _SELECT_MAIN_RE.findall(_resolve_block())
+    cleanup_regions = _SELECT_MAIN_RE.findall(cleanup[0])
+    assert len(resolver_regions) == 1
+    assert resolver_regions == cleanup_regions
+
+
+@pytest.mark.small
+def test_resolve_doc_states_default_branch_substitution_rule() -> None:
+    text = _RESOLVE_DOC.read_text(encoding="utf-8")
+    procedure = text[text.index("## 手順") : text.index("```sh")]
+    assert "エスケープしない" in procedure
+    assert "`:`" in procedure
+    assert "Git 2.36" in procedure
 
 
 @pytest.mark.small
@@ -264,6 +312,20 @@ def _tree(path: Path) -> list[str]:
     return sorted(entries)
 
 
+def _substitute_default_branch(block: str, value: str) -> str:
+    """SKILL の置換規則どおりに ``[default_branch]`` を置く（Issue #602）。
+
+    値はエスケープせずそのまま 1 行として置き、改行を含む値は値全体の代わりに ``:`` を置く。
+    """
+    return block.replace("[default_branch]", ":" if "\n" in value else value)
+
+
+def _render(issue_id: str = _ISSUE, default_branch: str = "main") -> str:
+    return _substitute_default_branch(
+        _resolve_block().replace("'[issue_id]'", shlex.quote(issue_id)), default_branch
+    )
+
+
 def _run(
     repo: _Repo,
     *,
@@ -271,12 +333,12 @@ def _run(
     default_branch: str = "main",
     kaji_tmp_dir: str | Path | None = None,
     cwd: Path | None = None,
+    errexit: bool = False,
 ) -> _Result:
-    script = (
-        _resolve_block()
-        .replace("'[issue_id]'", shlex.quote(issue_id))
-        .replace("'[default_branch]'", shlex.quote(default_branch))
-    )
+    script = _render(issue_id, default_branch)
+    if errexit:
+        # 外側シェルで errexit が有効でも、default branch 名の受け取りで止まらないことを確かめる
+        script = "set -e\n" + script
     env = _git_env()
     # 解決ブロックが /tmp（TMPDIR）に何も作らないことを fixture 内で観測する
     env["TMPDIR"] = str(repo.root / "systmp")
@@ -480,3 +542,154 @@ def test_issue_body_commands_use_resolved_dir_with_spaces(spaced_repo: _Repo, re
     created = set(_tree(spaced_repo.root)) - set(before)
     tmp_rel = str(tmp_dir.relative_to(spaced_repo.root.resolve()))
     assert created == {f"{tmp_rel}/issue-body.md", "systmp/edited.md", "systmp/args.txt"}
+
+
+# ============================================================
+# Large (large_local): main checkout の選択と default branch 名の受け取り（Issue #602）
+# ============================================================
+
+_QUOTED_BRANCH = "release'o"
+# 検証を通らない default branch 名。改行を含む値は置換規則で ":" になる
+_INVALID_BRANCHES = [
+    "bad..name",
+    "[default_branch]",
+    "KAJI:DEFAULT_BRANCH:EOF",
+    "main\n",
+    "KAJI:DEFAULT_BRANCH:EOF\necho (",
+    "ma\nin",
+]
+_SHELLS = [["sh"], ["bash"], ["bash", "--posix"]]
+
+
+def _make_plain_repo(root: Path, main_name: str) -> _Repo:
+    """非 bare の main checkout（名前は ``main_name``）+ feature worktree の fixture。"""
+    root.mkdir(parents=True, exist_ok=True)
+    (root / "systmp").mkdir(exist_ok=True)
+    main = root / main_name
+    _git(root, "init", "-q", "-b", "main", str(main))
+    _git(main, "commit", "-q", "--allow-empty", "-m", "init")
+    feat = root / "feat"
+    _git(main, "worktree", "add", "-q", "-b", "fix/602", str(feat))
+    return _Repo(root=root, bare=main / ".git", main=main, feat=feat)
+
+
+@pytest.mark.large
+@pytest.mark.large_local
+@pytest.mark.parametrize("branch", [_QUOTED_BRANCH, *_INVALID_BRANCHES])
+@pytest.mark.parametrize("shell", _SHELLS, ids=" ".join)
+def test_resolve_block_parses_with_any_default_branch(branch: str, shell: list[str]) -> None:
+    syntax = subprocess.run(
+        [*shell, "-n", "-c", _render(default_branch=branch)], capture_output=True, text=True
+    )
+
+    assert syntax.returncode == 0, syntax.stderr
+
+
+@pytest.mark.large
+@pytest.mark.large_local
+def test_manual_does_not_use_sibling_of_main_checkout_path_with_newline(
+    outside_project_tmp_path: Path,
+) -> None:
+    # 再現手順 A: 行単位の読み取りでは "main<改行>checkout" が兄弟 dir "main" に切り詰められる
+    repo = _make_plain_repo(outside_project_tmp_path, "main\ncheckout")
+    sibling = repo.root / "main"
+    (sibling / "tmp" / "kaji" / _ISSUE / "keep-me").mkdir(parents=True)
+    before = _tree(repo.root)
+
+    result = _run(repo)
+
+    assert result.returncode != 0, result.stdout
+    assert result.stdout == ""
+    assert "改行" in result.stderr
+    assert _tree(repo.root) == before
+
+
+@pytest.mark.large
+@pytest.mark.large_local
+def test_manual_uses_checkout_of_quoted_default_branch(repo: _Repo) -> None:
+    _git(repo.root, "check-ref-format", "--branch", _QUOTED_BRANCH)
+    rel = repo.root / "rel"
+    _git(repo.bare, "worktree", "add", "-q", "-b", _QUOTED_BRANCH, str(rel), "main")
+
+    resolved = _single_line(_run(repo, default_branch=_QUOTED_BRANCH, errexit=True))
+
+    assert resolved.parent == rel.resolve() / "tmp" / "kaji" / _ISSUE
+    assert resolved.name.startswith("manual-")
+    assert not (repo.main / "tmp").exists()
+
+
+@pytest.mark.large
+@pytest.mark.large_local
+@pytest.mark.parametrize("branch", _INVALID_BRANCHES)
+def test_manual_fails_on_invalid_default_branch(repo: _Repo, branch: str) -> None:
+    before = _tree(repo.root)
+
+    result = _run(repo, default_branch=branch, errexit=True)
+
+    assert result.returncode != 0, result.stdout
+    assert result.stdout == ""
+    assert "default branch 名が不正" in result.stderr
+    assert _tree(repo.root) == before
+
+
+@pytest.mark.large
+@pytest.mark.large_local
+@pytest.mark.parametrize("branch", [_QUOTED_BRANCH, *_INVALID_BRANCHES])
+def test_harness_returns_kaji_tmp_dir_without_validating_default_branch(
+    repo: _Repo, branch: str
+) -> None:
+    attempt = repo.root / "attempt" / "0001"
+    attempt.mkdir(parents=True)
+
+    resolved = _single_line(_run(repo, default_branch=branch, kaji_tmp_dir=attempt, errexit=True))
+
+    assert resolved == attempt.resolve()
+    assert not (repo.main / "tmp").exists()
+
+
+@pytest.mark.large
+@pytest.mark.large_local
+def test_manual_uses_main_checkout_path_with_control_byte(outside_project_tmp_path: Path) -> None:
+    # Step 2 と同じく、改行と ' 以外のバイト（0x01 を含む）は受け入れる
+    repo = _make_plain_repo(outside_project_tmp_path, "ma\x01in")
+
+    resolved = _single_line(_run(repo))
+
+    assert resolved.parent == repo.main.resolve() / "tmp" / "kaji" / _ISSUE
+    assert resolved.is_dir()
+
+
+@pytest.mark.large
+@pytest.mark.large_local
+@pytest.mark.parametrize(
+    ("main_name", "reason"),
+    [("m\x01a\nb\x02c", "改行"), ("ma'in", "' を含む")],
+    ids=["newline-with-control-bytes", "single-quote"],
+)
+def test_manual_rejects_unsafe_main_checkout_path(
+    outside_project_tmp_path: Path, main_name: str, reason: str
+) -> None:
+    repo = _make_plain_repo(outside_project_tmp_path, main_name)
+    before = _tree(repo.root)
+
+    result = _run(repo)
+
+    assert result.returncode != 0, result.stdout
+    assert result.stdout == ""
+    assert reason in result.stderr
+    assert _tree(repo.root) == before
+
+
+@pytest.mark.large
+@pytest.mark.large_local
+def test_manual_rejects_prunable_main_checkout(repo: _Repo) -> None:
+    shutil.rmtree(repo.main)
+    assert "prunable" in _git(repo.bare, "worktree", "list", "--porcelain")
+    before = _tree(repo.root)
+
+    result = _run(repo)
+
+    assert result.returncode != 0, result.stdout
+    assert result.stdout == ""
+    assert "prunable" in result.stderr
+    assert _tree(repo.root) == before
