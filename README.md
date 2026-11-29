@@ -21,22 +21,34 @@ verdicts. It is built for developers who want AI agents to do real work without
 turning the development process into a black box.
 
 **What one run does.** `kaji run .kaji/wf/official/dev.yaml <issue-id>` takes a
-GitHub issue from a readiness review to a reviewed pull request. Each step
-(readiness review, design, implement, review, fix, verify, final check, PR)
-runs Claude Code, Codex, or Antigravity CLI and ends with a verdict: `PASS`,
-`RETRY`, `BACK`, or `ABORT`. kaji reads that verdict and picks the next step
-from the workflow YAML. Review loops stop at a set number of iterations.
+GitHub issue from a readiness review through design, implementation, code
+review, a pull request, and PR review to close. Most steps run Claude Code,
+Codex, or Antigravity CLI with a skill; some run a command directly, such as
+the step that polls the PR review state. Every step ends with a verdict such as
+`PASS`, `RETRY`, `BACK` (or a named variant like `BACK_IMPLEMENT`), or `ABORT`.
+kaji reads that verdict and picks the next step from the workflow YAML. Review
+loops stop at a set number of iterations.
 
 **What stays with you after the run:**
 
-- a branch with the commits and a pull request
-- the design document written for the issue (under `draft/design/`), and a
-  comment on the issue from each agent step, ending with its verdict
+- the pull request and its commits. The final `close` step merges the PR, then
+  deletes the work branch and its worktree.
+- on the issue: the PR number and the design document, added to the issue body
+  (the draft from `draft/design/`, or the version promoted into `docs/`), and
+  the report comments that steps such as the readiness review, design review,
+  code review, and final check post, each ending with its verdict
 - for each step attempt, a directory
-  `.kaji-artifacts/<issue>/runs/<run_id>/steps/<step>/attempt-NNN/` with the
-  prompt sent to the agent, the agent's output or terminal log, `verdict.yaml`,
-  and `result.json`, so you can see why each transition happened and resume
-  from any step with `--from <step>`
+  `.kaji-artifacts/<issue>/runs/<run_id>/steps/<step>/attempt-NNN/` with
+  `verdict.yaml`, `result.json`, and the step's output (`stdout.log` /
+  `console.log`, or `terminal.log` with the interactive runner). Agent steps
+  also keep `prompt.txt`, the prompt sent to the agent. These show why each
+  transition happened.
+
+If a run stops, `--from <step>` starts it again from the step you name. That
+step's preconditions still apply: a step that continues an earlier agent
+session (for example `fix-design`, which continues `design`) needs that
+session, and a review loop that reached its iteration limit also needs
+`--reset-cycle`. See [Run a workflow](#run-a-workflow).
 
 **Next:** [Quick start](#quick-start) · [How it works](#how-it-works) ·
 [Stability and breaking changes](docs/reference/stability.md)

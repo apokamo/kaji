@@ -35,8 +35,11 @@ Any of the following surfaces can change in a breaking way:
 
 Files under the artifacts directory (`.kaji-artifacts/` by default), such as
 `run.log` and `result.json`, are records for diagnosis. Their layout can also
-change. To check run state from scripts, use `kaji status --json` (see
-[Run Status](../cli-guides/run-status.md)) instead of reading those files.
+change. To check run state from scripts, use `kaji status --json <issue>...`
+or `kaji status --json --series <series-id>` (see
+[Run Status](../cli-guides/run-status.md)) instead of reading those files. Its
+JSON output carries a `schema_version`; the Run Status page describes when
+that number is raised.
 
 Skills are expected to be customized in your repository. For that reason, a
 migration is described in terms of the contract that changed, not only as
@@ -64,14 +67,22 @@ release (`0.Y.0`). This describes current practice, not a guarantee.
 
 ## Upgrading
 
-1. Check your installed version with `kaji --version`. The latest release is
-   shown on [PyPI](https://pypi.org/project/kaji/).
+1. Check the latest release on [PyPI](https://pypi.org/project/kaji/) and your
+   installed version with `"$(uv tool dir --bin)/kaji" --version`. A plain
+   `kaji --version` shows the first `kaji` on your `PATH`, which can be another
+   installation.
 2. Read the `### BREAKING CHANGE` sections of every release between your
    version and the new one in [CHANGELOG.md](../../CHANGELOG.md), and run the
    check of each entry.
-3. Upgrade with `uv tool upgrade kaji` (see
-   [Update kaji](../../README.md#update-kaji)), then apply the migrations that
-   apply to you.
+3. Upgrade, then apply the migrations that apply to you:
+   - a normal installation: `uv tool upgrade kaji`
+   - a pinned installation (for example `uv tool install kaji==<version>`):
+     `uv tool upgrade kaji` prints `Nothing to upgrade` and keeps the pinned
+     version. Run `uv tool install kaji@latest`, or
+     `uv tool install kaji==<version>` for a specific version, instead.
+4. Check the version again with `"$(uv tool dir --bin)/kaji" --version`.
+
+[Update kaji](../../README.md#update-kaji) in the README has the details.
 
 To stay on a known version, install a pinned version such as
 `uv tool install kaji==<version>`.

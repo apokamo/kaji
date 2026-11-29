@@ -21,21 +21,29 @@ human-in-the-loop の判断ポイントと、`verdict.yaml` などのartifact-ba
 AIエージェントの作業をブラックボックスにせず運用できます。
 
 **1回のrunで起きること。** `kaji run .kaji/wf/official/dev.yaml <issue-id>` は、
-GitHub Issueをレディネスレビューからレビュー済みのPRまで進めます。各step
-（レディネスレビュー、設計、実装、レビュー、修正、検証、最終チェック、PR）は
-Claude Code、Codex、Antigravity CLIのいずれかで実行され、`PASS`・`RETRY`・`BACK`・`ABORT`
-のいずれかのverdictで終わります。kajiはそのverdictを読み、workflow YAMLから次のstepを
-選びます。レビューのループは決めた回数で止まります。
+GitHub Issueをレディネスレビューから、設計、実装、コードレビュー、PR、PRレビューを経て
+closeまで進めます。多くのstepはskillを使ってClaude Code、Codex、Antigravity CLIの
+いずれかを実行し、一部のstep（PRのレビュー状態をpollingするstepなど）はコマンドを直接
+実行します。どのstepも `PASS`・`RETRY`・`BACK`（または `BACK_IMPLEMENT` のような名前付きの
+変種）・`ABORT` などのverdictで終わります。kajiはそのverdictを読み、workflow YAMLから
+次のstepを選びます。レビューのループは決めた回数で止まります。
 
 **runの後に手元に残るもの:**
 
-- commitを積んだbranchとPR
-- Issueのために書かれた設計書（`draft/design/` 配下）と、agentの各stepがIssueに投稿した
-  コメント（末尾にそのstepのverdict）
+- PRとそのcommit。最後の `close` stepがPRをmergeし、作業branchとworktreeを削除する
+- Issue上: Issue本文に追記されるPR番号と設計書（`draft/design/` の版、または `docs/`
+  へ昇格した版）、およびレディネスレビュー・設計レビュー・コードレビュー・最終チェック
+  などのstepが投稿する報告コメント（末尾にそのstepのverdict）
 - step の attempt ごとのディレクトリ
-  `.kaji-artifacts/<issue>/runs/<run_id>/steps/<step>/attempt-NNN/`。agentに渡したprompt、
-  agentの出力またはterminal log、`verdict.yaml`、`result.json` が入っており、各遷移の理由を
-  確認でき、`--from <step>` で任意のstepから再開できる
+  `.kaji-artifacts/<issue>/runs/<run_id>/steps/<step>/attempt-NNN/`。`verdict.yaml`、
+  `result.json`、stepの出力（`stdout.log` / `console.log`、interactive runnerでは
+  `terminal.log`）が入る。agent stepには、agentに渡したpromptの `prompt.txt` も残る。
+  これらで各遷移の理由を確認できる
+
+runが止まった場合は、`--from <step>` で指定したstepから再実行できます。そのstepの前提は
+そのまま必要です。前のagent sessionを引き継ぐstep（例: `design` を引き継ぐ `fix-design`）
+にはそのsessionが要り、反復上限に達したレビューのループには `--reset-cycle` も要ります。
+[workflowを実行する](#workflowを実行する) を参照してください。
 
 **次に読む:** [Quick start](#quick-start) · [仕組み](#仕組み) ·
 [安定性と破壊的変更（英語）](docs/reference/stability.md)
