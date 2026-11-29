@@ -117,10 +117,14 @@ bug 修正のため、各ブロックの外部契約（プレースホルダー�
 - **値はスクリプトに 1 行としてだけ埋め込む**: 引用符付き here-document は、終端と同じ行が現れるとそこで終わり、後続の行を
   シェルとして解釈する。どの終端を選んでも、任意の値に対してこれを防ぐことはできない（値が終端と同じ 1 行でも、
   後続の本来の終端行がコマンドとして実行され、その標準出力が値になりうる。複数行なら構文エラーや任意コマンドの実行になる）。
-  そこで `[default_branch]` の置換規則を「値が改行（LF）または `:` を 1 つでも含む場合は、値全体の代わりに `:` 1 文字を置く」とする（方針 § 1）。
-  有効な ref 名は制御文字（LF を含む）も `:` も含めないため（git-check-ref-format(1) の規則 4）、この写しで有効な値が不正になることも、
-  不正な値が有効になることも無い。終端 `KAJI:DEFAULT_BRANCH:EOF` は `:` を含むため、写した後の本文（1 行・`:` を含まないか `:` 1 文字）は
-  終端と一致し得ない。設定読み込み（`kaji_harness/config.py`）は default branch を任意の文字列として受理するため、規則はブロック側に置く
+  そこで `[default_branch]` の置換規則を「値が ASCII 制御文字（0x00–0x1F と 0x7F。NUL・LF・CR を含む）または `:` を 1 つでも含む場合は、
+  値全体の代わりに `:` 1 文字を置く」とする（方針 § 1）。有効な ref 名は制御文字も `:` も含めないため（git-check-ref-format(1) の規則 4）、
+  この写しで有効な値が不正になることも、不正な値が有効になることも無い。終端 `KAJI:DEFAULT_BRANCH:EOF` は `:` を含むため、写した後の本文（1 行・`:` を含まないか `:` 1 文字）は
+  終端と一致し得ない。設定読み込み（`kaji_harness/config.py`）は default branch を任意の文字列として受理し、`kaji config default-branch` も
+  NUL を含む値をそのまま出力するため、規則はブロック側に置く
+- **規則は値がシェルに入る前のバイト列に適用する**: シェルは NUL を保持できず、コマンド置換・here-document・変数のどれを通っても NUL は
+  失われる（または警告付きで捨てられる）。NUL を失った残りが有効な ref 名になりうるため（例: `ma`+NUL+`in` → `main`）、シェル内の
+  `git check-ref-format` では検出できない。したがって判定は、設定・CLI・context variable から得た値をスクリプトへ書き込む前に行う（方針 § 1）
 - **Git 2.36 以上**（`git worktree list -z`）。古い Git では一覧取得が失敗し、resolver は非 0・Step 5.6 はスキップに
   倒れる（fail-closed）。Step 2 は既に同じ前提を持つ
 - harness 経由の `KAJI_TMP_DIR` 契約（`docs/dev/skill-authoring.md` § `KAJI_TMP_DIR`、resolver の起動経路表）を変えない
@@ -149,14 +153,23 @@ KAJI_SKILL_TMP_EOF
 ```
 
 - **置換規則**（両ブロックの手順本文と、値の行の直前のコメントに明記する）: `[default_branch]` の行に値をエスケープせずそのまま
-  1 行として置く。値が LF または `:` を 1 つでも含む場合（末尾の LF だけの場合も含む）は、値全体の代わりに `:` を置く。
-  `:` は `git check-ref-format` を通らないため、通常の不正値と同じ経路別結果になる
+  1 行として置く。値が ASCII 制御文字（0x00–0x1F・0x7F。NUL・LF・CR を含む）または `:` を 1 つでも含む場合（末尾の LF だけの場合も含む）は、
+  値全体の代わりに `:` を置く。`:` は `git check-ref-format` を通らないため、通常の不正値と同じ経路別結果になる
+- **判定の時点と手段**（手順本文に明記する）: 判定は値がシェル変数やコマンド置換に入る前のバイト列に対して行う。手動で
+  `kaji config default-branch` から値を得る場合は、出力をパイプのまま次で調べ、どちらかが成り立てば `:` を置く（`$(...)` で受けてから
+  調べると NUL が既に失われているため不可）:
+  - `kaji config default-branch | LC_ALL=C tr -cd '\000-\011\013-\037\177:' | wc -c` が 0 でない（LF 以外の制御文字または `:`）
+  - `kaji config default-branch | wc -l` が 1 でない（CLI が足す末尾の LF 以外に LF がある）
+
+  harness が context variable で渡す値や他の取得元の値も、同じ基準（バイト列に制御文字または `:` があるか）で判定する。テストの置換ヘルパーは
+  値を `bytes` のまま受け取り、この基準をそのまま実装する
 - **終端と衝突しない理由**: 置換後の本文は常にちょうど 1 行で、`:` を含まない値か `:` 1 文字のどちらかになる。終端
   `KAJI:DEFAULT_BRANCH:EOF` は `:` を含むため、本文の行が終端と一致することは無い。したがって here-document は常に本来の
   終端行で閉じ、外側シェルでコマンドとして解釈される行（コマンド解決の試行）は値によらず生じない。有効な値はもともと `:` を含まないため、
   この写しは有効な値を変えない（Step 2 と同じ理由の延長）
 - **終端と一致する不正値**（`KAJI:DEFAULT_BRANCH:EOF`）、**`:` を含む不正値**（`feat:x`）、**改行を含む値**（`main`+LF、`ma`+LF+`in`、
-  `KAJI:DEFAULT_BRANCH:EOF`+LF+`echo (` のように終端行の後に行が続く値）: いずれも置換規則により `:` の 1 行になる。番兵と
+  `KAJI:DEFAULT_BRANCH:EOF`+LF+`echo (` のように終端行の後に行が続く値）、**NUL などの制御文字を含む値**（`ma`+NUL+`in`、`main`+NUL、
+  `ma`+CR+`in`）: いずれも置換規則により `:` の 1 行になる。番兵と
   「末尾の改行 1 つだけを外す」処理は、`:` の行に here-document が足す改行だけを外す（値が `main` に変わることは無い）。値 `:` は
   検証を通らないため、経路別結果は通常の不正値と同じ（Step 5.6 はスキップ、手動 resolver は非 0・作成なし、harness resolver は
   検証せず `KAJI_TMP_DIR` を返す）
@@ -169,6 +182,10 @@ KAJI_SKILL_TMP_EOF
   `bad..name`・未置換の `[default_branch]` はそのまま受け取り検証で不正。すべて `-n` が exit 0、実行は exit 0、印のファイルは作られず、
   `-x` のトレースに `KAJI:DEFAULT_BRANCH:EOF` は現れなかった。対照として前版（LF だけを写す規則 + `|| :` の包み）に終端一致の値を
   置くと、dash / bash とも置いたコマンドが実行され、値が `injected` になった
+- 設計時の確認（NUL、2026-11-29）: 上の判定パイプラインは `main`+LF・`release'o`+LF で 0 件・1 行、`ma`+NUL+`in`+LF・`main`+NUL+LF・
+  `ma`+CR+`in`+LF・`a:b`+LF・`ma`+DEL+LF で 1 件、`ma`+LF+`in`+LF で 2 行になり、NUL を含む値を検出した（GNU coreutils の `tr` / `wc`）。
+  review-design 指摘 1 の独立確認では、規則を適用せずに NUL 含有値を受け取り部分へ渡すと、dash / bash / `bash --posix` とも NUL が落ちた値が
+  `git check-ref-format` を通過している
 - Step 2 / Step 4 は本 Issue では変えない（受け取りの字面は同じで、置換規則の `:` 追加は本 Issue の 2 ブロックの手順本文に書く）
 - 検証（`git check-ref-format "refs/heads/$DEFAULT_BRANCH"`）は内側で行う。resolver は `KAJI_TMP_DIR` 分岐の **後**
   （手動経路だけ）、Step 5.6 は `CLOSE_VIA_HARNESS` によらず選択の前。未置換の `[default_branch]` は `[` を含むため検証で落ちる
@@ -227,7 +244,7 @@ B=$(kaji_list_pass '\002' && printf .)   # LF → 0x02
 ### 4. 文書の整合
 
 - skill-tmp-resolve.md: ブロック内コメント「issue-close Step 5.6 と同じ方式」を「issue-close Step 2 / Step 5.6 と同じ
-  選択条件」に改め、前提（Git 2.36 以上、`tr`）と `[default_branch]` 行の置換規則（エスケープしない、1 行として置く、LF または `:` を含む値は `:` に置き換える）を手順本文に追記する
+  選択条件」に改め、前提（Git 2.36 以上、`tr`）と `[default_branch]` 行の置換規則（エスケープしない、1 行として置く、制御文字（NUL・LF を含む）または `:` を含む値は `:` に置き換える、判定は値がシェルに入る前のバイト列で行う）を手順本文に追記する
 - issue-close Step 5.6: 基点の説明（`--porcelain -z`、Step 2 と同じ選択条件）、安全条件の列挙（default branch 名の不正、
   一覧取得の失敗、prunable、パスの改行・`'`、別リポジトリ・最上位でない・HEAD 不一致）、`[default_branch]` 置換規則を更新する。
   Step 2 本文の「Step 5.6 と同じ方法」は本修正で事実に戻る（文言は維持）
@@ -238,7 +255,7 @@ B=$(kaji_list_pass '\002' && printf .)   # LF → 0x02
 |------|------|----------------|--------------------|
 | main checkout の読み方 | `--porcelain -z`、改行・`'` を含むパスは選ばない。SKILL 内と共有ファイルで 1 つにそろえる | 保守者の決定（2026-11-29、Issue 本文 § 重要判断）。#593 の重要判断「main checkout の求め方を SKILL 内で 1 つにそろえる」の延長 | Step 2 の選択条件 1〜8（prunable・同一リポジトリ・最上位・HEAD 照合を含む）を両ブロックに適用し、同一テキストの関数にする |
 | POSIX sh での NUL 区切り読みの実現方法 | 本体は POSIX sh のまま、`LC_ALL=C tr` で NUL→改行に写して読む。パス中の LF の写し先を `\001` / `\002` に変えた 2 パスの結果を比べ、一致しなければ改行を含むパスとして選ばない（Step 2 と同じ受け入れ条件。リテラルの `\001` は選ぶ） | **AI の仮定**。根拠: 両ブロックが「本体は POSIX sh」と明記し、`tests/test_skill_tmp_paths.py` が `sh -c` で実行する既存契約。代替案（内側を `bash -s` にして Step 2 のコードをそのまま使う）は 7 skill が参照する共有手順の実行シェル契約を変えるため採らない。`od` で 16 進化して読む案は 1 回の読み取りで済むが、sh でのバイト復元が複雑になるため採らない。review-design 指摘 1 で 1 パス案（`\001` を拒否）が Step 2 と食い違うことを受けて変更。検査先: `/issue-verify-design`、large_local テスト（dash 上で LF パスの拒否とリテラル `\001` パスの選択） | `kaji-list-exit` 末尾レコードで git の終了状態を受け取る、`-ef` を物理パスの文字列比較に置き換える |
-| default branch 名の受け取り方 | 引用符付き here-document で変換せずに受け取り `git check-ref-format "refs/heads/$DEFAULT_BRANCH"` で検証。resolver の検証は手動経路だけ、harness 経由は `KAJI_TMP_DIR` 契約を変えない | 保守者の追記 issuecomment-7241903937、Issue 本文 § 重要判断、#593 最終版 `dff431a` | 受け取りは外側シェル、検証は内側。Step 5.6 は `CLOSE_VIA_HARNESS` によらず検証。受け取りの字面は Step 2 と同じ `$(cat <<'KAJI:DEFAULT_BRANCH:EOF' && printf .` 形。LF または `:` を含む値は置換時に `:` に写し、here-document の本文を常に終端と一致しない 1 行にする（AI の詳細化。review-design 指摘 2、verify-design の残存指摘、review-code 指摘 1 を受けて。根拠: 有効な ref 名は LF も `:` も含まず、終端は `:` を含む。検査先: `/issue-verify-design`、large_local テスト（PATH に置いた終端名のコマンドが呼ばれないこと）） |
+| default branch 名の受け取り方 | 引用符付き here-document で変換せずに受け取り `git check-ref-format "refs/heads/$DEFAULT_BRANCH"` で検証。resolver の検証は手動経路だけ、harness 経由は `KAJI_TMP_DIR` 契約を変えない | 保守者の追記 issuecomment-7241903937、Issue 本文 § 重要判断、#593 最終版 `dff431a` | 受け取りは外側シェル、検証は内側。Step 5.6 は `CLOSE_VIA_HARNESS` によらず検証。受け取りの字面は Step 2 と同じ `$(cat <<'KAJI:DEFAULT_BRANCH:EOF' && printf .` 形。制御文字（NUL・LF を含む）または `:` を含む値は、シェルに入る前のバイト列で判定して置換時に `:` に写し、here-document の本文を常に終端と一致しない 1 行にする（AI の詳細化。review-design 指摘 2、verify-design の残存指摘、review-code 指摘 1、review-design 指摘 1（NUL）を受けて。根拠: 有効な ref 名は制御文字も `:` も含まず、終端は `:` を含む。シェルは NUL を保持できない。検査先: `/issue-verify-design`、large_local テスト（PATH に置いた終端名のコマンドが呼ばれないこと）） |
 | 基点を特定できない場合の扱い | resolver は非 0 で一時 dir を作らない（呼び出し元は停止）。Step 5.6 は削除せずスキップを記録、close は ABORT にしない | Issue 本文 § 重要判断、Step 5.6 の既存の安全条件、`skill-tmp-resolve.md` § 利用規則「失敗したら停止する」 | 新たな失敗理由（一覧失敗・prunable・パス文字・リポジトリ不一致等）を同じ規則に載せる |
 | Git の最低版 | 両ブロックも Git 2.36 以上を前提にする | **AI の仮定**。根拠: Issue が `-z` 読みを要求し、`-z` は Git 2.36 で追加、Step 2 は既に同じ前提。古い Git では一覧失敗として fail-closed になり誤選択はしない。検査先: `/issue-review-design` | 前提を両ブロックの本文に明記する |
 
@@ -260,7 +277,8 @@ B=$(kaji_list_pass '\002' && printf .)   # LF → 0x02
 - 両ブロックの `kaji_select_main` 関数の本文が文字単位で一致すること（「1 つにそろえる」の退行防止）
 - 受け取り部分が Step 2 と同じ `DEFAULT_BRANCH=$(cat <<'KAJI:DEFAULT_BRANCH:EOF' && printf .` の形で、`2>/dev/null || :` による
   失敗の吸収を含まないこと（コマンド解決の失敗を前提にした形の退行防止）
-- 両ブロックの手順本文に置換規則（エスケープしない、LF または `:` を含む値は `:` に置き換える）が書かれていること
+- 両ブロックの手順本文に置換規則（エスケープしない、制御文字または `:` を含む値は `:` に置き換える、判定はシェルに入る前のバイト列で行う）が書かれていること
+- 判定パイプライン（`tr -cd '\000-\011\013-\037\177:'` と `wc -l`）が両ブロックの手順本文に書かれていること
 - BSD 互換の既存検査（`realpath` / `readlink` 不使用）を維持
 
 #### Medium テスト
@@ -289,9 +307,11 @@ EB の確認:
     `削除済み（実行中 attempt dir を保持: <0002 の物理パス>）`（既存の `test_protects_running_attempt_dir_in_numbered_layout` と同じ期待）
 - 検証を通らない default branch 名（`bad..name`、未置換の `[default_branch]`、**終端と一致する `KAJI:DEFAULT_BRANCH:EOF`**、
   **末尾に LF を持つ `main`+LF**、**終端行の後に未完の構文を含む行が続く `KAJI:DEFAULT_BRANCH:EOF`+LF+`echo (`**、
-  **途中に LF を含む `ma`+LF+`in`**、**`:` を含む `feat:x`**）で、外側を `set -e` 付きで実行しても次の経路別結果になる。テストの
-  プレースホルダー置換は置換規則（LF または `:` を含む値は `:` に写す）をそのまま実装したヘルパーで行い、置換後のスクリプトが
-  dash / bash / `bash --posix` の `-n` で exit 0 になることも確認する:
+  **途中に LF を含む `ma`+LF+`in`**、**`:` を含む `feat:x`**、**NUL を含む `ma`+NUL+`in` と `main`+NUL**、**CR を含む `ma`+CR+`in`**）で、
+  外側を `set -e` 付きで実行しても次の経路別結果になる。テストのプレースホルダー置換は置換規則（制御文字または `:` を含む値は `:` に写す）を
+  `bytes` のまま実装したヘルパーで行い、置換後のスクリプトが dash / bash / `bash --posix` の `-n` で exit 0 になることも確認する。
+  NUL を含む 2 件は、隔離した `.kaji/config.toml`（`default_branch = "ma\u0000in"` など）から `kaji config default-branch` を subprocess で
+  実行して得た `bytes` をヘルパーに渡す（設定から取得した値で確認する）:
   - resolver の手動経路: 非 0・木構造が実行前と同じ（何も作らない）
   - resolver の harness 経由: 有効な `KAJI_TMP_DIR` の物理パスを返し exit 0（検証しない）
   - Step 5.6: `CLOSE_VIA_HARNESS`=`0` / `1` の両方で `スキップ（…）`・exit 0・何も削除しない
@@ -299,6 +319,10 @@ EB の確認:
     （呼ばれたら印のファイルを作り、ブランチ名として有効な文字列を標準出力に出す）を置いて実行し、印のファイルが作られないこと。
     あわせて Step 5.6 / 手動 resolver では、その出力が基点の選択に使われていない（スキップ / 非 0・作成なしのまま）ことを確認する。
     前版の受け取り方（LF だけを写す + `|| :` の包み）ではこのテストが FAIL する（設計時に確認済み）
+  - **NUL を落とした値で選ばない**: NUL を含む値の fixture は、NUL を除くと有効な ref 名（`main`）になり、その branch の checkout が実在する
+    構成にする（規則が無ければ基点に選ばれてしまう構成）。Step 5.6 は `CLOSE_VIA_HARNESS`=`0` / `1` とも `スキップ（…）` で `main` の
+    checkout の `tmp/kaji/<id>` が残ること、手動 resolver は非 0 で `main` の checkout に何も作らないこと、harness resolver は有効な
+    `KAJI_TMP_DIR` の物理パスを返すことを確認する
 - resolver の harness 経由: 有効な `KAJI_TMP_DIR` を設定し `release'o` で、その物理パスを返す
 - パスにリテラルの `0x01` を含む main checkout（改行は含まない）: Step 2 と同じく両ブロックとも基点に選ぶ
   （resolver はその下に `manual-*` を作る、Step 5.6 はその `tmp/kaji/<id>` を削除する）。同じ fixture を Step 2 のブロックにも
@@ -345,7 +369,7 @@ EB の確認:
 | skill-tmp-resolve | `.claude/skills/_shared/skill-tmp-resolve.md` | 起動経路表、POSIX sh 本体の制約、§ 利用規則「失敗したら停止する」 |
 | `KAJI_TMP_DIR` 契約 | `docs/dev/skill-authoring.md` § `KAJI_TMP_DIR` | harness 経由は runner が作る attempt dir、手動は main checkout の `tmp/kaji/<issue_id>/manual-XXXXXX/` |
 | git-worktree(1) | https://git-scm.com/docs/git-worktree#_porcelain_format | porcelain 形式は既定で改行区切り、`-z` で NUL 区切りになり、パス中の改行を区別できる。prunable 等の属性行 |
-| git-check-ref-format(1) | https://git-scm.com/docs/git-check-ref-format | ref 名に制御文字（LF を含む）・`:` `[` `..` 等は使えない（規則 4 ほか。LF または `:` を含む値を `:` に写しても有効・不正の判定が変わらない根拠、終端 `KAJI:DEFAULT_BRANCH:EOF` が置換後の本文と衝突しない根拠、未置換値が検証で落ちる根拠） |
+| git-check-ref-format(1) | https://git-scm.com/docs/git-check-ref-format | ref 名に制御文字（NUL・LF を含む 0x00–0x1F と 0x7F）・`:` `[` `..` 等は使えない（規則 4 ほか。制御文字または `:` を含む値を `:` に写しても有効・不正の判定が変わらない根拠、終端 `KAJI:DEFAULT_BRANCH:EOF` が置換後の本文と衝突しない根拠、未置換値が検証で落ちる根拠） |
 | Git 2.36 リリースノート | https://raw.githubusercontent.com/git/git/v2.36.0/Documentation/RelNotes/2.36.0.txt | `git worktree list` が `-z` を受け付けるようになった版 |
 | POSIX Shell Command Language / tr | https://pubs.opengroup.org/onlinepubs/9699919799/utilities/V3_chap02.html , https://pubs.opengroup.org/onlinepubs/9699919799/utilities/tr.html | here-document（引用符付きの終端は行全体の一致で判定）・パラメータ展開・代入前置の環境変数・`||` の左辺では `errexit` が働かないことが POSIX sh の規定であること、`tr` の 8 進エスケープ（`\000` 等）と 1 バイト対 1 バイトの写し |
 | 既存テスト | `tests/test_issue_close_tmp_cleanup.py`（`bash -c`）、`tests/test_skill_tmp_paths.py`（`sh -c`）、`tests/test_issue_close_main_repo.py` | 追加する回帰テストの配置先と実行シェル、here-document 置換の既存ヘルパー |
