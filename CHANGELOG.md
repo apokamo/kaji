@@ -6,8 +6,45 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.27.0] - 2026-11-29
+
+### Added
+
+- **Shared rebuttal rules for review cycles** (#591). The new
+  `.claude/skills/_shared/rebuttal.md` defines when a fix-side skill may
+  rebut a review finding instead of fixing it, what the rebuttal must record
+  (a disposition table per finding), and how the verify side judges each row.
+  The fix / verify / final-check skills of the dev, docs, incident, and PR
+  review cycles, and `issue-design` / `issue-implement` / `i-doc-update` on
+  re-entry, now follow it. From the second `BACK` on, final-check skills limit
+  the reasons they may send work back for.
+- **`kaji config default-branch`** (#589) prints the effective
+  `provider.github.default_branch` (overlay applied; `main` when unset).
+  Manually invoked skills such as `/pr-verify`, which do not receive the
+  harness-injected `[default_branch]`, use it.
+
 ### Fixed
 
+- **A Herdr agent pane that disappears during the verdict wait is handled as
+  a step failure** (#579). When `process-info` reports the pane as missing,
+  the runner confirms it with `pane get`, then fails the actual workflow step
+  with the session resolved and diagnostics written to `pane-metadata.json`.
+  If `terminal.log` ends with the agent's interruption, the failure is
+  classified as the new cause `agent_pane_interrupted`
+  (`AgentPaneInterruptedError`): no incident is recorded, the decision is
+  `comment_only`, and `kaji recover --retry-failed-step` /
+  `kaji run-series --resume` are not refused on the cause. Other
+  disappearances stay `dispatch_failure` and are recorded as incidents.
+- **`issue-close` resolves the default-branch checkout in every shell block**
+  (#593). Each block finds the checkout of the default branch on its own,
+  including in bare repository layouts, and stops when it is missing or
+  ambiguous, instead of relying on the working directory of an earlier
+  block.
+- **`pr-verify` runs `kaji pr resolve-thread` again** (#589). Step 3.5
+  redirected stderr to an unset variable, so the redirection failed and the
+  command never ran. The block now creates its own stderr file and reports
+  the CLI exit code. `issue-close` also reports `watch_labels_result` in its
+  PASS tables and in the ABORT verdict.
 - **`kaji watch retry`, `/run-watched` and `run-series` launch the running
   kaji, not the `kaji` on `PATH`** (#590). The `kaji recover` command that
   `kaji watch retry` runs in the `kaji-retry-<issue>` tab, the
@@ -34,6 +71,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   A `completed` review with findings on the current head still takes
   priority with `RETRY`, and `failed` states for older heads do not trigger
   fallback.
+
+### Changed / Docs / Internal
+
+- Workflow Codex models moved to `gpt-6.2-sol` / `gpt-6.2-astra` in
+  `.kaji/wf/official/` and `.kaji/wf/custom/`; the assignment table in
+  `docs/dev/workflow_guide.md` is updated to match.
+- README / README.ja describe how to update kaji, and the release runbook
+  and `/release` skill verify the published version with
+  `uvx kaji@X.Y.Z --version` (#588).
 
 ## [0.26.0] - 2026-11-28
 
