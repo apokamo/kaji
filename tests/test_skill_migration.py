@@ -20,7 +20,16 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 # `_shared/design-by-type/` / `_shared/implement-by-type/` / `issue-create/templates/`
 # などのサブディレクトリを取りこぼす（PR review 指摘で `<number>` 残存が見逃された事案の
 # 再発防止）。
-ALL_SKILL_DOCS = sorted((PROJECT_ROOT / ".claude" / "skills").rglob("*.md"))
+SKILLS_DIR = PROJECT_ROOT / ".claude" / "skills"
+# 外部 repo から install.sh 等で取り込み、upstream と同一内容のまま保つ vendored skill。
+# kaji 独自の規約（`gh` 非言及・`<issue_id>` 表記）は kaji が持つ skill にだけ適用し、
+# vendored skill は書き換えない（書き換えると upstream 追随のたびに差分の再適用が要る）。
+VENDORED_SKILLS = frozenset({"show-and-grill"})
+ALL_SKILL_DOCS = sorted(
+    path
+    for path in SKILLS_DIR.rglob("*.md")
+    if path.relative_to(SKILLS_DIR).parts[0] not in VENDORED_SKILLS
+)
 
 
 def _scan(pattern: str) -> list[str]:
@@ -32,6 +41,15 @@ def _scan(pattern: str) -> list[str]:
             if rx.search(line):
                 hits.append(f"{f.relative_to(PROJECT_ROOT)}:{i}: {line}")
     return hits
+
+
+@pytest.mark.medium
+def test_vendored_skills_exist() -> None:
+    """除外対象の vendored skill が実在する（削除後に除外だけが残らない）。"""
+    missing = sorted(
+        name for name in VENDORED_SKILLS if not (SKILLS_DIR / name / "SKILL.md").is_file()
+    )
+    assert missing == [], f"VENDORED_SKILLS has entries without SKILL.md: {missing}"
 
 
 @pytest.mark.medium
