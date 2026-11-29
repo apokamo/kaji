@@ -149,7 +149,7 @@ kaji pr reviews 7 --json id --jq 'map(.state)'       # → 全要素 null
 | ファイル | 変更 |
 |----------|------|
 | `kaji_harness/commands/pr.py` | `_forward_pr_api_list` を全ページ取得 + Python 側の項目選択 + 外部 `jq` 適用 + 出力整形に変更。`--jq` の help 文言に外部 `jq` を使うことを追記 |
-| `kaji_harness/commands/output.py` | `_compose_json_and_jq` の利用箇所は `pr.py:197` だけ（`grep -rn _compose_json_and_jq kaji_harness` で確認）。本修正で未使用になるため、関数とその単体テストを削除する |
+| `kaji_harness/commands/output.py` | `_compose_json_and_jq` の利用箇所は `pr.py:197` だけ（`grep -rn _compose_json_and_jq kaji_harness` で確認）。本修正で未使用になるため、関数とその単体テスト（`tests/test_cli_main_characterization.py` の `_compose_json_and_jq` 4 分岐）を削除する |
 | `.claude/skills/pr-fix/SKILL.md` | Step 1.3 の「最初の 1 ページだけを返す」説明、`FULL_PAGE` 判定、`abort_full_page`、30 件 ABORT の手順を削除。取得失敗（非 0）なら ABORT、成功なら件数にかかわらず対応付けを進める記述にする |
 | `.claude/skills/_shared/rebuttal.md` § 1.2 | `pr-fix` 行の「1 ページ（30 件未満）に収まることを確かめたうえで（収まらなければ ABORT）」を、「レビューと inline comment を全ページ取得し（取得に失敗したら ABORT）」に置き換える |
 | `docs/cli-guides/github-mode.md` / `github-mode.ja.md` | 全ページ取得と、`--jq` が外部 `jq` を使う（`--json` だけなら不要）ことを追記 |
