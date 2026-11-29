@@ -229,8 +229,7 @@ def _forward_pr_api_list(
     payload = json.dumps(items, ensure_ascii=False, separators=(",", ":"))
     if not jq_expr:
         # --jq なし、または空の --jq（jq の存在は確認済み。修正前と同じく式の評価を省略する）
-        sys.stdout.write(payload + "\n")
-        sys.stdout.flush()
+        _write_stdout_utf8(payload + "\n")
         return EXIT_OK
     try:
         # 先頭の空白は、式が "-" で始まっても jq のオプションと解釈させないため（jq の意味は変わらない）。
@@ -249,9 +248,28 @@ def _forward_pr_api_list(
     if jq_proc.returncode != 0:
         # jq の stderr は端末へ流れる。jq の終了コード（3 / 5）は kaji の終了コードと衝突するため 1 に写す
         return _EXIT_JQ_ERROR
-    sys.stdout.write(_format_jq_lines(jq_proc.stdout))
-    sys.stdout.flush()
+    _write_stdout_utf8(_format_jq_lines(jq_proc.stdout))
     return EXIT_OK
+
+
+def _write_stdout_utf8(text: str) -> None:
+    """``text`` を Python の stdout エンコーディングに依らず UTF-8 のバイト列で書く。
+
+    修正前は ``gh`` の標準出力（UTF-8）をそのまま流していたため、パイプ・ファイルへの出力は
+    ``PYTHONIOENCODING`` やロケールに関係なく UTF-8 だった。その互換性を保つ。
+    バイナリ層を持たない差し替え済みの stdout（``io.StringIO`` など）にはテキストのまま書く。
+
+    Args:
+        text: 書き出す文字列。
+    """
+    sys.stdout.flush()
+    buffer = getattr(sys.stdout, "buffer", None)
+    if buffer is None:
+        sys.stdout.write(text)
+        sys.stdout.flush()
+        return
+    buffer.write(text.encode("utf-8"))
+    buffer.flush()
 
 
 def _flatten_api_pages(stdout: str) -> list[object]:

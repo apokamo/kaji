@@ -120,7 +120,11 @@ class _Kaji:
         self.comments: list[dict[str, object]] = []
 
     def run(
-        self, *args: str, with_jq: bool = True, fail_on_page: str = ""
+        self,
+        *args: str,
+        with_jq: bool = True,
+        fail_on_page: str = "",
+        io_encoding: str | None = None,
     ) -> subprocess.CompletedProcess[bytes]:
         (self.root / "reviews.json").write_text(json.dumps(self.reviews), encoding="utf-8")
         (self.root / "comments.json").write_text(json.dumps(self.comments), encoding="utf-8")
@@ -133,6 +137,8 @@ class _Kaji:
             "JQ_BIN": str(_JQ),
             "FAIL_ON_PAGE": fail_on_page,
         }
+        if io_encoding is not None:
+            env["PYTHONIOENCODING"] = io_encoding
         return subprocess.run(
             [sys.executable, "-m", "kaji_harness.cli_main", "pr", *args],
             cwd=self.root,
@@ -249,3 +255,30 @@ def test_missing_jq_fails_only_for_jq_flag(kaji: _Kaji, sub: str) -> None:
     proc = kaji.run(sub, "7", "--json", "id", with_jq=False)
     assert proc.returncode == 0, proc.stderr
     assert proc.stdout == b'[{"id":1},{"id":2}]\n'
+
+
+@pytest.mark.parametrize("sub", ["reviews", "review-comments"])
+@pytest.mark.parametrize("io_encoding", ["ascii", "latin-1", "utf-8"])
+def test_non_ascii_stdout_is_utf8_regardless_of_python_io_encoding(
+    kaji: _Kaji, sub: str, io_encoding: str
+) -> None:
+    """stdout は Python の stdout エンコーディングに依らず UTF-8（修正前の gh 直結と同じバイト列）。"""
+    kaji.reviews = [{**_review(1), "body": "日本語 é"}, _review(2)]
+    kaji.comments = [{**_comment(1, 1), "body": "日本語 é"}, _comment(2, 1)]
+    cases: list[tuple[tuple[str, ...], bytes]] = [
+        (("--json", "body"), '[{"body":"日本語 é"},{"body":"review 2"}]\n'.encode()),
+        (("--jq", '"日本語", "é", null'), "日本語\né\n\n".encode()),
+        (("--jq", "{x: .[0].body}"), '{"x":"日本語 é"}\n'.encode()),
+    ]
+    if sub == "review-comments":
+        cases[0] = (
+            ("--json", "body"),
+            '[{"body":"日本語 é"},{"body":"comment 2"}]\n'.encode(),
+        )
+    for args, expected in cases:
+        proc = kaji.run(sub, "7", *args, io_encoding=io_encoding)
+        assert proc.returncode == 0, proc.stderr
+        assert proc.stdout == expected
+    proc = kaji.run(sub, "7", io_encoding=io_encoding)
+    assert proc.returncode == 0, proc.stderr
+    assert json.loads(proc.stdout.decode("utf-8"))[0]["body"] == "日本語 é"
