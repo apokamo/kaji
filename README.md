@@ -240,7 +240,7 @@ review, when to fix, when to stop, and when a human should decide.
 kaji provides that layer.
 
 - Define the development process as workflow YAML.
-- Route each step to Claude Code, Codex, or Antigravity CLI.
+- Route each agent step to Claude Code, Codex, or Antigravity CLI.
 - Use bounded review/fix/verify loops instead of endless chat.
 - Capture decisions as structured verdict artifacts.
 - Resume from a specific step when work is interrupted.
@@ -336,7 +336,7 @@ checklist.
 | Comparison | kaji | [Ruflo](https://github.com/ruvnet/ruflo) (formerly claude-flow) | [OpenHands](https://docs.openhands.dev/openhands/usage/agent-canvas/overview) | [Claude Code subagents](https://code.claude.com/docs/en/sub-agents) alone |
 |---|---|---|---|---|
 | Primary abstraction | A repository-owned issue-to-PR development workflow | An agent meta-harness for Claude Code and Codex | A coding-agent runtime and SDK, with Agent Canvas as a control surface | A specialized delegated agent inside a Claude Code session |
-| Orchestration model | Explicit workflow YAML with named steps and transitions; each step can route to Claude Code, Codex, or Antigravity CLI | Routing, swarm topologies, plugins, loops, and shared memory | Agent conversations, automations, and programmable SDK workflows; Agent Canvas can also run ACP-compatible agents | The parent session delegates parallel or nested work to agents with separate contexts |
+| Orchestration model | Explicit workflow YAML with named steps and transitions; each agent step can route to Claude Code, Codex, or Antigravity CLI | Routing, swarm topologies, plugins, loops, and shared memory | Agent conversations, automations, and programmable SDK workflows; Agent Canvas can also run ACP-compatible agents | The parent session delegates parallel or nested work to agents with separate contexts |
 | Review convergence | Explicit review -> fix -> verify cycles with iteration ceilings and defined exhaustion behavior | Autonomous loops, consensus mechanisms, and reusable workflow plugins | An [experimental Critic](https://docs.openhands.dev/openhands/usage/agent-canvas/critic) can score work and run bounded iterative refinement; the SDK also supports custom loops | Reviews can be composed with prompts, hooks, and delegated agents, but the subagent primitive does not prescribe an issue-to-PR review lifecycle |
 | State and resume | Structured `PASS`, `RETRY`, `BACK`, and `ABORT` verdicts, per-attempt artifacts, and restart from a named workflow step | Persistent memory, agent state, telemetry, and cross-session restoration | Typed conversation events, persisted or resumed conversations, critic scores, and automation history | Results return to the parent; subagent context and transcripts can be resumed within the retained Claude Code session |
 | Control boundary | Named transitions and explicit stop or exhaustion states keep human gates around issue and PR decisions | Hooks, security controls, audit features, and circuit breakers govern autonomous coordination | Action confirmation, pause and resume controls, sandbox choices, and automation management | Per-agent tools, permissions, hooks, and parent-session supervision |
@@ -357,11 +357,12 @@ gates instead of designing every connection from scratch.
 kaji is also different from skill collections such as
 [pstack](https://github.com/cursor/plugins/tree/main/pstack). A skill
 collection runs inside the agent session: the agent reads the skills and
-decides what to do next. kaji runs outside the agent: it starts the agent for each
-step, reads the step's verdict, and moves to the next step by the transitions
-written in the workflow YAML, the same way every time. The two can be used
-together, because each agent step in kaji runs a skill; skills from a
-collection can do the work inside kaji steps.
+decides what to do next. kaji runs outside the agent: an agent step starts the
+agent with a skill, other steps run a command directly, and after every step
+kaji reads the verdict and moves to the next step by the transitions written in
+the workflow YAML, the same way every time. The two can be used together,
+because each agent step in kaji runs a skill; skills from a collection can do
+the work inside kaji's agent steps.
 
 ## Extensibility
 

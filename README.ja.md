@@ -211,7 +211,7 @@ AI coding agentは強力ですが、一発プロンプトだけでは開発プ�
 kajiはその層を提供します。
 
 - 開発プロセスをworkflow YAMLとして定義する
-- 各stepをClaude Code、Codex、Antigravity CLIへ割り当てる
+- 各agent stepをClaude Code、Codex、Antigravity CLIへ割り当てる
 - 無限チャットではなく、上限付きの review -> fix -> verify ループにする
 - 判断結果を構造化されたverdict artifactとして残す
 - 中断した作業を特定stepから再開する
@@ -297,7 +297,7 @@ kajiは、汎用的なagent platformやswarm frameworkよりも、意図的に�
 | 比較軸 | kaji | [Ruflo](https://github.com/ruvnet/ruflo)（旧claude-flow） | [OpenHands](https://docs.openhands.dev/openhands/usage/agent-canvas/overview) | [Claude Code subagents](https://code.claude.com/docs/en/sub-agents)単体 |
 |---|---|---|---|---|
 | 中心となる抽象 | リポジトリが所有するIssue-to-PR開発workflow | Claude CodeとCodexのためのagent meta-harness | coding-agent runtimeとSDK、およびcontrol surfaceとしてのAgent Canvas | Claude Code session内で委譲される専門agent |
-| オーケストレーションモデル | 名前付きstepと遷移を持つ明示的なworkflow YAML。各stepをClaude Code、Codex、Antigravity CLIへ割り当て可能 | routing、swarm topology、plugin、loop、共有memory | agent conversation、automation、SDKでプログラム可能なworkflow。Agent CanvasはACP互換agentも実行可能 | 親sessionが、別contextを持つagentへ並列またはnestedな作業を委譲 |
+| オーケストレーションモデル | 名前付きstepと遷移を持つ明示的なworkflow YAML。各agent stepをClaude Code、Codex、Antigravity CLIへ割り当て可能 | routing、swarm topology、plugin、loop、共有memory | agent conversation、automation、SDKでプログラム可能なworkflow。Agent CanvasはACP互換agentも実行可能 | 親sessionが、別contextを持つagentへ並列またはnestedな作業を委譲 |
 | レビューの収束 | review -> fix -> verify cycleに反復上限と上限到達時の挙動を明示 | autonomous loop、consensus mechanism、再利用可能なworkflow plugin | [実験的なCritic](https://docs.openhands.dev/openhands/usage/agent-canvas/critic)が作業をscore化し、上限付きiterative refinementを実行可能。SDKで独自loopも構成可能 | prompt、hook、委譲agentでレビューを構成できるが、subagentという仕組み自体はIssue-to-PRのreview lifecycleを規定しない |
 | 状態と再開 | 構造化された`PASS`、`RETRY`、`BACK`、`ABORT` verdict、attemptごとのartifact、名前付きworkflow stepからの再開 | 永続memory、agent state、telemetry、cross-session restoration | 型付きconversation event、conversationの永続化と再開、critic score、automation history | 結果を親へ返し、保持中のClaude Code session内でsubagent contextとtranscriptを再開可能 |
 | 制御境界 | 名前付き遷移と明示的な停止・上限到達状態により、IssueやPRの判断にhuman gateを維持 | hook、security control、audit機能、circuit breakerによりautonomous coordinationを統制 | action confirmation、pause/resume、sandbox選択、automation管理 | agentごとのtool、permission、hook、親sessionによる監督 |
@@ -315,9 +315,10 @@ workflow guardとquality gateから始められます。
 
 kajiは、[pstack](https://github.com/cursor/plugins/tree/main/pstack) のようなskill集とも
 異なります。skill集はagentのsessionの中で動き、agentがskillを読んで次に何をするかを決めます。
-kajiはagentの外で動き、stepごとにagentを起動してそのstepのverdictを読み、workflow YAMLに
-書かれた遷移に従って、毎回同じ規則で次のstepへ進めます。kajiのagent stepはそれぞれskillを
-実行するため、両者は併用できます。skill集のskillがkajiのstepの中で作業を担えます。
+kajiはagentの外で動きます。agent stepではskillを指定してagentを起動し、それ以外のstepでは
+コマンドを直接実行します。どのstepのあとも、kajiはそのverdictを読み、workflow YAMLに書かれた
+遷移に従って、毎回同じ規則で次のstepへ進めます。kajiのagent stepはそれぞれskillを実行する
+ため、両者は併用できます。skill集のskillがkajiのagent stepの中で作業を担えます。
 
 ## 拡張性
 
