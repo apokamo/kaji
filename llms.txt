@@ -6,7 +6,8 @@ kaji is a Python CLI workflow orchestrator for AI-assisted software development.
 It turns an issue into a resumable design -> implement -> review -> fix -> verify
 -> PR loop, with human-in-the-loop gates and artifact-backed verdicts.
 
-Current public release: v0.12.0.
+The latest release is shown on PyPI (https://pypi.org/project/kaji/);
+`kaji --version` shows the installed version.
 
 The supported user-facing entry point is the `kaji` CLI. The implementation lives
 in the `kaji_harness` package.
@@ -34,6 +35,9 @@ in the `kaji_harness` package.
 - [Documentation index](docs/README.md): map of how-to, reference, operations,
   and concept docs.
 - [Changelog](CHANGELOG.md): release history and current behavior changes.
+- [Stability and breaking changes](docs/reference/stability.md): which surfaces
+  (CLI, workflow YAML, verdict format, skill contracts, config) can change
+  before 1.0, and how breaking changes are announced.
 
 ## Architecture and Workflow
 
