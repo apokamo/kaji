@@ -73,8 +73,8 @@ Issue #597「再現手順（OB / EB）」をそのまま正本とする。要点
 | 引数 | 変更 |
 |------|------|
 | `pr_id`（ASCII 10 進） | 変更なし |
-| `--json <f1,f2,...>` | 変更なし（構文・受理範囲とも）。各項目名は `^[A-Za-z_][A-Za-z0-9_]*$` に一致するものだけを受け付け、それ以外（`user.login`・`not-a-field`・`1a` など）は `gh` を呼ぶ前に 2 で終了し stdout は空（下記「`--json` 項目名の検証」） |
-| `--jq <expr>` / `-q` | 変更なし（構文）。評価は外部 `jq` コマンドで行う。空文字（`--jq=`）は式なしと同じ扱い（下記「空の `--jq`」） |
+| `--json <f1,f2,...>` | 変更なし（構文・受理範囲とも）。各項目名は jq の識別子（`^[A-Za-z_][A-Za-z0-9_]*$`）か、二重引用符で囲んだ JSON 文字列リテラル（`"id"`・`"user.login"` など）だけを受け付け、それ以外（無引用符の `user.login`・`not-a-field`・`1a` など）は `gh` を呼ぶ前に 2 で終了し stdout は空（下記「`--json` 項目名の検証」） |
+| `--jq <expr>` / `-q` | 変更なし（構文）。評価は外部 `jq` コマンドで行う。空文字（`--jq=`）も明示指定として外部 `jq` の存在を確認し、存在すれば式の評価を省略する（下記「空の `--jq`」） |
 | config `[provider.github] repo` | 変更なし |
 
 ### 出力（変更前 → 変更後）
@@ -96,7 +96,12 @@ Issue #597「再現手順（OB / EB）」をそのまま正本とする。要点
 `--json if` / `--json and` / `--json _a` / `--json a1` / `--json __loc__` は 0）。Python で項目選択すると `item.get(f)` が任意の文字列を受け付けてしまうため、
 次の境界を明示する。
 
-- 受け付ける: `^[A-Za-z_][A-Za-z0-9_]*$` に一致する名前（jq の識別子。`if` / `and` などのキーワードも修正前に 0 だったので受け付ける）
+- 受け付ける（1）: `^[A-Za-z_][A-Za-z0-9_]*$` に一致する名前（jq の識別子。`if` / `and` などのキーワードも修正前に 0 だったので受け付ける）。キーはその名前
+- 受け付ける（2）: 二重引用符で囲んだ文字列リテラル。修正前は `{"id": ."id"}` / `{"user.login": ."user.login"}` という正しい jq になり、
+  `--json '"id"'` / `--json '"user.login"'` は終了コード 0、`--json '"id","user.login"'` は要素を `{"id":1,"user.login":null}` に絞っていた（verify-design の実測）。
+  Python では項目を `json.loads` で JSON 文字列として解釈できた場合に受け付け、デコードした文字列をトップレベルのキー名として使う（`"user.login"` はネストではなく
+  `user.login` という名前のトップレベルキー。値が無ければ `null`）。jq 固有の文字列構文（`\(...)` の補間など）は JSON として解釈できないため拒否する
+  （**AI の仮定**: 項目名に補間を使う実用例は無い。検査先: verify-design / review-code）
 - 拒否する: それ以外。既存の空項目の検査（`--json ,id` など → 2）と同じ場所で検査し、`gh` を呼ばずに 2 で終了、stdout は空、stderr に不正な項目名を出す
 - 受け付けた名前で要素に値が無い場合は `null`（修正前の `{f: .f}` と同じ）
 
@@ -106,9 +111,13 @@ Issue #597「再現手順（OB / EB）」をそのまま正本とする。要点
 
 修正前の `_compose_json_and_jq` は空文字の式を「式なし」と同じに扱い（`[項目選択] | ` を付けない）、`gh` も空の `--jq` を無視していた。
 そのため `--jq=` はフラグなしと、`--json id --jq=` は `--json id` だけと同じ出力で、終了コード 0 だった（実測: PR #603 で両サブコマンドとも 0）。
-`jq` 1.7 に空プログラムを渡すと終了コード 3 になるため、空文字の `--jq` は `None` と同じに正規化し、外部 `jq` を呼ばず、`jq` の有無も検査しない。
-外部 `jq` を要求するのは、空でない `--jq` を指定したときだけとする（保守者決定の「`--jq` を指定したときだけ外部 `jq`」の範囲内の詳細化。
-評価する式が無ければ外部 `jq` は使われない）。空白だけの式（`--jq ' '`）は修正前も `gh` が `missing query` で終了コード 1 にしていた（実測）。正規化せず外部 `jq` に渡し、`jq` の失敗（終了コード 3）を 1 に写すので、修正前と同じ 1 になる。
+`jq` 1.7 に空プログラムを渡すと終了コード 3 になるため、空文字の式は外部 `jq` に渡さない。一方、`--jq` の明示指定である以上、
+外部 `jq` の存在確認は空でない式と同じに行う（保守者決定「`--jq` を指定したときだけ外部 `jq`、無ければ非 0 で導入を案内」と Issue 完了条件 8 に従う）。
+
+- `jq` がある: `gh` で全ページを取得し、式の評価を省略する。`--jq=` はフラグなしと、`--json id --jq=` は `--json id` だけと同じ出力で終了コード 0
+- `jq` が無い: 空でない式と同じく 3 で終了し、stdout は空、stderr で `jq` の導入を案内する。`gh` は呼ばない
+
+空白だけの式（`--jq ' '`）は修正前も `gh` が `missing query` で終了コード 1 にしていた（実測）。正規化せず外部 `jq` に渡し、`jq` の失敗（終了コード 3）を 1 に写すので、修正前と同じ 1 になる。
 
 ### 終了コード
 
@@ -116,7 +125,7 @@ Issue #597「再現手順（OB / EB）」をそのまま正本とする。要点
 |------|--------|--------|
 | 成功 | 0 | 0 |
 | `PR_ID` 不正 / `--json` の空項目 | 2 | 2（変更なし） |
-| `--json` の項目名が識別子でない | 1（`gh` 内蔵 jq の構文エラー） | 2（`gh` を呼ばない。stdout 空） |
+| `--json` の項目名が識別子でも JSON 文字列リテラルでもない | 1（`gh` 内蔵 jq の構文エラー） | 2（`gh` を呼ばない。stdout 空） |
 | `gh` 不在 / repo 検出失敗 | 3 | 3（変更なし） |
 | `gh api` 非 0（途中ページの失敗を含む） | `gh` の終了コード | `gh` の終了コード（変更なし）。stdout には何も出さない |
 | `gh` の応答が想定外の形（JSON でない・外側が配列でない・ページが配列でない） | （該当経路なし） | 3。stdout には何も出さない |
@@ -190,16 +199,16 @@ kaji pr reviews 7 --json id --jq 'map(.state)'       # → 全要素 null
 
 ```text
 _forward_pr_api_list(pr_id, path_suffix, json_fields, jq_expr, repo_override):
-    # 引数解析（_dispatch_pr_builtin）: --json の空項目と識別子でない項目名 → 2（gh を呼ばない）
-    if jq_expr == "": jq_expr = None                 # 空の --jq は式なしと同じ
+    # 引数解析（_dispatch_pr_builtin）: --json の空項目と、識別子でも JSON 文字列リテラルでもない項目名 → 2（gh を呼ばない）
+    #   --json の各項目: 識別子ならそのまま、JSON 文字列リテラルなら json.loads でデコードしたキー名
     PR_ID 検証 / gh 存在確認 / repo 検出            # 既存のまま
-    if jq_expr is not None and which("jq") is None:
+    if jq_expr is not None and which("jq") is None: # 空文字の --jq も明示指定として確認する
         stderr: jq が必要、導入を案内 ; return 3    # gh を呼ぶ前に止める
     proc = run(["gh", "api", "--paginate", "--slurp", path], stdout=PIPE)  # stderr は端末へ
     if proc.returncode != 0: return proc.returncode # stdout は捨てる（一部を出さない）
     items = flatten_pages(proc.stdout)               # 不正な形 → stderr ; return 3
     if json_fields: items = [{f: item.get(f) for f in json_fields} for item in items]
-    if jq_expr is None:
+    if jq_expr is None or jq_expr == "":             # 空の --jq は jq 確認済みのうえで評価を省略
         stdout: json.dumps(items, 1 行, ensure_ascii=False) + "\n" ; return 0
     jq = run(["jq", "-c", <jq_expr を option と誤認させない渡し方>], input=json.dumps(items), stdout=PIPE)
     if jq.returncode != 0: return 1                  # jq の stderr は端末へ。stdout は捨てる
@@ -220,8 +229,8 @@ _forward_pr_api_list(pr_id, path_suffix, json_fields, jq_expr, repo_override):
 | 判断 | 方針 | 出典または仮定 | 設計で行った詳細化 |
 |------|------|----------------|--------------------|
 | 全ページをまとめた配列への `--json` / `--jq` の適用方法 | `--json` は Python 側で項目選択し外部 `jq` に依存しない。`--jq` 指定時だけ外部 `jq` を使い、無ければ非 0 で終了して導入を案内する。`gh` 内蔵 jq をページごとに当てる方式は採らない | 保守者の決定（Issue #597 本文「重要判断」、2026-11-29、選択肢「`--jq` だけ外部 jq」/「外部 jq を全体で必須」/「設計に任せる」から選択） | Python の項目選択はトップレベルキー・欠けた項目は `null`。`jq` 不在の判定は `gh` を呼ぶ前に行う |
-| `--json` 項目名の受理範囲 | 修正前に受け付けた名前（jq の識別子）だけを受け付け、それ以外は非 0・stdout 空 | Issue #597 完了条件 3（出力は修正前と同じ形）と review-design 指摘 2（修正前の受理範囲の実測） | 境界を `^[A-Za-z_][A-Za-z0-9_]*$` に固定（実測で `if` / `_a` / `__loc__` は 0、`user.login` / `not-a-field` / `1a` / `a-b` は 1）。拒否時の終了コードを 2 にするのは **AI の仮定**（既存の `--json` 検査に揃える。検査先: verify-design / review-code） |
-| 空の `--jq` | 式なしと同じに扱い、外部 `jq` を呼ばず要求もしない | 保守者決定（`--jq` 指定時だけ外部 `jq`）の範囲内の詳細化。修正前の挙動（`--jq=` / `--json id --jq=` が 0）は review-design 指摘 1 の実測 | 空文字だけを `None` に正規化。空白だけの式は修正前も 1 だったため正規化しない |
+| `--json` 項目名の受理範囲 | 修正前に受け付けた名前（jq の識別子と、二重引用符の文字列リテラル）だけを受け付け、それ以外は非 0・stdout 空 | Issue #597 完了条件 3（出力は修正前と同じ形）と review-design 指摘 2（修正前の受理範囲の実測） | 境界を `^[A-Za-z_][A-Za-z0-9_]*$` に固定（実測で `if` / `_a` / `__loc__` は 0、`user.login` / `not-a-field` / `1a` / `a-b` は 1）。引用符付きは `json.loads` でデコードしたトップレベルキー名にする（verify-design 退行 1 の実測: `'"id"'` / `'"user.login"'` は 0）。拒否時の終了コードを 2 にするのは **AI の仮定**（既存の `--json` 検査に揃える。検査先: verify-design / review-code） |
+| 空の `--jq` | 明示指定として外部 `jq` の存在を確認し（無ければ 3・導入案内）、存在すれば式の評価を省略する | 保守者決定（`--jq` 指定時だけ外部 `jq`、無ければ非 0 で案内）と Issue 完了条件 8。修正前の挙動（`--jq=` / `--json id --jq=` が 0）は review-design 指摘 1 の実測 | 空文字の式は `jq` に渡さない（`jq` 1.7 は空プログラムで 3）。空白だけの式は修正前も 1 だったため特別扱いせず `jq` に渡す |
 | 全ページの取得方式 | `gh api --paginate --slurp` で取得して 1 段平坦化 | Issue #597「対応の方向」（`codex_review_poll._gh_api` と同じ方式）。既存実装 `providers/github.py._gh_json_slurp` も同方式 | ページが配列でない場合は平坦化せず「想定外の形」として 3 を返す（`_gh_json_slurp` は非配列ページをそのまま追加するが、一覧 API のページは常に配列なので厳格にする） |
 | `--jq` の stdout 形式 | 文字列は引用符なし・`null` は空行・それ以外は 1 行 JSON・各結果の後に改行 | Issue #597 完了条件 6（修正前の実測値を例として固定） | `jq -c` の出力を Python で行ごとに整形する方式を採用（`jq -r -c` は `null` を `null` と出すため不可）。小数の 2 桁表示と HTML エスケープは契約外として再現しない（**AI の仮定**: 完了条件が固定していない差で、対象 API に小数フィールドが無く skill は JSON をパースして読む。検査先: review-design / review-code） |
 | 失敗時に一部の結果を出さない | stdout を取り込み、成功が確定してから一度に書く | Issue #597 完了条件 2・7 | `jq` の式エラー時も stdout を出さない（完了条件は取得失敗と `jq` 不在を固定。式エラーへの拡張は **AI の仮定**: 一部出力を避ける同じ理由。検査先: review-code） |
@@ -251,8 +260,11 @@ Issue #597 のケース A / B を large_local の回帰テストにする（偽 
 - `--jq` の出力整形: 文字列（改行入りを含む）・`null`・数値・真偽値・配列・オブジェクト・0 件を、完了条件 6 の形式に変換する
 - `gh` の呼び出し引数が `["gh", "api", "--paginate", "--slurp", "repos/<repo>/pulls/<N>/<reviews|comments>"]` で、`--jq` を含まない
 - `--json` だけ: `shutil.which("jq")` が `None` でも成功し、`jq` を呼ばずに各要素を指定項目に絞った配列を 1 行で出す。欠けた項目は `null`
-- `--json` の項目名: `user.login` / `not-a-field` / `1a` は 2・stdout 空で `gh` を呼ばない。`if` / `_a` / `a1` は受け付け、値の無い要素は `null`（外部 `jq` なしで検証）
-- 空の `--jq`: `--jq=` はフラグなしと、`--json id --jq=` は `--json id` だけと同じ出力で 0。`shutil.which("jq")` が `None` でも成功し、`jq` を呼ばない
+- `--json` の項目名（両サブコマンド、`shutil.which("jq")` が `None` の状態で検証）: 無引用符の `user.login` / `not-a-field` / `1a` は 2・stdout 空で `gh` を呼ばない。
+  `if` / `_a` / `a1` は受け付け、値の無い要素は `null`。引用符付きの `'"id"'` は `id` を投影し、`'"user.login"'` は値の無い要素で `{"user.login":null}`、
+  `'"id","user.login"'` は `{"id":1,"user.login":null}` に絞る
+- 空の `--jq`（両サブコマンド）: `jq` がある場合、`--jq=` はフラグなしと、`--json id --jq=` は `--json id` だけと同じ出力で 0、`jq` は呼ばない。
+  `shutil.which("jq")` が `None` の場合、`--jq=` / `--json id --jq=` とも 3・stdout 空・stderr に `jq` の案内があり、`gh` を呼ばない
 - 評価順序（削除する `TestComposeJsonAndJq` の引き継ぎ）: `--json id,body --jq '.[]'` で `jq` に渡る入力が `[{"id":..,"body":..}]` の配列、式が `.[]` だけ
 - `--jq` 指定で `jq` が無い: 3 で終了し、stdout は空、stderr に `jq` の案内があり、`gh` を呼ばない
 - `--json` + `--jq`: `jq` に渡る入力が絞った後の配列で、式はユーザーの式だけ（既存 `test_argv_contains_repo_path_and_composed_jq` を置き換え）
@@ -271,7 +283,7 @@ Issue #597 のケース A / B を large_local の回帰テストにする（偽 
 
 - **CLI の回帰テスト（新規）**: 一時ディレクトリに、`KajiConfig` がロードできる最小の `.kaji/config.toml` を置く。
   `[paths]`（必須の `artifacts_dir` / `skill_dir`。`kaji_harness/config.py:240–258` の検証を通る値と、実在するディレクトリ）、
-  必須の `[execution]`、`[provider] type = "github"` と `[provider.github] repo` を含める（具体的な最小形は既存テストの config fixture に合わせて実装で確定）。
+  必須の `[execution]`（必須キー `default_timeout`。verify-design の実測で空の `[execution]` は設定エラー、`default_timeout = 60` でロードできた）、`[provider] type = "github"` と `[provider.github] repo` を含める（具体的な最小形は既存テストの config fixture に合わせて実装で確定）。
   PATH の先頭に偽 `gh` を置き、実際の `kaji` CLI（subprocess）と実際の `jq` を通す。偽 `gh` の動作:
   - `--paginate --slurp` 付き（修正後の経路）: 全ページを `[[...],[...]]` で出す
   - `--paginate` なし（修正前の経路）: 1 ページ目（先頭 30 件）に、`--jq <expr>` があれば `jq -r -c <expr>` を適用した結果を、無ければ 1 ページ目の配列を出す
