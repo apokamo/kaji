@@ -20,140 +20,41 @@ kaji turns an issue into a resumable design -> implement -> review -> fix
 verdicts. It is built for developers who want AI agents to do real work without
 turning the development process into a black box.
 
+**What one run does.** `kaji run .kaji/wf/official/dev.yaml <issue-id>` takes a
+GitHub issue from a readiness review through design, implementation, code
+review, a pull request, and PR review to close. Most steps run Claude Code,
+Codex, or Antigravity CLI with a skill; some run a command directly, such as
+the step that polls the PR review state. Every step ends with a verdict such as
+`PASS`, `RETRY`, `BACK` (or a named variant like `BACK_IMPLEMENT`), or `ABORT`.
+kaji reads that verdict and picks the next step from the workflow YAML. Review
+loops stop at a set number of iterations.
+
+**What stays with you after the run:**
+
+- the pull request and its commits. The final `close` step merges the PR, then
+  deletes the work branch and its worktree.
+- on the issue: the PR number and the design document, added to the issue body
+  (the draft from `draft/design/`, or the version promoted into `docs/`), and
+  the report comments that steps such as the readiness review, design review,
+  code review, and final check post, each ending with its verdict
+- for each step attempt, a directory
+  `.kaji-artifacts/<issue>/runs/<run_id>/steps/<step>/attempt-NNN/` with
+  `verdict.yaml`, `result.json`, and the step's output (`stdout.log` /
+  `console.log`, or `terminal.log` with the interactive runner). Agent steps
+  also keep `prompt.txt`, the prompt sent to the agent. These show why each
+  transition happened.
+
+If a run stops, `--from <step>` starts it again from the step you name. That
+step's preconditions still apply: a step that continues an earlier agent
+session (for example `fix-design`, which continues `design`) needs that
+session, and a review loop that reached its iteration limit also needs
+`--reset-cycle`. See [Run a workflow](#run-a-workflow).
+
+**Next:** [Quick start](#quick-start) · [How it works](#how-it-works) ·
+[Stability and breaking changes](docs/reference/stability.md)
+
 > `kaji` means "rudder" in Japanese: the human keeps direction, agents do the
 > rowing.
-
-## Why kaji
-
-AI coding agents are powerful, but one-shot prompting is hard to govern. The
-missing layer is often the workflow around the agent: when to design, when to
-review, when to fix, when to stop, and when a human should decide.
-
-kaji provides that layer.
-
-- Define the development process as workflow YAML.
-- Route each step to Claude Code, Codex, or Antigravity CLI.
-- Use bounded review/fix/verify loops instead of endless chat.
-- Capture decisions as structured verdict artifacts.
-- Resume from a specific step when work is interrupted.
-- Keep human approval at the points that matter.
-
-Beyond vibe coding: kaji gives AI-assisted development a loop, a log, and a
-quality gate.
-
-## How kaji compares
-
-kaji is intentionally narrower than a general-purpose agent platform or swarm
-framework. It focuses on making a repository's issue-to-PR development process
-explicit, bounded, resumable, and auditable across existing coding-agent CLIs.
-The comparison below is about each tool's primary abstraction, not a feature
-checklist.
-
-| Comparison | kaji | [Ruflo](https://github.com/ruvnet/ruflo) (formerly claude-flow) | [OpenHands](https://docs.openhands.dev/openhands/usage/agent-canvas/overview) | [Claude Code subagents](https://code.claude.com/docs/en/sub-agents) alone |
-|---|---|---|---|---|
-| Primary abstraction | A repository-owned issue-to-PR development workflow | An agent meta-harness for Claude Code and Codex | A coding-agent runtime and SDK, with Agent Canvas as a control surface | A specialized delegated agent inside a Claude Code session |
-| Orchestration model | Explicit workflow YAML with named steps and transitions; each step can route to Claude Code, Codex, or Antigravity CLI | Routing, swarm topologies, plugins, loops, and shared memory | Agent conversations, automations, and programmable SDK workflows; Agent Canvas can also run ACP-compatible agents | The parent session delegates parallel or nested work to agents with separate contexts |
-| Review convergence | Explicit review -> fix -> verify cycles with iteration ceilings and defined exhaustion behavior | Autonomous loops, consensus mechanisms, and reusable workflow plugins | An [experimental Critic](https://docs.openhands.dev/openhands/usage/agent-canvas/critic) can score work and run bounded iterative refinement; the SDK also supports custom loops | Reviews can be composed with prompts, hooks, and delegated agents, but the subagent primitive does not prescribe an issue-to-PR review lifecycle |
-| State and resume | Structured `PASS`, `RETRY`, `BACK`, and `ABORT` verdicts, per-attempt artifacts, and restart from a named workflow step | Persistent memory, agent state, telemetry, and cross-session restoration | Typed conversation events, persisted or resumed conversations, critic scores, and automation history | Results return to the parent; subagent context and transcripts can be resumed within the retained Claude Code session |
-| Control boundary | Named transitions and explicit stop or exhaustion states keep human gates around issue and PR decisions | Hooks, security controls, audit features, and circuit breakers govern autonomous coordination | Action confirmation, pause and resume controls, sandbox choices, and automation management | Per-agent tools, permissions, hooks, and parent-session supervision |
-| Starting point | The complete [`kaji-starter-python`](https://github.com/apokamo/kaji-starter-python) repository connects workflows, skills, `AGENTS.md`, development conventions, tests, linting, type checking, and Make targets | `ruflo init` scaffolds agents, plugins, MCP integration, hooks, memory, and supporting services | SDK and platform quickstarts, plugins, automations, sandbox backends, and examples that teams assemble around their process | Reusable agent definitions; the repository workflow and quality gates remain project choices |
-| Best fit | Teams that want a governed, repeatable issue-to-PR process on top of their existing coding-agent CLIs | Broad or dynamic multi-agent systems centered on coordination, memory, and swarm behavior | Teams that need a coding-agent runtime, sandbox, browser UI, SDK, or hosted automation | Lightweight specialization and parallel delegation within Claude Code |
-
-These tools are not mutually exclusive. Claude Code subagents can perform work
-inside a kaji step. Ruflo or OpenHands may be the better center of gravity when
-the primary need is broad agent coordination, a programmable or managed
-runtime, or sandboxed execution.
-
-kaji keeps the development process itself at the center: phases, bounded
-feedback loops, durable verdicts, step-level resume, and human-controlled
-transitions are explicit. Its starter repository delivers those pieces as one
-connected system, so teams can begin with working workflow guards and quality
-gates instead of designing every connection from scratch.
-
-## How it works
-
-```mermaid
-flowchart TB
-  Issue["Issue"] --> Ready{"Ready gate"}
-  Ready -- "PASS" --> Start["Issue start"]
-  Ready -- "RETRY" --> FixReady["Fix ready"]
-  FixReady --> Ready
-
-  Start --> Design["Design"]
-  Design --> DesignReview{"Design review"}
-  DesignReview -- "PASS" --> Implement["Implement"]
-  DesignReview -- "RETRY" --> FixDesign["Fix design"]
-  FixDesign --> VerifyDesign["Verify design"]
-  VerifyDesign -- "PASS" --> Implement
-  VerifyDesign -- "RETRY" --> FixDesign
-
-  Implement -- "PASS" --> CodeReview{"Code review"}
-  Implement -- "RETRY" --> Implement
-  Implement -- "BACK" --> Design
-  CodeReview -- "PASS" --> FinalCheck["Final check"]
-  CodeReview -- "RETRY" --> FixCode["Fix code"]
-  CodeReview -- "BACK" --> Design
-  CodeReview -- "BACK_IMPLEMENT" --> Implement
-  FixCode --> VerifyCode["Verify code"]
-  VerifyCode -- "PASS" --> FinalCheck
-  VerifyCode -- "RETRY" --> FixCode
-
-  FinalCheck -- "PASS" --> PR["Pull request"]
-  FinalCheck -- "RETRY" --> FinalCheck
-  FinalCheck -- "BACK_DESIGN" --> Design
-  FinalCheck -- "BACK_IMPLEMENT" --> Implement
-
-  PR -- "PASS" --> ReviewPoll{"PR review poll"}
-  PR -- "RETRY" --> PR
-  ReviewPoll -- "PASS" --> Close["Issue close"]
-  ReviewPoll -- "RETRY" --> PRFix["PR fix"]
-  ReviewPoll -- "BACK_FALLBACK" --> Review["Fallback review"]
-  PRFix --> PRVerify["PR verify"]
-  PRVerify -- "PASS" --> Close
-  PRVerify -- "RETRY" --> PRFix
-  Review -- "PASS" --> Close
-  Review -- "RETRY" --> PRFix
-```
-
-Every agent step returns a verdict:
-
-| Verdict | Meaning |
-|---------|---------|
-| `PASS` | Continue to the next step. |
-| `RETRY` | Fix the current problem and verify again. |
-| `BACK` | Return to an earlier phase, such as design or implementation. |
-| `ABORT` | Stop the workflow with an explicit reason. |
-
-The harness reads structured outputs such as `verdict.yaml`, records attempt
-artifacts, and advances the workflow deterministically from each verdict.
-
-## Core features
-
-- **Multi-agent workflow orchestration**: run Claude Code, Codex, and Antigravity CLI
-  from one workflow definition.
-- **Closed review loops**: model review feedback as explicit
-  review -> fix -> verify cycles.
-- **Interactive terminal runner**: run normal CLI agents in Herdr panes while kaji
-  watches for artifact-backed verdicts and records raw terminal logs.
-- **Headless runner**: keep existing non-interactive automation paths for CI-like
-  execution.
-- **Deterministic exec steps**: run subprocess steps directly when no LLM is
-  needed.
-- **Artifact-primary verdicts**: prefer `verdict.yaml`, then fall back to issue
-  comments or stdout parsing.
-- **Issue and PR lifecycle**: coordinate GitHub issue, branch, PR, review, and
-  close workflows.
-- **TDD and docs-as-code**: keep implementation, review, tests, and docs in the
-  same process.
-
-## Extensibility
-
-kaji currently focuses on Claude Code, Codex, and Antigravity CLI. The runner and
-workflow model are designed to support additional coding-agent CLIs when there
-is real demand.
-
-Have another coding agent you want to plug into the loop? Open an issue and
-tell us what workflow you want to run.
 
 ## Quick start
 
@@ -330,6 +231,149 @@ source .venv/bin/activate
 kaji --help
 ```
 
+## Why kaji
+
+AI coding agents are powerful, but one-shot prompting is hard to govern. The
+missing layer is often the workflow around the agent: when to design, when to
+review, when to fix, when to stop, and when a human should decide.
+
+kaji provides that layer.
+
+- Define the development process as workflow YAML.
+- Route each agent step to Claude Code, Codex, or Antigravity CLI.
+- Use bounded review/fix/verify loops instead of endless chat.
+- Capture decisions as structured verdict artifacts.
+- Resume from a specific step when work is interrupted.
+- Keep human approval at the points that matter.
+
+Beyond vibe coding: kaji gives AI-assisted development a loop, a log, and a
+quality gate.
+
+## How it works
+
+```mermaid
+flowchart TB
+  Issue["Issue"] --> Ready{"Ready gate"}
+  Ready -- "PASS" --> Start["Issue start"]
+  Ready -- "RETRY" --> FixReady["Fix ready"]
+  FixReady --> Ready
+
+  Start --> Design["Design"]
+  Design --> DesignReview{"Design review"}
+  DesignReview -- "PASS" --> Baseline["Baseline check"]
+  DesignReview -- "RETRY" --> FixDesign["Fix design"]
+  FixDesign --> VerifyDesign["Verify design"]
+  VerifyDesign -- "PASS" --> Baseline
+  VerifyDesign -- "RETRY" --> FixDesign
+  Baseline -- "PASS" --> Implement["Implement"]
+
+  Implement -- "PASS" --> CodeReview{"Code review"}
+  Implement -- "RETRY" --> Implement
+  Implement -- "BACK" --> Design
+  CodeReview -- "PASS" --> FinalCheck["Final check"]
+  CodeReview -- "RETRY" --> FixCode["Fix code"]
+  CodeReview -- "BACK" --> Design
+  CodeReview -- "BACK_IMPLEMENT" --> Implement
+  FixCode --> VerifyCode["Verify code"]
+  VerifyCode -- "PASS" --> FinalCheck
+  VerifyCode -- "RETRY" --> FixCode
+
+  FinalCheck -- "PASS" --> PR["Pull request"]
+  FinalCheck -- "RETRY" --> FinalCheck
+  FinalCheck -- "BACK_DESIGN" --> Design
+  FinalCheck -- "BACK_IMPLEMENT" --> Implement
+
+  PR -- "PASS" --> ReviewPoll{"PR review poll"}
+  PR -- "RETRY" --> PR
+  ReviewPoll -- "PASS" --> Close["Issue close"]
+  ReviewPoll -- "RETRY" --> PRFix["PR fix"]
+  ReviewPoll -- "BACK_FALLBACK" --> Review["Fallback review"]
+  PRFix --> PRVerify["PR verify"]
+  PRVerify -- "PASS" --> Close
+  PRVerify -- "RETRY" --> PRFix
+  Review -- "PASS" --> Close
+  Review -- "RETRY" --> PRFix
+```
+
+Every agent step returns a verdict:
+
+| Verdict | Meaning |
+|---------|---------|
+| `PASS` | Continue to the next step. |
+| `RETRY` | Fix the current problem and verify again. |
+| `BACK` | Return to an earlier phase, such as design or implementation. |
+| `ABORT` | Stop the workflow with an explicit reason. |
+
+The harness reads structured outputs such as `verdict.yaml`, records attempt
+artifacts, and advances the workflow deterministically from each verdict.
+
+## Core features
+
+- **Multi-agent workflow orchestration**: run Claude Code, Codex, and Antigravity CLI
+  from one workflow definition.
+- **Closed review loops**: model review feedback as explicit
+  review -> fix -> verify cycles.
+- **Interactive terminal runner**: run normal CLI agents in Herdr panes while kaji
+  watches for artifact-backed verdicts and records raw terminal logs.
+- **Headless runner**: keep existing non-interactive automation paths for CI-like
+  execution.
+- **Deterministic exec steps**: run subprocess steps directly when no LLM is
+  needed.
+- **Artifact-primary verdicts**: prefer `verdict.yaml`, then fall back to issue
+  comments or stdout parsing.
+- **Issue and PR lifecycle**: coordinate GitHub issue, branch, PR, review, and
+  close workflows.
+- **TDD and docs-as-code**: keep implementation, review, tests, and docs in the
+  same process.
+
+## How kaji compares
+
+kaji is intentionally narrower than a general-purpose agent platform or swarm
+framework. It focuses on making a repository's issue-to-PR development process
+explicit, bounded, resumable, and auditable across existing coding-agent CLIs.
+The comparison below is about each tool's primary abstraction, not a feature
+checklist.
+
+| Comparison | kaji | [Ruflo](https://github.com/ruvnet/ruflo) (formerly claude-flow) | [OpenHands](https://docs.openhands.dev/openhands/usage/agent-canvas/overview) | [Claude Code subagents](https://code.claude.com/docs/en/sub-agents) alone |
+|---|---|---|---|---|
+| Primary abstraction | A repository-owned issue-to-PR development workflow | An agent meta-harness for Claude Code and Codex | A coding-agent runtime and SDK, with Agent Canvas as a control surface | A specialized delegated agent inside a Claude Code session |
+| Orchestration model | Explicit workflow YAML with named steps and transitions; each agent step can route to Claude Code, Codex, or Antigravity CLI | Routing, swarm topologies, plugins, loops, and shared memory | Agent conversations, automations, and programmable SDK workflows; Agent Canvas can also run ACP-compatible agents | The parent session delegates parallel or nested work to agents with separate contexts |
+| Review convergence | Explicit review -> fix -> verify cycles with iteration ceilings and defined exhaustion behavior | Autonomous loops, consensus mechanisms, and reusable workflow plugins | An [experimental Critic](https://docs.openhands.dev/openhands/usage/agent-canvas/critic) can score work and run bounded iterative refinement; the SDK also supports custom loops | Reviews can be composed with prompts, hooks, and delegated agents, but the subagent primitive does not prescribe an issue-to-PR review lifecycle |
+| State and resume | Structured `PASS`, `RETRY`, `BACK`, and `ABORT` verdicts, per-attempt artifacts, and restart from a named workflow step | Persistent memory, agent state, telemetry, and cross-session restoration | Typed conversation events, persisted or resumed conversations, critic scores, and automation history | Results return to the parent; subagent context and transcripts can be resumed within the retained Claude Code session |
+| Control boundary | Named transitions and explicit stop or exhaustion states keep human gates around issue and PR decisions | Hooks, security controls, audit features, and circuit breakers govern autonomous coordination | Action confirmation, pause and resume controls, sandbox choices, and automation management | Per-agent tools, permissions, hooks, and parent-session supervision |
+| Starting point | The complete [`kaji-starter-python`](https://github.com/apokamo/kaji-starter-python) repository connects workflows, skills, `AGENTS.md`, development conventions, tests, linting, type checking, and Make targets | `ruflo init` scaffolds agents, plugins, MCP integration, hooks, memory, and supporting services | SDK and platform quickstarts, plugins, automations, sandbox backends, and examples that teams assemble around their process | Reusable agent definitions; the repository workflow and quality gates remain project choices |
+| Best fit | Teams that want a governed, repeatable issue-to-PR process on top of their existing coding-agent CLIs | Broad or dynamic multi-agent systems centered on coordination, memory, and swarm behavior | Teams that need a coding-agent runtime, sandbox, browser UI, SDK, or hosted automation | Lightweight specialization and parallel delegation within Claude Code |
+
+These tools are not mutually exclusive. Claude Code subagents can perform work
+inside a kaji step. Ruflo or OpenHands may be the better center of gravity when
+the primary need is broad agent coordination, a programmable or managed
+runtime, or sandboxed execution.
+
+kaji keeps the development process itself at the center: phases, bounded
+feedback loops, durable verdicts, step-level resume, and human-controlled
+transitions are explicit. Its starter repository delivers those pieces as one
+connected system, so teams can begin with working workflow guards and quality
+gates instead of designing every connection from scratch.
+
+kaji is also different from skill collections such as
+[pstack](https://github.com/cursor/plugins/tree/main/pstack). A skill
+collection runs inside the agent session: the agent reads the skills and
+decides what to do next. kaji runs outside the agent: an agent step starts the
+agent with a skill, other steps run a command directly, and after every step
+kaji reads the verdict and moves to the next step by the transitions written in
+the workflow YAML, the same way every time. The two can be used together,
+because each agent step in kaji runs a skill; skills from a collection can do
+the work inside kaji's agent steps.
+
+## Extensibility
+
+kaji currently focuses on Claude Code, Codex, and Antigravity CLI. The runner and
+workflow model are designed to support additional coding-agent CLIs when there
+is real demand.
+
+Have another coding agent you want to plug into the loop? Open an issue and
+tell us what workflow you want to run.
+
 ## Interactive terminal runner (Herdr)
 
 Use this when you want kaji to launch normal Claude Code, Codex, or Antigravity
@@ -432,6 +476,7 @@ the runner supports it.
 | Antigravity CLI | [docs/cli-guides/antigravity-cli-session-guide.md](docs/cli-guides/antigravity-cli-session-guide.md) |
 | AI-driven development strategy | [docs/concepts/ai-driven-strategy.md](docs/concepts/ai-driven-strategy.md) ([Japanese](docs/concepts/ai-driven-strategy.ja.md)) |
 | CLI guides | [docs/cli-guides/](docs/cli-guides/) |
+| Stability and breaking changes | [docs/reference/stability.md](docs/reference/stability.md) |
 
 ## AI-readable docs
 
@@ -440,8 +485,11 @@ the most important docs, commands, and workflow concepts.
 
 ## Project status
 
-Current release: v0.12.0. kaji is under active development, and the supported
-user-facing entry point is the `kaji` CLI.
+kaji is under active development, and the supported user-facing entry point is
+the `kaji` CLI. The PyPI badge at the top of this page shows the latest
+release; `kaji --version` shows the version you have installed. Which parts of
+kaji can change, and how breaking changes are announced, are described in
+[Stability and breaking changes](docs/reference/stability.md).
 
 The `legacy/` directory contains historical code and is not part of the current
 supported runtime.
