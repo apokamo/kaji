@@ -16,7 +16,7 @@ GitHub Issue を作成し、適切なラベルを付与する。
 | 新機能・バグ修正・リファクタの着手前 | ✅ 必須 |
 | 既存Issueがある場合 | ❌ 不要 |
 
-**ワークフロー内の位置**: **create** → (grill-me: 任意・明示起動) → review-ready → start → ...
+**ワークフロー内の位置**: **create** → (grill-me または show-and-grill: 任意・明示起動) → review-ready → start → ...
 
 ## 引数
 
@@ -118,8 +118,10 @@ kaji issue create --title "[title]" --body "[body]" --label "[label]"
 
 Issue 作成後に `.claude/skills/grill-me/SKILL.md` の「要否門番」と同じ基準で、
 workflow 開始前の interview が必要かを判定する。one-way door を含みうる重要な Issue なら
-`/grill-me [issue_id]` を推奨し、軽微で不要なら `/issue-review-ready [issue_id]` を案内する。
-`grill-me` を自動起動せず、`issue-create` 内で interview を代行しない。
+interview を推奨し、`/grill-me [issue_id]`（ターミナルのみ）と `/show-and-grill [issue_id]`
+（問いごとに図表のページを表示）のどちらか 1 つを人間が選べるよう両方を案内する。
+軽微で不要なら `/issue-review-ready [issue_id]` を案内する。
+どちらも自動起動せず、`issue-create` 内で interview を代行しない。
 
 以下の形式で報告すること。
 
@@ -136,8 +138,8 @@ workflow 開始前の interview が必要かを判定する。one-way door を�
 
 ### 次のステップ
 
-- grill-me 推奨: `/grill-me [issue_id]` を明示起動し、完了後に `/issue-review-ready [issue_id]`
-- grill-me 不要: `/issue-review-ready [issue_id]`
+- interview 推奨: `/grill-me [issue_id]`（ターミナルのみ）または `/show-and-grill [issue_id]`（図表のページ付き）のどちらかを明示起動し、完了後に `/issue-review-ready [issue_id]`
+- interview 不要: `/issue-review-ready [issue_id]`
 ```
 
 ## Verdict 出力

@@ -20,7 +20,7 @@ PR 作成後のレビュー収束サイクルを管理する。
 | フェーズ | スキル |
 |---------|--------|
 | 起票 | `/issue-create` |
-| workflow 開始前の有人 interview（任意・明示起動） | `/grill-me` |
+| workflow 開始前の有人 interview（任意・明示起動。どちらか 1 つを選ぶ） | `/grill-me`（ターミナルのみ）/ `/show-and-grill`（問いごとに図表ページを表示） |
 | 着手前ゲート | `/issue-review-ready` → (`/issue-fix-ready`) |
 | 着手 | `/issue-start` |
 | 設計 | `/issue-design` → `/issue-review-design` → (`/issue-fix-design` → `/issue-verify-design`) |

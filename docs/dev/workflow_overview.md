@@ -4,20 +4,29 @@ Issue の種類に応じて使う workflow を選ぶための入口ドキュメ�
 
 ## workflow 開始前の有人 interview
 
-`/issue-create` 後、one-way door を含みうる重要な Issue では、人間が
-[`/grill-me <issue_id>`](../../.claude/skills/grill-me/SKILL.md) を明示起動できる。
-`grill-me` は未決の decision tree を 1 問ずつ
-推奨案付きで確認し、結果を Issue 本文の `## 決定事項` と provenance コメントへ固定する。
+`/issue-create` 後、one-way door を含みうる重要な Issue では、人間が次のどちらか 1 つを
+明示起動できる。どちらも未決の decision tree を 1 問ずつ推奨案付きで確認し、結果を
+Issue 本文の `## 決定事項` と provenance コメントへ固定する。
 typo やリンク修正など、one-way door がない軽微な Issue はスキップしてよい。
 
+| skill | 表示 | 向いている場面 |
+|-------|------|----------------|
+| [`/grill-me <issue_id>`](../../.claude/skills/grill-me/SKILL.md) | ターミナルのみ | 選択肢の違いを文章で比べられる判断。ブラウザを使えない環境 |
+| [`/show-and-grill <issue_id>`](../../.claude/skills/show-and-grill/SKILL.md) | 問いごとに図表のページをブラウザで開き、答えはターミナルで返す（`cui` でターミナルのみ） | 画面構成・データの流れ・処理の順序など、図や表で比べたい判断 |
+
 ```text
-/issue-create → (/grill-me: 任意・明示起動・有人) → /issue-review-ready → /issue-start → …
+/issue-create → (/grill-me または /show-and-grill: 任意・明示起動・有人) → /issue-review-ready → /issue-start → …
 ```
 
-`grill-me` は workflow YAML の step ではなく、headless / auto 実行へ同期対話を持ち込まない。
+どちらも workflow YAML の step ではなく、headless / auto 実行へ同期対話を持ち込まない。
 また、`/issue-review-ready` の独立した readiness 判定を代替しない。質問の判断軸と停止条件は
 [critical-decision-checklist.md](../../.claude/skills/_shared/critical-decision-checklist.md)
 を正本とする。
+
+`show-and-grill` は外部 repo（apokamo/show-and-grill）から `install.sh` で取り込んだ
+vendored skill であり、SKILL.md を書き換えない。リポジトリの判断基準と記録先に従う
+作りのため、上記 checklist と `## 決定事項` への記録はそのまま適用される。provenance
+コメントの見出しは `## show-and-grill provenance` になる。更新は `install.sh` を再実行する。
 
 ## どの workflow を使うか
 
