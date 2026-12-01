@@ -201,10 +201,22 @@ skill の手順が grep / jq で文字列を照合する箇所を、`6521fe4` �
 | M2 | `grep -c '^## Pre-Handoff Review$'` | `issue-review-code` Step 1.4、`issue-implement/references/pre-handoff-review.md:93` | 変えない。`## Pre-Handoff Review` は既に英語の機械照合トークンとし、出力言語に関係なく訳さない（`_shared/output-language.md` の一覧に載せる） |
 | M3 | `grep -cE '^- \*\*経路\*\*:'`（無ければ `BACK_IMPLEMENT`） | 同上 | 書く側（`issue-implement` の Pre-Handoff Review 出力書式）を機械照合トークン `- **Route**:` に固定（訳さない）。照合は `grep -cE '^- \*\*(Route\|経路)\*\*:'`。`経路` は既存コメントの読み取り |
 | M4 | `## 完了条件` 内の `### ワークフロー完了後の確認項目` の抽出、その中の `#### 確認できる時期` ブロックの抽出・見出し重複の検出 | `issue-close` § 共通（agent が手順に従って抽出。grep ではない） | skill は英語名（`## Completion criteria` / `### Post-workflow checks` / `#### When it can be checked`）で書き、読む規則（方針 3 の文書 3.）と対応表で日本語見出しも同じ見出しとして読む。`issue-create` のテンプレートと `i-dev-final-check` / `i-doc-final-check` / `issue-design` Step 2.5 の同見出しの記述も同様 |
-| M5 | 確認できる時期の書式の語（`- 即時` / `- 日付: YYYY-MM-DD 以降` / `- close: #<n> の close の後` / `- release: vX.Y.Z の後` / `- その他: <自由記述>`）の判定と、標準外の行の `その他:` への置換 | `issue-close` § 3、`issue-close/templates/follow-up-issue.md`、`issue-create` と templates、正本 `docs/dev/workflow_completion_criteria.md` § 確認できる時期の書き方 | **#538 で確定した 5 書式と転記規則をそのまま維持する**。5 書式は出力言語に関係なく訳さない機械照合トークンとし（既定 `en` の repo でも `ja` の repo でも同じ文字列を書き、同じ文字列を読む）、`_shared/output-language.md` の機械照合トークン一覧に正本へのリンクとともに載せる。出力言語を適用するのは、`- その他: <自由記述>` の自由記述部分と、行末の理由注記 `（…）` の中身だけ（どちらも判定に使わない）。`issue-close` § 3 の転記規則も変えない: 正本に一致する行は注記ごと原文のまま転記、一部が合わない行は `- その他: 親の記載「<元の行の本文>」は標準の書き方ではない` に置換、時期の記載が無い親は `- その他: 親 Issue [issue_ref] に確認できる時期の記載がない。…`、`- 即時` を既定にしない。英訳した skill ではこれらの書式と置換文の固定部分を原文の文字列で引用する（allowlist）。正本の表・`tests/test_check_timing_format.py` は変更しない |
+| M5 | 確認できる時期の書式の語（`- 即時` / `- 日付: YYYY-MM-DD 以降` / `- close: #<n> の close の後` / `- release: vX.Y.Z の後` / `- その他: <自由記述>`）の判定と、標準外の行の `その他:` への置換 | `issue-close` § 3、`issue-close/templates/follow-up-issue.md`、`issue-create` と templates、正本 `docs/dev/workflow_completion_criteria.md` § 確認できる時期の書き方 | **#538 で確定した 5 書式と転記規則をそのまま維持する**。5 書式は出力言語に関係なく訳さない機械照合トークンとし（既定 `en` の repo でも `ja` の repo でも同じ文字列を書き、同じ文字列を読む）、`_shared/output-language.md` の機械照合トークン一覧に正本へのリンクとともに載せる。出力言語を適用するのは、`- その他: <自由記述>` の自由記述部分と、行末の理由注記 `（…）` の中身だけ（どちらも判定に使わない）。`issue-close` § 3 の転記規則も変えない: 正本に一致する行は注記ごと原文のまま転記、一部が合わない行は `- その他: 親の記載「<元の行の本文>」は標準の書き方ではない` に置換、時期の記載が無い親は `- その他: 親 Issue [issue_ref] に確認できる時期の記載がない。…`、`- 即時` を既定にしない。英訳した skill ではこれらの書式と置換文の固定部分を原文の文字列で引用する（allowlist）。正本の表は変更しない。`tests/test_check_timing_format.py` は書式の検証を維持し、翻訳に依存する見出し・説明文の照合だけを追随させる（下記） |
 
 M5 の正本は `docs/dev/workflow_completion_criteria.md` § 確認できる時期の書き方 のまま変えない（#538 の決定。本 Issue では表も文章も触らない。文章の英訳は #583 で、書式の語は #583 でも訳さない機械照合トークンとして扱う前提）。
-`tests/test_check_timing_format.py` は変更せず、英訳後の skill・テンプレートの例がこの正本のパターンに一致し続けることをそのまま検査させる。
+`tests/test_check_timing_format.py` は、書式の契約の検証と、翻訳に依存する照合を分けて扱う（`6521fe4` の行番号）:
+
+- **維持する（変えない）**: 正本からの書式パターンの導出（`_canonical_patterns`、`_PARAMETER_PATTERNS`、`_EXPECTED_FORMS`、`_ANNOTATION_PATTERN`）、
+  正本の表が人間決定どおり・1 か所だけであること（`_TABLE_HEADER` による走査、:213-231・:262-270）、標準・標準外の判定（:165-190）、
+  正本 `docs/dev/workflow_completion_criteria.md` 側の照合（`_CANONICAL_HEADING`・`### Issue 本文の形式`・docs 内の `#### 確認できる時期` の例。docs は本 Issue で訳さないため日本語のまま一致する。:231-247）、
+  `issue-close` が `[check_timing]` を定義し、置換文の固定部分（`- その他: 親 Issue [issue_ref] に確認できる時期の記載がない`）を含むこと、
+  skill が正本の節へリンクすること（`workflow_completion_criteria.md` と節名 `確認できる時期の書き方` を含むリンク先 anchor。docs の節名は変わらないため維持）。
+- **翻訳に追随させる**: skill・テンプレート側の見出しと説明文の日本語完全一致。
+  - `_template_timing_examples`（:139-146）の `#### 確認できる時期` を英語名 `#### When it can be checked` に直す（issue-create テンプレートの時期ヒント行。:249-255 の検査が例を抽出できるように）
+  - `_TIMING_HEADING_RE`（:30。:118-136 で使用）を、英語名と日本語名（docs の例）の両方に一致させる
+  - follow-up テンプレートの節の検査（:194-206）の `## 確認できる時期` / `## 未完了の確認項目` を英語名（`## When it can be checked` / `## Unchecked items`。最終の名前は `_shared/output-language.md` の対応表で決め、テストは対応表の英語名を参照する）に直す
+  - `issue-close` の節の検査（:288-293）の節名 `## 共通: ワークフロー完了後の確認項目の移管` と見出し `#### 確認できる時期` を英語名に直し、説明文 ``"`- 即時` を既定値にしない"`` は同じ規則を表す英語文（`- 即時` のトークンを含む）の照合に直す
+- 英語名は `_shared/output-language.md` の対応表から引き、テスト内に重複して書かない（対応表の英語名と `ja` 列の対応も Small テストで確認する）。
 M5 は旧書式専用の読み取りを追加しない（書式自体が変わらないため。ADR 008 決定 1 との緊張も生じない）。
 
 ### 4. skill / subagent 定義の英訳（commit の順序）
@@ -274,7 +286,7 @@ M5 は旧書式専用の読み取りを追加しない（書式自体が変わ�
 | 設定の key 名と値の書式 | `[output] language`、BCP 47 形の言語タグ、既定 `en`、overlay 非対応 | AI の仮定（Issue「AI の仮定」1）。根拠: 命名は後で直せる。BCP 47 形にすると対応表の引き当てが決定的になり、任意の言語も受け付けられる（Q5 と両立）。検査先: `/issue-review-design` | — |
 | ADR 008 と既存日本語の読み取り | 書き直さない既存 Issue の見出し・照合トークンだけを読む（M1・M3・M4）。M5 は書式を変えないため旧書式の読み取り自体が生じない。コードの旧版分岐は作らない | 人間決定: Q7「書き直さない」と完了条件 68・76。AI の仮定 4（読む規則は出力言語に関係なく既存の日本語見出しを読む）。検査先: `/issue-review-design` | 読み取り側の語を `_shared/output-language.md` と正本の表に列挙し、allowlist テストで散在を防ぐ |
 | 機械照合する語の扱い（M1・M3） | 見出しは出力言語＋言語非依存 marker（M1）、ラベルの語は訳さない固定トークン（M3）。`## Pre-Handoff Review` は現行どおり（M2） | AI の仮定（two-way door）。根拠: 出力言語は任意の言語を取り得る（Q5）ため、出力言語の文字列への照合は列挙が閉じない。marker と固定トークンは後で語を足す・変えることができる。Q7 は Issue 本文・設計書の見出しの方針で、M3 は見出しではなくラベルの語。検査先: `/issue-review-design`、本 Issue のテスト（4 組み合わせ）、事後確認の実走 | — |
-| 確認できる時期の書式（M5） | #538 の 5 書式・単一の正本・`issue-close` の転記規則を維持し、訳さない機械照合トークンとして扱う。出力言語は `その他:` の自由記述と理由注記の中身だけに適用 | 人間決定: #538 の完了条件と保守者の決定記録（https://github.com/apokamo/kaji/issues/538#issuecomment-6728244845 。`release:` の成立条件を含む）。#582 完了条件 75（skill 間契約を変えない）。review-design 指摘 1 で設計 `ca34dcf` の書式置換案を撤回 | 書式の語・置換文の固定部分を skill の allowlist に載せ、正本・契約テストを変えないことを方針に明記 |
+| 確認できる時期の書式（M5） | #538 の 5 書式・単一の正本・`issue-close` の転記規則を維持し、訳さない機械照合トークンとして扱う。出力言語は `その他:` の自由記述と理由注記の中身だけに適用 | 人間決定: #538 の完了条件と保守者の決定記録（https://github.com/apokamo/kaji/issues/538#issuecomment-6728244845 。`release:` の成立条件を含む）。#582 完了条件 75（skill 間契約を変えない）。review-design 指摘 1 で設計 `ca34dcf` の書式置換案を撤回 | 書式の語・置換文の固定部分を skill の allowlist に載せ、正本と契約テストの書式検証を変えないことを方針に明記。テストの見出し・説明文の照合は翻訳に追随させる（verify-design 退行 1） |
 | ADR・RFC を日本語のまま参照 | 支障なし | AI の仮定（Issue「AI の仮定」2）。検査先: `/issue-review-code`、事後確認の実走 | — |
 | 英語 skill による日本語見出しの取り違え | 実用上問題ない頻度 | AI の仮定（Issue「AI の仮定」3）。検査先: 事後確認の実走。取り違えが起きても Q7 は変えず規則（対応表）を補う | grep 照合（M1〜M3・M5）はこの仮定に含めずテストで確認 |
 | 翻訳の進め方 | 一括（1 PR）。commit はまとまりごと | Issue「重要判断」2 件目（作者の 2 Issue 方針）。commit 順は設計で決める two-way door | 方針 4 の順序 |
@@ -299,7 +311,7 @@ one-way door の未決: なし（Q1〜Q7 と 2026-11-29〜30 の作者の回答�
 - **文字列定数の検査**: `kaji_harness/` の AST で docstring を除いた文字列定数に仮名・漢字が無い（allowlist: `verdict.py` の fallback parser の 3 正規表現）。
 - **skill の日本語検査**: `.claude/skills/` と `.claude/agents/` の全ファイルで仮名を含む行が allowlist の行だけ（完了条件 62）。
 - **成果物を書く skill の参照**: Issue コメント・本文・設計書・PR を書く skill が `_shared/output-language.md` を参照している。
-- **時期の書式（M5）**: `tests/test_check_timing_format.py` を変更せずに通す（英訳後のテンプレート・`issue-close`・`issue-create` の例が #538 の正本から導出したパターンに一致し続ける）。
+- **時期の書式（M5）**: `tests/test_check_timing_format.py` の書式検証（正本からのパターン導出・標準／標準外の判定・正本 1 か所）を変えずに通し、英訳後のテンプレート・`issue-close`・`issue-create` の例が #538 の正本から導出したパターンに一致し続けることを確かめる。翻訳に依存する見出し・説明文の照合は、方針 3b の後の一覧のとおり英語名に追随させる。
   加えて、英訳後の `issue-close` § 3 が置換文の固定部分（`- その他: 親の記載「` / `」は標準の書き方ではない` / `- その他: 親 Issue ` / `に確認できる時期の記載がない`）を原文のまま含み、`- 即時` を既定にしない旨を保持していることを確認する。
 
 #### 機械照合の 4 組み合わせ（完了条件 76）
