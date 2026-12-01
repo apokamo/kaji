@@ -201,10 +201,11 @@ skill の手順が grep / jq で文字列を照合する箇所を、`6521fe4` �
 | M2 | `grep -c '^## Pre-Handoff Review$'` | `issue-review-code` Step 1.4、`issue-implement/references/pre-handoff-review.md:93` | 変えない。`## Pre-Handoff Review` は既に英語の機械照合トークンとし、出力言語に関係なく訳さない（`_shared/output-language.md` の一覧に載せる） |
 | M3 | `grep -cE '^- \*\*経路\*\*:'`（無ければ `BACK_IMPLEMENT`） | 同上 | 書く側（`issue-implement` の Pre-Handoff Review 出力書式）を機械照合トークン `- **Route**:` に固定（訳さない）。照合は `grep -cE '^- \*\*(Route\|経路)\*\*:'`。`経路` は既存コメントの読み取り |
 | M4 | `## 完了条件` 内の `### ワークフロー完了後の確認項目` の抽出、その中の `#### 確認できる時期` ブロックの抽出・見出し重複の検出 | `issue-close` § 共通（agent が手順に従って抽出。grep ではない） | skill は英語名（`## Completion criteria` / `### Post-workflow checks` / `#### When it can be checked`）で書き、読む規則（方針 3 の文書 3.）と対応表で日本語見出しも同じ見出しとして読む。`issue-create` のテンプレートと `i-dev-final-check` / `i-doc-final-check` / `issue-design` Step 2.5 の同見出しの記述も同様 |
-| M5 | 確認できる時期の書式の語（`- 即時` / `- 日付: YYYY-MM-DD 以降` / `- close: #<n> の close の後` / `- release: vX.Y.Z の後` / `- その他: <自由記述>`）の判定と、標準外の行の `その他:` への置換 | `issue-close` § 3、`issue-close/templates/follow-up-issue.md`、`issue-create` と templates、正本 `docs/dev/workflow_completion_criteria.md` § 確認できる時期の書き方 | 書式を言語非依存の機械照合トークンにする。新しい正本の書き方: `- immediate` / `- date: YYYY-MM-DD` / `- close: #<n>` / `- release: vX.Y.Z` / `- other: <free text>`（`<free text>` は出力言語）。末尾の理由注記は全角 `（…）` または半角 `(…)`。現行の 5 つの書き方は「既存 Issue の書き方（読むだけ）」として同じ表に残し、同じ判定にする。書く側（`issue-close` / `issue-create`）は新しい書き方だけを書く。標準外の行の置換先は `- other: ...` |
+| M5 | 確認できる時期の書式の語（`- 即時` / `- 日付: YYYY-MM-DD 以降` / `- close: #<n> の close の後` / `- release: vX.Y.Z の後` / `- その他: <自由記述>`）の判定と、標準外の行の `その他:` への置換 | `issue-close` § 3、`issue-close/templates/follow-up-issue.md`、`issue-create` と templates、正本 `docs/dev/workflow_completion_criteria.md` § 確認できる時期の書き方 | **#538 で確定した 5 書式と転記規則をそのまま維持する**。5 書式は出力言語に関係なく訳さない機械照合トークンとし（既定 `en` の repo でも `ja` の repo でも同じ文字列を書き、同じ文字列を読む）、`_shared/output-language.md` の機械照合トークン一覧に正本へのリンクとともに載せる。出力言語を適用するのは、`- その他: <自由記述>` の自由記述部分と、行末の理由注記 `（…）` の中身だけ（どちらも判定に使わない）。`issue-close` § 3 の転記規則も変えない: 正本に一致する行は注記ごと原文のまま転記、一部が合わない行は `- その他: 親の記載「<元の行の本文>」は標準の書き方ではない` に置換、時期の記載が無い親は `- その他: 親 Issue [issue_ref] に確認できる時期の記載がない。…`、`- 即時` を既定にしない。英訳した skill ではこれらの書式と置換文の固定部分を原文の文字列で引用する（allowlist）。正本の表・`tests/test_check_timing_format.py` は変更しない |
 
-M5 の正本の表は `docs/dev/workflow_completion_criteria.md` にあり、本 Issue で表（書き方の列と既存の書き方の列）だけを更新する（文章全体の英訳は #583）。
-`tests/test_check_timing_format.py` は正本の表から両方の列のパターンを導出するように直す（テストに書式を二重定義しない現行方針を維持）。
+M5 の正本は `docs/dev/workflow_completion_criteria.md` § 確認できる時期の書き方 のまま変えない（#538 の決定。本 Issue では表も文章も触らない。文章の英訳は #583 で、書式の語は #583 でも訳さない機械照合トークンとして扱う前提）。
+`tests/test_check_timing_format.py` は変更せず、英訳後の skill・テンプレートの例がこの正本のパターンに一致し続けることをそのまま検査させる。
+M5 は旧書式専用の読み取りを追加しない（書式自体が変わらないため。ADR 008 決定 1 との緊張も生じない）。
 
 ### 4. skill / subagent 定義の英訳（commit の順序）
 
@@ -224,7 +225,7 @@ M5 の正本の表は `docs/dev/workflow_completion_criteria.md` にあり、本
 - 手順・判定基準・verdict の status・遷移・コマンドは変えない。訳語の都合で条件を緩めたり強めたりしない。
 - 人が読む成果物の見出し・本文は英語名で書き、冒頭（または `_shared/` 参照の節）で「`_shared/output-language.md` に従い出力言語で書く」と示す。
   成果物を書く skill は全て、この参照を持つ（テストで確認）。
-- 日本語を残してよい箇所（allowlist）: M1・M3・M5 の既存日本語の読み取り、`_shared/output-language.md` の対応表の `ja` 列、
+- 日本語を残してよい箇所（allowlist）: M1・M3 の既存日本語の読み取り、M5 の 5 書式と `issue-close` § 3 の置換文の固定部分（訳さない機械照合トークン）、`_shared/output-language.md` の対応表の `ja` 列、
   vendored の `show-and-grill` の利用者の言語の例示 1 行。allowlist は `tests/` の 1 か所に置き、ファイルと行の文字列で指定する。
 - `docs/` への相対リンクは維持する（`make verify-docs`）。リンク先の docs は日本語のまま（#583 で英訳）。
 
@@ -247,14 +248,13 @@ M5 の正本の表は `docs/dev/workflow_completion_criteria.md` にあり、本
 ### 6. 影響ドキュメントと CHANGELOG
 
 - `CHANGELOG.md` の `## [Unreleased]` に BREAKING（ADR 008 の 3 要素）:
-  - 壊れる契約: 出力言語の設定が無いと agent の成果物と harness の報告が英語になる。`CLAUDE.md` 廃止。確認できる時期の新しい書き方。Pre-Handoff Review の `- **Route**:`。
+  - 壊れる契約: 出力言語の設定が無いと agent の成果物と harness の報告が英語になる。`CLAUDE.md` 廃止。Pre-Handoff Review の `- **Route**:`（確認できる時期の書式は #538 のまま変えないため BREAKING に含めない）。
   - 影響の判定方法: `grep -n '^\[output\]' .kaji/config.toml` が空なら影響あり。
   - 対処: `[output]\nlanguage = "ja"` を足す。
 - `docs/reference/configuration.md`: `[output] language` の型・既定・検証・overlay 非対応・挙動。
 - `docs/dev/skill-authoring.md`: 英語で書く規約、出力言語の扱い、`_shared/output-language.md` への参照、allowlist の扱い、機械照合トークンを訳さないこと。
 - `docs/cli-guides/`: `kaji config` の説明がある場合は `output-language` を足す（実装時に該当ファイルを確認）。
 - `docs/operations/release/starter-sync-runbook.md`: starter の `CLAUDE.md` を削除し英語の `AGENTS.md` を入れること、`[output]` の既定が英語であることを追随項目に足す。
-- `docs/dev/workflow_completion_criteria.md`: M5 の表の更新。
 
 ## 重要判断 provenance
 
@@ -272,8 +272,9 @@ M5 の正本の表は `docs/dev/workflow_completion_criteria.md` にあり、本
 | 未設定時の既定 | 英語。CHANGELOG に BREAKING。kaji 自身は `ja` を明示 | 人間決定: Q6（A） | 既定値 `"en"`、BREAKING の 3 要素を方針 6 に記載 |
 | 見出しの言語 | 見出しも出力言語。skill は英語名。意味で対応づける規則を 1 か所に。既存の日本語見出しは書き直さない | 人間決定: Q7（B） | `_shared/output-language.md` に書く規則・読む規則・対応表（`ja` 列は現行の日本語見出しと同一）・機械照合トークン一覧を置く |
 | 設定の key 名と値の書式 | `[output] language`、BCP 47 形の言語タグ、既定 `en`、overlay 非対応 | AI の仮定（Issue「AI の仮定」1）。根拠: 命名は後で直せる。BCP 47 形にすると対応表の引き当てが決定的になり、任意の言語も受け付けられる（Q5 と両立）。検査先: `/issue-review-design` | — |
-| ADR 008 と既存日本語の読み取り | 書き直さない既存 Issue の見出し・照合トークンだけを読む（M1・M3・M4・M5）。コードの旧版分岐は作らない | 人間決定: Q7「書き直さない」と完了条件 68・76。AI の仮定 4（読む規則は出力言語に関係なく既存の日本語見出しを読む）。検査先: `/issue-review-design` | 読み取り側の語を `_shared/output-language.md` と正本の表に列挙し、allowlist テストで散在を防ぐ |
-| 機械照合する語の扱い（M1・M3・M5） | 見出しは出力言語＋言語非依存 marker（M1）、ラベル・書式の語は訳さない固定トークン（M3・M5）。`## Pre-Handoff Review` は現行どおり（M2） | AI の仮定（two-way door）。根拠: 出力言語は任意の言語を取り得る（Q5）ため、出力言語の文字列への照合は列挙が閉じない。marker と固定トークンは後で語を足す・変えることができる。Q7 は Issue 本文・設計書の見出しの方針で、M3・M5 は見出しではなくラベル・書式の語。検査先: `/issue-review-design`、本 Issue のテスト（4 組み合わせ）、事後確認の実走 | M5 は自然言語の尾部（「以降」「の後」）を除いた言語非依存の書き方にした |
+| ADR 008 と既存日本語の読み取り | 書き直さない既存 Issue の見出し・照合トークンだけを読む（M1・M3・M4）。M5 は書式を変えないため旧書式の読み取り自体が生じない。コードの旧版分岐は作らない | 人間決定: Q7「書き直さない」と完了条件 68・76。AI の仮定 4（読む規則は出力言語に関係なく既存の日本語見出しを読む）。検査先: `/issue-review-design` | 読み取り側の語を `_shared/output-language.md` と正本の表に列挙し、allowlist テストで散在を防ぐ |
+| 機械照合する語の扱い（M1・M3） | 見出しは出力言語＋言語非依存 marker（M1）、ラベルの語は訳さない固定トークン（M3）。`## Pre-Handoff Review` は現行どおり（M2） | AI の仮定（two-way door）。根拠: 出力言語は任意の言語を取り得る（Q5）ため、出力言語の文字列への照合は列挙が閉じない。marker と固定トークンは後で語を足す・変えることができる。Q7 は Issue 本文・設計書の見出しの方針で、M3 は見出しではなくラベルの語。検査先: `/issue-review-design`、本 Issue のテスト（4 組み合わせ）、事後確認の実走 | — |
+| 確認できる時期の書式（M5） | #538 の 5 書式・単一の正本・`issue-close` の転記規則を維持し、訳さない機械照合トークンとして扱う。出力言語は `その他:` の自由記述と理由注記の中身だけに適用 | 人間決定: #538 の完了条件と保守者の決定記録（https://github.com/apokamo/kaji/issues/538#issuecomment-6728244845 。`release:` の成立条件を含む）。#582 完了条件 75（skill 間契約を変えない）。review-design 指摘 1 で設計 `ca34dcf` の書式置換案を撤回 | 書式の語・置換文の固定部分を skill の allowlist に載せ、正本・契約テストを変えないことを方針に明記 |
 | ADR・RFC を日本語のまま参照 | 支障なし | AI の仮定（Issue「AI の仮定」2）。検査先: `/issue-review-code`、事後確認の実走 | — |
 | 英語 skill による日本語見出しの取り違え | 実用上問題ない頻度 | AI の仮定（Issue「AI の仮定」3）。検査先: 事後確認の実走。取り違えが起きても Q7 は変えず規則（対応表）を補う | grep 照合（M1〜M3・M5）はこの仮定に含めずテストで確認 |
 | 翻訳の進め方 | 一括（1 PR）。commit はまとまりごと | Issue「重要判断」2 件目（作者の 2 Issue 方針）。commit 順は設計で決める two-way door | 方針 4 の順序 |
@@ -298,8 +299,8 @@ one-way door の未決: なし（Q1〜Q7 と 2026-11-29〜30 の作者の回答�
 - **文字列定数の検査**: `kaji_harness/` の AST で docstring を除いた文字列定数に仮名・漢字が無い（allowlist: `verdict.py` の fallback parser の 3 正規表現）。
 - **skill の日本語検査**: `.claude/skills/` と `.claude/agents/` の全ファイルで仮名を含む行が allowlist の行だけ（完了条件 62）。
 - **成果物を書く skill の参照**: Issue コメント・本文・設計書・PR を書く skill が `_shared/output-language.md` を参照している。
-- **時期の書式（M5）**: `tests/test_check_timing_format.py` を、正本の表の「書き方」と「既存 Issue の書き方」の両列からパターンを導出する形に直す。
-  テンプレート・`issue-close` の例が新しい書き方に合うこと、既存の 5 つの書き方が読み取り側の表に残ることを確認。
+- **時期の書式（M5）**: `tests/test_check_timing_format.py` を変更せずに通す（英訳後のテンプレート・`issue-close`・`issue-create` の例が #538 の正本から導出したパターンに一致し続ける）。
+  加えて、英訳後の `issue-close` § 3 が置換文の固定部分（`- その他: 親の記載「` / `」は標準の書き方ではない` / `- その他: 親 Issue ` / `に確認できる時期の記載がない`）を原文のまま含み、`- 即時` を既定にしない旨を保持していることを確認する。
 
 #### 機械照合の 4 組み合わせ（完了条件 76）
 
@@ -312,7 +313,7 @@ one-way door の未決: なし（Q1〜Q7 と 2026-11-29〜30 の作者の回答�
 | M2 Pre-Handoff Review 見出し | コメントに `## Pre-Handoff Review` | 見つかる | 同じ | 見つかる | 同じ（訳さない） | 見つかる | 見出しの無いコメント → 0 件 → `BACK_IMPLEMENT` |
 | M3 経路の行 | `- **経路**: subagent` | 見つかる → Step 1.5 へ | `- **Route**: subagent` | 見つかる → Step 1.5 へ | `- **Route**: subagent`（訳さない） | 見つかる → Step 1.5 へ | 行の無いコメント、`- **Routes**:`、行頭以外の `**経路**:` → 0 件 → `BACK_IMPLEMENT` |
 | M4 事後確認・時期ブロック | `## 完了条件` / `### ワークフロー完了後の確認項目` / `#### 確認できる時期` | 未チェック項目と時期の行を抽出 | `## Completion criteria` / `### Post-workflow checks` / `#### When it can be checked` | 同じ項目・行を抽出 | 対応表の `ja` 列＝(1) と同じ見出し | 同じ項目・行を抽出 | 節の無い本文 → follow-up なし。`#### 確認できる時期` と `#### When it can be checked` の重複 → 見出し重複で `ABORT` |
-| M5 時期の書式 | `- 即時` / `- 日付: 2027-01-01 以降` / `- close: #12 の close の後` / `- release: v1.2.3 の後` / `- その他: 何か` | 各行が標準の書き方として判定（同じ時期の条件） | `- immediate` / `- date: 2027-01-01` / `- close: #12` / `- release: v1.2.3` / `- other: something` | 同じ条件 | (3) と同じ語（`other:` の本文は日本語） | 同じ条件 | `- 営業日: 3`、`- release: 1.2.3`、`- date: 2027/01/01` → 標準外 → `- other: ...` に置換 |
+| M5 時期の書式 | `- 即時` / `- 日付: 2027-01-01 以降` / `- close: #12 の close の後` / `- release: v1.2.3 の後`（注記 `（理由）` 付きを含む）/ `- その他: 何か` | 各行が正本に一致 → 注記ごと原文のまま転記。`その他:` は機械判定せず人か LLM が判定 | 同じ 5 書式（英語の出力でも訳さない。`その他:` の自由記述と注記の中身は英語。例 `- その他: after the rollout`） | (1) と同じ判定・転記 | 同じ 5 書式（`その他:` の自由記述と注記は日本語） | (1) と同じ判定・転記 | `- 営業日: 3`、`- release: 1.2.3`、`- immediate`（訳した語）→ 標準外 → `- その他: 親の記載「…」は標準の書き方ではない` に置換。`#### 確認できる時期` が無い・`- ` 行 0 行 → `- その他: 親 Issue #N に確認できる時期の記載がない。…`（`- 即時` にしない） |
 
 検証の手段:
 
@@ -351,7 +352,7 @@ Issue 本文の「ワークフロー完了後の確認項目」に置かれて�
 | docs/adr/ | なし | 新しい技術選定なし。ADR 008 は変えない（本 Issue の読み取り範囲は「制約」に記載） |
 | docs/ARCHITECTURE.md | なし | モジュール構成は変わらない（config の 1 項目と CLI の 1 サブコマンドの追加のみ） |
 | docs/dev/skill-authoring.md | あり | skill を英語で書く規約、出力言語、`_shared/output-language.md`、機械照合トークン、allowlist |
-| docs/dev/workflow_completion_criteria.md | あり | M5 の時期の書式の表（新しい書き方と既存の書き方） |
+| docs/dev/workflow_completion_criteria.md | なし | M5 の書式と転記規則は #538 のまま維持し、正本を変えない（文章の英訳は #583） |
 | docs/dev/docs_maintenance_workflow.md / documentation_update_criteria.md | あり | `CLAUDE.md` の参照を `AGENTS.md` に |
 | docs/reference/configuration.md | あり | `[output] language` |
 | docs/cli-guides/ | 要確認 | `kaji config` の説明があれば `output-language` を足す |
@@ -376,7 +377,8 @@ Issue 本文の「ワークフロー完了後の確認項目」に置かれて�
 | 既存の read-only config CLI | kaji_harness/commands/config.py:80-111 | `cmd_config_default_branch`。`discover()` で実効値を返し exit 2 で失敗 |
 | config の読み込み | kaji_harness/config.py:191-297 | `KajiConfig._load` と overlay の読み方 |
 | 機械照合箇所 | .claude/skills/i-dev-final-check/SKILL.md:259、issue-review-code/SKILL.md:97-98、issue-implement/references/pre-handoff-review.md:93、issue-close/SKILL.md:87-217 | M1〜M5 の現行の照合 |
-| 時期の書式の正本 | docs/dev/workflow_completion_criteria.md § 確認できる時期の書き方 | 5 つの書き方と判定条件。見回りの skill が機械で読む |
+| 時期の書式の正本 | docs/dev/workflow_completion_criteria.md § 確認できる時期の書き方 | 5 つの書き方と判定条件。見回りの skill が機械で読む。本 Issue では変えない |
+| #538 の決定 | https://github.com/apokamo/kaji/issues/538 、https://github.com/apokamo/kaji/issues/538#issuecomment-6728244845 | 親と follow-up が共有する 5 書式と単一の正本、`release:` の成立条件（GitHub Release が公開済み）を保守者が決定 |
 | 時期の書式のテスト | tests/test_check_timing_format.py | 正本の表からパターンを導出し、二重定義しない |
 | skill bash ブロックの実行テスト | tests/test_skill_rebuttal_markers.py | SKILL.md から bash を抽出し fixture で実行する方式（M1〜M3 の検証に流用） |
 | `CLAUDE.md` の参照 | Makefile:43、tests/test_check_doc_links.py:808-826 | `verify-docs` と E2E テストの引数 |
