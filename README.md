@@ -1,16 +1,16 @@
 # kaji
 
-Language: English | [Japanese](README.ja.md)
+Language: English | [Japanese](https://github.com/apokamo/kaji/blob/main/README.ja.md)
 
 [![PyPI](https://img.shields.io/pypi/v/kaji)](https://pypi.org/project/kaji/)
 [![Downloads](https://img.shields.io/pypi/dm/kaji)](https://pypi.org/project/kaji/)
-[![Python](https://img.shields.io/badge/Python-3.11%2B-blue)](pyproject.toml)
-[![License](https://img.shields.io/badge/License-Apache--2.0-blue)](LICENSE)
+[![Python](https://img.shields.io/badge/Python-3.11%2B-blue)](https://github.com/apokamo/kaji/blob/main/pyproject.toml)
+[![License](https://img.shields.io/badge/License-Apache--2.0-blue)](https://github.com/apokamo/kaji/blob/main/LICENSE)
 
 https://github.com/user-attachments/assets/b1e3fb2e-6b92-4798-8f4c-0227b0727ce1
 
 <p align="center">
-  <a href="docs/assets/demo.mp4">Watch the terminal demo (MP4)</a>
+  <a href="https://github.com/apokamo/kaji/blob/main/docs/assets/demo.mp4">Watch the terminal demo (MP4)</a>
 </p>
 
 Closed-loop agentic development for Claude Code, Codex, and Antigravity CLI.
@@ -48,10 +48,10 @@ If a run stops, `--from <step>` starts it again from the step you name. That
 step's preconditions still apply: a step that continues an earlier agent
 session (for example `fix-design`, which continues `design`) needs that
 session, and a review loop that reached its iteration limit also needs
-`--reset-cycle`. See [Run a workflow](#run-a-workflow).
+`--reset-cycle`. See [Run a workflow](https://github.com/apokamo/kaji#run-a-workflow).
 
-**Next:** [Quick start](#quick-start) · [How it works](#how-it-works) ·
-[Stability and breaking changes](docs/reference/stability.md)
+**Next:** [Quick start](https://github.com/apokamo/kaji#quick-start) · [How it works](https://github.com/apokamo/kaji#how-it-works) ·
+[Stability and breaking changes](https://github.com/apokamo/kaji/blob/main/docs/reference/stability.md)
 
 > `kaji` means "rudder" in Japanese: the human keeps direction, agents do the
 > rowing.
@@ -161,7 +161,7 @@ git_remote = "origin"
 
 For the full `.kaji/config.toml` reference, including overlays and all
 available keys, see
-[Configuration Reference](docs/reference/configuration.md).
+[Configuration Reference](https://github.com/apokamo/kaji/blob/main/docs/reference/configuration.md).
 
 Skills live under `.claude/skills/`. Other agent-specific skill directories can
 point to the same canonical skill files with symlinks.
@@ -172,15 +172,15 @@ Workflow files are run from `.kaji/wf/` in each repository, split by ownership:
 `.kaji/wf/official/**` is provided, updated, and regression-tested by kaji, while
 `.kaji/wf/custom/**` is owned by the repository — do not edit `official/**` in place,
 copy it into `custom/**` instead (see
-[workflow-authoring.md](docs/dev/workflow-authoring.md#ファイル配置)). This repository
+[workflow-authoring.md](https://github.com/apokamo/kaji/blob/main/docs/dev/workflow-authoring.md#ファイル配置)). This repository
 ships `.kaji/wf/official/dev.yaml` and `.kaji/wf/official/docs.yaml` as the official
 GitHub-backed workflow set, plus repository-specific variants such as
 `.kaji/wf/custom/dev/dev-thorough.yaml`. To start a new project with these
 workflows preconfigured, use the
 [Python starter](https://github.com/apokamo/kaji-starter-python) or the
 [TypeScript starter](https://github.com/apokamo/kaji-starter-typescript).
-Setup details are in the [Python Starter Guide](docs/guides/python-starter.md)
-and [TypeScript Starter Guide](docs/guides/typescript-starter.md).
+Setup details are in the [Python Starter Guide](https://github.com/apokamo/kaji/blob/main/docs/guides/python-starter.md)
+and [TypeScript Starter Guide](https://github.com/apokamo/kaji/blob/main/docs/guides/typescript-starter.md).
 
 The `dev.yaml` example assumes that a GitHub issue already exists, required
 skills are available, selected agent CLIs are installed, and `/issue-create` has
@@ -230,7 +230,7 @@ the Issue is closed with reason `completed`.
 In a repository that declares `[watch]` in `.kaji/config.toml`, `kaji watch start` (inside a
 Herdr pane) keeps `state:*` labels in sync with run state and launches `/watch-triage` when a
 run stops; `/run-watched` creates, commits and launches a watched series from an explicit
-request. See [docs/cli-guides/watch.md](docs/cli-guides/watch.md).
+request. See [docs/cli-guides/watch.md](https://github.com/apokamo/kaji/blob/main/docs/cli-guides/watch.md).
 
 ### Develop kaji itself
 
@@ -398,7 +398,7 @@ steps are single-run only; workflow `resume:` is rejected during validation.
 > The tmux backend was removed (deprecated in 0.23.0). `interactive_terminal_backend = "tmux"` now
 > fails config loading even for headless runs. Change or remove it in both `.kaji/config.toml` and
 > `.kaji/config.local.toml` — see
-> [Migrating from tmux](docs/cli-guides/interactive-terminal-runner.md#migrating-from-tmux).
+> [Migrating from tmux](https://github.com/apokamo/kaji/blob/main/docs/cli-guides/interactive-terminal-runner.md#migrating-from-tmux).
 
 ```toml
 [execution]
@@ -419,8 +419,8 @@ The runner opens managed panes, records raw terminal transcripts through a PTY r
 subscription CLI usage, and debugging agent behavior.
 
 Read more:
-[Interactive Terminal Runner](docs/cli-guides/interactive-terminal-runner.md)
-([Japanese](docs/cli-guides/interactive-terminal-runner.ja.md))
+[Interactive Terminal Runner](https://github.com/apokamo/kaji/blob/main/docs/cli-guides/interactive-terminal-runner.md)
+([Japanese](https://github.com/apokamo/kaji/blob/main/docs/cli-guides/interactive-terminal-runner.ja.md))
 
 ## Workflow example
 
@@ -482,19 +482,19 @@ the runner supports it.
 
 | Topic | Link |
 |-------|------|
-| Architecture | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) |
-| Workflow overview | [docs/dev/workflow_overview.md](docs/dev/workflow_overview.md) |
-| Workflow authoring | [docs/dev/workflow-authoring.md](docs/dev/workflow-authoring.md) |
-| Skill authoring | [docs/dev/skill-authoring.md](docs/dev/skill-authoring.md) |
-| Interactive terminal runner | [docs/cli-guides/interactive-terminal-runner.md](docs/cli-guides/interactive-terminal-runner.md) ([Japanese](docs/cli-guides/interactive-terminal-runner.ja.md)) |
-| Antigravity CLI | [docs/cli-guides/antigravity-cli-session-guide.md](docs/cli-guides/antigravity-cli-session-guide.md) |
-| AI-driven development strategy | [docs/concepts/ai-driven-strategy.md](docs/concepts/ai-driven-strategy.md) ([Japanese](docs/concepts/ai-driven-strategy.ja.md)) |
-| CLI guides | [docs/cli-guides/](docs/cli-guides/) |
-| Stability and breaking changes | [docs/reference/stability.md](docs/reference/stability.md) |
+| Architecture | [docs/ARCHITECTURE.md](https://github.com/apokamo/kaji/blob/main/docs/ARCHITECTURE.md) |
+| Workflow overview | [docs/dev/workflow_overview.md](https://github.com/apokamo/kaji/blob/main/docs/dev/workflow_overview.md) |
+| Workflow authoring | [docs/dev/workflow-authoring.md](https://github.com/apokamo/kaji/blob/main/docs/dev/workflow-authoring.md) |
+| Skill authoring | [docs/dev/skill-authoring.md](https://github.com/apokamo/kaji/blob/main/docs/dev/skill-authoring.md) |
+| Interactive terminal runner | [docs/cli-guides/interactive-terminal-runner.md](https://github.com/apokamo/kaji/blob/main/docs/cli-guides/interactive-terminal-runner.md) ([Japanese](https://github.com/apokamo/kaji/blob/main/docs/cli-guides/interactive-terminal-runner.ja.md)) |
+| Antigravity CLI | [docs/cli-guides/antigravity-cli-session-guide.md](https://github.com/apokamo/kaji/blob/main/docs/cli-guides/antigravity-cli-session-guide.md) |
+| AI-driven development strategy | [docs/concepts/ai-driven-strategy.md](https://github.com/apokamo/kaji/blob/main/docs/concepts/ai-driven-strategy.md) ([Japanese](https://github.com/apokamo/kaji/blob/main/docs/concepts/ai-driven-strategy.ja.md)) |
+| CLI guides | [docs/cli-guides/](https://github.com/apokamo/kaji/tree/main/docs/cli-guides/) |
+| Stability and breaking changes | [docs/reference/stability.md](https://github.com/apokamo/kaji/blob/main/docs/reference/stability.md) |
 
 ## AI-readable docs
 
-For AI assistants and crawlers, [llms.txt](llms.txt) provides a compact index of
+For AI assistants and crawlers, [llms.txt](https://github.com/apokamo/kaji/blob/main/llms.txt) provides a compact index of
 the most important docs, commands, and workflow concepts.
 
 ## Project status
@@ -503,7 +503,7 @@ kaji is under active development, and the supported user-facing entry point is
 the `kaji` CLI. The PyPI badge at the top of this page shows the latest
 release; `kaji --version` shows the version you have installed. Which parts of
 kaji can change, and how breaking changes are announced, are described in
-[Stability and breaking changes](docs/reference/stability.md).
+[Stability and breaking changes](https://github.com/apokamo/kaji/blob/main/docs/reference/stability.md).
 
 The `legacy/` directory contains historical code and is not part of the current
 supported runtime.

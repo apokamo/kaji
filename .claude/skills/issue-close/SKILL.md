@@ -130,6 +130,38 @@ First check whether the parent body has this marker.
 <!-- kaji-follow-up-issue: [follow_up_issue_id] -->
 ```
 
+A marker is **only a line that is the marker and nothing else** (the same for `<!-- kaji-follow-up-issue: <digits> -->`
+in the parent body and `<!-- kaji-follow-up-parent: [issue_ref] -->` in the follow-up body). A line that contains the same text
+as part of the line (a table, inline code, or explanatory text, including examples with a numeric ID), a line whose ID is not
+numeric, and a line that contains a CR in the middle are not counted as markers.
+Before comparing, remove exactly one CR at the end of each line (so CRLF bodies are accepted). Source of truth:
+the section on moving items to a follow-up Issue in [`workflow_completion_criteria.md`](../../../docs/dev/workflow_completion_criteria.md).
+
+Detect the marker in the parent body with the block below. Output `follow_up_issue_id=<ID>` means 1 marker,
+`follow_up_marker=none` means no marker, and `ABORT` means several markers or a failure to fetch the body.
+
+```bash
+MAIN_REPO='[main_repo]'
+cd -- "$MAIN_REPO" || { echo "ABORT: cannot enter main checkout: $MAIN_REPO"; exit 1; }
+PARENT_BODY=$(kaji issue view [issue_id] --json body -q '.body') || {
+  echo "ABORT: parent Issue body fetch failed; parent Issue remains open"
+  exit 1
+}
+# Remove only the CR at the end of a line (a CR in the middle stays, and that line is not a marker)
+CR=$(printf '\r')
+MARKER_IDS=$(printf '%s\n' "$PARENT_BODY" | sed "s/${CR}\$//" \
+  | sed -n -E 's/^<!-- kaji-follow-up-issue: ([0-9]+) -->$/\1/p')
+MARKER_ID_COUNT=$(printf '%s' "$MARKER_IDS" | grep -c . || true)
+case $MARKER_ID_COUNT in
+  0) echo "follow_up_marker=none" ;;
+  1) echo "follow_up_issue_id=$MARKER_IDS" ;;
+  *)
+    echo "ABORT: multiple follow-up markers in parent body (markers=$MARKER_ID_COUNT); parent Issue remains open"
+    exit 1
+    ;;
+esac
+```
+
 The follow-up Issue ID is used across Bash calls. The Bash tool runs each call in a separate shell
 process, so shell variables set in an earlier call (such as `FOLLOW_UP_ID`) do not remain in the next call.
 Once you have the ID, record it in the context variable `follow_up_issue_id`, and replace `[follow_up_issue_id]`
@@ -140,8 +172,9 @@ if the ID is empty or not numeric (including an unreplaced placeholder).
   and reuse it only when all 3 of these hold
   1. `state` is `open`
   2. the title is in the exact form
-  3. the body has exactly 1 `<!-- kaji-follow-up-parent: [issue_ref] -->`
-- If there are several markers, the value is empty, or the referenced Issue does not exist: `ABORT`
+  3. the body has exactly 1 line that is only `<!-- kaji-follow-up-parent: [issue_ref] -->` (check it with the
+     second block below; `ABORT` if it does not hold)
+- If there are several markers, or the referenced Issue does not exist: `ABORT`
 - If the referenced Issue is closed: `ABORT`. Unchecked items remain on the parent while the
   tracking Issue is closed; reusing a closed follow-up would lose the tracking.
   Falling back to a search for an open Issue with the same title still leaves the mismatch with the marker,
@@ -169,6 +202,31 @@ case "$(printf '%s' "$FOLLOW_UP_STATE" | tr '[:upper:]' '[:lower:]')" in
     exit 1
     ;;
 esac
+```
+
+```bash
+MAIN_REPO='[main_repo]'
+cd -- "$MAIN_REPO" || { echo "ABORT: cannot enter main checkout: $MAIN_REPO"; exit 1; }
+FOLLOW_UP_ID='[follow_up_issue_id]'
+case $FOLLOW_UP_ID in
+  '' | *[!0123456789]*)
+    echo "ABORT: follow-up Issue ID is empty or not numeric: [$FOLLOW_UP_ID]"
+    exit 1
+    ;;
+esac
+FOLLOW_UP_BODY=$(kaji issue view "$FOLLOW_UP_ID" --json body -q '.body') || {
+  echo "ABORT: follow-up Issue body fetch failed: $FOLLOW_UP_ID"
+  exit 1
+}
+PARENT_REF_MARKER='<!-- kaji-follow-up-parent: [issue_ref] -->'
+# Remove only the CR at the end of each line, and count only lines that are the whole marker
+CR=$(printf '\r')
+PARENT_REF_COUNT=$(printf '%s\n' "$FOLLOW_UP_BODY" | sed "s/${CR}\$//" \
+  | grep -cxF "$PARENT_REF_MARKER" || true)
+if [ "$PARENT_REF_COUNT" != 1 ]; then
+  echo "ABORT: follow-up Issue $FOLLOW_UP_ID does not have exactly one parent marker line (count=$PARENT_REF_COUNT)"
+  exit 1
+fi
 ```
 
 ```bash
@@ -321,8 +379,11 @@ UPDATED_BODY=$(kaji issue view [issue_id] --json body -q '.body') || {
   echo "ABORT: parent Issue body re-fetch failed; parent Issue remains open"
   exit 1
 }
-MARKER_COUNT=$(printf '%s\n' "$UPDATED_BODY" | grep -cF '<!-- kaji-follow-up-issue:' || true)
-MATCH_COUNT=$(printf '%s\n' "$UPDATED_BODY" | grep -cxF "$FOLLOW_UP_MARKER" || true)
+# Remove only the CR at the end of each line, and count only lines that are the whole marker (explanatory lines and lines with a CR in the middle are not counted)
+CR=$(printf '\r')
+NORMALIZED_BODY=$(printf '%s\n' "$UPDATED_BODY" | sed "s/${CR}\$//")
+MARKER_COUNT=$(printf '%s\n' "$NORMALIZED_BODY" | grep -cxE '<!-- kaji-follow-up-issue: [0-9]+ -->' || true)
+MATCH_COUNT=$(printf '%s\n' "$NORMALIZED_BODY" | grep -cxF "$FOLLOW_UP_MARKER" || true)
 if [ "$MARKER_COUNT" != 1 ] || [ "$MATCH_COUNT" != 1 ]; then
   echo "ABORT: parent follow-up marker check failed (markers=$MARKER_COUNT, matched=$MATCH_COUNT); parent Issue remains open"
   exit 1
