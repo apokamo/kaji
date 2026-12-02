@@ -60,13 +60,13 @@ Write human-readable output in the output language: follow [_shared/output-langu
 Only these 5 kinds may be recovered without approval (Issue #545 D1. `kaji watch` counts the limits under the lock of `records.jsonl`).
 
 <!-- watch-triage-auto-recovery:start -->
-| ID | 停止 | 操作 | 上限の単位 | 上限 |
+| ID | Stop | Action | Limit unit | Limit |
 |---|---|---|---|---|
-| continue-sent | 一時エラー（`at capacity`・rate limit・`overloaded`・5xx・接続の一時的な失敗）で止まった `pane_idle` | `continue` を送り、`working` に戻るかを待つ | issue・run・step・attempt | 3 |
-| wait | usage limit（画面に再開の予定時刻がある。なければ continue-sent として扱う） | 予定時刻まで待つ（記録して自分のタブを閉じる） | issue・run | 3 |
-| dialog-answered | repo の main checkout・worktree の中のパスへの信頼・取り込みのダイアログ | 許可で答える | issue・run・step・attempt | 3 |
-| question-answered | step の agent の質問のうち `critical-decision-checklist.md` の分類 1・2 | 答える（分類 2 は仮定・根拠・後段の検査先を Issue にコメント） | issue・run・step・attempt | 3 |
-| retry-sent | 環境が原因の member の失敗（`aborted`） | 失敗した step から 1 回やり直す（`kaji recover <workflow> <issue> --retry-failed-step`） | issue・anchor | 1 |
+| continue-sent | `pane_idle` stopped by a transient error (`at capacity`, rate limit, `overloaded`, 5xx, a temporary connection failure) | Send `continue` and wait to see whether it returns to `working` | issue, run, step, attempt | 3 |
+| wait | usage limit (the screen shows the scheduled resume time; if it does not, treat it as continue-sent) | Wait until the scheduled time (record it and close your own tab) | issue, run | 3 |
+| dialog-answered | A dialog asking to trust or import a path inside the repo's main checkout or a worktree | Answer with allow | issue, run, step, attempt | 3 |
+| question-answered | A question from the step's agent in category 1 or 2 of `critical-decision-checklist.md` | Answer it (for category 2, comment the assumption, the basis, and the later check point on the Issue) | issue, run, step, attempt | 3 |
+| retry-sent | A member failure caused by the environment (`aborted`) | Retry once from the failed step (`kaji recover <workflow> <issue> --retry-failed-step`) | issue, anchor | 1 |
 <!-- watch-triage-auto-recovery:end -->
 
 Exclusion conditions (if one matches, do not recover automatically; report and hand it to the maintainer):

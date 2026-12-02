@@ -13,7 +13,9 @@ on PASS you run `/issue-close <issue_id>` **by hand** (to run everything through
 drop `--before close` and start with `--from review-poll` only).
 
 Write human-readable output in the output language: follow [_shared/output-language.md](../_shared/output-language.md).
-The messages and verdict text in the script below are fixed strings written by the script.
+The script resolves the output language itself (§ 1 of that file: `kaji config output-language`, `en` on failure).
+With `en` it prints the final verdict block. With any other language it prints a `---VERDICT_DRAFT---` block in English,
+and you write the final verdict block from it in the output language (see "Verdict output").
 
 ## When to use
 
@@ -51,23 +53,42 @@ the slash command argument string (for example `23`), directly.
 ```bash
 set -u  # no set -e (pick up the exit code explicitly)
 
+# Step 0: resolve the output language (_shared/output-language.md § 1) and define the verdict printer.
+#   en → print the final verdict block.
+#   Any other language → print the same content as a ---VERDICT_DRAFT--- block (English) with the language,
+#   and Claude writes the final ---VERDICT--- block in that language (see "Verdict output").
+OUTPUT_LANGUAGE=$(kaji config output-language 2>/dev/null) || OUTPUT_LANGUAGE=en
+[ -n "$OUTPUT_LANGUAGE" ] || OUTPUT_LANGUAGE=en
+OUTPUT_PRIMARY=$(printf '%s' "${OUTPUT_LANGUAGE%%-*}" | tr '[:upper:]' '[:lower:]')
+
+emit_verdict() {  # emit_verdict <STATUS> <reason> <evidence> <suggestion>
+    #   Read the arguments through an array: Claude Code replaces a dollar sign followed by a digit in the skill text.
+    local fields=("$@") begin='---VERDICT---' end='---END_VERDICT---'
+    if [ "$OUTPUT_PRIMARY" != "en" ]; then
+        begin='---VERDICT_DRAFT---' end='---END_VERDICT_DRAFT---'
+        echo "output_language: $OUTPUT_LANGUAGE"
+    fi
+    echo "$begin"
+    echo "status: ${fields[0]}"
+    echo "reason: |"
+    printf '%s\n' "${fields[1]}" | sed 's/^/  /'
+    echo "evidence: |"
+    printf '%s\n' "${fields[2]}" | sed 's/^/  /'
+    echo "suggestion: |"
+    printf '%s\n' "${fields[3]}" | sed 's/^/  /'
+    echo "$end"
+}
+
 # Step 1: check the argument
 #   $ARGUMENTS is the slash command argument string. Take its first token as issue_id.
 #   Reading the first whitespace-separated field with `read -r` avoids including later arguments by mistake.
 read -r ISSUE_ID _REST <<<"${ARGUMENTS:-}"
 if [ -z "${ISSUE_ID:-}" ]; then
     echo "usage: /review-cycle <issue_id>" >&2
-    cat <<'VERDICT_EOF'
----VERDICT---
-status: ABORT
-reason: |
-  Missing required argument: <issue_id>.
-evidence: |
-  $ARGUMENTS was empty or did not contain an issue_id token.
-suggestion: |
-  Re-invoke as /review-cycle <issue_id> (e.g. /review-cycle 23).
----END_VERDICT---
-VERDICT_EOF
+    emit_verdict ABORT \
+        "Missing required argument: <issue_id>." \
+        '$ARGUMENTS was empty or did not contain an issue_id token.' \
+        "Re-invoke as /review-cycle <issue_id> (e.g. /review-cycle 23)."
     exit 2
 fi
 
@@ -86,7 +107,7 @@ if grep -q '^Workflow aborted:' "$STDERR_LOG"; then
     HAS_ABORT_MARKER=1
 fi
 
-# Step 3: message for people, printed before the verdict block
+# Step 3: message for people, printed before the verdict block (console log; the verdict carries the same guidance)
 case "$EXIT" in
     0)
         echo
@@ -112,17 +133,10 @@ esac
 
 # Step 4: print the verdict block (required / docs/dev/skill-authoring.md, verdict output rules)
 if [ "$EXIT" -eq 0 ]; then
-    cat <<VERDICT_EOF
----VERDICT---
-status: PASS
-reason: |
-  review-cycle workflow completed successfully (exit 0).
-evidence: |
-  kaji run .kaji/wf/official/dev.yaml $ISSUE_ID --from review-poll --before close exited with code 0.
-suggestion: |
-  Run /issue-close $ISSUE_ID to merge the PR and clean up.
----END_VERDICT---
-VERDICT_EOF
+    emit_verdict PASS \
+        "review-cycle workflow completed successfully (exit 0)." \
+        "kaji run .kaji/wf/official/dev.yaml $ISSUE_ID --from review-poll --before close exited with code 0." \
+        "Run /issue-close $ISSUE_ID to merge the PR and clean up."
 else
     # Every exit != 0 becomes ABORT. reason / suggestion tell the cause and the next action apart.
     case "$EXIT" in
@@ -148,18 +162,10 @@ else
             SUGG="Inspect kaji run stdout/stderr. This exit code is not defined in the exit code section of docs/dev/workflow-authoring.md."
             ;;
     esac
-    cat <<VERDICT_EOF
----VERDICT---
-status: ABORT
-reason: |
-  $REASON
-evidence: |
-  kaji run .kaji/wf/official/dev.yaml $ISSUE_ID --from review-poll --before close exited with code $EXIT.
-  Workflow aborted marker in stderr: $HAS_ABORT_MARKER (1 = present, 0 = absent).
-suggestion: |
-  $SUGG
----END_VERDICT---
-VERDICT_EOF
+    emit_verdict ABORT "$REASON" \
+        "kaji run .kaji/wf/official/dev.yaml $ISSUE_ID --from review-poll --before close exited with code $EXIT.
+Workflow aborted marker in stderr: $HAS_ABORT_MARKER (1 = present, 0 = absent)." \
+        "$SUGG"
 fi
 ```
 
@@ -190,6 +196,14 @@ have no meaning for this skill, so the result is reduced to the two values `PASS
 
 ## Verdict output
 
-Print the verdict block produced in Step 4 of the pseudocode above **to stdout as is**.
+- **Output language `en`**: print the verdict block produced in Step 4 of the pseudocode above **to stdout as is**.
+- **Any other output language** (the script printed `output_language: <tag>` and a `---VERDICT_DRAFT---` block):
+  write the final block yourself and print it to stdout. Replace `---VERDICT_DRAFT---` / `---END_VERDICT_DRAFT---`
+  with `---VERDICT---` / `---END_VERDICT---`, keep the `status` value exactly as drafted, and rewrite `reason` /
+  `evidence` / `suggestion` in the output language with the same meaning
+  ([_shared/output-language.md](../_shared/output-language.md) § 2). Keep commands, file paths, the Issue number,
+  the exit code, the marker value, and `Workflow aborted:` exactly as drafted. Do not print the draft block as the verdict,
+  and do not change the exit code → status mapping.
+
 Put the `/issue-close` guidance for people both in the normal output before the verdict block (Step 3) and in
 the verdict's `reason` / `suggestion`.

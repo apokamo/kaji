@@ -51,19 +51,6 @@ _ALLOWED_LINES: frozenset[tuple[str, str]] = frozenset(
     }
 )
 
-# 仮名を含んでよい区間（repo root 相対パス, 開始 marker, 終了 marker）。
-# watch-triage の自動復旧の表は #545 の設計書の同じ表とバイト一致することをテストで固定しているため、
-# 設計書側を変えない本 Issue では日本語のまま残す（tests/test_watch_skills.py）。
-_ALLOWED_BLOCKS: frozenset[tuple[str, str, str]] = frozenset(
-    {
-        (
-            ".claude/skills/watch-triage/SKILL.md",
-            "<!-- watch-triage-auto-recovery:start -->",
-            "<!-- watch-triage-auto-recovery:end -->",
-        ),
-    }
-)
-
 # 成果物（Issue コメント・本文、PR、設計書）を書くことを示す語
 _WRITES_ARTIFACT_RE = re.compile(
     r"kaji issue comment|kaji issue create|kaji issue edit|kaji pr create|kaji pr comment"
@@ -107,14 +94,8 @@ def _unexpected_kana_lines() -> list[str]:
             text = path.read_text(encoding="utf-8")
         except UnicodeDecodeError:
             continue
-        blocks = [(start, end) for p, start, end in _ALLOWED_BLOCKS if p == rel]
-        in_block = False
         for number, line in enumerate(text.splitlines(), start=1):
-            if any(line.strip() == start for start, _ in blocks):
-                in_block = True
-            elif any(line.strip() == end for _, end in blocks):
-                in_block = False
-            if in_block or not _KANA_RE.search(line):
+            if not _KANA_RE.search(line):
                 continue
             if any(rel == p and s in line for p, s in _ALLOWED_LINES):
                 continue
@@ -136,10 +117,6 @@ def test_allowlisted_lines_and_files_still_exist() -> None:
     """allowlist は実在する行・ファイルだけを持つ（不要になった例外を残さない）。"""
     for rel in _ALLOWED_FILES:
         assert _KANA_RE.search((_REPO_ROOT / rel).read_text(encoding="utf-8")), rel
-    for rel, start, end in _ALLOWED_BLOCKS:
-        text = (_REPO_ROOT / rel).read_text(encoding="utf-8")
-        assert start in text and end in text, rel
-        assert _KANA_RE.search(text.split(start, 1)[1].split(end, 1)[0]), rel
     for rel, fragment in _ALLOWED_LINES:
         lines = (_REPO_ROOT / rel).read_text(encoding="utf-8").splitlines()
         assert any(fragment in line and _KANA_RE.search(line) for line in lines), (rel, fragment)
@@ -244,3 +221,23 @@ def test_template_headings_are_in_heading_table(template: str) -> None:
         if not h.startswith("[") and "{" not in h and h not in table
     )
     assert missing == []
+
+
+@pytest.mark.small
+def test_pre_handoff_review_passes_output_language_to_subagent() -> None:
+    """Pre-Handoff Review のサブエージェント経路にも設定言語が届く（入力契約の正本は agent 側）。"""
+    agent = (_AGENTS_DIR / "kaji-code-reviewer.md").read_text(encoding="utf-8")
+    reference = (
+        _SKILLS_DIR / "issue-implement" / "references" / "pre-handoff-review.md"
+    ).read_text(encoding="utf-8")
+    input_section = agent.split("## Input (received through the prompt)", 1)[1].split("\n## ", 1)[0]
+    output_section = agent.split("## Output format", 1)[1].split("\n## ", 1)[0]
+    assert "**Output language**" in input_section
+    assert "`- Output language: <tag>`" in input_section
+    assert "_shared/output-language.md" in output_section
+    for kept in ("`## Pre-Handoff Review`", "`- **Route**:`", "`Yes` / `No` / `With fixes`"):
+        assert kept in output_section, kept
+    # Route A のプロンプトひな形が出力言語を渡し、投稿前に設定言語へ揃える
+    assert "   - Output language: <output_language>\n" in reference
+    assert "kaji config output-language" in reference
+    assert "rewrites the headings, labels, and evidence text into the output" in reference

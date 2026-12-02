@@ -47,6 +47,9 @@ The main session passes the following as sections in the prompt:
   `--compare` JSON of Step 7b is also required. With `status: clean`, `--compare` is not run again and
   the pytest output of `make check` is treated as the final result
 - **Target commit hash**: given at the start of the prompt or in a header
+- **Output language**: the `- Output language: <tag>` line in the header (a BCP 47 style tag such as `en`, `ja`, `pt-BR`).
+  The main session resolves it with [`_shared/output-language.md`](../skills/_shared/output-language.md) § 1 before it starts you.
+  If the line is missing, use `en`
 
 ## Available tools
 
@@ -90,6 +93,16 @@ No other tools (`Bash` / `Edit` / `Write` / `WebFetch` / `WebSearch` / mcp_* and
 ## Output format
 
 The main session copies your output into an Issue comment, so output the following Markdown.
+
+Write it in the **output language** given in the prompt (rules: [`_shared/output-language.md`](../skills/_shared/output-language.md) § 2).
+The headings, labels, and evidence text below follow the output language. Keep these exactly as shown, whatever the output language is:
+
+- the heading `## Pre-Handoff Review` and the line prefix `- **Route**:` (machine-matched tokens, § 4 of that file);
+- the route value (`subagent`), the agent name, and the commit hash;
+- the result marks `✅` / `⚠️` / `❌` and the self-assessment values `Yes` / `No` / `With fixes` (the main session parses them);
+- code, file paths, commands, and identifiers.
+
+The template below is the `en` form.
 
 ```markdown
 ## Pre-Handoff Review

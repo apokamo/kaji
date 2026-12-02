@@ -30,10 +30,12 @@ The main session runs the following flow. **Trying whether the Agent tool can be
      also get the Step 7b `--compare` output. If it is `status: clean`, take the pytest output of `make check`
      as the final result, and do not re-run `--compare` only to get evidence
    - The target commit hash
+   - The output language: resolve it with [_shared/output-language.md](../../_shared/output-language.md) § 1
+     (the context variable `output_language`; otherwise `kaji config output-language 2>/dev/null || echo en`)
 
 2. Launch it with the Agent tool, specifying `subagent_type: "kaji-code-reviewer"`. Build the prompt following the template below.
 
-   > **SoT of the input contract**: the meaning of each section (`## Diff` / `## Test Output` / `## Quality Check` / `## Baseline Failures` / target commit / design document path) and the required/optional rules have their single source in `.claude/agents/kaji-code-reviewer.md` § Input (received through the prompt). The template below mirrors it — when changing the contract, update the agent markdown first, then bring this template in line.
+   > **SoT of the input contract**: the meaning of each section (`## Diff` / `## Test Output` / `## Quality Check` / `## Baseline Failures` / target commit / design document path / output language) and the required/optional rules have their single source in `.claude/agents/kaji-code-reviewer.md` § Input (received through the prompt). The template below mirrors it — when changing the contract, update the agent markdown first, then bring this template in line.
 
    ````markdown
    # Pre-Handoff Code Review (kaji workflow)
@@ -41,6 +43,7 @@ The main session runs the following flow. **Trying whether the Agent tool can be
    - Target commit: <git-sha>
    - Design document: <worktree_dir>/draft/design/issue-<id>-*.md
    - Issue: [issue_ref]
+   - Output language: <output_language>
 
    ## Diff
 
@@ -66,11 +69,15 @@ The main session runs the following flow. **Trying whether the Agent tool can be
    ````
 
 3. Post the Markdown output returned by the subagent as a dedicated Issue comment in Step 8.5.5 (the main session is responsible for posting).
+   Before posting, check that its human-readable text is in the output language. If it is not (for example, the subagent wrote
+   English while the output language is `ja`), the main session rewrites the headings, labels, and evidence text into the output
+   language without changing their meaning. It keeps `## Pre-Handoff Review`, the `- **Route**:` line, the result marks, and the
+   self-assessment value (`Yes` / `No` / `With fixes`) exactly as returned.
 
 ##### Route B: self-check (agents without support, such as Codex / Antigravity)
 
 1. The main session itself reads `.claude/agents/kaji-code-reviewer.md` with the `Read` tool and **applies the rubric in that markdown within the main session**.
-2. While referring in its own session to the inputs of § Route A above (diff / test output / quality check / baseline), it generates Markdown that follows `kaji-code-reviewer.md` § Output format.
+2. While referring in its own session to the inputs of § Route A above (diff / test output / quality check / baseline / output language), it generates Markdown that follows `kaji-code-reviewer.md` § Output format, in the output language.
 3. It states the route as `self-check (subagent unavailable, fallback)` and posts it as a dedicated Issue comment in Step 8.5.5.
 
 > **When it cannot be decided**: if the capability attempt can be told neither as success nor as failure (the response cannot be obtained because of a timeout or similar), fall to the safe side and run Route B (self-check). State the route as `self-check (subagent ambiguous, fallback)`.
