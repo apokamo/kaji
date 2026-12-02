@@ -2,7 +2,7 @@
 
 添付は言語非依存の marker 行 ``<!-- kaji-design-attachment -->`` を見出しの直前に書く。照合は marker と、
 翻訳前に添付した既存 Issue の見出し ``## 設計書`` の両方を読み、コードフェンス内の例は数えない
-（PR #614 指摘 1）。skill のブロックの本文取得
+（PR #614 指摘 1）。行頭のインラインコードはフェンスの開始にしない（退行 1）。skill のブロックの本文取得
 ``kaji issue view [issue_id] --json body -q '.body'`` を fixture の ``cat`` に差し替えて実行する
 （subprocess のため large_local）。
 """
@@ -66,6 +66,14 @@ def _attached(body: str, tmp_path: Path) -> bool:
             _NOTE + "~~~\n## Summary\n~~~\n\n## 設計書\n\n本文\n",
             id="existing-ja-after-tilde-fence",
         ),
+        pytest.param(
+            _NOTE + f"```example```\n\n{_MARKER}\n## Design document\n\nAttached design.\n",
+            id="marker-after-inline-code-at-line-start",
+        ),
+        pytest.param(
+            _NOTE + "```example``` text\n\n## 設計書\n\n本文\n",
+            id="existing-ja-after-inline-code-at-line-start",
+        ),
     ],
 )
 def test_existing_attachment_is_found(body: str, tmp_path: Path) -> None:
@@ -97,6 +105,11 @@ def test_existing_attachment_is_found(body: str, tmp_path: Path) -> None:
         pytest.param(
             _NOTE + f"## Summary\n\n```markdown\n{_MARKER}\n## Design document\n",
             id="marker-in-unclosed-fence",
+        ),
+        pytest.param(
+            _NOTE
+            + f"## Summary\n\n```example```\n\n```markdown\n{_MARKER}\n## Design document\n```\n",
+            id="marker-in-fence-after-inline-code",
         ),
     ],
 )

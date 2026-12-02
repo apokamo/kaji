@@ -269,7 +269,10 @@ kaji issue view [issue_id] --json body -q '.body' | tr -d '\r' | awk '
     line = $(0); sub(/^ */, "", line)
     ch = substr(line, 1, 1); n = 0
     while (substr(line, n + 1, 1) == ch) n++
-    if (fence == "") { fence = ch; flen = n; next }
+    if (fence == "") {
+      if (ch == "`" && index(substr(line, n + 1), "`") > 0) next
+      fence = ch; flen = n; next
+    }
     if (ch == fence && n >= flen && substr(line, n + 1) ~ /^[ \t]*$/) fence = ""
     next
   }
@@ -282,6 +285,8 @@ the marker quoted in prose, does not count), or the old Japanese design document
 skills were translated (the second alternative of the pattern), skip (do not move it).
 Lines inside a fenced code block (opened by three or more backticks or tildes, closed by a fence of the same character
 that is at least as long) are not checked, so a marker or heading shown as an example in a code block does not count.
+A backtick line whose text after the opening backticks contains another backtick (such as inline code at the start of a
+line) does not open a fence, as in GitHub Flavored Markdown.
 Exit code 0 means attached (skip); 1 means not attached.
 The whole record is written `$(0)` because Claude Code replaces a dollar sign followed directly by a digit in a
 skill with the skill arguments.
