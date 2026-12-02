@@ -74,7 +74,7 @@ close できずに `ABORT` する。マーカーを「行全体が `<!-- kaji-fo
 | `issue-close/SKILL.md` § 2 再利用条件 3（`kaji-follow-up-parent`） | 散文のみ（定義なし） | **壊れうる（本件）** |
 | `issue-design` / `issue-implement` / `issue-fix-code` / `issue-fix-design` / `i-doc-update` / `i-doc-final-check` / `i-dev-final-check` / `issue-review-ready` の verdict marker | jq で body 1 行目を `capture("^...-->$")` | 対象外（1 行目・全体一致） |
 | `issue-fix-ready` | 1 行目 `startswith` の後に `test("^...-->$")` | 対象外（1 行目・全体一致） |
-| `issue-small-change-execute` / `issue-small-change-review` | jq `test("^<!-- kaji-verdict: ... -->")`（body 全体に対し `^` アンカー） | 対象外。jq の `^` は文字列先頭にのみ一致する（`jq -n '"a\n<!-- x -->" \| test("^<!-- x")'` → `false`、jq 1.7）。本文中の説明文の行には一致しない |
+| `issue-small-change-execute` / `issue-small-change-review` | jq `test("^<!-- kaji-verdict: ... -->")`（body 全体に対し `^` アンカー、末尾アンカーなし） | **行頭の部分一致（記録のみ・本 Issue では直さない）**。jq の `^` は文字列先頭にのみ一致するため、本文 2 行目以降にある例の行は除外できる（`jq -n '"a\n<!-- x -->" \| test("^<!-- x")'` → `false`、jq 1.7）。一方、末尾に `$` が無いため、1 行目が `<!-- kaji-verdict: step=change status=PASS --> は例です` のようにマーカーの後ろに同じ行で文が続くコメントも選ばれる（設計レビューで実測）。他の verdict consumer（`capture("^...-->$")`）と同じ全体一致に揃える余地があるが、follow-up マーカーとは別の verdict marker 契約で、本 Issue の要求は調査結果の記載まで |
 | `watch-triage` / `incident-investigate` / `update-starter` | マーカーの書式記述のみ（skill 側に検出コードなし） | 対象外 |
 | `kaji_harness/commands/issue.py:92`（verdict marker） | 1 行目 `startswith` → `parse_kaji_verdict_marker` | 対象外 |
 | `kaji_harness/recovery/incident.py:80,117` | `fullmatch(line.strip())` | 対象外（行全体一致） |
@@ -82,7 +82,7 @@ close できずに `ABORT` する。マーカーを「行全体が `<!-- kaji-fo
 | `kaji_harness/starter_tracking.py:212` | `lines[0].strip() != _SCHEMA_MARKER` | 対象外（1 行目一致） |
 | `issue-review-code/SKILL.md:97-98` | `grep -c '^## Pre-Handoff Review$'` | HTML マーカーではない。行アンカー付きで対象外 |
 
-結論: 部分一致で HTML コメントマーカーを数える・探す箇所は `issue-close` § 2・§ 4 だけで、本 Issue の修正範囲に収まる。
+結論: 本文中の説明文の行をマーカーとして数える・探す箇所は `issue-close` § 2・§ 4 だけで、本 Issue の修正範囲に収まる。これとは別に、small-change 系の verdict marker 照合は 1 行目の行頭一致で、同じ行にマーカーの後ろへ文が続く場合を受理する（上表）。#582 型の障害（本文中の説明行）には該当しないため記録にとどめる。
 
 ## インターフェース
 
@@ -91,21 +91,21 @@ skill の内部手順（§ 2・§ 4 の bash ブロック）と、マーカー�
 
 ### マーカー規則（変更後の定義）
 
-| マーカー | 置き場所 | 規則（行を比較する前に本文から `\r` を除く） |
+| マーカー | 置き場所 | 規則（行を比較する前に各行の**行末の** `\r` を 1 つだけ除く。行中の `\r` は残す） |
 |----------|----------|------|
 | follow-up 参照（親本文） | 親 Issue 本文の独立した 1 行 | 行全体が正規表現 `^<!-- kaji-follow-up-issue: [0-9]+ -->$` に一致する行だけ |
 | 親参照（follow-up 本文） | follow-up Issue 本文の独立した 1 行（テンプレート 1 行目） | 行全体が `<!-- kaji-follow-up-parent: [issue_ref] -->`（`[issue_ref]` は実値）と完全一致する行だけ |
 
-行の一部に同じ文字列を含む行（表・インラインコード・説明文）、ID が数字でない行（`N` 等）はマーカーではない。
+行の一部に同じ文字列を含む行（表・インラインコード・説明文。ID が数字の例 `` `<!-- kaji-follow-up-issue: 123 -->` `` を含む行も同じ）、ID が数字でない行（`N` 等）、行中に `\r` を含む行（例: `<!-- kaji-follow-up-issue: 9<CR>99 -->`）はマーカーではない。正しい CRLF の行（行末だけ `\r`）はマーカーとして扱う。
 
 ### 入力 / 出力（skill 手順の変更前 / 変更後）
 
 | 箇所 | 変更前 | 変更後 |
 |------|--------|--------|
 | § 2 親マーカー検出 | 散文「親本文に次のマーカーがあるか確認する」 | bash ブロック化。入力: 親本文（`kaji issue view [issue_id] --json body`）。出力: マーカー 0 件 → `follow_up_marker=none` を出力して exit 0、1 件 → `follow_up_issue_id=<ID>` を出力して exit 0、2 件以上 → `ABORT` で非 0。本文取得失敗 → `ABORT` |
-| § 2 再利用条件 3 | 散文「本文に parent マーカーが 1 件ある」 | bash ブロック化。入力: 文脈変数 `[follow_up_issue_id]` と follow-up 本文。parent マーカー行が 1 件 → exit 0、それ以外 → `ABORT`。ID 空・非数値・本文取得失敗 → `ABORT` |
-| § 4 `MARKER_COUNT` | `grep -cF '<!-- kaji-follow-up-issue:'` | `\r` を除いた本文に対し、上記正規表現の行全体一致で数える |
-| § 4 `MATCH_COUNT` | `grep -cxF "$FOLLOW_UP_MARKER"` | 同じ式を `\r` を除いた本文に適用する |
+| § 2 再利用条件 3 | 散文「本文に parent マーカーが 1 件ある」 | bash ブロック化。入力: 文脈変数 `[follow_up_issue_id]` と follow-up 本文（`kaji issue view "$FOLLOW_UP_ID" --json body -q '.body'`）。parent マーカー行が 1 件 → exit 0、それ以外 → `ABORT`。ID 空・非数値・本文取得失敗 → `ABORT` |
+| § 4 `MARKER_COUNT` | `grep -cF '<!-- kaji-follow-up-issue:'` | 行末 `\r` を除いた本文に対し、上記正規表現の行全体一致（`grep -cxE`）で数える |
+| § 4 `MATCH_COUNT` | `grep -cxF "$FOLLOW_UP_MARKER"` | 同じ式を行末 `\r` を除いた本文に適用する |
 
 § 2 の「値が空」の `ABORT` 分岐は、新規則では値が空の行はマーカーでないため成立しない。散文から削除し、
 「マーカーが複数」「参照先が存在しない」「close 済み」の `ABORT` は維持する。
@@ -117,7 +117,8 @@ skill の内部手順（§ 2・§ 4 の bash ブロック）と、マーカー�
 MAIN_REPO='[main_repo]'
 cd -- "$MAIN_REPO" || { echo "ABORT: cannot enter main checkout: $MAIN_REPO"; exit 1; }
 PARENT_BODY=$(kaji issue view [issue_id] --json body -q '.body') || { echo "ABORT: ..."; exit 1; }
-MARKER_IDS=$(printf '%s\n' "$PARENT_BODY" | tr -d '\r' \
+CR=$(printf '\r')
+MARKER_IDS=$(printf '%s\n' "$PARENT_BODY" | sed "s/${CR}\$//" \
   | sed -n -E 's/^<!-- kaji-follow-up-issue: ([0-9]+) -->$/\1/p')
 case $(printf '%s' "$MARKER_IDS" | grep -c .) in
   0) echo "follow_up_marker=none" ;;
@@ -149,13 +150,13 @@ esac
 
 ## 方針
 
-1. **§ 4 の件数確認を行全体規則にする（最小修正）**: `UPDATED_BODY` から `tr -d '\r'` で `\r` を除いてから、
+1. **§ 4 の件数確認を行全体規則にする（最小修正）**: `UPDATED_BODY` の各行から行末の `\r` だけを除いてから（`sed "s/${CR}\$//"`、`CR=$(printf '\r')`）、
    `MARKER_COUNT` は `grep -cxE '<!-- kaji-follow-up-issue: [0-9]+ -->'`、`MATCH_COUNT` は従来の `grep -cxF` で数える
 2. **§ 2 の親マーカー検出を bash ブロック化する**: 上記「使用例」の形。出力行
    （`follow_up_issue_id=<ID>` / `follow_up_marker=none`）は § 3 の `follow_up_issue_id=<ID>` 出力と同じ書式にし、
    agent はそれを文脈変数に記録する。散文の判定（マーカー 1 件 / 複数 / なし）はこのブロックの出力に対応づける
-3. **§ 2 再利用条件 3 を bash ブロック化する**: follow-up 本文を `kaji issue view "$FOLLOW_UP_ID" --json body` で取得し、
-   `tr -d '\r'` で `\r` を除いた後に `grep -cxF '<!-- kaji-follow-up-parent: [issue_ref] -->'` が 1 であることを確認する。
+3. **§ 2 再利用条件 3 を bash ブロック化する**: follow-up 本文を `kaji issue view "$FOLLOW_UP_ID" --json body -q '.body'` で取得し、
+   行末の `\r` だけを除いた後に `grep -cxF '<!-- kaji-follow-up-parent: [issue_ref] -->'` が 1 であることを確認する。
    既存の state 確認ブロック（`FOLLOW_UP_STATE=`）は変更せず、別ブロックとして並べる（既存テストへの影響を避ける）。
    条件 2（タイトル完全一致）は本 Issue の不具合と無関係のため散文のまま維持する
 4. **文書の規則を明記する**: SKILL.md § 2 冒頭と `workflow_completion_criteria.md` § follow-up Issue への移管に
@@ -164,11 +165,22 @@ esac
 
 ### 既知の限界（スコープ外）
 
-- フェンス付きコードブロック内に、行全体が数字 ID のマーカーと同じ行（例: 説明用の `<!-- kaji-follow-up-issue: 123 -->` だけの行）
-  がある場合はマーカーとして数える。Issue の決定（行全体の規則）の範囲外であり、Markdown 構文解析を bash に持ち込む
-  コストに見合わないため扱わない。発生時は従来どおり `ABORT`（複数マーカー）側に倒れ、誤って close はしない
-- 行頭・行末に空白を足したマーカー行（人間の手編集）はマーカーとして数えない。この場合 § 2 は完全一致タイトル検索で
-  既存 follow-up を再利用し、§ 4 が正規のマーカー行を 1 件追記するため、重複起票は起きない
+決定済みの規則（行全体がマーカーだけの行）を基準に、規則の外にある 2 つの形で § 2 の既存分岐がどう動くかを記す。
+
+- **フェンス付きコードブロック内の行全体マーカー**（例: 説明用に `<!-- kaji-follow-up-issue: 123 -->` だけを書いた行）は
+  マーカーとして数える。Markdown のフェンス解析は Issue の決定の範囲外で、bash に持ち込むコストに見合わないため扱わない。
+  § 2 の分岐は次のとおり:
+  - フェンス内の行と本物のマーカー行が合わせて 2 件以上 → 「マーカーが複数」の `ABORT`
+  - フェンス内の行だけが 1 件 → その ID（例: `123`）を `follow_up_issue_id` として再利用の検証へ渡す。
+    再利用は 3 条件（open・タイトル完全一致・その Issue 本文に親を指す parent マーカー行が 1 件）をすべて満たす場合だけで、
+    説明用の ID を指す Issue は通常タイトルと parent マーカーが一致しないため再利用されない。ただし条件を満たさないときの
+    扱いは現行 § 2 でも散文に定義がなく（参照先が存在しない・close 済みは `ABORT`）、本 Issue では変えない。
+    #123 が存在しない場合は「参照先が存在しない」の `ABORT`、close 済みなら `ABORT`。いずれも close 手順は止まり、誤って
+    親を close したり別 Issue に未完了項目を移したりはしない（3 条件を満たす偶然の一致を除く）
+- **行頭・行末に空白を足したマーカー行**（人間の手編集）はマーカーとして数えない（「マーカーなし」）。§ 2 は open Issue の
+  完全一致タイトル検索に進み、既存の表の分岐に従う: 候補 0 件 → § 3 で新規作成（既存 follow-up が close 済みや改題済みなら
+  重複起票になりうる）、1 件 → その Issue を再利用し § 4 が正規のマーカー行を 1 件追記、2 件以上 → `ABORT`。
+  空白付きの行は § 4 の件数にも入らないため、追記後確認は `markers=1` で通る
 
 ## 重要判断 provenance
 
@@ -177,10 +189,10 @@ esac
 | マーカーの形を変えるか、検出規則だけ直すか | 形（HTML コメント）は変えず、行全体がマーカーだけの行だけを対象にする | 人間決定: Issue #618 本文「重要判断」— 保守者が 2026-12-02 の相談で選択肢「1」（形はそのまま、数え方を直す）を選択 | 「行全体」の具体形を正規表現 `^<!-- kaji-follow-up-issue: [0-9]+ -->$` と parent マーカーの完全一致に落とした |
 | `kaji-follow-up-parent` も同規則にするか | 同規則にする | 人間決定: Issue #618 本文「EB」2 点目・完了条件 3 点目 | § 2 再利用条件 3 を bash ブロック化し、完全一致の行が 1 件であることを確認する |
 | § 2 の散文を bash ブロックにするか | ブロック化する | AI の仮定（two-way door）。根拠: 完了条件 2 点目が「§ 2 が説明文の行を既存マーカーとして扱わないこと」を SKILL.md の bash ブロックを stub で実行する方式で検証するよう求めており、散文のままでは検証できない。検査先: review-design / review-code | 出力書式を § 3 の `follow_up_issue_id=<ID>` にそろえ、マーカーなしは `follow_up_marker=none` |
-| `\r` の扱い | 比較前に本文から `\r` を除く（`tr -d '\r'`） | AI の仮定（two-way door）。根拠: 行全体一致にすると、web UI で編集された本文が CRLF の場合に既存マーカーを見落とす退行が生じうる。GNU / BSD の `sed` で `\r` エスケープの解釈が異なるため `tr` を使う。repo 内の先例として `issue-design` Step 1.6 の marker 照合も `rtrimstr("\r")` を行う（`.claude/skills/issue-design/SKILL.md` 観測 3 の jq）。検査先: review-design / review-code（CRLF 本文の Medium テスト） | § 2 検出・再利用条件 3・§ 4 の 3 か所すべてで同じ前処理 |
+| `\r` の扱い | 比較前に各行の行末の `\r` を 1 つだけ除く（`sed "s/${CR}\$//"`、`CR=$(printf '\r')`）。行中の `\r` は残し、その行はマーカーとして扱わない | AI の仮定（two-way door）。根拠: 行全体一致にすると、web UI で編集された本文が CRLF の場合に既存マーカーを見落とす退行が生じうる。一方で本文全体から `\r` を消す（`tr -d '\r'`）と、比較対象のマーカー行自体を書き換え、`9<CR>99` を `999` と、`#6<CR>18` を `#618` と認識してしまう（設計レビュー指摘 1 の実測）。GNU / BSD の `sed` は `\r` エスケープの解釈が異なるため、`printf '\r'` で作った実際の CR 文字を正規表現に埋め込む。repo 内の先例として `issue-design` Step 1.6 の marker 照合も `rtrimstr("\r")` を行う（`.claude/skills/issue-design/SKILL.md` 観測 3 の jq）。検査先: review-design / review-code（CRLF 本文の Medium テスト） | § 2 検出・再利用条件 3・§ 4 の 3 か所すべてで同じ前処理 |
 | 「値が空」の `ABORT` 分岐 | 散文から削除 | 詳細化（人間決定「行全体・数字 ID の行だけがマーカー」からの帰結） | 値が空・非数値の行はマーカーでないため分岐が成立しない |
 | 条件 2（タイトル完全一致）のブロック化 | 行わない（散文のまま） | AI の仮定（two-way door）。根拠: 不具合と無関係で、ブロック化はスコープ拡大。検査先: review-design | — |
-| フェンス内の行全体マーカーの除外 | 行わない（既知の限界として記録） | AI の仮定（two-way door）。根拠: Issue の決定は「行全体」の規則であり、フェンス解析は要求外。誤った場合も `ABORT` 側に倒れ、誤 close しない。検査先: review-design | — |
+| フェンス内の行全体マーカーの除外 | 行わない（既知の限界として記録） | AI の仮定（two-way door）。根拠: Issue の決定は「行全体」の規則であり、フェンス解析は要求外。§ 2 の既存分岐で `ABORT` または再利用 3 条件の検証に入る（「既知の限界」節）。検査先: review-design | — |
 
 one-way door の未決はない: マーカーの形・重複防止の仕組み・公開 CLI はいずれも変えず、残る判断はすべて
 skill 内部手順で、review / PR review で安く直せる。
@@ -208,17 +220,23 @@ skill 内部手順で、review / PR review で安く直せる。
 新しい bash プロセスで実行する（ファイル I/O・subprocess のため Medium）。stub は issue ID ごとに本文を返せるよう拡張する
 （親本文と follow-up 本文を区別するため）。検証観点:
 
-- **再現テスト（§ 4）**: 親本文に `` | `<!-- kaji-follow-up-issue: N -->` / `<!-- kaji-follow-up-parent: #N -->` | `issue-close` | ``
-  の表行（#582 の 201 行目と同形）がある状態で § 4 を `999` で実行すると、exit 0・親本文の更新は 1 回・
+- 説明行は 2 種類を使う: (A) #582 の 201 行目と同形の `` | `<!-- kaji-follow-up-issue: N -->` / `<!-- kaji-follow-up-parent: #N -->` | `issue-close` | ``、
+  (B) ID が数字の `` | `<!-- kaji-follow-up-issue: 123 -->` | 説明 | `` と `` 例: `<!-- kaji-follow-up-parent: #<親> -->` を書く ``。
+  (B) は「数字 ID に限定した部分一致」（`grep -cE '<!-- kaji-follow-up-issue: [0-9]+ -->'` 等）を誤った修正として
+  検出するために必須（(A) だけでは数字限定の部分一致でも通ってしまう。設計レビュー指摘 2 の実測）
+- **再現テスト（§ 4）**: 親本文に説明行 (A) または (B) がある状態（parametrize）で § 4 を `999` で実行すると、exit 0・親本文の更新は 1 回・
   行全体のマーカー行は `<!-- kaji-follow-up-issue: 999 -->` の 1 件だけ。**修正前は `markers=2 matched=1` で ABORT（Red）**、修正後 Green
-- **再現テスト（§ 2 検出）**: 同じ説明文の行だけを含む親本文で検出ブロックを実行すると `follow_up_marker=none`（説明文の `N` を ID と取り違えない・ABORT しない）。
+- **再現テスト（§ 2 検出）**: 説明行 (A) または (B) だけを含む親本文で検出ブロックを実行すると `follow_up_marker=none`（説明文の `N` や `123` を ID と取り違えない・ABORT しない）。
   修正前はブロックが存在せず抽出に失敗する（Red）
 - § 2 検出の正常・異常系: 行全体のマーカー 1 件 → `follow_up_issue_id=<ID>`、行全体のマーカー 2 件 → `ABORT`、
   説明文の行 + 行全体のマーカー 1 件 → その ID を返す、本文取得失敗 → `ABORT`
 - **再利用条件 3（parent）**: follow-up 本文が 1 行目に `<!-- kaji-follow-up-parent: #<親> -->` を持ち、本文中に
-  同じ文字列を含む説明文の行もある → exit 0（1 件と数える）。parent マーカー行がない（説明文の行だけ）→ `ABORT`。
+  同じ文字列を含む説明文の行（`#<親>` の数字を含む (B) 形）もある → exit 0（1 件と数える）。parent マーカー行がない（説明文の行だけ）→ `ABORT`。
   別の親を指す parent マーカー → `ABORT`。ID 空・非数値・placeholder 未置換 → 本文取得前に `ABORT`
-- **CRLF**: 本文が CRLF の場合でも § 2 検出・再利用条件 3・§ 4 の件数確認が LF と同じ結果になる
+- **CRLF**: 本文が CRLF の場合でも § 2 検出・再利用条件 3・§ 4 の件数確認が LF と同じ結果になる（正しい CRLF は受理）
+- **行中 CR**: `<!-- kaji-follow-up-issue: 9<CR>99 -->` の行は § 2 検出・§ 4 の件数でマーカーとして扱わない（§ 2 は
+  `follow_up_marker=none`、`999` を返さない）。follow-up 本文の `<!-- kaji-follow-up-parent: #6<CR>18 -->`（親 #618 の場合）は
+  再利用条件 3 で一致と数えず `ABORT`。`tr -d '\r'` による本文全体の CR 除去を誤った実装として検出する
 - 既存の Medium（`TestParentMarkerBlock` / `TestExistingMarkerStateBlock` / `TestCreateBlock`）が green のまま
   （§ 4 の既存ケース: 不正 ID で更新前 ABORT、正常 ID で 1 件追記、永続化失敗で ABORT）
 
