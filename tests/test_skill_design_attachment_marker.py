@@ -50,6 +50,9 @@ def _attached(body: str, tmp_path: Path) -> bool:
         pytest.param(_NOTE + "## 設計書\n\n<details>\n本文\n</details>\n", id="existing-ja"),
         pytest.param(_NOTE + f"{_MARKER}\n## Design document\n\n本文\n", id="marker-en"),
         pytest.param(_NOTE + f"{_MARKER}\n## 設計書\n\n本文\n", id="marker-ja"),
+        pytest.param(
+            _NOTE + f"{_MARKER}\r\n## Design document\r\n\r\n本文\r\n", id="marker-en-crlf"
+        ),
     ],
 )
 def test_existing_attachment_is_found(body: str, tmp_path: Path) -> None:
@@ -62,6 +65,10 @@ def test_existing_attachment_is_found(body: str, tmp_path: Path) -> None:
         pytest.param(_NOTE + "## Summary\n\n本文\n", id="no-attachment"),
         pytest.param(_NOTE + "## 設計\n\n本文\n", id="design-prefix-only"),
         pytest.param(_NOTE + "## Design document\n\n本文\n", id="english-heading-without-marker"),
+        pytest.param(
+            _NOTE + f"## Summary\n\n{_MARKER} is an example\n## Design document\n",
+            id="marker-quoted-in-prose",
+        ),
     ],
 )
 def test_missing_attachment_is_not_found(body: str, tmp_path: Path) -> None:

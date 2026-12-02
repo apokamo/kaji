@@ -197,7 +197,7 @@ skill の手順が grep / jq で文字列を照合する箇所を、`6521fe4` �
 
 | ID | 照合（現行） | 箇所 | 新しい方法 |
 |----|-------------|------|-----------|
-| M1 | `grep -q '^## 設計書'`（設計書の二重添付防止） | `i-dev-final-check` Step 7.5-1 | 添付するとき見出しの直前の行に言語非依存の marker `<!-- kaji-design-attachment -->` を書く（見出しは出力言語。`ja` は対応表で `## 設計書`）。照合は `grep -qE '^(<!-- kaji-design-attachment -->\|## 設計書)'`。`## 設計書` は書き直さない既存 Issue の読み取り |
+| M1 | `grep -q '^## 設計書'`（設計書の二重添付防止） | `i-dev-final-check` Step 7.5-1 | 添付するとき見出しの直前の行に言語非依存の marker `<!-- kaji-design-attachment -->` を書く（見出しは出力言語。`ja` は対応表で `## 設計書`）。照合は `tr -d '\r' \| grep -qE '^(<!-- kaji-design-attachment -->$\|## 設計書)'`（marker は行全体の一致。文中に引用した marker の行は数えない。PR #614 指摘 1、#618 と同じ規則）。`## 設計書` は書き直さない既存 Issue の読み取り |
 | M2 | `grep -c '^## Pre-Handoff Review$'` | `issue-review-code` Step 1.4、`issue-implement/references/pre-handoff-review.md:93` | 変えない。`## Pre-Handoff Review` は既に英語の機械照合トークンとし、出力言語に関係なく訳さない（`_shared/output-language.md` の一覧に載せる） |
 | M3 | `grep -cE '^- \*\*経路\*\*:'`（無ければ `BACK_IMPLEMENT`） | 同上 | 書く側（`issue-implement` の Pre-Handoff Review 出力書式）を機械照合トークン `- **Route**:` に固定（訳さない）。照合は `grep -cE '^- \*\*(Route\|経路)\*\*:'`。`経路` は既存コメントの読み取り |
 | M4 | `## 完了条件` 内の `### ワークフロー完了後の確認項目` の抽出、その中の `#### 確認できる時期` ブロックの抽出・見出し重複の検出 | `issue-close` § 共通（agent が手順に従って抽出。grep ではない） | skill は英語名（`## Completion criteria` / `### Post-workflow checks` / `#### When it can be checked`）で書き、読む規則（方針 3 の文書 3.）と対応表で日本語見出しも同じ見出しとして読む。`issue-create` のテンプレートと `i-dev-final-check` / `i-doc-final-check` / `issue-design` Step 2.5 の同見出しの記述も同様 |
@@ -321,7 +321,7 @@ one-way door の未決: なし（Q1〜Q7 と 2026-11-29〜30 の作者の回答�
 
 | 照合 | 入力 (1)(2) | 期待 (1)(2) | 入力 (3) | 期待 (3) | 入力 (4) | 期待 (4) | 反例（全組み合わせ） |
 |------|-------------|-------------|----------|----------|----------|----------|--------------------|
-| M1 設計書の添付 | 本文に `## 設計書` 節 | 見つかる → 添付をスキップ | `<!-- kaji-design-attachment -->` + `## Design document` | 見つかる → スキップ | marker + `## 設計書` | 見つかる → スキップ | 添付の無い本文（`## 設計` を含む本文も）→ 見つからない → 添付する |
+| M1 設計書の添付 | 本文に `## 設計書` 節 | 見つかる → 添付をスキップ | `<!-- kaji-design-attachment -->` + `## Design document` | 見つかる → スキップ | marker + `## 設計書` | 見つかる → スキップ | 添付の無い本文（`## 設計` を含む本文、marker を文中に引用した本文も）→ 見つからない → 添付する |
 | M2 Pre-Handoff Review 見出し | コメントに `## Pre-Handoff Review` | 見つかる | 同じ | 見つかる | 同じ（訳さない） | 見つかる | 見出しの無いコメント → 0 件 → `BACK_IMPLEMENT` |
 | M3 経路の行 | `- **経路**: subagent` | 見つかる → Step 1.5 へ | `- **Route**: subagent` | 見つかる → Step 1.5 へ | `- **Route**: subagent`（訳さない） | 見つかる → Step 1.5 へ | 行の無いコメント、`- **Routes**:`、行頭以外の `**経路**:` → 0 件 → `BACK_IMPLEMENT` |
 | M4 事後確認・時期ブロック | `## 完了条件` / `### ワークフロー完了後の確認項目` / `#### 確認できる時期` | 未チェック項目と時期の行を抽出 | `## Completion criteria` / `### Post-workflow checks` / `#### When it can be checked` | 同じ項目・行を抽出 | 対応表の `ja` 列＝(1) と同じ見出し | 同じ項目・行を抽出 | 節の無い本文 → follow-up なし。`#### 確認できる時期` と `#### When it can be checked` の重複 → 見出し重複で `ABORT` |

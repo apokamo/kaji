@@ -264,10 +264,11 @@ Write the heading in the output language (`## Design document` in English; for o
 ### 7.5-1. Idempotency check
 
 ```bash
-kaji issue view [issue_id] --json body -q '.body' | grep -qE '^(<!-- kaji-design-attachment -->|## 設計書)'
+kaji issue view [issue_id] --json body -q '.body' | tr -d '\r' | grep -qE '^(<!-- kaji-design-attachment -->$|## 設計書)'
 ```
 
-If the body already has the marker line, or the old Japanese design document heading of an Issue attached before
+If the body already has the marker line (the marker alone on its line; a line that only starts with the marker, such as
+the marker quoted in prose, does not count), or the old Japanese design document heading of an Issue attached before
 skills were translated (the second alternative of the pattern), skip (do not move it).
 
 ### 7.5-2. Decide what to attach
