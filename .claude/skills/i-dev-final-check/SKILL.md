@@ -264,12 +264,27 @@ Write the heading in the output language (`## Design document` in English; for o
 ### 7.5-1. Idempotency check
 
 ```bash
-kaji issue view [issue_id] --json body -q '.body' | tr -d '\r' | grep -qE '^(<!-- kaji-design-attachment -->$|## 設計書)'
+kaji issue view [issue_id] --json body -q '.body' | tr -d '\r' | awk '
+  /^ ? ? ?([`][`][`]|~~~)/ {
+    line = $(0); sub(/^ */, "", line)
+    ch = substr(line, 1, 1); n = 0
+    while (substr(line, n + 1, 1) == ch) n++
+    if (fence == "") { fence = ch; flen = n; next }
+    if (ch == fence && n >= flen && substr(line, n + 1) ~ /^[ \t]*$/) fence = ""
+    next
+  }
+  fence == "" && /^(<!-- kaji-design-attachment -->$|## 設計書)/ { found = 1; exit }
+  END { exit !found }'
 ```
 
 If the body already has the marker line (the marker alone on its line; a line that only starts with the marker, such as
 the marker quoted in prose, does not count), or the old Japanese design document heading of an Issue attached before
 skills were translated (the second alternative of the pattern), skip (do not move it).
+Lines inside a fenced code block (opened by three or more backticks or tildes, closed by a fence of the same character
+that is at least as long) are not checked, so a marker or heading shown as an example in a code block does not count.
+Exit code 0 means attached (skip); 1 means not attached.
+The whole record is written `$(0)` because Claude Code replaces a dollar sign followed directly by a digit in a
+skill with the skill arguments.
 
 ### 7.5-2. Decide what to attach
 
