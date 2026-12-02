@@ -6,6 +6,7 @@ Builds prompts with context variables for CLI execution.
 from __future__ import annotations
 
 from datetime import datetime
+from pathlib import PurePosixPath
 
 from .deadline import AttemptDeadline
 from .models import Step, Workflow
@@ -19,6 +20,14 @@ def _format_utc(moment: datetime) -> str:
     切り捨てにより、表示される deadline は実際の hard deadline 以前（保守側）になる。
     """
     return moment.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+_REASON_PLACEHOLDER = "Reason for the verdict"
+_EVIDENCE_PLACEHOLDER = "Concrete evidence (multiple lines allowed; no vague statements)"
+_SUGGESTION_PLACEHOLDER = "Suggested next action"
+
+DEFAULT_OUTPUT_LANGUAGE = "en"
+DEFAULT_LANGUAGE_RULES_PATH = ".claude/skills/_shared/output-language.md"
 
 
 def _verdict_example_yaml(status_choices: str) -> str:
@@ -38,11 +47,11 @@ def _verdict_example_yaml(status_choices: str) -> str:
     return (
         f"status: {status_choices}\n"
         "reason: |\n"
-        "  判定理由\n"
+        f"  {_REASON_PLACEHOLDER}\n"
         "evidence: |\n"
-        "  具体的根拠（複数行可。抽象表現禁止）\n"
+        f"  {_EVIDENCE_PLACEHOLDER}\n"
         "suggestion: |\n"
-        "  次のアクション提案"
+        f"  {_SUGGESTION_PLACEHOLDER}"
     )
 
 
@@ -68,11 +77,23 @@ def _verdict_publish_command() -> str:
     return " \\\n".join(
         [
             "kaji verdict publish --status=STATUS",
-            _field("reason", "判定理由"),
-            _field("evidence", "具体的根拠（複数行可。抽象表現禁止）"),
-            _field("suggestion", "次のアクション提案"),
+            _field("reason", _REASON_PLACEHOLDER),
+            _field("evidence", _EVIDENCE_PLACEHOLDER),
+            _field("suggestion", _SUGGESTION_PLACEHOLDER),
         ]
     )
+
+
+def language_rules_path(skill_dir: str) -> str:
+    """skill dir（repo root 相対）から見出し規則文書のパスを返す（Issue #582）。
+
+    Args:
+        skill_dir: ``[paths] skill_dir`` の値（例: ``.claude/skills``）。
+
+    Returns:
+        ``<skill_dir>/_shared/output-language.md``（POSIX 区切り）。
+    """
+    return str(PurePosixPath(skill_dir) / "_shared" / "output-language.md")
 
 
 def skill_invocation_line(step: Step) -> str:
@@ -91,8 +112,8 @@ def skill_invocation_line(step: Step) -> str:
     """
     assert step.skill is not None
     if step.agent == "codex":
-        return f"${step.skill} を実行してください。"
-    return f"スキル `{step.skill}` を実行してください。"
+        return f"${step.skill} — run this skill."
+    return f"Run the skill `{step.skill}`."
 
 
 def build_prompt(
@@ -105,6 +126,8 @@ def build_prompt(
     pr_context: PRContext | None = None,
     verdict_path: str | None = None,
     attempt_deadline: AttemptDeadline | None = None,
+    output_language: str = DEFAULT_OUTPUT_LANGUAGE,
+    language_rules_path: str = DEFAULT_LANGUAGE_RULES_PATH,
 ) -> str:
     """ステップ実行用のプロンプトを構築する。
 
@@ -130,6 +153,10 @@ def build_prompt(
             step で常に渡し、hard deadline の計算元と同一の値を prompt に表示する。
             ``None`` の場合は timeout / deadline のコンテキスト変数と ``## 実行期限`` 節を
             出力しない（直接呼び出し / legacy 互換）。
+        output_language: Issue #582。``[output] language`` の実効値。コンテキスト変数
+            ``output_language`` と ``## Output language`` 節に入れる。runner は config 値を常に渡す。
+        language_rules_path: Issue #582。見出しの書き方・読み方を定める規則文書の
+            repo root 相対パス（``<paths.skill_dir>/_shared/output-language.md``）。
 
     Returns:
         CLI に渡すプロンプト文字列
@@ -147,6 +174,7 @@ def build_prompt(
         "provider_type": issue_context.provider_type,
         "default_branch": issue_context.default_branch,
         "git_remote": issue_context.git_remote,
+        "output_language": output_language,
     }
 
     if pr_context is not None:
@@ -183,52 +211,57 @@ def build_prompt(
     heredoc_delimiter = _PUBLISH_HEREDOC_DELIMITER
     deadline_section = ""
     if attempt_deadline is not None:
-        deadline_section = f"""## 実行期限
-この attempt の hard deadline は {variables["attempt_deadline_utc"]}（UTC）です（timeout {attempt_deadline.timeout_seconds} 秒）。延長されません。到達時点で `{verdict_target}` が未公開なら、harness が session を終了し `StepTimeoutError` として記録します。
+        deadline_section = f"""## Execution deadline
+The hard deadline of this attempt is {variables["attempt_deadline_utc"]} (UTC) (timeout {attempt_deadline.timeout_seconds} seconds). It will not be extended. If `{verdict_target}` has not been published by then, the harness ends the session and records a `StepTimeoutError`.
 
-- 長時間処理の開始前と主要フェーズの境界で `date -u +%Y-%m-%dT%H:%M:%SZ` を実行し、残時間を確認する
-- 処理・外部副作用・verdict 公開まで deadline 内に完了できない処理を開始しない
-- 期限内に完了できない場合の手順と status は skill の規則に従い、下記の status 候補以外を出力しない: {status_choices}
+- Run `date -u +%Y-%m-%dT%H:%M:%SZ` before any long-running work and at each major phase boundary to check the remaining time
+- Do not start work that cannot finish, including its external side effects and the verdict publish, before the deadline
+- If the work cannot finish before the deadline, follow the skill's rules for the procedure and the status, and output no status other than these candidates: {status_choices}
 
 """
 
     return f"""{skill_invocation_line(step)}
 
-## セッション開始プロトコル
-1. Issue {issue_context.issue_ref} を読み、現在の進捗を把握する
-2. git log --oneline -10 で最近の変更を確認する
-3. 以下のコンテキスト変数を確認する
-4. 上記を踏まえて、スキルの指示に従って作業を実行する
+## Session start protocol
+1. Read Issue {issue_context.issue_ref} and understand the current progress
+2. Run git log --oneline -10 to check recent changes
+3. Check the context variables below
+4. Based on the above, do the work by following the skill's instructions
 
-## コンテキスト変数
+## Context variables
 {header}
 
-{deadline_section}## 出力要件
-作業完了後、以下を必ず実施してください。
-`{verdict_target}` は harness の完了トリガです。Issue comment 投稿など、この step の外部副作用がすべて完了するまで公開してはいけません。
+## Output language
+- Write the human-readable artifacts of this step in `{output_language}`: Issue comments, Issue and PR titles and bodies, design documents, and the verdict reason / evidence / suggestion
+- Do not translate code, identifiers, commands, verdict status values, HTML markers, or machine-matched tokens
+- Follow `{language_rules_path}` for how to write and read headings
 
-1. 作業報告 Issue comment の末尾に、次の `---VERDICT---` block を追記して投稿を完了する。
-2. 互換のため、同じ block を stdout にも出力する:
+{deadline_section}## Output requirements
+When the work is complete, always do the following.
+`{verdict_target}` is the harness's completion trigger. Do not publish it until every external side effect of this step, such as posting the Issue comment, is complete.
+
+1. Append the following `---VERDICT---` block to the end of the work-report Issue comment and finish posting it.
+2. For compatibility, also print the same block to stdout:
 
 ---VERDICT---
 {verdict_example}
 ---END_VERDICT---
 
-書き方の規則（YAML の外の注記）:
-- status は {status_choices} のいずれか 1 つだけを書く
-- reason / evidence / suggestion は常に `|` の後で改行し、各行を同じ 2 スペースで字下げして書く。`: `・`#`・引用符・`\\`・改行を含んでもエスケープ不要
-- status が ABORT / BACK 系のときは suggestion が必須（空不可）。それ以外で不要なら `suggestion: |` の後を空にしてよい
+Writing rules (notes outside the YAML):
+- Write exactly one status: one of {status_choices}
+- Always put a line break after `|` for reason / evidence / suggestion, and indent every line with the same 2 spaces. No escaping is needed even when the text contains `: `, `#`, quotes, `\\`, or line breaks
+- When the status is ABORT or a BACK variant, suggestion is required (must not be empty). Otherwise, if it is not needed, you may leave nothing after `suggestion: |`
 
-3. 最後に、同じ内容を次のコマンドで公開する。`{verdict_target}` に直接書き込まない（コマンドが検証・直列化し、有効な内容だけを原子的に公開する）:
+3. Finally, publish the same content with the following command. Do not write to `{verdict_target}` directly (the command validates and serializes the content and publishes only valid content atomically):
 
 ```bash
 {publish_command}
 ```
 
-- `STATUS` を {status_choices} のいずれか 1 つに置き換える
-- 各値は `--field=value` 形式のまま、`<<'{heredoc_delimiter}'` の heredoc に本文をそのまま書く。字下げ・エスケープは不要。`{heredoc_delimiter}` だけの行を本文に書かない
-- suggestion が不要なら `--suggestion=""` とする（ABORT / BACK 系では必須）
-- exit 0: 公開完了（stdout に `verdict published: ...` が出る）
-- exit 1: 入力が無効（status が候補外、reason / evidence が空、ABORT / BACK 系で suggestion が空）。stderr を読んで値を直し、同じコマンドを再実行する
-- exit 2 / 3: 再実行では解決しない（公開済み・実行環境の不備・I/O エラー）。`{verdict_target}` を手書きせず、stderr の内容を報告して終了する
+- Replace `STATUS` with exactly one of {status_choices}
+- Keep each value in the `--field=value` form and write the text as-is inside the `<<'{heredoc_delimiter}'` heredoc. No indentation or escaping is needed. Do not put a line that contains only `{heredoc_delimiter}` in the text
+- If suggestion is not needed, use `--suggestion=""` (required for ABORT and BACK variants)
+- exit 0: published (stdout shows `verdict published: ...`)
+- exit 1: invalid input (status not among the candidates, empty reason / evidence, or empty suggestion for ABORT and BACK variants). Read stderr, fix the values, and rerun the same command
+- exit 2 / 3: rerunning will not help (already published, broken environment, or I/O error). Do not hand-write `{verdict_target}`; report the stderr content and stop
 """

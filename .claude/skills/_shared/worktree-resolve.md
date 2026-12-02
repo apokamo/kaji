@@ -1,26 +1,26 @@
-# Worktree パス解決（共通手順）
+# Resolving the worktree path (shared procedure)
 
-## 手順
+## Procedure
 
-1. **Issue 本文から Worktree 情報を取得**:
+1. **Get the worktree information from the Issue body**:
    ```bash
    kaji issue view [issue_id] --json body -q '.body'
    ```
 
-2. **Worktree の相対パスを抽出**:
-   - `> **Worktree**: \`../kaji-[prefix]-[issue_id]\`` の形式
+2. **Extract the relative path of the worktree**:
+   - In the form `> **Worktree**: \`../kaji-[prefix]-[issue_id]\``
 
-3. **絶対パスに変換**:
+3. **Convert it to an absolute path**:
    ```bash
    MAIN_REPO=$(git rev-parse --show-toplevel)
    WORKTREE_PATH=$(realpath "$MAIN_REPO/../kaji-[prefix]-[issue_id]")
    ```
 
-4. **存在確認**:
-   - 存在しない場合は `/issue-start [issue_id]` を案内して終了
+4. **Check that it exists**:
+   - If it does not exist, tell the user to run `/issue-start [issue_id]` and stop
 
-## 注意事項
+## Notes
 
-- Claude Code では Bash の cwd は毎回リセットされる
-- Bash コマンドは毎回 `cd [absolute-path] && command` で実行
-- Read/Edit/Write ツールでは絶対パスを使用
+- In Claude Code, the Bash cwd is reset every time
+- Run every Bash command as `cd [absolute-path] && command`
+- Use absolute paths with the Read/Edit/Write tools

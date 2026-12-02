@@ -61,6 +61,20 @@ runが止まった場合は、`--from <step>` で指定したstepから再実行
 - interactive terminal runnerを使う場合は [Herdr](https://herdr.dev/) 0.8.2以上
 - 対象リポジトリに `.claude/skills/` 配下のkaji skillがあること
 
+Claude Codeを使う場合、kajiのagent向け指示は `AGENTS.md` にあります（ルートの `CLAUDE.md` はありません）。
+Claude Codeが `AGENTS.md` を読むのは次の条件を満たすときだけです。
+
+- Claude Code 2.1.277以上。Amazon Bedrockやtelemetry無効など一部のセッションでは2.1.281以上が必要です。
+- `/config` のProject instructionsが既定（`claude-md-or-agents-md`）のときは、作業フォルダか上位のフォルダに
+  `CLAUDE.md`（`CLAUDE.local.md`・`.claude/CLAUDE.md` を含む）があると `AGENTS.md` を読みません。
+  両方を読むには `claude-md-and-agents-md` を選びます。
+- `AGENTS.md` を読む組み込みpluginを `/plugin` で無効にすると読みません。
+- 2.1.276以前から更新した直後の最初のセッションでは読まない場合があります。
+
+詳しくは [Choose which instruction files load](https://code.claude.com/docs/en/memory#choose-which-instruction-files-load)
+と [When AGENTS.md support is unavailable](https://code.claude.com/docs/en/memory#when-agentsmd-support-is-unavailable)
+を参照してください。
+
 ### kajiをインストールする
 
 PyPIからインストールします。

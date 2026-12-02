@@ -1,75 +1,77 @@
-# Issue 本文テンプレート: refactor（リファクタリング）
+# Issue body template: refactor (refactoring)
 
-`issue-create` が `type=refactor`（ラベル `type:refactor`）の Issue を起票する際に使う本文テンプレート。
+The body template `issue-create` uses when it files an Issue with `type=refactor` (label `type:refactor`).
 
-## テンプレート本文
+Write the body in the output language: follow [_shared/output-language.md](../../_shared/output-language.md). The headings below are the English names from its section 5.
+
+**Template body**
 
 ```markdown
-## 概要
+## Summary
 
-(対象モジュール / ファイル群と、リファクタの目的を 1 文で。
- 例: 「ステップ実行モジュールを単一クラスから責務分離した 3 クラス構成に再編」)
+(In one sentence: the target module / files and the goal of the refactoring.
+ e.g. "Reorganize the step execution module from a single class into three classes with separated responsibilities")
 
-## 目的
+## Purpose
 
-### 現状の問題（測定可能な形で）
+### Current problem (measurable)
 
-(可読性・保守性・テスト性の問題を、客観的な観測値に落として記述。
- 主観表現「コードが汚い」「改善したい」は禁止)
+(Describe the readability / maintainability / testability problem as objective observed values.
+ Subjective words such as "the code is messy" or "I want to improve it" are not allowed)
 
-観測値の例:
-- 循環依存: `import-linter` で N 件検出（該当出力を引用）
-- 重複コード: grep `<pattern>` で同一ロジックが N 箇所
-- テスト不可能性: mock 注入点が取れず単体テストが書けない具体例
-- 実行時間: ベンチマーク結果（`pytest --benchmark` 等）
-- 対象モジュールのカバレッジ: X%
+Examples of observed values:
+- Circular dependencies: N detected by `import-linter` (quote the output)
+- Duplicate code: grep `<pattern>` finds the same logic in N places
+- Untestability: a concrete example where no mock injection point can be found and no unit test can be written
+- Execution time: benchmark results (`pytest --benchmark`, etc.)
+- Coverage of the target module: X%
 
-### 改善指標（測定可能な目標）
+### Improvement metrics (measurable targets)
 
-現状の問題に 1 対 1 対応する定量 or 定性の目標を設定:
-- (例) 循環依存 0 件
-- (例) 重複箇所を 1 箇所に統合、N 行削減
-- (例) 対象関数の Small テストが書ける（現状不可）
-- (例) 実行時間 X% 削減
+Set quantitative or qualitative targets that map one to one to the current problem:
+- (e.g.) 0 circular dependencies
+- (e.g.) merge the duplicates into one place, N lines fewer
+- (e.g.) Small tests can be written for the target function (not possible now)
+- (e.g.) X% less execution time
 
-## 完了条件
+## Completion criteria
 
-- [ ] ベースライン計測結果が設計書に記録されている
-- [ ] 改修後の再計測で改善指標を達成している
-- [ ] 既存テストがすべて PASS（振る舞い非変更の証明）
-- [ ] 必要に応じて safety net テストが追加されている
-- [ ] 公開 IF に変更がない（あるなら設計書で承認済み）
-- [ ] `make check` 通過
+- [ ] The design document records the baseline measurement
+- [ ] Re-measurement after the change meets the improvement metrics
+- [ ] All existing tests PASS (proof that behavior does not change)
+- [ ] Safety-net tests are added as needed
+- [ ] The public interface does not change (if it does, the design document approves it)
+- [ ] `make check` passes
 
-### ワークフロー完了後の確認項目
+### Post-workflow checks
 
-- なし
+- None
 
-## 対象スコープの明示
+## Explicit target scope
 
-- 対象ファイル / ディレクトリ: (例: `kaji_harness/step_executor.py` および関連モジュール)
-- 公開 IF の扱い: 不変 / 変更あり（変更ありなら影響範囲）
-- 混在禁止: feat / bug 修正を混ぜない（混ざる場合は別 Issue）
-- docs のみの更新との混在禁止: docs 変更を伴う場合も明記する
+- Target files / directories: (e.g. `kaji_harness/step_executor.py` and related modules)
+- Public interface: unchanged / changed (if changed, the impact)
+- No mixing: do not mix in features / bug fixes (if they mix, use a separate Issue)
+- No mixing with docs-only updates: state it also when docs changes come with it
 
-## 参考
+## References
 
-- 関連 Issue/PR: #xxx
-- 参考リファクタ手法 / 設計パターン
-- 対象コードの該当箇所（ファイルパス:行）
+- Related Issue/PR: #xxx
+- Reference refactoring techniques / design patterns
+- The relevant places in the target code (file path:line)
 ```
 
-## 本文生成時のチェックポイント
+**Checkpoints when writing the body**
 
-1. **現状の問題が観測可能**: 「汚い」「わかりにくい」等の主観ではなく、ツール出力 / 計測値に落ちている
-2. **改善指標が定量 or 定性で固定**: 完了判定に使える形
-3. **対象スコープの明示**: 対象モジュール / ディレクトリ / ファイルパスと「混在禁止」の宣言
-4. **振る舞い非変更の絶対性**: 「ついでに」の一言も許容しない
-5. **事後確認の分離**（共通観点 14）: merge・実機適用・外部応答後など、workflow を RETRY しても環境非依存で同じ結果を得られない確認だけを末尾サブセクションへ移す。該当時は `- なし` を具体的な `- [ ]` 項目へ置換する
-   - 事後確認を書くときは、確認項目の後に小見出し `#### 確認できる時期` を添え、その確認がいつできるかを正本 [`workflow_completion_criteria.md` § 確認できる時期の書き方](../../../../docs/dev/workflow_completion_criteria.md#確認できる時期の書き方) の書式で書く。待つ条件がなければ `- 即時` と書く（例: `- release: v0.25.0 の後`、`- close: #123 の close の後`）
+1. **The current problem is observable**: it is reduced to tool output / measured values, not subjective words such as "messy" or "hard to understand"
+2. **Improvement metrics are fixed, quantitatively or qualitatively**: in a form usable to judge completion
+3. **Explicit target scope**: the target module / directory / file path and a "no mixing" declaration
+4. **Behavior absolutely does not change**: not even a word of "while we're at it" is allowed
+5. **Separating post-workflow checks** (common aspect 14): move to the final subsection only the checks after merge, real-environment rollout, or an external response, which do not give the same result independent of the environment when the workflow is retried (RETRY). If there are such checks, replace `- None` with concrete `- [ ]` items
+   - When you write post-workflow checks, add the subheading `#### When it can be checked` after the check items and write when the check can be done in the format of the source of truth [`workflow_completion_criteria.md` § Check timing formats](../../../../docs/dev/workflow_completion_criteria.md#確認できる時期の書き方). If there is nothing to wait for, write `- 即時` (e.g. `- release: v0.25.0 の後`, `- close: #123 の close の後`)
 
-## 埋め方の補強ヒント
+**Hints for filling it in**
 
-- パフォーマンス refactor の場合、ベンチ結果（before 値）を Issue 作成時点で取れるなら本文に貼る
-- 公開 IF 変更が不可避な場合は feat / fix に分類した方が適切ではないか再検討
-- 大きな refactor は段階 Issue に分割（例: 抽出 → 置換 → 削除 を別 PR）
+- For a performance refactoring, if benchmark results (before values) can be taken when the Issue is created, paste them into the body
+- If a public interface change is unavoidable, reconsider whether classifying it as feat / fix fits better
+- Split a large refactoring into staged Issues (e.g. extract → replace → delete as separate PRs)

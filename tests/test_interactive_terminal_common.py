@@ -142,10 +142,10 @@ class TestWrapperSkillInvocationArgument:
         return shlex.split(_build_wrapper_command(Path("/pkg/wrapper.sh"), **kwargs))  # type: ignore[arg-type]
 
     def test_tenth_argument_is_invocation_line_for_codex(self) -> None:
-        argv = self._command_argv(skill_invocation="$review を実行してください。")
+        argv = self._command_argv(skill_invocation="$review — run this skill.")
 
         assert len(argv) == 11
-        assert argv[10] == "$review を実行してください。"
+        assert argv[10] == "$review — run this skill."
 
     def test_tenth_argument_defaults_to_empty_string(self) -> None:
         argv = self._command_argv(agent="claude")
@@ -154,7 +154,7 @@ class TestWrapperSkillInvocationArgument:
         assert argv[10] == ""
 
     def test_wrapper_skill_invocation_is_codex_only(self) -> None:
-        assert _wrapper_skill_invocation(_step("codex")) == "$issue-design を実行してください。"
+        assert _wrapper_skill_invocation(_step("codex")) == "$issue-design — run this skill."
         assert _wrapper_skill_invocation(_step("claude")) == ""
         assert _wrapper_skill_invocation(_step("antigravity")) == ""
 

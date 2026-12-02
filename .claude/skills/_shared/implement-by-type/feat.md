@@ -1,78 +1,83 @@
-# Implement by Type: feat（新機能の実装）
+# Implement by Type: feat (implementing a new feature)
 
-`type:feature` の Issue を `/issue-implement` で実装する際の手順。
+The procedure for implementing an Issue of `type:feature` with `/issue-implement`.
 
-## feat 実装の性格
+## Nature of a feat implementation
 
-- 設計書の **IF 定義** と **ユースケース** を契約として実装する。
-- 標準 TDD サイクル（Red → Green → Refactor）を素直に適用する。
-- 新規コードが中心。既存コードへの侵襲は最小に保つ。
+- Implement the **interface definition** and **use cases** of the design document as the contract.
+- Apply the standard TDD cycle (Red → Green → Refactor) as is.
+- Mostly new code. Keep intrusion into existing code minimal.
 
-## 手順
+## Procedure
 
-### Step F1: 設計書の IF と使用例を再確認
+### Step F1: Recheck the interface and usage examples in the design document
 
-- 設計書「インターフェース」「使用例」から、**呼び出し側が書くコード**を特定
-- テストは使用例のパターンを最初の対象にする（ユーザー視点で書くテストが最も回帰価値が高い）
+- From "Interface" and "Usage examples" in the design document, identify **the code the caller writes**
+- Make the usage example patterns the first targets of the tests (tests written from the user's point of view have the
+  highest regression value)
 
-### Step F2: Small テストから書き始める（Red）
+### Step F2: Start with Small tests (Red)
 
-- バリデーション・マッピング・純粋ロジック単位で失敗するテストを書く
-- `@pytest.mark.small` を付与
-- 実行して期待通りに赤くなることを確認（ImportError や assert 失敗）
+- Write failing tests per unit of validation, mapping, and pure logic
+- Add `@pytest.mark.small`
+- Run them and confirm they go red as expected (ImportError or assert failure)
 
 ```bash
 cd [worktree_dir] && source .venv/bin/activate && pytest tests/<path> -v
 ```
 
-### Step F3: 最小実装で Green
+### Step F3: Green with the minimal implementation
 
-- テストを通す最小コードを書く
-- この段階で将来の拡張を考えた抽象化は入れない（YAGNI）
+- Write the minimal code that makes the tests pass
+- Do not add abstractions for future extension at this stage (YAGNI)
 
-### Step F4: Medium テスト（ファイル I/O / サブプロセス / 内部サービス結合）
+### Step F4: Medium tests (file I/O / subprocess / internal service integration)
 
-設計書で Medium が定義されている場合:
+If the design document defines Medium tests:
 
-- tmp_path fixture を使ったファイル I/O テスト、サブプロセス起動を含む結合テスト、CLI 呼び出しの往復テスト等
-- `@pytest.mark.medium` を付与
-- 統合テストで mock するくらいなら Large に上げる（mock と実挙動の乖離が回帰を隠すため）
+- File I/O tests using the tmp_path fixture, integration tests that start subprocesses, round-trip tests of CLI calls,
+  and so on
+- Add `@pytest.mark.medium`
+- If you would mock in an integration test, move it up to Large instead (a gap between the mock and the real behavior
+  hides regressions)
 
-### Step F5: Large テスト（実 API / E2E）
+### Step F5: Large tests (real API / E2E)
 
-設計書で Large が定義されている場合:
+If the design document defines Large tests:
 
-- 実 API 疎通や外部サービス接続、CLI を実際に起動する E2E を含む
-- `@pytest.mark.large` を付与
-- skip 禁止（API キー不在や環境未整備は環境側の問題として修正対象）
+- Include real API connectivity, connections to external services, and E2E that actually starts the CLI
+- Add `@pytest.mark.large`
+- No skipping (a missing API key or an unprepared environment is a problem on the environment side to be fixed)
 
 ### Step F6: Refactor
 
-- テストが green であることを確認しつつ、命名改善・重複除去・型補強
-- 過剰な抽象化は避ける（似た 3 行は抽象化より素直さを優先）
+- While confirming the tests stay green, improve names, remove duplication, and strengthen types
+- Avoid excessive abstraction (for three similar lines, prefer plainness over abstraction)
 
-### Step F7: docs 更新
+### Step F7: Update docs
 
-設計書「影響ドキュメント」で「あり」のドキュメントを更新:
+Update the documents marked "yes" in "Affected documents" of the design document:
 
-- `docs/cli-guides/` — 新規 CLI 仕様
-- `docs/reference/python/` — コーディング規約への影響
-- `docs/dev/` — 開発ワークフロー・テスト規約への影響
-- `docs/adr/` — 技術選定（新ライブラリ採用等）
-- `AGENTS.md` / `CLAUDE.md` — プロジェクト規約や必読ドキュメントの更新
+- `docs/cli-guides/` — new CLI specification
+- `docs/reference/python/` — impact on coding conventions
+- `docs/dev/` — impact on the development workflow and test conventions
+- `docs/adr/` — technology choices (such as adopting a new library)
+- `AGENTS.md` — updates to project conventions or required reading
 
-### Step F8: 品質ゲート
+### Step F8: Quality gate
 
-`make check` を実行し、ruff / mypy / pytest がすべて green になることを確認する（[AGENTS.md](../../../../AGENTS.md) の pre-commit 契約）。
+Run `make check` and confirm that ruff / mypy / pytest are all green (the pre-commit contract in
+[AGENTS.md](../../../../AGENTS.md)).
 
 ```bash
 cd [worktree_dir] && source .venv/bin/activate && make check
 ```
 
-## コミット前チェックリスト
+## Pre-commit checklist
 
-- [ ] 使用例どおりの呼び出しでテストが通る
-- [ ] 設計書のユースケースが E2E テスト等でカバーされている（Large 必要なケース）
-- [ ] 新規ライブラリを追加したなら `pyproject.toml` に登録済み（手動 `pip install` 禁止、`uv sync` で同期）
-- [ ] `any` / `Any` を使っていない（必要な場合は理由を明記）
-- [ ] ログ・エラーメッセージが [docs/reference/python/logging.md](../../../../docs/reference/python/logging.md) / [docs/reference/python/error-handling.md](../../../../docs/reference/python/error-handling.md) に沿っている
+- [ ] Tests pass with calls exactly as in the usage examples
+- [ ] The use cases in the design document are covered by E2E tests or similar (for cases that need Large)
+- [ ] If you added a new library, it is registered in `pyproject.toml` (no manual `pip install`; sync with `uv sync`)
+- [ ] `any` / `Any` is not used (if needed, state the reason)
+- [ ] Logs and error messages follow [docs/reference/python/logging.md](../../../../docs/reference/python/logging.md) /
+  [docs/reference/python/error-handling.md](../../../../docs/reference/python/error-handling.md)

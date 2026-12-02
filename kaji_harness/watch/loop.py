@@ -709,7 +709,7 @@ def _summary(event: EventState | None, store: WatchStore) -> str:
 
 def _aborted_body(marker: str, event: EventState | None, store: WatchStore) -> str:
     data = _event_file(event, store)
-    lines = [marker, "## kaji watch: run が停止しました", ""]
+    lines = [marker, "## kaji watch: the run stopped", ""]
     if data is not None:
         run = (data.status_document.get("issues") or [{}])[0].get("latest_run") or {}
         cause = (data.failure or {}).get("cause")

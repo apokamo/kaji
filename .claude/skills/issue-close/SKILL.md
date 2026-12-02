@@ -1,138 +1,144 @@
 ---
-description: イシュー完了時に使用。PRマージ・worktree削除・ブランチ安全削除・Issue の一時作業ディレクトリ削除を一括実行
+description: Use when an Issue is finished. Merges the PR, removes the worktree, safely deletes the branches, and deletes the Issue's temporary work directory in one run.
 name: issue-close
 ---
 
 # Issue Close
 
-イシュー対応完了後のクリーンアップを実行します。
-PR マージ、worktree 削除、ブランチ削除、Issue クローズ、Issue の一時作業ディレクトリ削除を一括実行します。
+Runs the cleanup after the work on an Issue is done.
+Merges the PR, removes the worktree, deletes the branches, closes the Issue, and deletes the Issue's temporary work directory in one run.
 
-## いつ使うか
+Write human-readable output in the output language: follow [_shared/output-language.md](../_shared/output-language.md).
 
-| タイミング | このスキルを使用 |
-|-----------|-----------------|
-| PRが承認済みでマージ可能（承認の正本は下表） | ✅ 使用 |
-| PRレビュー待ち | ❌ 待機 |
-| 作業途中 | ❌ 不要 |
+## When to use
 
-承認の正本は起動経路で決まる。
+| Timing | Use this skill |
+|--------|----------------|
+| The PR is approved and can be merged (the source of truth for approval is in the table below) | ✅ Use |
+| Waiting for PR review | ❌ Wait |
+| Work in progress | ❌ Not needed |
 
-| 起動経路 | 承認の正本 | close 側の確認 |
-|---------|-----------|---------------|
-| ハーネス経由・review-poll が PASS | review-poll の PASS と構造化証跡 `review-poll-evidence.json` | Step 2.5 で照合する（`MODE=verify`） |
-| ハーネス経由・review-poll が PASS 以外 / attempt なし | workflow の遷移（`review` / `pr-verify` の PASS）。attempt なしでは close から再開した人間の判断 | 再判定しない（Step 2.5.1 の `MODE=skip`） |
-| 手動起動（`[verdict_path]` なし） | 起動した人間 | 再判定しない |
+The source of truth for approval depends on how the skill was started.
 
-self-PR では GitHub が自分の PR への承認レビューを受け付けないため、`reviewDecision` が空・`reviews` が 0 件に
-なるのは正常であり、未承認を意味しない。
+| How it was started | Source of truth for approval | What close checks |
+|--------------------|------------------------------|-------------------|
+| Through the harness, review-poll is PASS | review-poll's PASS and the structured evidence `review-poll-evidence.json` | Verified in Step 2.5 (`MODE=verify`) |
+| Through the harness, review-poll is not PASS / no attempt | The workflow transition (PASS of `review` / `pr-verify`). With no attempt, the judgment of the person who resumed from close | Not judged again (`MODE=skip` in Step 2.5.1) |
+| Started by hand (no `[verdict_path]`) | The person who started it | Not judged again |
 
-**ワークフロー内の位置**: implement → review-code → i-dev-final-check → i-pr → **close**
+On a self-PR, GitHub does not accept an approving review of your own PR, so an empty `reviewDecision` and 0 `reviews`
+are normal and do not mean the PR is unapproved.
 
-## 入力
+**Position in the workflow**: implement → review-code → i-dev-final-check → i-pr → **close**
 
-### ハーネス経由（コンテキスト変数）
+## Input
 
-**常に注入される変数:**
+### Through the harness (context variables)
 
-| 変数 | 型 | 説明 |
-|------|-----|------|
-| `issue_id` | str | 正規化済み Issue ID（GitHub 数値） |
-| `issue_ref` | str | 人間可読の Issue 参照（GitHub では `#<issue_id>`） |
-| `step_id` | str | 現在のステップ ID |
+**Variables always injected:**
 
-**provider 解決時に追加で注入される変数:**
+| Variable | Type | Description |
+|----------|------|-------------|
+| `issue_id` | str | Normalized Issue ID (GitHub number) |
+| `issue_ref` | str | Human-readable Issue reference (`#<issue_id>` on GitHub) |
+| `step_id` | str | Current step ID |
 
-| 変数 | 型 | 説明 |
-|------|-----|------|
-| `provider_type` | str | `github`（現行唯一の provider） |
-| `default_branch` | str | ベースブランチ名（`main` 等）。branch 削除判定と `git pull` の引数に使用 |
-| `branch_name` | str | フィーチャーブランチ名（`feat/<id>` 等） |
-| `worktree_dir` | str | worktree 絶対パス |
-| `verdict_path` | str | harness 経由でのみ注入される、この step の `verdict.yaml` 絶対パス。Step 2.5（review-poll 承認証跡の照合）の適用判定に使う |
+**Variables also injected when the provider is resolved:**
 
-### 手動実行（スラッシュコマンド）
+| Variable | Type | Description |
+|----------|------|-------------|
+| `provider_type` | str | `github` (the only provider today) |
+| `default_branch` | str | Base branch name (`main` etc.). Used to decide branch deletion and as the argument of `git pull` |
+| `branch_name` | str | Feature branch name (`feat/<id>` etc.) |
+| `worktree_dir` | str | Absolute path of the worktree |
+| `verdict_path` | str | Absolute path of this step's `verdict.yaml`, injected only through the harness. Used to decide whether Step 2.5 (verifying the review-poll approval evidence) applies |
+
+### Manual run (slash command)
 
 ```
 $ARGUMENTS = <issue_id>
 ```
 
-### 解決ルール
+### Resolution rules
 
-コンテキスト変数 `issue_id` が存在すればそちらを使用。
-なければ `$ARGUMENTS` の第1引数を `issue_id` として使用。
+If the context variable `issue_id` exists, use it.
+Otherwise use the first argument of `$ARGUMENTS` as `issue_id`.
 
-`issue_ref` はハーネス経由ではプロンプトに自動注入される（`prompt.py` 側で provider 別に整形）。手動実行時は `issue_id` から `#<issue_id>` を導出する。
+Through the harness, `issue_ref` is injected into the prompt automatically (formatted per provider in `prompt.py`). In a manual run, derive `#<issue_id>` from `issue_id`.
 
-## 前提条件
+## Prerequisites
 
-- `/i-pr` でPRが作成済みであること
-- Merge commit方式を使用（ブランチ履歴を保持）
+- The PR has been created with `/i-pr`
+- The merge commit method is used (keeps the branch history)
 
-## 実行手順
+## Procedure
 
-Step 1〜6 を順に実行する（`kaji pr merge` / worktree 削除 / branch 削除 /
-`git pull` / `kaji issue close` / `tmp/kaji/[issue_id]/` 削除 / 報告）。
+Run Steps 1–6 in order (`kaji pr merge` / remove the worktree / delete the branches /
+`git pull` / `kaji issue close` / delete `tmp/kaji/[issue_id]/` / report).
 
-## 共通: ワークフロー完了後の確認項目の移管
+## Common: transfer of Post-workflow checks
 
-親 Issue を close する直前に、provider に関係なく本手順を実行する。
-本手順は Step 4 の worktree 削除より後（Step 5.4）に実行するため、各 bash ブロックは先頭の
-`MAIN_REPO='[main_repo]'`（Step 2 で記録した値に置き換える）で main checkout に `cd` してから実行する。
-正本は
+Run this procedure just before closing the parent Issue, whatever the provider is.
+This procedure runs after the worktree is removed in Step 4 (in Step 5.4), so each bash block first `cd`s to the
+main checkout with `MAIN_REPO='[main_repo]'` at its top (replace it with the value recorded in Step 2).
+The source of truth is
 [`docs/dev/workflow_completion_criteria.md`](../../../docs/dev/workflow_completion_criteria.md)
-§ follow-up Issue への移管、確認できる時期の書式の正本は同ファイル § 確認できる時期の書き方、
-本文 template は [`templates/follow-up-issue.md`](templates/follow-up-issue.md) とする。
+§ Transfer to a follow-up Issue. The source of truth for the check timing formats is
+[`workflow_completion_criteria.md` § Check timing formats](../../../docs/dev/workflow_completion_criteria.md#確認できる時期の書き方).
+The body template is [`templates/follow-up-issue.md`](templates/follow-up-issue.md).
 
-### 1. 未完了項目の抽出
+Read headings by the reading rules of [_shared/output-language.md](../_shared/output-language.md) § 3:
+the English names below and the names in the `ja` column of § 5 (the headings of Issues written before the
+skills were translated) are the same heading.
 
-親本文の `## 完了条件` 内にある末尾サブセクション
-`### ワークフロー完了後の確認項目` だけを対象にし、次の `## ` 見出しまたは本文末尾までから
-`- [ ]` の項目を抽出する。
+### 1. Extract unchecked items
 
-同サブセクション内の小見出し `#### 確認できる時期` から次の見出し（または本文末尾）までの行は
-確認項目の抽出対象から除く。同ブロックの `- ` で始まる行を `TIMING_LINES` として取り出し、
-§ 3 の `[check_timing]` に使う。
+Target only the trailing subsection `### Post-workflow checks` inside `## Completion criteria` of the parent body,
+and extract the `- [ ]` items from it up to the next `## ` heading or the end of the body.
 
-| 状態 | 処理 |
-|------|------|
-| セクションなし | follow-up なしで close 手順を続行 |
-| `- なし`、または未チェック項目 0 件 | follow-up なしで close 手順を続行 |
-| 未チェック項目 1 件以上 | 以降の検索・作成・マーカー追記を実行 |
-| 見出し重複（`#### 確認できる時期` の重複を含む）、チェックリストとして解釈不能 | 項目喪失を避けるため `ABORT` |
+Exclude from the check items the lines from the subheading `#### When it can be checked` inside that subsection
+to the next heading (or the end of the body). Take the lines of that block that start with `- ` as `TIMING_LINES`
+and use them for `[check_timing]` in § 3.
 
-`i-dev-final-check` / `i-doc-final-check` が同サブセクションを更新対象外としているため、
-ここに残る `[ ]` は未完了のまま follow-up へ移す。`[x]` は移さない。
+| State | Action |
+|-------|--------|
+| No section | Continue the close procedure without a follow-up |
+| `- None` (in any language), or 0 unchecked items | Continue the close procedure without a follow-up |
+| 1 or more unchecked items | Run the search, creation, and marker append below |
+| Duplicated headings (including a duplicated `#### When it can be checked`), or the checklist cannot be parsed | `ABORT` to avoid losing items |
 
-未チェック項目が 1 件以上ある場合は、§ 2 の検索より前に
-[`_shared/skill-tmp-resolve.md`](../_shared/skill-tmp-resolve.md) で一時ファイルの置き場
-`[skill_tmp_dir]` を 1 回だけ解決し（同ファイルのブロックの前に
-`MAIN_REPO='[main_repo]'; cd -- "$MAIN_REPO" || { echo "ABORT: cannot enter main checkout: $MAIN_REPO" >&2; exit 1; }` の 1 行を置き、
-改行して同ファイルのブロックを続けた全体を 1 回の Bash 呼び出しで実行する。Step 5.4 参照）、§ 2〜§ 4 の一時ファイルはすべてその配下に置く。
-解決に失敗した場合（終了コードが非 0、または出力が空）は `ABORT` とし、親 Issue の close を実行しない。
+`i-dev-final-check` / `i-doc-final-check` do not update this subsection,
+so a `[ ]` left here moves to the follow-up as unchecked. Do not move `[x]` items.
 
-### 2. 親マーカーと既存 Issue の確認
+If there is 1 or more unchecked item, before the search in § 2 resolve the place for temporary files
+`[skill_tmp_dir]` once with [`_shared/skill-tmp-resolve.md`](../_shared/skill-tmp-resolve.md) (put the line
+`MAIN_REPO='[main_repo]'; cd -- "$MAIN_REPO" || { echo "ABORT: cannot enter main checkout: $MAIN_REPO" >&2; exit 1; }` before that file's block,
+then a newline, then that file's block, and run the whole in one Bash call; see Step 5.4), and put every temporary file of § 2–§ 4 under it.
+If the resolution fails (non-zero exit code, or empty output), `ABORT` and do not close the parent Issue.
 
-follow-up のタイトルは次の完全一致形式に固定する。
+### 2. Check the parent marker and existing Issues
+
+The follow-up title is fixed to this exact form.
 
 ```text
 [follow-up] [parent_title] ([issue_ref])
 ```
 
-まず親本文に次のマーカーがあるか確認する。
+First check whether the parent body has this marker.
 
 ```text
 <!-- kaji-follow-up-issue: [follow_up_issue_id] -->
 ```
 
-マーカーは**行全体がマーカーだけの行**に限る（親本文の `<!-- kaji-follow-up-issue: <数字> -->`、
-follow-up 本文の `<!-- kaji-follow-up-parent: [issue_ref] -->` のどちらも同じ）。行の一部に同じ文字列を含む行
-（表・インラインコード・説明文。ID が数字の例も含む）、ID が数字でない行、行中に CR を含む行はマーカーとして数えない。
-比較の前に各行の行末の CR を 1 つだけ除く（CRLF の本文を受理する）。正本:
-[`workflow_completion_criteria.md`](../../../docs/dev/workflow_completion_criteria.md) § follow-up Issue への移管。
+A marker is **only a line that is the marker and nothing else** (the same for `<!-- kaji-follow-up-issue: <digits> -->`
+in the parent body and `<!-- kaji-follow-up-parent: [issue_ref] -->` in the follow-up body). A line that contains the same text
+as part of the line (a table, inline code, or explanatory text, including examples with a numeric ID), a line whose ID is not
+numeric, and a line that contains a CR in the middle are not counted as markers.
+Before comparing, remove exactly one CR at the end of each line (so CRLF bodies are accepted). Source of truth:
+the section on moving items to a follow-up Issue in [`workflow_completion_criteria.md`](../../../docs/dev/workflow_completion_criteria.md).
 
-親本文のマーカーは次のブロックで検出する。出力が `follow_up_issue_id=<ID>` ならマーカーが 1 件、
-`follow_up_marker=none` ならマーカーなし、`ABORT` ならマーカーが複数または本文の取得失敗である。
+Detect the marker in the parent body with the block below. Output `follow_up_issue_id=<ID>` means 1 marker,
+`follow_up_marker=none` means no marker, and `ABORT` means several markers or a failure to fetch the body.
 
 ```bash
 MAIN_REPO='[main_repo]'
@@ -141,7 +147,7 @@ PARENT_BODY=$(kaji issue view [issue_id] --json body -q '.body') || {
   echo "ABORT: parent Issue body fetch failed; parent Issue remains open"
   exit 1
 }
-# 行末の CR だけを除く（行中の CR は残し、その行はマーカーにしない）
+# Remove only the CR at the end of a line (a CR in the middle stays, and that line is not a marker)
 CR=$(printf '\r')
 MARKER_IDS=$(printf '%s\n' "$PARENT_BODY" | sed "s/${CR}\$//" \
   | sed -n -E 's/^<!-- kaji-follow-up-issue: ([0-9]+) -->$/\1/p')
@@ -156,26 +162,26 @@ case $MARKER_ID_COUNT in
 esac
 ```
 
-follow-up の Issue ID は Bash 呼び出しをまたいで使う。Bash tool は呼び出しごとに別の shell
-プロセスで実行するため、前の呼び出しで設定したシェル変数（`FOLLOW_UP_ID` 等）は次の呼び出しに残らない。
-ID を得たら文脈変数 `follow_up_issue_id` に記録し、後続ブロック冒頭の `[follow_up_issue_id]` を
-その実値に置き換えて実行する。各ブロックは ID が空・非数値（placeholder 未置換を含む）なら
-副作用の前に `ABORT` する。
+The follow-up Issue ID is used across Bash calls. The Bash tool runs each call in a separate shell
+process, so shell variables set in an earlier call (such as `FOLLOW_UP_ID`) do not remain in the next call.
+Once you have the ID, record it in the context variable `follow_up_issue_id`, and replace `[follow_up_issue_id]`
+at the top of later blocks with its actual value before running them. Each block `ABORT`s before any side effect
+if the ID is empty or not numeric (including an unreplaced placeholder).
 
-- マーカーが 1 件ある場合: 値を文脈変数 `follow_up_issue_id` に記録して `kaji issue view` で確認し、
-  次の 3 点をすべて満たすときだけ再利用する
-  1. `state` が `open` である
-  2. title が完全一致形式である
-  3. 本文に `<!-- kaji-follow-up-parent: [issue_ref] -->` だけの行が 1 件ある（下の 2 つ目のブロックで確認し、
-     満たさなければ `ABORT`）
-- マーカーが複数、参照先が存在しない場合: `ABORT`
-- マーカーの参照先が close 済みの場合: `ABORT`。未チェック項目が親に残っているのに
-  追跡先が閉じている状態であり、close 済み follow-up を再利用すると追跡が失われる。
-  同名タイトルの open Issue 検索へフォールバックしてもマーカーとの不整合が残るため、
-  自動復旧はしない。人間が (a) 完了済みの項目を親本文で `[x]` に更新する、
-  (b) follow-up Issue を reopen する、(c) 親のマーカー行を削除して再作成させる、
-  のいずれかを選んだうえで再実行する
-- マーカーがない場合: open Issue を完全一致タイトルで検索する
+- If there is 1 marker: record its value in the context variable `follow_up_issue_id`, check it with `kaji issue view`,
+  and reuse it only when all 3 of these hold
+  1. `state` is `open`
+  2. the title is in the exact form
+  3. the body has exactly 1 line that is only `<!-- kaji-follow-up-parent: [issue_ref] -->` (check it with the
+     second block below; `ABORT` if it does not hold)
+- If there are several markers, or the referenced Issue does not exist: `ABORT`
+- If the referenced Issue is closed: `ABORT`. Unchecked items remain on the parent while the
+  tracking Issue is closed; reusing a closed follow-up would lose the tracking.
+  Falling back to a search for an open Issue with the same title still leaves the mismatch with the marker,
+  so do not recover automatically. A person chooses one of (a) updating completed items to `[x]` in the parent body,
+  (b) reopening the follow-up Issue, or (c) deleting the marker line from the parent so it is created again,
+  and then runs the skill again
+- If there is no marker: search open Issues for the exact title
 
 ```bash
 MAIN_REPO='[main_repo]'
@@ -188,7 +194,7 @@ case $FOLLOW_UP_ID in
     ;;
 esac
 FOLLOW_UP_STATE=$(kaji issue view "$FOLLOW_UP_ID" --json state -q '.state')
-# 大文字小文字の揺れに依存しないよう小文字化して比較する
+# Lowercase before comparing so the result does not depend on letter case
 case "$(printf '%s' "$FOLLOW_UP_STATE" | tr '[:upper:]' '[:lower:]')" in
   open) : ;;
   *)
@@ -213,7 +219,7 @@ FOLLOW_UP_BODY=$(kaji issue view "$FOLLOW_UP_ID" --json body -q '.body') || {
   exit 1
 }
 PARENT_REF_MARKER='<!-- kaji-follow-up-parent: [issue_ref] -->'
-# 行末の CR だけを除き、行全体がマーカーの行だけを数える
+# Remove only the CR at the end of each line, and count only lines that are the whole marker
 CR=$(printf '\r')
 PARENT_REF_COUNT=$(printf '%s\n' "$FOLLOW_UP_BODY" | sed "s/${CR}\$//" \
   | grep -cxF "$PARENT_REF_MARKER" || true)
@@ -234,48 +240,52 @@ jq -r --arg title "$FOLLOW_UP_TITLE" \
   "[skill_tmp_dir]/kaji-open-issues.json" > "[skill_tmp_dir]/kaji-follow-up-candidates.txt"
 ```
 
-| 完全一致件数 | 処理 |
-|-------------|------|
-| 0 | 新規作成 |
-| 1 | 候補の `.number` を文脈変数 `follow_up_issue_id` に記録し、既存 open Issue を再利用 |
-| 2 以上 | 対象を一意に決められないため `ABORT` |
+| Exact matches | Action |
+|---------------|--------|
+| 0 | Create a new one |
+| 1 | Record the candidate's `.number` in the context variable `follow_up_issue_id` and reuse the existing open Issue |
+| 2 or more | The target cannot be decided uniquely, so `ABORT` |
 
-作成後にマーカー追記だけが失敗した場合も、再実行時は完全一致検索で作成済み Issue を
-再利用する。これにより重複起票を防ぐ。
+If only the marker append fails after the Issue is created, a rerun reuses the created Issue through the
+exact-title search. This prevents duplicate Issues.
 
-### 3. follow-up Issue の作成
+### 3. Create the follow-up Issue
 
-完全一致候補がない場合だけ、`templates/follow-up-issue.md` を読み、以下を実値へ置換して
-`[skill_tmp_dir]/kaji-follow-up-body.md` を作る。テンプレートはファイル全体がそのまま follow-up 本文であり
-（1 行目は `<!-- kaji-follow-up-parent: [parent_issue_ref] -->`）、placeholder 以外の置換・追記・削除をしない。
-見出しや説明文、コードフェンスを本文に加えない。
+Only when there is no exact-match candidate, read `templates/follow-up-issue.md`, replace the items below with
+actual values, and make `[skill_tmp_dir]/kaji-follow-up-body.md`. The whole template file is the follow-up body as it is
+(line 1 is `<!-- kaji-follow-up-parent: [parent_issue_ref] -->`). Write its headings and fixed text in the output
+language (headings: the "Follow-up Issue body" table in § 5 of [_shared/output-language.md](../_shared/output-language.md));
+apart from that, do not replace, add, or delete anything other than the placeholders.
+Do not add headings, explanations, or code fences to the body.
 
 - `[parent_issue_ref]` / `[parent_issue_title]`
-- `[unchecked_items]`: 抽出した未チェック項目だけ
-- `[check_timing]`: § 1 の `TIMING_LINES` から次の表で決める
-- `[reference_docs]`: 親本文の `docs/...` 参照。なければ正本
+- `[unchecked_items]`: only the extracted unchecked items
+- `[check_timing]`: decided from `TIMING_LINES` of § 1 by the table below
+- `[reference_docs]`: the `docs/...` references in the parent body. If there are none, the source of truth
   `docs/dev/workflow_completion_criteria.md`
 
-`[check_timing]` の決め方（書式は
-[`workflow_completion_criteria.md`](../../../docs/dev/workflow_completion_criteria.md)
-§ 確認できる時期の書き方 の表を正本とし、ここに表を複製しない）:
+How to decide `[check_timing]` (the source of truth for the formats is the table in
+[`workflow_completion_criteria.md` § Check timing formats](../../../docs/dev/workflow_completion_criteria.md#確認できる時期の書き方);
+do not copy the table here). The five formats and the fixed parts of the replacement lines below are
+machine-matched tokens: write them exactly as shown, whatever the output language is
+([_shared/output-language.md](../_shared/output-language.md) § 4):
 
-| `TIMING_LINES` の状態 | `[check_timing]` |
-|-----------------------|------------------|
-| 全行が正本の書き方に合う | 各行をそのまま（行末の注記ごと）転記 |
-| 一部の行が正本の書き方に合わない | 合う行はそのまま、合わない行は `- その他: 親の記載「<元の行の本文>」は標準の書き方ではない` に置き換えて転記 |
-| `#### 確認できる時期` がない、または `- ` 行が 0 行 | `- その他: 親 Issue [issue_ref] に確認できる時期の記載がない。未完了の確認項目から判断する` |
+| State of `TIMING_LINES` | `[check_timing]` |
+|-------------------------|------------------|
+| Every line matches a format of the source of truth | Copy each line as it is (with the note at the end of the line) |
+| Some lines do not match a format of the source of truth | Copy matching lines as they are, and replace each non-matching line with `- その他: 親の記載「<元の行の本文>」は標準の書き方ではない`, with the text of the original line inside 「」 |
+| No `#### When it can be checked`, or 0 lines starting with `- ` | `- その他: 親 Issue [issue_ref] に確認できる時期の記載がない。` followed by the note "decide from the unchecked items" written in the output language |
 
-- 「正本の書き方に合う」とは、正本表の書き方のパラメータ部分（`YYYY-MM-DD` / `#<n>` / `vX.Y.Z` /
-  `<自由記述>`）を値に置き換えた形と一致することをいう。行末の全角括弧注記はあってもなくてもよい
-- `- 即時` を既定値にしない。親に記載がないことは待つ条件がないことを意味せず、`即時` にすると
-  release 待ちの項目が見回りで時期が来たと誤判定される。`その他:` なら人の判断に倒れる
-- 親の記載から AI が時期を推測して `release:` / `close:` / `日付:` などの機械判定できる行を新たに作らない。
-  推測を書く場合は `その他:` の自由記述にする
-- 既存 follow-up を再利用する場合（§ 2）は本文を変更せず、時期の追記もしない
+- "Matches a format of the source of truth" means it equals the format in the source-of-truth table with its parameter parts
+  (`YYYY-MM-DD` / `#<n>` / `vX.Y.Z` / `<自由記述>`) replaced by values. A note in full-width parentheses at the end of the line is optional
+- Never use `- 即時` as the default value. A parent with no timing does not mean there is nothing to wait for; with `即時`,
+  an item waiting for a release is wrongly judged as due by the periodic check. With `その他:`, the decision falls to a person
+- Do not have the AI guess the timing from the parent's text and create a new machine-judged line such as `release:` / `close:` / `日付:`.
+  If you write a guess, write it as free text after `その他:`
+- When reusing an existing follow-up (§ 2), do not change its body and do not add timing
 
-§ 2 のシェル変数はこのブロックに残らないため、タイトルはブロック内で組み立て直す。
-作成後に出力される `follow_up_issue_id=<ID>` の値を文脈変数 `follow_up_issue_id` に記録し、§ 4 で使う。
+The shell variables of § 2 do not remain in this block, so build the title again inside the block.
+Record the value of the printed `follow_up_issue_id=<ID>` in the context variable `follow_up_issue_id` and use it in § 4.
 
 ```bash
 MAIN_REPO='[main_repo]'
@@ -296,14 +306,14 @@ CREATE_OUTPUT=$(printf '%s' "$CREATE_OUTPUT" | tr -d '[:space:]')
 FOLLOW_UP_ID=${CREATE_OUTPUT##*/}
 case $FOLLOW_UP_ID in
   '' | *[!0123456789]*)
-    # 作成済みの Issue は再実行時に § 2 の完全一致検索で再利用される
+    # The created Issue is reused on a rerun through the exact-title search of § 2
     echo "ABORT: cannot parse follow-up Issue ID from create output: [$CREATE_OUTPUT]"
     exit 1
     ;;
 esac
 echo "follow_up_issue_id=$FOLLOW_UP_ID"
 
-# github provider では --commit は無視される（CLI 互換のため付与を維持）。
+# The github provider ignores --commit (kept for CLI compatibility).
 kaji issue edit "$FOLLOW_UP_ID" --commit \
   --body-file "[skill_tmp_dir]/kaji-follow-up-body.md" || {
     echo "ABORT: follow-up Issue persistence failed"
@@ -311,11 +321,11 @@ kaji issue edit "$FOLLOW_UP_ID" --commit \
   }
 ```
 
-### 3.5. follow-up Issue の `state:needs-maintainer`（`[watch]` 宣言 repo のみ）
+### 3.5. `state:needs-maintainer` on the follow-up Issue (only in repos that declare `[watch]`)
 
-§ 2 / § 3 で follow-up Issue ID を得た直後（作成・再利用のどちらでも）に、決定的な script で
-ラベルを付ける。`[watch]` を宣言していない repo では script が `watch labels: skipped (no [watch])`
-を出して exit 0 で何もしない（skill は TOML を読まない。正本: `docs/cli-guides/watch.md`）。
+Right after getting the follow-up Issue ID in § 2 / § 3 (whether created or reused), add the label with a
+deterministic script. In a repo that does not declare `[watch]`, the script prints `watch labels: skipped (no [watch])`
+and exits 0 without doing anything (the skill does not read TOML. Source of truth: `docs/cli-guides/watch.md`).
 
 ```bash
 MAIN_REPO='[main_repo]'
@@ -326,16 +336,16 @@ python -m kaji_harness.scripts.watch_labels mark-follow-up '[follow_up_issue_id]
 }
 ```
 
-exit 2（契約ラベルの不足）/ 3（GitHub の書き込み失敗）のときは `ABORT` とし、親 Issue の close を実行しない。
+On exit 2 (a contract label is missing) / 3 (a write to GitHub failed), `ABORT` and do not close the parent Issue.
 
-### 4. 親本文へのマーカー追記
+### 4. Append the marker to the parent body
 
-親本文に有効なマーカーがなかった場合だけ、新規作成・既存検索で得た Issue ID の
-マーカーを親本文末尾へ 1 件追記する。Step 2 で有効なマーカーを確認済みの場合は追記を
-スキップし、既存の 1 件を維持する。
+Only when the parent body had no valid marker, append 1 marker with the Issue ID obtained by creation or the existing-Issue
+search to the end of the parent body. If Step 2 confirmed a valid marker, skip the append
+and keep the existing one.
 
-ブロック冒頭の `[follow_up_issue_id]` は § 2 / § 3 で記録した文脈変数の実値に置き換える
-（前の Bash 呼び出しの `FOLLOW_UP_ID` は残っていない）。
+Replace `[follow_up_issue_id]` at the top of the block with the actual value of the context variable recorded in § 2 / § 3
+(`FOLLOW_UP_ID` of an earlier Bash call is gone).
 
 ```bash
 MAIN_REPO='[main_repo]'
@@ -364,12 +374,12 @@ kaji issue edit [issue_id] --commit \
     exit 1
   }
 
-# 追記後確認: マーカーは全体で 1 件、かつ有効な ID を持つ同じマーカーであること
+# Check after the append: exactly 1 marker in the whole body, and it is the same marker with a valid ID
 UPDATED_BODY=$(kaji issue view [issue_id] --json body -q '.body') || {
   echo "ABORT: parent Issue body re-fetch failed; parent Issue remains open"
   exit 1
 }
-# 行末の CR だけを除き、行全体がマーカーの行だけを数える（説明文の行・行中に CR を含む行は数えない）
+# Remove only the CR at the end of each line, and count only lines that are the whole marker (explanatory lines and lines with a CR in the middle are not counted)
 CR=$(printf '\r')
 NORMALIZED_BODY=$(printf '%s\n' "$UPDATED_BODY" | sed "s/${CR}\$//")
 MARKER_COUNT=$(printf '%s\n' "$NORMALIZED_BODY" | grep -cxE '<!-- kaji-follow-up-issue: [0-9]+ -->' || true)
@@ -380,49 +390,49 @@ if [ "$MARKER_COUNT" != 1 ] || [ "$MATCH_COUNT" != 1 ]; then
 fi
 ```
 
-ID の検証、作成・再利用、マーカー追記、追記後確認（有効な ID を持つ同じマーカーが 1 件だけ
-存在すること）のいずれかが失敗した場合は `ABORT` とし、親 Issue の close を実行しない。
+If any of the ID check, creation or reuse, marker append, or the check after the append (exactly 1 identical marker
+with a valid ID exists) fails, `ABORT` and do not close the parent Issue.
 
-> **結果を記録**: `follow_up_result` = 「対象なし」/「作成: [follow_up_issue_id]」/
-> 「既存再利用: [follow_up_issue_id]」。完了報告に含める。
+> **Record the result**: `follow_up_result` = "none" / "created: [follow_up_issue_id]" /
+> "reused: [follow_up_issue_id]". Include it in the completion report.
 
-### provider=github の場合
+### When provider=github
 
-### Step 1: Worktree情報の取得
+### Step 1: Get the worktree information
 
-Issue本文からWorktree情報を取得します:
+Get the worktree information from the Issue body:
 
 ```bash
 kaji issue view [issue_id] --json body -q '.body'
 ```
 
-以下の情報を抽出:
-- `> **Worktree**: \`../kaji-[prefix]-[issue_id]\`` → worktree パス
-- `> **Branch**: \`[prefix]/[issue_id]\`` → ブランチ名
+Extract:
+- `> **Worktree**: \`../kaji-[prefix]-[issue_id]\`` → worktree path
+- `> **Branch**: \`[prefix]/[issue_id]\`` → branch name
 
-### Step 2: メインリポジトリのパスを特定
+### Step 2: Find the main repository path
 
-main checkout は `git worktree list --porcelain` のうち `branch refs/heads/[default_branch]` を持つ
-checkout（ちょうど 1 件）とする（Step 5.6 と同じ方法）。`git worktree list` の先頭行は bare 構成では
-`.bare`（checkout ではない）になるため使わない。
+The main checkout is the checkout in `git worktree list --porcelain` that has `branch refs/heads/[default_branch]`
+(exactly 1; the same method as Step 5.6). Do not use the first line of `git worktree list`: in a bare layout it is
+`.bare` (not a checkout).
 
-> **注意**: `git rev-parse --show-toplevel` は現在の worktree のルートを返すため、
-> worktree 内から実行すると main repo を取得できない。
+> **Note**: `git rev-parse --show-toplevel` returns the root of the current worktree, so
+> running it inside a worktree does not give the main repo.
 
-Bash tool は呼び出しごとに新しいシェルを起動するため、main checkout の決定・検証・記録・`cd` を
-次の 1 ブロックで行う。前提: Git 2.36 以上（`git worktree list -z`）と Bash（`read -d ''`・配列・プロセス置換）。
-`[default_branch]` を、引用符で囲まれた here-document の中の行に実値のまま置き換え（`'` などを
-エスケープしない）、1 回の Bash 呼び出しで実行する。here-document の終端 `KAJI:DEFAULT_BRANCH:EOF` は
-Git の ref 名に使えない `:` を含むため、有効なブランチ名がどれであっても終端と一致しない（終端を変えるときも
-ref 名に使えない文字を含める）。値は変換せずに検証する。`$(...)` は末尾の改行をすべて落とすため、番兵を付けて受け取り、here-document が足した改行 1 つだけを外す（末尾に改行を持つ値は `main` などに変わらず、`git check-ref-format` で ABORT する）。一覧は `-z`（NUL 区切り）で 1 回だけ取得し、git の
-終了状態を同じストリームの末尾レコード（`kaji-list-exit`）で受け取る。
+The Bash tool starts a new shell for each call, so decide, verify, record, and `cd` to the main checkout in
+the single block below. Prerequisites: Git 2.36 or later (`git worktree list -z`) and Bash (`read -d ''`, arrays, process substitution).
+Replace `[default_branch]` with the actual value, as is, on its line inside the quoted here-document (do not
+escape `'` or anything else), and run it in one Bash call. The here-document terminator `KAJI:DEFAULT_BRANCH:EOF` contains
+`:`, which Git does not allow in ref names, so it never equals any valid branch name (if you change the terminator, also include a
+character not allowed in ref names). The value is verified without conversion. `$(...)` drops all trailing newlines, so receive the value with a sentinel and remove only the one newline the here-document added (a value with a trailing newline does not turn into `main` or the like; it ABORTs at `git check-ref-format`). The list is fetched only once with `-z` (NUL-separated), and git's
+exit status is received in the last record of the same stream (`kaji-list-exit`).
 
 ```bash
 # kaji-close-main-repo
 NL='
 '
-# here-document は値の行の後に改行 1 つを足し、$(...) は末尾の改行をすべて落とす。番兵の "." を付けて
-# 受け取り、番兵と here-document が足した改行 1 つだけを外す（値は変換せずに検証する）
+# The here-document adds one newline after the value line, and $(...) drops all trailing newlines. Receive it with
+# the sentinel "." and remove only the sentinel and the one newline the here-document added (the value is verified without conversion)
 DEFAULT_BRANCH=$(cat <<'KAJI:DEFAULT_BRANCH:EOF' && printf .
 [default_branch]
 KAJI:DEFAULT_BRANCH:EOF
@@ -430,20 +440,20 @@ KAJI:DEFAULT_BRANCH:EOF
 DEFAULT_BRANCH=${DEFAULT_BRANCH%.}; DEFAULT_BRANCH=${DEFAULT_BRANCH%"$NL"}
 git check-ref-format "refs/heads/$DEFAULT_BRANCH" \
   || { printf 'ABORT: invalid default branch name: %s\n' "$DEFAULT_BRANCH"; exit 1; }
-# $(...) は末尾の改行を落とすため、番兵の "." を付けて取得し、番兵と出力末尾の改行 1 つだけを外す
-phys() { # $IN の物理パスを PHYS に得る
+# $(...) drops trailing newlines, so get the value with the sentinel "." and remove only the sentinel and the one trailing newline of the output
+phys() { # get the physical path of $IN into PHYS
   PHYS=$(CDPATH= cd -P -- "$IN" && pwd -P && printf .) || return 1
   PHYS=${PHYS%.}; PHYS=${PHYS%"$NL"}
 }
-git_path() { # git -C "$IN" rev-parse --path-format=absolute "$OPT" の値を GP に得る
+git_path() { # get the value of git -C "$IN" rev-parse --path-format=absolute "$OPT" into GP
   GP=$(git -C "$IN" rev-parse --path-format=absolute "$OPT" && printf .) || return 1
   GP=${GP%.}; GP=${GP%"$NL"}
 }
-safe_path() { # $IN が絶対パスで、改行と ' を含まない
+safe_path() { # $IN is an absolute path and contains no newline or '
   case $IN in *"$NL"* | *"'"*) return 1 ;; /*) return 0 ;; *) return 1 ;; esac
 }
-# 一覧の取得は 1 回だけ。git の終了状態を NUL 区切りの末尾レコードとして同じストリームで受け取る。
-# prunable は branch より後に来るため、worktree ごとに番号を振って記録する
+# Fetch the list only once. Receive git's exit status as the last NUL-separated record in the same stream.
+# prunable comes after branch, so number each worktree and record it
 WTS=(); PRUNE=(); MAIN_IDX=(); N=-1; LIST_EXIT=""
 while IFS= read -r -d '' rec; do
   case $rec in
@@ -467,7 +477,7 @@ phys || { echo "ABORT: cannot resolve main checkout"; exit 1; }
 MAIN_REPO=$PHYS
 IN=$MAIN_REPO; safe_path && [ "$MAIN_REPO" -ef "$CANDIDATE" ] \
   || { echo "ABORT: resolved main checkout path contains a newline or single quote, or does not match"; exit 1; }
-# 選択先が起動元と同じリポジトリの、default branch を checkout した worktree の最上位であること
+# The chosen checkout is the top of a worktree of the same repository as the starting directory, with the default branch checked out
 IN=.; OPT=--git-common-dir; git_path && START_COMMON=$GP \
   || { echo "ABORT: cannot determine the repository of the working directory"; exit 1; }
 IN=$MAIN_REPO; git_path && [ "$GP" -ef "$START_COMMON" ] \
@@ -480,26 +490,26 @@ printf 'MAIN_REPO=%s\n' "$MAIN_REPO"
 cd -- "$MAIN_REPO"
 ```
 
-このブロックが非 0 で終わった場合（default branch 名が不正・未置換、`[default_branch]` の checkout が 0 件・
-複数件、`git worktree list` の失敗、登録が prunable、解決の前または後のパスが改行・`'` を含む、選択先が
-起動元と別のリポジトリ・worktree の最上位でない・default branch を checkout していない）は **ABORT** し、
-Step 2.5 以降へ進まない（merge 前なので副作用はない）。
+If this block ends non-zero (the default branch name is invalid or unreplaced, 0 or several checkouts of `[default_branch]`,
+`git worktree list` failed, the registration is prunable, the path before or after resolution contains a newline or `'`, the chosen
+checkout belongs to a different repository than the starting directory, is not the top of a worktree, or does not have the default branch checked out), **ABORT** and
+do not go on to Step 2.5 or later (nothing has been merged yet, so there is no side effect).
 
-> **結果を記録**: 出力された `MAIN_REPO=` の値を `[main_repo]` として記録する。後のブロックから
-> シェル変数 `$MAIN_REPO` を参照しない。`[main_repo]` を使うブロックでは、1 行目の `MAIN_REPO='[main_repo]'`
-> のシングルクォートの中に 1 回だけ実値を埋め込む（上のブロックが `'` と改行を含むパスを拒否するため、
-> 空白や `"` `$` などを含んでもデータのまま渡る）。
+> **Record the result**: record the printed `MAIN_REPO=` value as `[main_repo]`. Later blocks do not
+> refer to the shell variable `$MAIN_REPO`. In a block that uses `[main_repo]`, embed the actual value once inside the single quotes of
+> `MAIN_REPO='[main_repo]'` on line 1 (the block above rejects paths containing `'` and newlines,
+> so the value passes as data even if it contains spaces, `"`, `$`, and the like).
 
-### Step 2.1: 起動元の確認
+### Step 2.1: Check the starting directory
 
-Step 4 で feature worktree を削除した後も後続の Bash 呼び出しを起動できるよう、merge の前に、
-独立した Bash 呼び出しの起動元（作業ディレクトリ）が `[main_repo]` であることを確かめる。
-Step 2 とは別の Bash 呼び出しで、`[main_repo]` を Step 2 の出力で置き換えて実行する:
+So that later Bash calls can still start after the feature worktree is removed in Step 4, check before the merge
+that the starting point (working directory) of a separate Bash call is `[main_repo]`.
+Run this in a Bash call separate from Step 2, with `[main_repo]` replaced by the output of Step 2:
 
 ```bash
 # kaji-close-start-dir
 MAIN_REPO='[main_repo]'
-# $(...) は末尾の改行を落とすため、番兵の "." を付けて取得する
+# $(...) drops trailing newlines, so get the value with the sentinel "."
 START_DIR=$(pwd -P && printf .) || { echo "ABORT: cannot determine the working directory"; exit 1; }
 START_DIR=${START_DIR%.}; START_DIR=${START_DIR%'
 '}
@@ -508,37 +518,37 @@ START_DIR=${START_DIR%.}; START_DIR=${START_DIR%'
 printf 'START_DIR=%s\n' "$START_DIR"
 ```
 
-このブロックが ABORT したら、実行環境の作業ディレクトリ指定（tool の cwd 引数など）で `[main_repo]` を
-指定して、もう一度このブロックを実行する。それでも ABORT するなら、merge（Step 3）の前に issue-close 全体を
-**ABORT** し、suggestion に「main checkout を作業ディレクトリにして issue-close を起動し直す」と書く。
-以降のすべての Bash 呼び出しは、同じ起動元（`[main_repo]`）から実行する。
+If this block ABORTs, set `[main_repo]` as the working directory through the environment's setting (such as the tool's cwd argument)
+and run this block again. If it still ABORTs, **ABORT** the whole issue-close before the merge (Step 3)
+and write in the suggestion "start issue-close again with the main checkout as the working directory".
+Run every later Bash call from the same starting point (`[main_repo]`).
 
-### Step 2.5: review-poll 承認証跡の照合
+### Step 2.5: Verify the review-poll approval evidence
 
-review-poll が PASS を返した run では、merge の前に「どの PR のどの full SHA が承認されたか」を
-構造化証跡と照合する。**Issue の verdict marker の有無は、この Step のどの段階でも判定に使わない**
-（review-poll は Issue コメントを投稿しない）。
+In a run where review-poll returned PASS, verify before the merge "which full SHA of which PR was approved" against
+the structured evidence. **Whether the Issue has a verdict marker is not used for the decision at any stage of this Step**
+(review-poll does not post Issue comments).
 
-#### 2.5.1 適用判定
+#### 2.5.1 Decide whether it applies
 
-プロンプトに `[verdict_path]` がある場合に限り、次を実行する。`[verdict_path]` がない手動起動は
-照合対象外（人間が承認者）で、`[review_poll_mode]` = `manual` と記録して Step 3 へ進む。
+Run the following only when the prompt has `[verdict_path]`. A manual start without `[verdict_path]` is
+out of scope for the verification (a person is the approver): record `[review_poll_mode]` = `manual` and go on to Step 3.
 
 ```bash
 RESOLVED=$(kaji issue resolve-verdict [issue_id] --step review-poll --current-verdict-path [verdict_path])
 RESOLVE_EXIT=$?
 ```
 
-| 結果 | 扱い |
-|------|------|
-| exit 0 かつ `.source == "artifact"` かつ `.status == "PASS"` | **照合対象**。2.5.2 へ |
-| exit 0 で `.source == "artifact"` かつ `.status` が PASS 以外 | 照合対象外（`MODE=skip`）。承認は workflow の `review` / `pr-verify` の PASS で、close は再判定しない。Step 3 へ |
-| exit 4（現在の run と recovery 復旧元に review-poll の attempt がない） | 照合対象外（`MODE=skip`）。close は承認を再判定しない。Step 3 へ |
-| exit 0 で `source` key がない（marker で解決された） | 矛盾。**ABORT** |
-| 上記以外の非 0（5 / 7 など） | **ABORT**（fail-closed） |
+| Result | Handling |
+|--------|----------|
+| exit 0 and `.source == "artifact"` and `.status == "PASS"` | **Verify**. Go to 2.5.2 |
+| exit 0 with `.source == "artifact"` and `.status` other than PASS | Not verified (`MODE=skip`). Approval is the PASS of the workflow's `review` / `pr-verify`; close does not judge approval again. Go to Step 3 |
+| exit 4 (no review-poll attempt in the current run or in the recovery source) | Not verified (`MODE=skip`). close does not judge approval again. Go to Step 3 |
+| exit 0 without the `source` key (resolved from a marker) | Contradiction. **ABORT** |
+| Any other non-zero (5 / 7 etc.) | **ABORT** (fail-closed) |
 
-exit code で分岐し、exit 0 の出力だけを `jq` で分類する（`marker` は review-poll が marker を投稿しない前提と
-矛盾するので ABORT、`skip` は Step 3 へ、`verify` だけが照合対象）。
+Branch on the exit code and classify only the exit 0 output with `jq` (`marker` contradicts the assumption that review-poll
+does not post a marker, so ABORT; `skip` goes to Step 3; only `verify` is verified).
 
 ```bash
 REVIEW_POLL_VERDICT_PATH=""
@@ -550,55 +560,55 @@ case "$RESOLVE_EXIT" in
       else "skip" end') || { echo "ABORT: cannot classify resolve-verdict output"; exit 1; }
     REVIEW_POLL_VERDICT_PATH=$(printf '%s' "$RESOLVED" | jq -r '.verdict_path // empty')
     ;;
-  4) MODE=skip ;;   # review-poll の attempt なし（人間の再開判断などは既存運用の範囲）
+  4) MODE=skip ;;   # no review-poll attempt (a person's decision to resume etc. is within existing operation)
   *) echo "ABORT: kaji issue resolve-verdict failed (exit $RESOLVE_EXIT)"; exit 1 ;;
 esac
 echo "MODE=$MODE"
 ```
 
-> **結果を記録**: 出力された `MODE=` の値（`verify` / `skip` / `marker`）を `[review_poll_mode]` として記録する。
-> Bash tool は呼び出しごとに新しいシェルを起動するため、Step 3 の経路選択はシェル変数 `$MODE` ではなく
-> この記録値で行う。`marker` は次のブロックで ABORT する。
+> **Record the result**: record the printed `MODE=` value (`verify` / `skip` / `marker`) as `[review_poll_mode]`.
+> The Bash tool starts a new shell for each call, so the route in Step 3 is chosen by this recorded value, not by the
+> shell variable `$MODE`. `marker` ABORTs in the next block.
 
-`MODE` に応じた分岐（bash の `case` で明示する）:
+Branch on `MODE` (made explicit with a bash `case`):
 
 ```bash
 case "$MODE" in
   marker) echo "ABORT: review-poll verdict resolved from an Issue marker (unexpected)"; exit 1 ;;
-  skip)   : ;;   # 照合対象外。2.5.2〜2.5.5 を実行せず Step 3 へ進む
-  verify) : ;;   # 2.5.2 以降を実行する
+  skip)   : ;;   # not verified. Skip 2.5.2–2.5.5 and go to Step 3
+  verify) : ;;   # run 2.5.2 and later
   *)      echo "ABORT: unexpected resolve-verdict classification: $MODE"; exit 1 ;;
 esac
 ```
 
-以降の 2.5.2〜2.5.5 は **`MODE=verify` のときだけ** 実行する。`skip` のときは何もせず Step 3 へ進む。
+Run 2.5.2–2.5.5 below **only when `MODE=verify`**. With `skip`, do nothing and go to Step 3.
 
-**`MODE=skip` で close は承認を再判定しない**。workflow がこの step に到達したこと（`review` / `pr-verify` の
-PASS による遷移。exit 4 では close から再開した人間の判断）が承認の正本である。GitHub の `reviewDecision` / `reviews`、`kaji-review` マーカーは
-取得せず、merge 可否の根拠にも ABORT 理由にもしない。self-PR でこれらが空・0 件なのは正常である。
+**With `MODE=skip`, close does not judge approval again**. That the workflow reached this step (the transition by the PASS of
+`review` / `pr-verify`; with exit 4, the judgment of the person who resumed from close) is the source of truth for approval. Do not fetch GitHub's `reviewDecision` / `reviews` or the `kaji-review` marker,
+and use them neither as grounds for the merge nor as a reason to ABORT. On a self-PR it is normal that they are empty or 0.
 
-#### 2.5.2 証跡の所在（`MODE=verify` のみ）
+#### 2.5.2 Locate the evidence (`MODE=verify` only)
 
 ```bash
 EVIDENCE="$(dirname "$REVIEW_POLL_VERDICT_PATH")/review-poll-evidence.json"
 test -f "$EVIDENCE" || { echo "ABORT: review-poll evidence not found: $EVIDENCE"; exit 1; }
 ```
 
-ファイルがなければ旧形式の artifact とみなして **ABORT** する。PR の現状から証跡を組み立てない（捏造しない）。
-suggestion は「`kaji run <workflow> [issue_id] --from review-poll` で再確認する」。
+If the file does not exist, treat it as an old-format artifact and **ABORT**. Do not build evidence from the current state of the PR (do not fabricate it).
+The suggestion is "check again with `kaji run <workflow> [issue_id] --from review-poll`".
 
-#### 2.5.3 証跡の完全検証（`MODE=verify` のみ）
+#### 2.5.3 Fully verify the evidence (`MODE=verify` only)
 
-不変条件 I1〜I9（正本: `docs/ARCHITECTURE.md` の「review-poll の承認証跡」節、
-producer は `kaji_harness/review_poll_evidence.py`）を 1 本の jq プログラムで検証する。
-受け付ける版は `schema_version: 2` と `3`（`codex-review-state:v1` で承認した証跡、Issue #473 / #557）だけで、
-それ以外は I1 違反（Issue #478）。producer が書くのは v3 だけで、v2 は upgrade 前に作られた attempt の証跡を
-close するために受け付ける。v3 は `checks.security_null_checks` を持ち、security_review が head の
-`completed`・`has_any_findings: null` のときだけ、review-poll が確定時に数えた追加確認（未解決の head bot thread・
-trusted bot の summary 以外の Issue comment）がともに 0 件であることを I6 で要求する。v2 は従来どおりこの null を拒否する。
-close は追加確認を再取得しない（証跡の記録だけを照合する）。
-出力は、すべて満たせば `OK` の 1 語、違反があれば違反した不変条件 ID のカンマ区切りになる。
-`OK` 以外（jq エラーや JSON 破損を含む）はすべて **ABORT** とし、違反した ID を報告する。
+Verify the invariants I1–I9 (source of truth: the "review-poll approval evidence" section of `docs/ARCHITECTURE.md`;
+the producer is `kaji_harness/review_poll_evidence.py`) with a single jq program.
+Only `schema_version: 2` and `3` (evidence approved with `codex-review-state:v1`, Issue #473 / #557) are accepted;
+any other version violates I1 (Issue #478). The producer writes only v3; v2 is accepted to close the evidence of
+attempts made before the upgrade. v3 has `checks.security_null_checks`, and only when security_review is `completed` on the head
+with `has_any_findings: null`, I6 requires that the extra checks review-poll counted at decision time (unresolved head bot threads and
+Issue comments other than the trusted bot's summary) are both 0. v2 rejects this null as before.
+close does not fetch the extra checks again (it only verifies what the evidence records).
+The output is the single word `OK` if everything holds, or a comma-separated list of the violated invariant IDs.
+Anything other than `OK` (including a jq error or broken JSON) is **ABORT**; report the violated IDs.
 
 ```bash
 VERIFIED=$(jq -r '
@@ -721,13 +731,13 @@ VERIFIED=$(jq -r '
 [ "$VERIFIED" = "OK" ] || { echo "ABORT: review-poll evidence violates invariant(s): $VERIFIED"; exit 1; }
 ```
 
-`ts` は小数秒を保持した epoch マイクロ秒を返す（`fromdateiso8601` は小数秒を受け付けないため、整数秒と小数部を別々に変換して合成する）。
-`sec` は `floor(秒)` で、producer の `next_second_after` に対応する。floor を使うのは
-`review_state.comment_updated_at` に対する比較（I7 の reaction）だけで、他の時刻比較（I7 の `committed_at`、I9）は小数秒まで比較する。
-I7 は「reaction の秒が state を含む summary comment の更新秒より厳密に後」を要求する。
-`ists` は形式に加えて暦日・時分秒の実在を検証する（`fromdateiso8601 | todateiso8601` が元の秒部分に往復一致しなければ不正。`2026-02-30` 等を拒否する）。
+`ts` returns epoch microseconds that keep the fractional seconds (`fromdateiso8601` does not accept fractional seconds, so the whole seconds and the fraction are converted separately and combined).
+`sec` is `floor(seconds)` and corresponds to the producer's `next_second_after`. floor is used only for
+the comparison against `review_state.comment_updated_at` (the reaction in I7); the other time comparisons (`committed_at` in I7, and I9) compare down to fractional seconds.
+I7 requires "the reaction's second is strictly after the update second of the summary comment that holds the state".
+`ists` verifies not only the format but also that the calendar date and time exist (invalid if `fromdateiso8601 | todateiso8601` does not round-trip to the original seconds part; rejects `2026-02-30` etc.).
 
-#### 2.5.4 現在の PR との照合（`MODE=verify` のみ）
+#### 2.5.4 Compare with the current PR (`MODE=verify` only)
 
 ```bash
 PR_NOW=$(kaji pr view [branch_name] --json number,headRefOid,url,state) \
@@ -745,29 +755,29 @@ REVIEWED_SHA=$(jq -r '.reviewed_head.sha' "$EVIDENCE")
 echo "REVIEWED_SHA=$REVIEWED_SHA"
 ```
 
-`url` の一致で owner / repo / 番号の照合を兼ねる。食い違えば **ABORT**。
+The `url` match also checks owner / repo / number. If they differ, **ABORT**.
 
-> **結果を記録**: 出力された `REVIEWED_SHA=` の 40 桁を `[reviewed_sha]` として記録する。Step 3 はこの記録値を使い、
-> このブロックのシェル変数 `$REVIEWED_SHA` を後のブロックから参照しない（別の Bash 呼び出しでは値が消える）。
+> **Record the result**: record the 40 characters of the printed `REVIEWED_SHA=` as `[reviewed_sha]`. Step 3 uses this recorded value;
+> later blocks do not refer to this block's shell variable `$REVIEWED_SHA` (the value is gone in another Bash call).
 
-#### 2.5.5 停止条件
+#### 2.5.5 Stop conditions
 
-2.5.1〜2.5.4 のいずれかで停止した場合、承認証跡を推測で補ったり、PR の現状から作り直したりしない。
-`[review_poll_mode]` が `verify` なら、Step 3 は必ず `--match-head-commit [reviewed_sha]` 付きで merge する。
-`[reviewed_sha]` は Step 3 で文脈変数として使い、シェル変数を Step をまたいで参照しない。
-照合した SHA が空・40 桁の 16 進数でない（placeholder の置換漏れを含む）場合は、照合なしの merge に進まず **ABORT** する。
+If any of 2.5.1–2.5.4 stops, do not fill in the approval evidence by guessing or rebuild it from the current state of the PR.
+If `[review_poll_mode]` is `verify`, Step 3 always merges with `--match-head-commit [reviewed_sha]`.
+`[reviewed_sha]` is used in Step 3 as a context variable; shell variables are not referred to across Steps.
+If the verified SHA is empty or not 40 hexadecimal characters (including an unreplaced placeholder), do not go on to a merge without the check; **ABORT**.
 
-### Step 3: PRのマージ
+### Step 3: Merge the PR
 
-経路は Step 2.5 で記録した `[review_poll_mode]` で選ぶ（シェル変数の有無では選ばない）:
+Choose the route by `[review_poll_mode]` recorded in Step 2.5 (not by whether a shell variable exists):
 
-| `[review_poll_mode]` | 実行するコマンド |
-|----------------------|------------------|
-| `verify` | 照合付き merge（下記。`[reviewed_sha]` を使う） |
-| `skip`（`review` / `pr-verify` 経路）/ `manual`（`[verdict_path]` なしの手動起動） | 照合なし merge |
-| 未記録・その他の値 | merge せず **ABORT** |
+| `[review_poll_mode]` | Command to run |
+|----------------------|----------------|
+| `verify` | Merge with the check (below; uses `[reviewed_sha]`) |
+| `skip` (`review` / `pr-verify` route) / `manual` (manual start without `[verdict_path]`) | Merge without the check |
+| Not recorded / any other value | Do not merge; **ABORT** |
 
-`verify` の場合は、`[reviewed_sha]` を 2.5.4 で記録した 40 桁に置き換え、次のブロックを 1 回の Bash 呼び出しで実行する:
+For `verify`, replace `[reviewed_sha]` with the 40 characters recorded in 2.5.4 and run the next block in one Bash call:
 
 ```bash
 REVIEWED_SHA='[reviewed_sha]'
@@ -776,57 +786,57 @@ REVIEWED_SHA='[reviewed_sha]'
 kaji pr merge [branch_name] --match-head-commit "$REVIEWED_SHA"
 ```
 
-SHA が空・40 桁の 16 進数でない・`[reviewed_sha]` が未置換の場合、このブロックは merge せずに非 0 で終わる。
-その場合は **ABORT**（照合なしの merge に切り替えない）。
-照合の後に head が動いても GitHub が merge を拒否する。拒否された場合は **ABORT**（merge を再試行しない）。
+If the SHA is empty, not 40 hexadecimal characters, or `[reviewed_sha]` is unreplaced, this block ends non-zero without merging.
+In that case **ABORT** (do not switch to a merge without the check).
+If the head moves after the check, GitHub rejects the merge. If it is rejected, **ABORT** (do not retry the merge).
 
-`skip` / `manual` の場合:
+For `skip` / `manual`:
 
 ```bash
 kaji pr merge [branch_name]
 ```
 
-マージコミットを作成してブランチ履歴を保持する。ブランチ削除は worktree 削除後に Step 4.5 で行う。
+This creates a merge commit and keeps the branch history. The branch is deleted in Step 4.5, after the worktree is removed.
 
-> **結果を記録**: `pr_merge_result` = 「マージ済み」。この値は Step 6 で使用する。
+> **Record the result**: `pr_merge_result` = "merged". This value is used in Step 6.
 
-### Step 4: worktree削除
+### Step 4: Remove the worktree
 
-`[main_repo]` を Step 2 で記録した値に、`[default_branch]`（here-document の中の行。Step 2 と同じく
-エスケープせず、終端と変換せずに検証する受け取り方も Step 2 と同じ）/ `[prefix]` / `[issue_id]` を実値に置き換え、1 回の Bash 呼び出しで実行する。削除の直前に、
-起動元が main checkout であること、default branch の checkout がちょうど 1 件で prunable でなく、その物理パスが
-記録値と文字を失わずに一致すること、main checkout と削除する feature worktree が同じリポジトリに属することを
-確かめ直し、`git -C` で削除する:
+Replace `[main_repo]` with the value recorded in Step 2, and `[default_branch]` (the line inside the here-document; as in Step 2, do not
+escape it, and receive it the same way as Step 2 with the terminator and verification without conversion) / `[prefix]` / `[issue_id]` with actual values, and run it in one Bash call. Right before removal,
+check again that the starting point is the main checkout, that there is exactly 1 checkout of the default branch and it is not prunable, that its physical path
+matches the recorded value without losing characters, and that the main checkout and the feature worktree to remove belong to the same repository,
+then remove it with `git -C`:
 
 ```bash
 MAIN_REPO='[main_repo]'
 NL='
 '
-# here-document は値の行の後に改行 1 つを足し、$(...) は末尾の改行をすべて落とす。番兵の "." を付けて
-# 受け取り、番兵と here-document が足した改行 1 つだけを外す（値は変換せずに検証する）
+# The here-document adds one newline after the value line, and $(...) drops all trailing newlines. Receive it with
+# the sentinel "." and remove only the sentinel and the one newline the here-document added (the value is verified without conversion)
 DEFAULT_BRANCH=$(cat <<'KAJI:DEFAULT_BRANCH:EOF' && printf .
 [default_branch]
 KAJI:DEFAULT_BRANCH:EOF
 )
 DEFAULT_BRANCH=${DEFAULT_BRANCH%.}; DEFAULT_BRANCH=${DEFAULT_BRANCH%"$NL"}
 FEAT="$MAIN_REPO/../kaji-[prefix]-[issue_id]"
-# $(...) は末尾の改行を落とすため、番兵の "." を付けて取得し、番兵と出力末尾の改行 1 つだけを外す
-phys() { # $IN の物理パスを PHYS に得る
+# $(...) drops trailing newlines, so get the value with the sentinel "." and remove only the sentinel and the one trailing newline of the output
+phys() { # get the physical path of $IN into PHYS
   PHYS=$(CDPATH= cd -P -- "$IN" && pwd -P && printf .) || return 1
   PHYS=${PHYS%.}; PHYS=${PHYS%"$NL"}
 }
-git_path() { # git -C "$IN" rev-parse --path-format=absolute "$OPT" の値を GP に得る
+git_path() { # get the value of git -C "$IN" rev-parse --path-format=absolute "$OPT" into GP
   GP=$(git -C "$IN" rev-parse --path-format=absolute "$OPT" && printf .) || return 1
   GP=${GP%.}; GP=${GP%"$NL"}
 }
-safe_path() { # $IN が絶対パスで、改行と ' を含まない
+safe_path() { # $IN is an absolute path and contains no newline or '
   case $IN in *"$NL"* | *"'"*) return 1 ;; /*) return 0 ;; *) return 1 ;; esac
 }
 IN=$MAIN_REPO; safe_path \
   || { printf 'ABORT: main checkout is not recorded, not absolute, or contains a newline: %s\n' "$MAIN_REPO"; exit 1; }
 git check-ref-format "refs/heads/$DEFAULT_BRANCH" \
   || { printf 'ABORT: invalid default branch name: %s\n' "$DEFAULT_BRANCH"; exit 1; }
-# 削除後に次の呼び出しを起動できるよう、起動元が main checkout であることを削除前に確かめる
+# Check before removal that the starting point is the main checkout, so the next call can still start after removal
 IN=.; phys || { echo "ABORT: cannot determine the working directory"; exit 1; }
 [ "$PHYS" = "$MAIN_REPO" ] \
   || { printf 'ABORT: this call did not start in the main checkout: %s\n' "$PHYS"; exit 1; }
@@ -853,7 +863,7 @@ IN=$PHYS; safe_path && [ "$PHYS" = "$MAIN_REPO" ] \
   || { printf 'ABORT: recorded main checkout does not match the current one: %s != %s\n' "$MAIN_REPO" "$PHYS"; exit 1; }
 [ "$(git -C "$MAIN_REPO" symbolic-ref -q HEAD)" = "refs/heads/$DEFAULT_BRANCH" ] \
   || { echo "ABORT: main checkout does not have the default branch checked out"; exit 1; }
-# main checkout と削除対象が同じリポジトリの worktree であること（古い登録先を別の repo が使う場合を拒否）
+# The main checkout and the removal target are worktrees of the same repository (reject an old registered path now used by another repo)
 IN=$MAIN_REPO; OPT=--git-common-dir; git_path && MAIN_COMMON=$GP \
   || { echo "ABORT: cannot determine the repository of the main checkout"; exit 1; }
 IN=$FEAT; OPT=--show-toplevel; git_path && [ "$GP" -ef "$FEAT" ] \
@@ -862,30 +872,30 @@ IN=$FEAT; OPT=--show-toplevel; git_path && [ "$GP" -ef "$FEAT" ] \
 git -C "$MAIN_REPO" worktree remove "$MAIN_REPO/../kaji-[prefix]-[issue_id]"
 ```
 
-> `[main_repo]` は Step 2 で記録した値。未記録・未置換・相対パス・改行を含む、default branch 名が不正、起動元が
-> `[main_repo]` でない、一覧の取得失敗、checkout が 0 件・複数件・prunable、記録値と現在の checkout の不一致
-> （改行や `'` を含むパスを含む）、default branch を checkout していない、feature worktree が main checkout と
-> 別のリポジトリのいずれかなら、このブロックは削除せず非 0 で終わる。
-> その場合は **ABORT** し、evidence に「PR は merge 済み・worktree は未削除」と停止理由を書く。suggestion は
-> 「`git worktree list --porcelain` で default branch の checkout を 1 件に戻したうえで Step 2 のブロックを
-> 再実行し、得た値を `[main_repo]` として Step 4 から再開する（Step 3 の merge は再実行しない）」とする。
+> `[main_repo]` is the value recorded in Step 2. If it is not recorded, unreplaced, a relative path, or contains a newline; the default branch name is invalid; the starting point
+> is not `[main_repo]`; fetching the list fails; there are 0 or several checkouts or it is prunable; the recorded value does not match the current checkout
+> (including paths that contain a newline or `'`); the default branch is not checked out; or the feature worktree belongs to a different repository than the main checkout,
+> this block ends non-zero without removing anything.
+> In that case **ABORT**, and write in the evidence "the PR is merged, the worktree is not removed" and the reason for stopping. The suggestion is
+> "bring the checkouts of the default branch back to 1 with `git worktree list --porcelain`, run the block of Step 2
+> again, and resume from Step 4 with the value obtained as `[main_repo]` (do not run the merge of Step 3 again)".
 
-> **結果を記録**: `worktree_result` = 「削除済み」。この値は Step 6 で使用する。
+> **Record the result**: `worktree_result` = "removed". This value is used in Step 6.
 
-### Step 4.5: ブランチ削除
+### Step 4.5: Delete branches
 
-worktree 削除後にローカル・リモートブランチを削除する。
-`git fetch [git_remote]` で `[git_remote]/[default_branch]` を最新化してから、`merge-base --is-ancestor` でマージ済み判定を行い、安全に削除する。
-ローカル削除とリモート削除は独立して実行し、片方の失敗がもう片方をブロックしない。
-ブランチが既に存在しない場合はスキップする。
+After the worktree is removed, delete the local and remote branches.
+Update `[git_remote]/[default_branch]` with `git fetch [git_remote]`, then decide whether the branch is merged with `merge-base --is-ancestor`, and delete it safely.
+Local and remote deletion run independently; a failure of one does not block the other.
+If a branch no longer exists, skip it.
 
 ```bash
 MAIN_REPO='[main_repo]'
 cd -- "$MAIN_REPO" || { echo "ABORT: cannot enter main checkout: $MAIN_REPO"; exit 1; }
-# 1. fetch して [git_remote]/[default_branch] を更新
+# 1. fetch to update [git_remote]/[default_branch]
 git fetch [git_remote]
 
-# 2. ローカルブランチ削除: 存在確認 → マージ済み判定 → 安全な -D
+# 2. Delete the local branch: check it exists → check it is merged → safe -D
 if git show-ref --verify --quiet refs/heads/[branch_name]; then
     if git merge-base --is-ancestor [branch_name] [git_remote]/[default_branch]; then
         git branch -D [branch_name]
@@ -894,7 +904,7 @@ if git show-ref --verify --quiet refs/heads/[branch_name]; then
     fi
 fi
 
-# 3. リモートブランチ削除（ローカル削除の成否に依存しない）
+# 3. Delete the remote branch (does not depend on whether the local deletion succeeded)
 git ls-remote --exit-code --heads [git_remote] [branch_name] >/dev/null 2>&1
 LS_EXIT=$?
 if [ "$LS_EXIT" -eq 0 ]; then
@@ -909,17 +919,17 @@ else
     exit 1
 fi
 
-# 4. stale remote-tracking ref を掃除
+# 4. Clean up stale remote-tracking refs
 git fetch --prune [git_remote]
 ```
 
-> **結果を記録**:
-> - `local_branch_result` = 「削除済み」/「未存在を確認」/「未マージのためスキップ」
-> - `remote_branch_result` = 「削除済み」/「未存在を確認」/「削除失敗（要手動対応）」
+> **Record the result**:
+> - `local_branch_result` = "deleted" / "confirmed absent" / "skipped (not merged)"
+> - `remote_branch_result` = "deleted" / "confirmed absent" / "delete failed (manual action needed)"
 >
-> これらの値は Step 6 で使用する。
+> These values are used in Step 6.
 
-### Step 5: mainを最新化
+### Step 5: Update main
 
 ```bash
 MAIN_REPO='[main_repo]'
@@ -927,20 +937,20 @@ cd -- "$MAIN_REPO" || { echo "ABORT: cannot enter main checkout: $MAIN_REPO"; ex
 git pull [git_remote] [default_branch]
 ```
 
-> **結果を記録**: `pull_result` = 「最新化済み」。この値は Step 6 で使用する。
+> **Record the result**: `pull_result` = "updated". This value is used in Step 6.
 
-### Step 5.4: ワークフロー完了後の確認項目を移管
+### Step 5.4: Transfer the Post-workflow checks
 
-「共通: ワークフロー完了後の確認項目の移管」を実行する。各ブロックは先頭で `[main_repo]` に `cd` する。
-[`_shared/skill-tmp-resolve.md`](../_shared/skill-tmp-resolve.md) のブロックは、前に
-`MAIN_REPO='[main_repo]'; cd -- "$MAIN_REPO" || { echo "ABORT: cannot enter main checkout: $MAIN_REPO" >&2; exit 1; }` の 1 行を置き、
-改行して同ファイルのブロックを続けた全体を 1 回の Bash 呼び出しで実行する
-（Step 4 で削除した worktree を作業ディレクトリにしない）。`cd` の失敗は `&&` ではなくこの `|| { …; exit 1; }` で
-終了させる（同ファイルのブロックは複数の文から成るため、`&&` では先頭の文しか条件付けられず、`cd` に失敗しても
-解決が進んで成功を返す）。`ABORT` の文言は標準エラーに出し、標準出力は空のままにする（標準出力は解決したパスの受け取りに使う）。
-失敗時（終了コードが非 0、または出力が空）は `ABORT` とし、Step 5.5 へ進まない。
+Run "Common: transfer of Post-workflow checks". Each block first `cd`s to `[main_repo]`.
+For the block of [`_shared/skill-tmp-resolve.md`](../_shared/skill-tmp-resolve.md), put the line
+`MAIN_REPO='[main_repo]'; cd -- "$MAIN_REPO" || { echo "ABORT: cannot enter main checkout: $MAIN_REPO" >&2; exit 1; }` before it,
+then a newline, then that file's block, and run the whole in one Bash call
+(do not use the worktree removed in Step 4 as the working directory). End on a failed `cd` with this `|| { …; exit 1; }`, not with `&&`
+(that file's block consists of several statements, so `&&` would make only the first statement conditional, and even if `cd` failed the
+resolution would go on and return success). Print the `ABORT` message to standard error and keep standard output empty (standard output receives the resolved path).
+On failure (non-zero exit code, or empty output), `ABORT` and do not go on to Step 5.5.
 
-### Step 5.5: Issue クローズ
+### Step 5.5: Close the Issue
 
 ```bash
 MAIN_REPO='[main_repo]'
@@ -948,15 +958,15 @@ cd -- "$MAIN_REPO" || { echo "ABORT: cannot enter main checkout: $MAIN_REPO"; ex
 kaji issue close [issue_id] --reason completed
 ```
 
-> **結果を記録**: `close_result` = 「クローズ済み」/「クローズ失敗（要手動対応）」。この値は Step 6 で使用する。
+> **Record the result**: `close_result` = "closed" / "close failed (manual action needed)". This value is used in Step 6.
 >
-> **重要**: `kaji issue close` が失敗した場合は verdict を **ABORT** にすること。Issue が未クローズのまま残ることは許容しない。
+> **Important**: if `kaji issue close` fails, make the verdict **ABORT**. Leaving the Issue unclosed is not acceptable.
 
-### Step 5.5.1: `state:done` の付与（`[watch]` 宣言 repo のみ）
+### Step 5.5.1: Add `state:done` (only in repos that declare `[watch]`)
 
-Step 5.5 で Issue をクローズできた場合だけ、決定的な script で `state:done` を付け、ほかの
-`state:*`（`planned` / `running` / `aborted` / `hold` / `needs-maintainer`）をすべて外す。
-`[watch]` を宣言していない repo では `watch labels: skipped (no [watch])` を出して exit 0 で何もしない。
+Only when the Issue was closed in Step 5.5, add `state:done` with a deterministic script and remove all other
+`state:*` (`planned` / `running` / `aborted` / `hold` / `needs-maintainer`).
+In a repo that does not declare `[watch]`, it prints `watch labels: skipped (no [watch])` and exits 0 without doing anything.
 
 ```bash
 MAIN_REPO='[main_repo]'
@@ -964,60 +974,60 @@ cd -- "$MAIN_REPO" || { echo "ABORT: cannot enter main checkout: $MAIN_REPO"; ex
 python -m kaji_harness.scripts.watch_labels mark-done [issue_id]
 ```
 
-exit 2 / 3 のときは `ABORT` とする。Step 6a の契約どおり Issue コメントは投稿せず、stdout に出す ABORT の
-verdict block（下記「Verdict 出力」の ABORT 例）に次を書く。close は済んでいるので、`mark-done` だけを
-やり直せば足りる。
+On exit 2 / 3, `ABORT`. As the contract of Step 6a says, do not post an Issue comment; write the following in the ABORT
+verdict block printed to stdout (the ABORT example under "Verdict output" below). The Issue is already closed, so redoing only
+`mark-done` is enough.
 
-- `evidence`: `watch_labels_result: 失敗（要再実行）` と `mark-done exit code: <2 または 3>`
-- `suggestion`: `python -m kaji_harness.scripts.watch_labels mark-done [issue_id]` の再実行で `mark-done` だけをやり直せること
+- `evidence`: `watch_labels_result: failed (rerun needed)` and `mark-done exit code: <2 or 3>`
+- `suggestion`: that rerunning `python -m kaji_harness.scripts.watch_labels mark-done [issue_id]` redoes only `mark-done`
 
-> **結果を記録**: `watch_labels_result` = 「skipped」/「mark-done 済み」/「失敗（要再実行）」。失敗時は `mark-done` の
-> exit code も記録する。PASS 経路（skipped / mark-done 済み）では Step 6a / 6b の表の「watch ラベル」行に、
-> ABORT 経路（失敗（要再実行））では ABORT の verdict block に使用する。
+> **Record the result**: `watch_labels_result` = "skipped" / "mark-done done" / "failed (rerun needed)". On failure, also record
+> the exit code of `mark-done`. On the PASS route (skipped / mark-done done) it is used in the "watch labels" row of the tables in Step 6a / 6b;
+> on the ABORT route (failed (rerun needed)) it is used in the ABORT verdict block.
 
-### Step 5.6: Issue の一時作業ディレクトリ削除
+### Step 5.6: Delete the Issue's temporary work directory
 
-Step 5.5 で Issue をクローズできた場合だけ、その Issue の一時作業ディレクトリ
-`<main checkout>/tmp/kaji/[issue_id]/`（runner が attempt ごとに作る `KAJI_TMP_DIR` の親。
-正本: [`docs/ARCHITECTURE.md`](../../../docs/ARCHITECTURE.md) § attempt 固有の一時作業ディレクトリ）を削除する。
-Step 5.5 までに ABORT した場合は実行しない（調査用に残す）。
+Only when the Issue was closed in Step 5.5, delete that Issue's temporary work directory
+`<main checkout>/tmp/kaji/[issue_id]/` (the parent of `KAJI_TMP_DIR` that the runner makes for each attempt.
+Source of truth: [`docs/ARCHITECTURE.md`](../../../docs/ARCHITECTURE.md) § attempt-specific temporary work directory).
+If the skill ABORTed by Step 5.5, do not run this (keep it for investigation).
 
-- 基点は `git worktree list --porcelain -z` のうち `branch refs/heads/[default_branch]` を持つ checkout
-  （ちょうど 1 件）。ブロックの先頭（マーカー行の直後）で `MAIN_REPO='[main_repo]'` に `cd` して起動時の cwd を
-  揃えるが、削除の基点は内側の掃除処理が Step 2 と同じ選択条件で独立に求める（POSIX sh で自己完結させるため
-  `[main_repo]` は基点に使わない）。選択処理（`kaji-select-main` の範囲）は
-  [`_shared/skill-tmp-resolve.md`](../_shared/skill-tmp-resolve.md) と同一テキストで、`CLOSE_VIA_HARNESS` によらず
-  default branch 名を `git check-ref-format "refs/heads/[default_branch]"` で検証してから選ぶ。
-  前提: Git 2.36 以上（`git worktree list -z`）と `tr`
-- harness 経由では、実行中の close step 自身の `$KAJI_TMP_DIR` と、Issue dir からそこへ至る親 dir を残し、
-  それ以外を削除する。手動起動（`KAJI_TMP_DIR` 未設定）では Issue dir ごと削除する
-- 安全条件を満たさない場合は何も削除しない: `issue_id` が数字以外、default branch 名が不正・未置換、
-  `git worktree list` の失敗、default branch の checkout を 1 件に特定できない、その登録が prunable、
-  checkout のパス（解決の前または後）が改行・`'` を含む・絶対パスでない、checkout が cwd と別のリポジトリ・
-  worktree の最上位でない・default branch を checkout していない、
-  `tmp` / `tmp/kaji` / `tmp/kaji/[issue_id]` のいずれかが symlink または dir でない、
-  `KAJI_TMP_DIR` が設定済みなのに解決できない・Issue dir 自身またはその祖先を指す、harness 経由なのに
-  `KAJI_TMP_DIR` が未設定、削除を始める前に辿る dir を列挙できない（読取権限がない等）
-- 一部を削除した後で辿る dir を列挙できなくなった場合は、その dir を一部削除失敗として報告する
-- 削除の失敗・スキップで close 全体を **ABORT にしない**。結果を記録して Step 6 へ進む
+- The base is the checkout in `git worktree list --porcelain -z` that has `branch refs/heads/[default_branch]`
+  (exactly 1). The top of the block (right after the marker line) `cd`s to `MAIN_REPO='[main_repo]'` to set the
+  cwd at start, but the inner cleanup finds the base for deletion on its own with the same selection conditions as Step 2 (to keep it self-contained in POSIX sh,
+  `[main_repo]` is not used as the base). The selection (the `kaji-select-main` region) is the same text as
+  [`_shared/skill-tmp-resolve.md`](../_shared/skill-tmp-resolve.md), and it verifies the default branch name with
+  `git check-ref-format "refs/heads/[default_branch]"` before selecting, whatever `CLOSE_VIA_HARNESS` is.
+  Prerequisites: Git 2.36 or later (`git worktree list -z`) and `tr`
+- Through the harness, keep the running close step's own `$KAJI_TMP_DIR` and the parent dirs from the Issue dir down to it,
+  and delete everything else. On a manual start (`KAJI_TMP_DIR` not set), delete the whole Issue dir
+- If the safety conditions do not hold, delete nothing: `issue_id` is not numeric; the default branch name is invalid or unreplaced;
+  `git worktree list` failed; the checkout of the default branch cannot be narrowed to 1; its registration is prunable;
+  the checkout path (before or after resolution) contains a newline or `'` or is not absolute; the checkout belongs to a different repository than the cwd,
+  is not the top of a worktree, or does not have the default branch checked out;
+  any of `tmp` / `tmp/kaji` / `tmp/kaji/[issue_id]` is a symlink or not a dir;
+  `KAJI_TMP_DIR` is set but cannot be resolved, or points to the Issue dir itself or one of its ancestors; through the harness but
+  `KAJI_TMP_DIR` is not set; a dir to walk cannot be listed before deletion starts (no read permission etc.)
+- If a dir to walk cannot be listed after part has been deleted, report that dir as a partial deletion failure
+- A failed or skipped deletion does **not ABORT** the whole close. Record the result and go on to Step 6
 
-ブロック冒頭の `[main_repo]`（Step 2 で記録した値）と、`[default_branch]` / `[issue_id]` / `[close_via_harness]` を実値に置き換えて実行する。`[close_via_harness]` は、プロンプトに
-`[verdict_path]` がある（Step 2.5.1 と同じ判定）なら `1`、ない手動起動なら `0` にする。
-`[default_branch]` は、引用符で囲まれた here-document の中の行に実値を 1 行としてそのまま置く（`'` などを
-**エスケープしない**。Step 2 と同じ）。値が ASCII 制御文字（0x00–0x1F・0x7F。NUL・LF・CR を含む）または `:` を
-1 つでも含む場合（末尾の LF だけの場合も含む）は、値全体の代わりに `:` 1 文字を置く（有効な ref 名は制御文字も `:` も含めず、
-`:` は `git check-ref-format` を通らないため、スキップになる。終端 `KAJI:DEFAULT_BRANCH:EOF` は `:` を含むため、
-置き換えた後の値の行と一致しない）。
+Replace `[main_repo]` at the top of the block (the value recorded in Step 2) and `[default_branch]` / `[issue_id]` / `[close_via_harness]` with actual values before running it. `[close_via_harness]` is
+`1` if the prompt has `[verdict_path]` (the same decision as Step 2.5.1), and `0` on a manual start without it.
+Put the actual value of `[default_branch]` as is, as one line, on its line inside the quoted here-document (**do not escape**
+`'` or anything else; same as Step 2). If the value contains even one ASCII control character (0x00–0x1F, 0x7F; including NUL, LF, and CR) or `:`
+(including the case of only a trailing LF), put a single `:` instead of the whole value (a valid ref name contains neither control characters nor `:`,
+and `:` does not pass `git check-ref-format`, so the cleanup is skipped. The terminator `KAJI:DEFAULT_BRANCH:EOF` contains `:`, so it
+never equals the value line after replacement).
 
-- この判定は、値がシェルに入る前のバイト列に対して行う（シェルは NUL を保持できず、NUL を落とした残りが有効な名前に
-  なりうるため。例: `ma`+NUL+`in` → `main`）。手動で `kaji config default-branch` から値を得る場合は、出力をパイプのまま
-  次で調べ、どちらかが成り立てば `:` を置く（`$(...)` で受けてから調べると NUL が既に失われているため不可）。
-  harness が渡す値など他の取得元の値も、同じ基準（バイト列に制御文字または `:` があるか）で判定する
-  - `kaji config default-branch | LC_ALL=C tr -cd '\000-\011\013-\037\177:' | wc -c` が 0 でない（LF 以外の制御文字または `:`）
-  - `kaji config default-branch | wc -l` が 1 でない（CLI が足す末尾の LF 以外に LF がある）
+- Make this decision on the bytes of the value before it enters the shell (the shell cannot hold NUL, and what is left after dropping NUL can
+  be a valid name; e.g. `ma`+NUL+`in` → `main`). When you get the value by hand from `kaji config default-branch`, check the output while it is still
+  in the pipe with the following, and put `:` if either holds (checking after receiving it with `$(...)` does not work, because NUL is already lost).
+  Values from other sources, such as the value the harness passes, are judged by the same criterion (whether the bytes contain a control character or `:`)
+  - `kaji config default-branch | LC_ALL=C tr -cd '\000-\011\013-\037\177:' | wc -c` is not 0 (a control character other than LF, or `:`)
+  - `kaji config default-branch | wc -l` is not 1 (there is an LF other than the trailing LF the CLI adds)
 
-ブロックは先頭で `[main_repo]` に移動してから掃除処理を実行する（Step 4 で削除した worktree を cwd にしない。
-移動できない場合だけは、下記の「ABORT にしない」の例外として **ABORT** する）。本体は POSIX sh で実行する（GNU / BSD 両対応。`realpath` / `readlink -f` を使わない）。
+The block first moves to `[main_repo]` and then runs the cleanup (do not use the worktree removed in Step 4 as the cwd.
+Only if it cannot move, **ABORT**, as the exception to "does not ABORT" below). The body runs in POSIX sh (works with both GNU and BSD; does not use `realpath` / `readlink -f`).
 
 ```sh
 # kaji-issue-tmp-cleanup
@@ -1025,9 +1035,9 @@ MAIN_REPO='[main_repo]'
 cd -- "$MAIN_REPO" || { echo "ABORT: cannot enter main checkout: $MAIN_REPO"; exit 1; }
 NL='
 '
-# 次の here-document の値の行に default branch 名を 1 行としてそのまま置く（エスケープしない。値が制御文字（NUL・LF・CR を含む）
-# または : を含む場合は値全体の代わりに : を置く。判定は値がシェルに入る前のバイト列で行う）。
-# here-document の終端 KAJI:DEFAULT_BRANCH:EOF は : を含むため、置き換えた後の値の行と一致しない
+# Put the default branch name as is, as one line, on the value line of the next here-document (do not escape it. If the value contains
+# a control character (including NUL, LF, and CR) or :, put : instead of the whole value. Decide on the bytes before the value enters the shell).
+# The here-document terminator KAJI:DEFAULT_BRANCH:EOF contains :, so it never equals the value line after replacement
 DEFAULT_BRANCH=$(cat <<'KAJI:DEFAULT_BRANCH:EOF' && printf .
 [default_branch]
 KAJI:DEFAULT_BRANCH:EOF
@@ -1037,13 +1047,13 @@ ISSUE_ID='[issue_id]' \
 DEFAULT_BRANCH=$DEFAULT_BRANCH \
 CLOSE_VIA_HARNESS='[close_via_harness]' \
 sh -s <<'KAJI_TMP_CLEANUP_EOF'
-# >>> kaji-select-main（issue-close Step 5.6 と _shared/skill-tmp-resolve.md で同一テキスト）
-# default branch の checkout をちょうど 1 件選ぶ。選択条件は issue-close Step 2 と同じ。
-# 成功時は KAJI_MAIN に物理パスを入れて 0、失敗時は KAJI_REASON に理由を入れて 1 を返す
+# >>> kaji-select-main (identical text in issue-close Step 5.6 and _shared/skill-tmp-resolve.md)
+# Select exactly one checkout of the default branch. The selection conditions are the same as issue-close Step 2.
+# On success, put the physical path in KAJI_MAIN and return 0; on failure, put the reason in KAJI_REASON and return 1
 km_nl='
 '
-kaji_list_pass() { # KM_LF = パス中の LF の写し先（'\001' または '\002'）
-  # NUL 区切りの一覧を 1 レコード 1 行に写す。git の終了状態は末尾レコード kaji-list-exit で受け取る
+kaji_list_pass() { # KM_LF = what an LF in a path is mapped to ('\001' or '\002')
+  # Map the NUL-separated list to one record per line. Receive git's exit status in the last record kaji-list-exit
   { git worktree list --porcelain -z 2>/dev/null; printf 'kaji-list-exit %s\000' "$?"; } \
     | LC_ALL=C tr '\000\n' "\\n$KM_LF" \
     | {
@@ -1051,7 +1061,7 @@ kaji_list_pass() { # KM_LF = パス中の LF の写し先（'\001' または '\0
       while IFS= read -r kl_rec || [ -n "$kl_rec" ]; do
         case $kl_rec in
           'worktree '* | 'kaji-list-exit '*)
-            # 直前の worktree を集計する（prunable は branch より後に来る）
+            # Count the previous worktree (prunable comes after branch)
             if [ "$kl_main" = 1 ]; then
               kl_count=$((kl_count + 1)); kl_cand=$kl_wt
               if [ "$kl_prune" = 1 ]; then kl_pruned=1; fi
@@ -1068,11 +1078,11 @@ kaji_list_pass() { # KM_LF = パス中の LF の写し先（'\001' または '\0
       printf '%s\n%s\n%s\n%s.' "$kl_exit" "$kl_count" "$kl_pruned" "$kl_cand"
     }
 }
-kaji_phys() { # km_in の物理パスを KAJI_PHYS に得る（$(...) の末尾改行落ちを番兵で防ぐ）
+kaji_phys() { # get the physical path of km_in into KAJI_PHYS (a sentinel keeps $(...) from dropping trailing newlines)
   KAJI_PHYS=$(CDPATH= cd -P -- "$km_in" 2>/dev/null && pwd -P && printf .) || return 1
   KAJI_PHYS=${KAJI_PHYS%.}; KAJI_PHYS=${KAJI_PHYS%"$km_nl"}
 }
-kaji_git_dir() { # git -C "$km_in" rev-parse --path-format=absolute "$km_opt" の物理パスを KAJI_PHYS に得る
+kaji_git_dir() { # get the physical path of git -C "$km_in" rev-parse --path-format=absolute "$km_opt" into KAJI_PHYS
   km_gp=$(git -C "$km_in" rev-parse --path-format=absolute "$km_opt" 2>/dev/null && printf .) || return 1
   km_gp=${km_gp%.}; km_gp=${km_gp%"$km_nl"}
   km_in=$km_gp; kaji_phys
@@ -1080,103 +1090,103 @@ kaji_git_dir() { # git -C "$km_in" rev-parse --path-format=absolute "$km_opt" �
 kaji_select_main() {
   KAJI_MAIN=''; KAJI_REASON=''
   if ! git check-ref-format "refs/heads/$DEFAULT_BRANCH" >/dev/null 2>&1; then
-    KAJI_REASON="default branch 名が不正: $DEFAULT_BRANCH"; return 1
+    KAJI_REASON="invalid default branch name: $DEFAULT_BRANCH"; return 1
   fi
-  # 一覧を 2 回読み、パス中の LF の写し先だけを変える（1 回目 \001、2 回目 \002）。元からあるバイトは
-  # 両方で同じになるため、結果が 1 バイトでも違えば候補のパスは改行を含む（または一覧が途中で変わった）
+  # Read the list twice, changing only what an LF in a path maps to (\001 the first time, \002 the second). Bytes already there
+  # are the same in both, so if the results differ by even one byte, the candidate path contains a newline (or the list changed meanwhile)
   km_a=$(KM_LF='\001'; kaji_list_pass) || km_a=''
   km_b=$(KM_LF='\002'; kaji_list_pass) || km_b=''
   case $km_a in
     *.) ;;
-    *) KAJI_REASON='git worktree list の結果を読めない'; return 1 ;;
+    *) KAJI_REASON='cannot read the result of git worktree list'; return 1 ;;
   esac
   km_r=${km_a%.}
   km_exit=${km_r%%"$km_nl"*}; km_r=${km_r#*"$km_nl"}
   km_count=${km_r%%"$km_nl"*}; km_r=${km_r#*"$km_nl"}
   km_pruned=${km_r%%"$km_nl"*}; km_cand=${km_r#*"$km_nl"}
   if [ "$km_exit" != 0 ]; then
-    KAJI_REASON="git worktree list が失敗（exit ${km_exit:-不明}）"; return 1
+    KAJI_REASON="git worktree list failed (exit ${km_exit:-unknown})"; return 1
   fi
   case $km_count in
     1) ;;
-    0) KAJI_REASON="$DEFAULT_BRANCH の checkout が見つからない"; return 1 ;;
-    *) KAJI_REASON="$DEFAULT_BRANCH の checkout が複数ある"; return 1 ;;
+    0) KAJI_REASON="no checkout of $DEFAULT_BRANCH found"; return 1 ;;
+    *) KAJI_REASON="several checkouts of $DEFAULT_BRANCH"; return 1 ;;
   esac
   if [ "$km_pruned" != 0 ]; then
-    KAJI_REASON='main checkout の登録が prunable（実体がない）'; return 1
+    KAJI_REASON='the main checkout registration is prunable (stale)'; return 1
   fi
   if [ "$km_a" != "$km_b" ]; then
-    KAJI_REASON='main checkout のパスが改行を含む（または一覧が読み取り中に変わった）'; return 1
+    KAJI_REASON='main checkout path contains a newline (or the list changed while being read)'; return 1
   fi
   case $km_cand in
-    *"'"* | *"$km_nl"*) KAJI_REASON="main checkout のパスが ' を含む"; return 1 ;;
+    *"'"* | *"$km_nl"*) KAJI_REASON="main checkout path contains '"; return 1 ;;
     /*) ;;
-    *) KAJI_REASON='main checkout のパスが絶対パスでない'; return 1 ;;
+    *) KAJI_REASON='main checkout path is not absolute'; return 1 ;;
   esac
-  # cd -P は候補そのものを解決するため、解決後のパスは候補と同じ dir を指す
-  km_in=$km_cand; kaji_phys || { KAJI_REASON='main checkout を解決できない'; return 1; }
+  # cd -P resolves the candidate itself, so the resolved path points to the same dir as the candidate
+  km_in=$km_cand; kaji_phys || { KAJI_REASON='cannot resolve main checkout'; return 1; }
   km_main=$KAJI_PHYS
   case $km_main in
-    *"'"* | *"$km_nl"*) KAJI_REASON="解決した main checkout のパスが改行または ' を含む"; return 1 ;;
+    *"'"* | *"$km_nl"*) KAJI_REASON="resolved main checkout path contains a newline or '"; return 1 ;;
     /*) ;;
-    *) KAJI_REASON='解決した main checkout のパスが絶対パスでない'; return 1 ;;
+    *) KAJI_REASON='resolved main checkout path is not absolute'; return 1 ;;
   esac
-  # 選択先が作業 dir と同じリポジトリの、default branch を checkout した worktree の最上位であること
-  km_in=.; km_opt=--git-common-dir; kaji_git_dir || { KAJI_REASON='作業 dir のリポジトリを特定できない'; return 1; }
+  # The chosen checkout is the top of a worktree of the same repository as the working dir, with the default branch checked out
+  km_in=.; km_opt=--git-common-dir; kaji_git_dir || { KAJI_REASON='cannot determine the repository of the working dir'; return 1; }
   km_start=$KAJI_PHYS
   km_in=$km_main; km_opt=--git-common-dir
   if ! kaji_git_dir || [ "$KAJI_PHYS" != "$km_start" ]; then
-    KAJI_REASON='main checkout が作業 dir と別のリポジトリ'; return 1
+    KAJI_REASON='main checkout belongs to a different repository than the working dir'; return 1
   fi
   km_in=$km_main; km_opt=--show-toplevel
   if ! kaji_git_dir || [ "$KAJI_PHYS" != "$km_main" ]; then
-    KAJI_REASON='main checkout が worktree の最上位でない'; return 1
+    KAJI_REASON='main checkout is not the top of a worktree'; return 1
   fi
   if [ "$(git -C "$km_main" symbolic-ref -q HEAD 2>/dev/null)" != "refs/heads/$DEFAULT_BRANCH" ]; then
-    KAJI_REASON='main checkout が default branch を checkout していない'; return 1
+    KAJI_REASON='main checkout does not have the default branch checked out'; return 1
   fi
   KAJI_MAIN=$km_main
 }
 # <<< kaji-select-main
 cleanup() {
   case $ISSUE_ID in
-    '' | *[!0123456789]*) RESULT="スキップ（issue_id が数字でない: $ISSUE_ID）"; return ;;
+    '' | *[!0123456789]*) RESULT="skipped (issue_id is not numeric: $ISSUE_ID)"; return ;;
   esac
   case $CLOSE_VIA_HARNESS in
     0 | 1) ;;
-    *) RESULT="スキップ（CLOSE_VIA_HARNESS が 0 / 1 でない）"; return ;;
+    *) RESULT="skipped (CLOSE_VIA_HARNESS is not 0 / 1)"; return ;;
   esac
-  # default branch 名を検証し、その checkout をちょうど 1 件特定する（Step 2 と同じ選択条件）。
-  # 基点は default branch checkout の物理パスだけを信頼し、下の各段は実 dir であることを要求する
-  if ! kaji_select_main; then RESULT="スキップ（$KAJI_REASON）"; return; fi
+  # Verify the default branch name and narrow its checkout to exactly 1 (same selection conditions as Step 2).
+  # Trust only the physical path of the default branch checkout as the base, and require each level below to be a real dir
+  if ! kaji_select_main; then RESULT="skipped ($KAJI_REASON)"; return; fi
   BASE=$KAJI_MAIN
   TARGET=$BASE/tmp/kaji/$ISSUE_ID
-  if [ ! -e "$TARGET" ] && [ ! -L "$TARGET" ]; then RESULT="対象なし"; return; fi
+  if [ ! -e "$TARGET" ] && [ ! -L "$TARGET" ]; then RESULT="nothing to delete"; return; fi
   for p in "$BASE/tmp" "$BASE/tmp/kaji" "$TARGET"; do
     if [ -L "$p" ] || [ ! -d "$p" ]; then
-      RESULT="スキップ（symlink または dir でない: $p）"; return
+      RESULT="skipped (symlink or not a dir: $p)"; return
     fi
   done
   TARGET_REAL=$(CDPATH= cd -P -- "$TARGET" 2>/dev/null && pwd -P)
   if [ "$TARGET_REAL" != "$TARGET" ]; then
-    RESULT="スキップ（物理パスが一致しない: $TARGET）"; return
+    RESULT="skipped (physical path does not match: $TARGET)"; return
   fi
   KEEP=""
   if [ -n "${KAJI_TMP_DIR+set}" ]; then
     KEEP=$( [ -n "$KAJI_TMP_DIR" ] && CDPATH= cd -P -- "$KAJI_TMP_DIR" 2>/dev/null && pwd -P) || {
-      RESULT="スキップ（KAJI_TMP_DIR を解決できない: $KAJI_TMP_DIR）"; return
+      RESULT="skipped (cannot resolve KAJI_TMP_DIR: $KAJI_TMP_DIR)"; return
     }
     case $TARGET/ in
-      "${KEEP%/}"/*) RESULT="スキップ（KAJI_TMP_DIR が Issue dir 自身または祖先: $KEEP）"; return ;;
+      "${KEEP%/}"/*) RESULT="skipped (KAJI_TMP_DIR is the Issue dir itself or an ancestor: $KEEP)"; return ;;
     esac
     case $KEEP in
       "$TARGET"/*) ;;
-      *) KEEP="" ;;   # Issue dir の外なので影響しない
+      *) KEEP="" ;;   # outside the Issue dir, so it has no effect
     esac
   elif [ "$CLOSE_VIA_HARNESS" = 1 ]; then
-    RESULT="スキップ（harness 経由なのに KAJI_TMP_DIR が未設定）"; return
+    RESULT="skipped (KAJI_TMP_DIR is not set although run through the harness)"; return
   fi
-  # KEEP の祖先を Issue dir から 1 段ずつ辿り、各段で次の祖先以外の子を消す
+  # Walk the ancestors of KEEP one level at a time from the Issue dir, and at each level remove the children other than the next ancestor
   FAILED=""
   REMOVED=""
   DIR=$TARGET
@@ -1186,9 +1196,9 @@ cleanup() {
       REST=${KEEP#"$DIR"/}
       NEXT=$DIR/${REST%%/*}
     fi
-    # 読めない dir では glob が展開されず子が見えないため、列挙できることを先に確かめる
+    # In an unreadable dir the glob does not expand and the children are invisible, so first check that it can be listed
     if ! ls -A -- "$DIR" >/dev/null 2>&1; then
-      if [ -z "$REMOVED" ]; then RESULT="スキップ（列挙できない: $DIR）"; return; fi
+      if [ -z "$REMOVED" ]; then RESULT="skipped (cannot list: $DIR)"; return; fi
       FAILED="$FAILED${FAILED:+, }$DIR"
       break
     fi
@@ -1205,11 +1215,11 @@ cleanup() {
     rmdir -- "$TARGET" || FAILED=$TARGET
   fi
   if [ -n "$FAILED" ]; then
-    RESULT="一部削除失敗（要手動対応: $FAILED）"
+    RESULT="partially failed (manual action needed: $FAILED)"
   elif [ -n "$KEEP" ]; then
-    RESULT="削除済み（実行中 attempt dir を保持: $KEEP）"
+    RESULT="deleted (kept the running attempt dir: $KEEP)"
   else
-    RESULT="削除済み"
+    RESULT="deleted"
   fi
 }
 NL='
@@ -1221,29 +1231,29 @@ exit 0
 KAJI_TMP_CLEANUP_EOF
 ```
 
-> **結果を記録**: `tmp_cleanup_result` = 出力された `TMP_CLEANUP_RESULT=` の値。この値は Step 6 で使用する。
+> **Record the result**: `tmp_cleanup_result` = the printed value of `TMP_CLEANUP_RESULT=`. This value is used in Step 6.
 >
-> | 値 | 意味 |
-> |----|------|
-> | `削除済み` | Issue dir を丸ごと削除した（手動起動、または `KAJI_TMP_DIR` が Issue dir の外） |
-> | `削除済み（実行中 attempt dir を保持: <path>）` | 実行中 attempt dir とその親 dir 以外を削除した |
-> | `対象なし` | `tmp/kaji/[issue_id]` が存在しない |
-> | `スキップ（<理由>）` | 安全条件を満たさず何も削除していない |
-> | `一部削除失敗（要手動対応: <path>）` | 一部の削除に失敗した、または一部を削除した後に列挙できない dir があった。記載の path を手動で確認する |
+> | Value | Meaning |
+> |-------|---------|
+> | `deleted` | Deleted the whole Issue dir (manual start, or `KAJI_TMP_DIR` is outside the Issue dir) |
+> | `deleted (kept the running attempt dir: <path>)` | Deleted everything except the running attempt dir and its parent dirs |
+> | `nothing to delete` | `tmp/kaji/[issue_id]` does not exist |
+> | `skipped (<reason>)` | The safety conditions did not hold; nothing was deleted |
+> | `partially failed (manual action needed: <path>)` | Some deletions failed, or a dir could not be listed after part was deleted. Check the listed path by hand |
 >
-> どの値でも verdict は変えない（ブロックは常に exit 0）。
+> The verdict does not change for any value (the block always exits 0).
 
-### Step 6: 完了報告
+### Step 6: Completion report
 
-Step 3〜5.6 の結果を使って、**stdout への報告**と **Issue タイムラインへのコメント投稿**の両方を行う。
+Using the results of Steps 3–5.6, do both **a report to stdout** and **a comment on the Issue timeline**.
 
-#### 6a. Issue コメント投稿
+#### 6a. Post the Issue comment
 
-各ステップで記録した結果変数を使い、コメント内容を動的に組み立てて投稿する。
-このコメントは PASS（クローズ完了）のときだけ投稿するため、`--verdict-step close --verdict-status PASS` を
-常に付ける（1 行目の verdict marker は `kaji issue comment` が付与する。
-[shared_skill_rules.md](../../../docs/dev/shared_skill_rules.md) § verdict マーカー契約）。
-ABORT のときはコメントを投稿せず、verdict を stdout に出力して終了する:
+Build the comment content dynamically from the result variables recorded in each step and post it.
+This comment is posted only on PASS (close complete), so always add `--verdict-step close --verdict-status PASS`
+(`kaji issue comment` adds the verdict marker on line 1;
+[shared_skill_rules.md](../../../docs/dev/shared_skill_rules.md) § verdict marker contract).
+On ABORT, do not post a comment; print the verdict to stdout and end:
 
 ```bash
 MAIN_REPO='[main_repo]'
@@ -1251,87 +1261,87 @@ cd -- "$MAIN_REPO" || { echo "ABORT: cannot enter main checkout: $MAIN_REPO"; ex
 kaji issue comment [issue_id] --commit \
   --verdict-step close --verdict-status PASS \
   --body-file - <<'COMMENT_EOF'
-## Issue クローズ完了
+## Issue close complete
 
-| 項目 | 状態 |
-|------|------|
+| Item | State |
+|------|-------|
 | PR | [pr_merge_result] |
 | worktree | [worktree_result] |
-| ローカルブランチ | [local_branch_result] |
-| リモートブランチ | [remote_branch_result] |
+| Local branch | [local_branch_result] |
+| Remote branch | [remote_branch_result] |
 | main | [pull_result] |
 | follow-up Issue | [follow_up_result] |
 | Issue | [close_result] |
-| watch ラベル | [watch_labels_result] |
-| 一時ディレクトリ | [tmp_cleanup_result] |
+| watch labels | [watch_labels_result] |
+| Temporary directory | [tmp_cleanup_result] |
 
-(末尾に、下記「Verdict 出力」で返す内容と同じ verdict block を `---VERDICT---` / `---END_VERDICT---` で囲んで付ける)
+(At the end, add the same verdict block as the one returned under "Verdict output" below, enclosed in `---VERDICT---` / `---END_VERDICT---`)
 COMMENT_EOF
 
 ```
 
-> `[pr_merge_result]` 等のプレースホルダーは、実際の実行結果に置き換えること。ハードコードしない。
+> Replace placeholders such as `[pr_merge_result]` with the actual results. Do not hardcode them.
 
-#### 6b. stdout 報告
+#### 6b. stdout report
 
-以下の形式で報告してください:
+Report in this format:
 
 ```
-## Issue クローズ完了
+## Issue close complete
 
-| 項目 | 状態 |
-|------|------|
+| Item | State |
+|------|-------|
 | Issue | [issue_ref] |
 | PR | [pr_merge_result] |
 | worktree | [worktree_result] |
-| ローカルブランチ | [local_branch_result] |
-| リモートブランチ | [remote_branch_result] |
+| Local branch | [local_branch_result] |
+| Remote branch | [remote_branch_result] |
 | main | [pull_result] |
 | follow-up Issue | [follow_up_result] |
-| Issue 状態 | [close_result] |
-| watch ラベル | [watch_labels_result] |
-| 一時ディレクトリ | [tmp_cleanup_result] |
+| Issue state | [close_result] |
+| watch labels | [watch_labels_result] |
+| Temporary directory | [tmp_cleanup_result] |
 ```
 
-## Verdict 出力
+## Verdict output
 
-実行完了後、以下の形式で verdict を出力すること:
+After the run, print the verdict in this format:
 
 ```
 ---VERDICT---
 status: PASS
 reason: |
-  クローズ完了
+  Close complete
 evidence: |
-  事後確認の移管要否を確認し、必要な follow-up Issue の作成または再利用と親マーカー追記を完了した。PR マージ・worktree 削除・main 最新化・Issue クローズ済み。watch ラベル: [watch_labels_result]。一時ディレクトリ: [tmp_cleanup_result]
+  Checked whether the post-workflow checks need to be transferred, and finished creating or reusing the needed follow-up Issue and appending the parent marker. PR merged, worktree removed, main updated, Issue closed. watch labels: [watch_labels_result]. Temporary directory: [tmp_cleanup_result]
 suggestion: |
 ---END_VERDICT---
 ```
 
-`watch_labels` の `mark-done` が exit 2 / 3 で失敗した場合（Step 5.5.1）は、Issue コメントを投稿せず、
-次の形の ABORT verdict を stdout に出力する（`[mark_done_exit_code]` は実際の exit code に置き換える）:
+If `mark-done` of `watch_labels` fails with exit 2 / 3 (Step 5.5.1), do not post an Issue comment;
+print an ABORT verdict of this form to stdout (replace `[mark_done_exit_code]` with the actual exit code):
 
 ```
 ---VERDICT---
 status: ABORT
 reason: |
-  state:done の付与（watch_labels mark-done）に失敗した。Issue のクローズは済んでいる
+  Adding state:done (watch_labels mark-done) failed. The Issue is already closed
 evidence: |
-  watch_labels_result: 失敗（要再実行）
+  watch_labels_result: failed (rerun needed)
   mark-done exit code: [mark_done_exit_code]
-  PR マージ・worktree 削除・main 最新化・Issue クローズ済み
+  PR merged, worktree removed, main updated, Issue closed
 suggestion: |
-  python -m kaji_harness.scripts.watch_labels mark-done [issue_id] を再実行して mark-done だけをやり直す
+  Rerun python -m kaji_harness.scripts.watch_labels mark-done [issue_id] to redo only mark-done
 ---END_VERDICT---
 ```
 
-**重要**: verdict は **stdout にそのまま出力** すること。Issue コメントや Issue 本文更新とは別に、最終的な verdict ブロックは stdout に残す。
+**Important**: print the verdict **to stdout as is**. Separately from the Issue comment and the Issue body update, leave the final verdict block on stdout.
 
-### status の選択基準
+### Status criteria
 
-| status | 条件 |
-|--------|------|
-| PASS | クローズ完了 |
-| ABORT | review-poll 承認証跡の欠落・不変条件違反・現在の PR との不一致・照合した SHA の欠落・不正・`[review_poll_mode]` の未記録・`--match-head-commit` による merge 拒否、follow-up 作成・再利用・親マーカー追記の失敗（マーカー参照先が close 済みの場合を含む）、クローズ失敗（`kaji issue close` 失敗を含む）、`watch_labels`（`mark-follow-up` / `mark-done`）の exit 2 / 3、または main checkout の特定失敗（`[default_branch]` の checkout が 0 件・複数件、`git worktree list` の失敗（一覧取得が非 0 で終わる場合を含む）、改行または `'` を含むパス、`[main_repo]` の未記録・不正・現在の checkout との不一致、Step 2.1 / Step 4 で起動元が `[main_repo]` でない、Step 4 より後のブロックで `[main_repo]` に `cd` できない） |
+| status | Condition |
+|--------|-----------|
+| PASS | Close complete |
+| ABORT | Missing review-poll approval evidence, an invariant violation, a mismatch with the current PR, a missing or invalid verified SHA, `[review_poll_mode]` not recorded, the merge rejected by `--match-head-commit`; failure to create or reuse the follow-up or to append the parent marker (including when the marker's target is closed); close failure (including a failed `kaji issue close`); exit 2 / 3 of `watch_labels` (`mark-follow-up` / `mark-done`); or failure to identify the main checkout (0 or several checkouts of `[default_branch]`, `git worktree list` failed (including when fetching the list ends non-zero), a path containing a newline or `'`, `[main_repo]` not recorded, invalid, or not matching the current checkout, the starting point not being `[main_repo]` in Step 2.1 / Step 4, or a block after Step 4 cannot `cd` to `[main_repo]`) |
 
-Step 5.6 の一時ディレクトリ削除の結果（スキップ・一部削除失敗を含む）は status に影響しない。
+The result of deleting the temporary directory in Step 5.6 (including skipped and partial deletion failure) does not affect the status.

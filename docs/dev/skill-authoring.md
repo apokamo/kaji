@@ -87,6 +87,35 @@ skill は注入されないことを実機で確認。#489）。最低 version �
 
 参照ファイルの存在だけでは agent が読む保証にならないため、`SKILL.md` の該当 Step に「この時点で初めて Read し、記載手順を実行する」と明記する。
 
+## スキルの言語と出力言語
+
+Issue #582 以降、skill は英語で書き、agent が人に向けて書く成果物は repository ごとの出力言語で書く。
+
+- **skill は英語で書く**: `.claude/skills/` の skill と `.claude/agents/` の subagent 定義は英語で書く。
+  英語の文面が唯一の正本で、日本語の写しは持たない。訳す・書き直すときも手順・判定基準・verdict の status・
+  遷移・コマンドは変えず、訳語の都合で条件を緩めたり強めたりしない。
+- **出力言語**: Issue コメント、Issue / PR のタイトルと本文、設計書、verdict の `reason` / `evidence` /
+  `suggestion` は `.kaji/config.toml` の `[output] language`（BCP 47 形式の言語タグ。既定 `en`）で書く。
+  ハーネス経由の agent step ではコンテキスト変数 `output_language` と prompt の `## Output language` 節で渡る。
+  手動で起動した skill（`/pr-fix` など）は `kaji config output-language` で実効値を得る。
+  設定の詳細は [configuration.md](../reference/configuration.md) を参照。
+- **規則文書への参照**: 成果物を書く skill は全て
+  [`.claude/skills/_shared/output-language.md`](../../.claude/skills/_shared/output-language.md) を参照する
+  （出力言語の決め方、見出しの書き方と読み方、機械照合トークンの一覧、見出しの英語名と既存の日本語見出しの対応表）。
+  skill の中では見出しを英語名で書き、冒頭で「`_shared/output-language.md` に従い出力言語で書く」と示す。
+- **機械照合トークンは訳さない**: `grep` / `jq` / コードで照合する文字列や skill 間で共有する文字列
+  （`<!-- kaji-verdict: ... -->`、`---VERDICT---` と status 値、`<!-- kaji-follow-up-* -->`、
+  `## Pre-Handoff Review`、`- **Route**:`、確認できる時期の 5 書式、`> **Worktree**:` / `> **Branch**:`、
+  `type:*` ラベル、CHANGELOG の見出しなど）は出力言語に関係なく原文のまま書き、原文のまま読む。
+  一覧の正本は `_shared/output-language.md` § 4。
+- **日本語を残してよい箇所（allowlist）**: skill に日本語を残してよいのは、訳さない機械照合トークン、
+  書き直さない既存の日本語（旧見出しや `- **経路**:` など）を読む照合、リンク先（`](...)` の中。
+  `docs/` の日本語の anchor など）、`_shared/output-language.md` の対応表の `ja` 列、
+  vendored の `show-and-grill` の利用者の言語の例示だけ。allowlist は `tests/test_skill_language.py` の
+  1 か所に置き、ファイルと行の文字列で指定する。同テストは、成果物を書く skill が
+  `_shared/output-language.md` を参照していることも検査する。
+- **`docs/` へのリンク**: skill から `docs/` への相対リンクは維持する（`make verify-docs` で検査）。
+
 ## SKILL.md フォーマット
 
 ```markdown
@@ -300,6 +329,7 @@ suggestion: |
 | `previous_verdict` | str | 前ステップの verdict 要約（resume ステップ等） |
 | `cycle_count` | int | 現在のサイクルイテレーション（サイクル内ステップのみ） |
 | `max_iterations` | int | サイクルの上限回数（サイクル内ステップのみ） |
+| `output_language` | str | 出力言語。`[output] language` の実効値（既定 `en`）。成果物はこの言語で書く（Issue #582。agent step のみ。§ スキルの言語と出力言語） |
 
 スキルは設計書の置き場所を固定 path として直書きせず、注入された `[design_path]` を参照する（`kaji config design-dir` で directory のみ取得することもできる）。
 

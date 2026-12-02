@@ -361,18 +361,18 @@ def test_incident_issue_body_markers_and_no_auto_close() -> None:
 
 def test_incident_issue_guide_link_uses_given_path() -> None:
     _, default_body = render_incident_issue(_ctx(_sig()), labels_guide_path=_GUIDE)
-    assert "ラベル運用ガイド: [`docs/dev/incident-labels.md`](docs/dev/incident-labels.md)" in (
+    assert "Label guide: [`docs/dev/incident-labels.md`](docs/dev/incident-labels.md)" in (
         default_body
     )
     _, custom_body = render_incident_issue(_ctx(_sig()), labels_guide_path="docs/ops/labels.md")
-    assert "ラベル運用ガイド: [`docs/ops/labels.md`](docs/ops/labels.md)" in custom_body
+    assert "Label guide: [`docs/ops/labels.md`](docs/ops/labels.md)" in custom_body
     assert "incident-labels.md" not in custom_body
 
 
 def test_incident_issue_regression_links_prior() -> None:
     _, body = render_incident_issue(_ctx(_sig()), regression_of="305", labels_guide_path=_GUIDE)
     assert "#305" in body
-    assert "リグレッション" in body
+    assert "regression" in body
     assert not _AUTO_CLOSE_RE.search(body)
 
 

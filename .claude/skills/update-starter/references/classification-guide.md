@@ -1,37 +1,37 @@
 # Starter change classification guide
 
-この reference は `update-starter` が開始点と target の一次情報を取得した後に読む。
+Read this reference after `update-starter` has gathered the primary sources for the starting point and the target.
 
-## 調査集合
+## What to examine
 
-- kaji Release 間の CHANGELOG 全項目、commit、changed path を照合し、漏れのない一覧を作る。
-- BREAKING CHANGE、skills、workflows、config、docs、dependency source、lockfile を個別に確認する。
-- 開始点は最新の公開済み starter Release tag のみ。pin や任意 commit を fallback にしない。
-- starter-fix Issue（kaji 側に元の変更がない starter 固有修正を要求する kaji Issue）も調査集合に
-  含める。`starter-fix` label を持つ open Issue のうち、本文の `starter_repo: owner/repo` 行が
-  tracking Issue の `starter_repo` と完全一致するものを全件対象にする。発見は label と本文行だけで
-  行い、title の文字列検索はしない（title 編集による取りこぼしと重複を防ぐ）。
+- Compare every CHANGELOG item, commit, and changed path between the kaji Releases, and build a list with nothing missing.
+- Check BREAKING CHANGE, skills, workflows, config, docs, dependency source, and lockfile one by one.
+- The starting point is only the latest published starter Release tag. Do not fall back to a pin or an arbitrary commit.
+- Also include starter-fix Issues (kaji Issues that ask for a starter-specific fix with no original change on the kaji side) in
+  what you examine. Take all open Issues with the `starter-fix` label whose `starter_repo: owner/repo` line in the body exactly matches
+  the `starter_repo` of the tracking Issue. Find them only by the label and the body line,
+  with no string search on the title (to avoid misses and duplicates caused by title edits).
 
-## 3 区分
+## 3 categories
 
-| 区分 | 判定 | 必須 evidence |
+| Category | Criterion | Required evidence |
 |---|---|---|
-| (1) starter へ反映 | template から生成される repository の挙動・運用資産が変わる | 対象 path、移植方法、candidate 上の確認 |
-| (2) package 更新で吸収 | kaji package 内だけで完結し template asset は不変 | package 境界と dependency / lock 整合 |
-| (3) starter には不要 | kaji maintainer 専用、内部 CI、starter に過剰な資産 | 不要理由。無理由の N/A 禁止 |
+| (1) Apply to the starter | The behavior or operational assets of a repository generated from the template change | Target paths, how it was ported, the check on the candidate |
+| (2) Absorbed by the package update | Self-contained within the kaji package; template assets do not change | The package boundary and dependency / lock consistency |
+| (3) Not needed in the starter | kaji maintainer only, internal CI, assets too much for the starter | Why it is not needed. N/A without a reason is forbidden |
 
-同じ変更を複数区分へ重複させず、全調査項目に一つの区分を割り当てる。maintainer 専用の
-starter 3 skill は常に区分 (3)。dependency pin / lockfile の更新だけで分類を終了しない。
+Do not put the same change in more than one category; give every examined item exactly one category. The 3 maintainer-only
+starter skills are always category (3). Do not end the classification with only a dependency pin / lockfile update.
 
-### starter-fix Issue の分類
+### Classifying starter-fix Issues
 
-- starter-fix Issue を区分 (1) に分類するときの必須 evidence は、Issue 番号、対象 path、
-  Issue の完了条件のうち candidate 上で確認した項目、の 3 点。
-- 開始点の starter Release に既に含まれている修正は、含まれていることの根拠（開始点 tag 上の
-  対象 path の内容など）を理由として区分 (3)（反映済み）とする。無理由の (3) は禁止。
-- starter-fix Issue は close しない。公開と事後確認の後に人間が close する（runbook）。
+- When a starter-fix Issue is classified as category (1), the required evidence is these 3 points: the Issue number, the target paths,
+  and the items of the Issue's completion criteria that were checked on the candidate.
+- A fix already included in the starting point starter Release is category (3) (already applied), with the basis that it is included
+  (such as the content of the target paths on the starting point tag) as the reason. Category (3) without a reason is forbidden.
+- Do not close starter-fix Issues. A person closes them after publication and the post-check (runbook).
 
 ## Candidate report
 
-区分表に target tag、remote main の base SHA、local main HEAD の candidate SHA、実行した quality gate と
-結果を付ける。N/A 候補は区分 (1) が空、未 push commit 0、base SHA == candidate SHA をすべて満たす。
+Attach to the category table the target tag, the base SHA of remote main, the candidate SHA of the local main HEAD, and the quality gate run and
+its result. An N/A candidate meets all of: category (1) is empty, 0 unpushed commits, and base SHA == candidate SHA.

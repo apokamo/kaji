@@ -1,75 +1,77 @@
-# Issue 本文テンプレート: bug（バグ修正）
+# Issue body template: bug (bug fix)
 
-`issue-create` が `type=fix`（ラベル `type:bug`）の Issue を起票する際に使う本文テンプレート。
+The body template `issue-create` uses when it files an Issue with `type=fix` (label `type:bug`).
 
-## テンプレート本文
+Write the body in the output language: follow [_shared/output-language.md](../../_shared/output-language.md). The headings below are the English names from its section 5.
+
+**Template body**
 
 ```markdown
-## 概要
+## Summary
 
-(どのモジュール / CLI コマンド / 機能で、何が期待と異なるかを 1 文で)
+(In one sentence: in which module / CLI command / feature, and what differs from what is expected)
 
-## 目的
+## Purpose
 
-### Observed Behavior（OB）
+### Observed Behavior (OB)
 
-(観測された壊れた挙動。
- 根拠: ログ / 再現したコマンド出力などを引用)
+(The broken behavior that was observed.
+ Evidence: quote logs, the output of the command that reproduced it, etc.)
 
 \`\`\`
-(エラーログ、スタックトレース、出力結果の貼り付け)
+(Paste error logs, stack traces, output)
 \`\`\`
 
-### Expected Behavior（EB）
+### Expected Behavior (EB)
 
-(あるべき挙動。
- 根拠: 仕様書パス / 既存テスト名 / ユーザー要求 Issue / ドキュメントパス)
+(The behavior there should be.
+ Evidence: specification path / existing test name / Issue with the user request / document path)
 
-### 再現手順（Steps to Reproduce）
+### Steps to Reproduce
 
-1. 前提データ / 環境（環境変数、入力データ）
-2. 実行コマンド / 操作手順
-3. 観測される出力
+1. Preconditions: data / environment (environment variables, input data)
+2. Command run / operation steps
+3. Observed output
 
-## 完了条件
+## Completion criteria
 
-- [ ] 設計書で根本原因が特定されている
-- [ ] 再現テストが 1 本以上追加され、修正前は FAIL、修正後は PASS することを確認（**実ログ代替**: 本文またはリンク先に OB を直接示す実世界障害ログが存在する場合は、実装前 FAIL ログの取得を省略し、修正後に回帰テストが PASS することの確認をもって可とする）
-- [ ] 同根の他の壊れ箇所の調査結果が設計書に記載されている
-- [ ] 影響モジュール全体のテストが green（デグレ無し）
-- [ ] `make check` 通過
-- [ ] (必要なら) 関連ドキュメントの更新
+- [ ] The design document identifies the root cause
+- [ ] At least one reproduction test is added, and it FAILs before the fix and PASSes after the fix (**real-log substitute**: if the body or a linked page has a real-world failure log that directly shows the OB, getting a pre-implementation FAIL log may be skipped, and confirming that the regression test PASSes after the fix is enough)
+- [ ] The design document records the investigation of other breakage with the same root cause
+- [ ] All tests of the affected modules are green (no regression)
+- [ ] `make check` passes
+- [ ] (If needed) related documents updated
 
-### ワークフロー完了後の確認項目
+### Post-workflow checks
 
-- なし
+- None
 
-## 影響範囲（初期評価）
+## Impact (initial assessment)
 
-- 影響するモジュール / コマンド: (例: kaji run の全ワークフロー実行パス)
-- 深刻度: (例: データ欠損あり / 操作不能 / 表示の乱れ / 軽微)
-- 回避策の有無: (例: なし / ワークフロー再実行で回復)
+- Affected modules / commands: (e.g. every workflow execution path of kaji run)
+- Severity: (e.g. data loss / cannot operate / broken display / minor)
+- Workaround: (e.g. none / recovers by re-running the workflow)
 
-## 参考
+## References
 
-- 関連 Issue/PR: #xxx（類似 bug、同一モジュールの過去修正）
-- 関連するログ出力
-- (その他の 1 次情報)
+- Related Issue/PR: #xxx (similar bugs, past fixes in the same module)
+- Related log output
+- (Other primary sources)
 ```
 
-## 本文生成時のチェックポイント
+**Checkpoints when writing the body**
 
-bug Issue で review-ready を通すには以下が必須:
+To pass review-ready with a bug Issue, the following are required:
 
-1. **OB の具体性**: エラーログ、コマンド出力のいずれかが貼られている
-2. **EB の根拠**: 「こうあるべき」の根拠が 1 次情報（仕様書 / 既存テスト / Issue）で裏付けられている
-3. **再現手順の完備**: 前提条件 + 操作 + 観測結果が番号付きで書かれている
-4. **再現できない bug は Issue 化してはいけない**: 再現不能なら調査 Issue に格下げ。ただし本文またはリンク先に OB を直接示す実世界障害ログ（失敗コマンド・エラー文言・exit code・API 応答・関連 Issue/PR の実行ログ等）が存在し、**かつその OB に対応する EB を検証する恒久回帰テストが構築可能**な場合は admissible で、その実ログを実装前 Red 証跡の代替として扱える（合成再現の実装前 FAIL ログは省略可。修正後の回帰テスト Green は必須）。実ログがあっても回帰テストで OB を検証できない genuinely 再現不能な bug は調査 Issue に格下げする（実ログ代替は実装前 Red ログのみの例外であり、再現可能性そのものは免除しない）
-5. **事後確認の分離**（共通観点 14）: merge・実機適用・外部応答後など、workflow を RETRY しても環境非依存で同じ結果を得られない確認だけを末尾サブセクションへ移す。該当時は `- なし` を具体的な `- [ ]` 項目へ置換する
-   - 事後確認を書くときは、確認項目の後に小見出し `#### 確認できる時期` を添え、その確認がいつできるかを正本 [`workflow_completion_criteria.md` § 確認できる時期の書き方](../../../../docs/dev/workflow_completion_criteria.md#確認できる時期の書き方) の書式で書く。待つ条件がなければ `- 即時` と書く（例: `- release: v0.25.0 の後`、`- close: #123 の close の後`）
+1. **Concrete OB**: an error log or command output is pasted
+2. **Evidence for EB**: "how it should be" is backed by a primary source (specification / existing test / Issue)
+3. **Complete reproduction steps**: preconditions + operation + observed result are written as a numbered list
+4. **A bug that cannot be reproduced must not be filed as an Issue**: if it cannot be reproduced, downgrade it to an investigation Issue. However, if the body or a linked page has a real-world failure log that directly shows the OB (failed command, error message, exit code, API response, execution log of a related Issue/PR, etc.), **and a permanent regression test that verifies the EB for that OB can be built**, it is admissible, and the real log can stand in for the pre-implementation Red evidence (the pre-implementation FAIL log of a synthetic reproduction may be skipped; a Green regression test after the fix is required). A genuinely non-reproducible bug whose OB cannot be verified by a regression test even with a real log is downgraded to an investigation Issue (the real-log substitute is an exception only for the pre-implementation Red log; it does not waive reproducibility itself)
+5. **Separating post-workflow checks** (common aspect 14): move to the final subsection only the checks after merge, real-environment rollout, or an external response, which do not give the same result independent of the environment when the workflow is retried (RETRY). If there are such checks, replace `- None` with concrete `- [ ]` items
+   - When you write post-workflow checks, add the subheading `#### When it can be checked` after the check items and write when the check can be done in the format of the source of truth [`workflow_completion_criteria.md` § Check timing formats](../../../../docs/dev/workflow_completion_criteria.md#確認できる時期の書き方). If there is nothing to wait for, write `- 即時` (e.g. `- release: v0.25.0 の後`, `- close: #123 の close の後`)
 
-## 埋め方の補強ヒント
+**Hints for filling it in**
 
-- 「時々発生する」「環境によって違う」等の曖昧表現は調査 Issue として分離
-- OB と EB を混ぜて書かない。別セクションで明確に分離
-- 深刻度は運用インパクトで書く（技術的な難易度ではない）
+- Split vague statements such as "happens sometimes" or "differs by environment" into an investigation Issue
+- Do not mix OB and EB. Separate them clearly into their own sections
+- Write severity in terms of operational impact (not technical difficulty)

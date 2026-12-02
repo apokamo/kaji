@@ -188,6 +188,17 @@ kaji run .kaji/wf/custom/operations/starter-sync.yaml <tracking_issue_id> --from
 > skill 内の instruction（Publish 節）にのみ依存しており、workflow 自体に機械可読な承認 gate は
 > ない。tracking Issue に対する起動は必ず 2 phase（`--before` → 人間承認 → `--from`）で行うこと。
 
+## Release 固有の追随項目
+
+Release 間の差分を調べるときに見落とさないよう、starter への追随で必ず確認する項目。
+
+- **Issue #582（skill の英訳と出力言語）**:
+  - [Python Starter の配布物一覧](../../guides/python-starter.md)にある Claude Code 専用のルート指示ファイルを
+    各 starter から削除し、英語の `AGENTS.md` に指示を統合する。Claude Code が `AGENTS.md` を読む条件は
+    [README の Prerequisites](../../../README.md#prerequisites) を参照。
+  - `.kaji/config.toml` の `[output] language` の既定は英語（`en`）。`[output]` が無い starter では、agent の
+    成果物と harness の報告が英語になることを前提に追随する。
+
 ## One-time bootstrap after Issue 341
 
 Issue 341 の merge / close 後、別の kaji tracking Issue と有人手順で現在の starter main を

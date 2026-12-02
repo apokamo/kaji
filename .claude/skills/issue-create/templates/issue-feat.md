@@ -1,74 +1,76 @@
-# Issue 本文テンプレート: feat（新機能追加）
+# Issue body template: feat (new feature)
 
-`issue-create` が `type=feat`（ラベル `type:feature`）の Issue を起票する際に使う本文テンプレート。
+The body template `issue-create` uses when it files an Issue with `type=feat` (label `type:feature`).
 
-## テンプレート本文
+Write the body in the output language: follow [_shared/output-language.md](../../_shared/output-language.md). The headings below are the English names from its section 5.
+
+**Template body**
 
 ```markdown
-## 概要
+## Summary
 
-(何を、どこに対して、何をするか。対象モジュール / ディレクトリ / ファイルパスを明示。
- 新機能名と提供価値を 1 文でまとめる)
+(What, against what, and what to do. Name the target module / directory / file path.
+ Sum up the new feature's name and the value it provides in one sentence)
 
-## スコープ境界（feat 専用・必須）
+## Scope boundary (feat only, required)
 
-本 Issue は **feat（新機能追加）の範囲内で閉じる** ものであり、以下の変更は **含まない**:
+This Issue is **closed within the scope of feat (new feature)** and does **not include** the following changes:
 
-- bug 修正（別 Issue として起票する）
-- refactor（測定可能な改善指標を持たない内部構造変更）
-- docs のみの更新（コード変更を伴わないドキュメント改定）
+- Bug fixes (file them as separate Issues)
+- Refactoring (internal structure changes without measurable improvement metrics)
+- Docs-only updates (document revisions without code changes)
 
-`issue-review-ready` の観点 9（スコープ境界の明示）を満たすため、このセクションは **削除しないこと**。
-やむを得ず混在させる場合は、理由を本セクションに明記する。
+**Do not delete** this section; it is needed to meet aspect 9 (explicit scope boundary) of `issue-review-ready`.
+If mixing cannot be avoided, state the reason in this section.
 
-## 目的
+## Purpose
 
-### 現状の問題
+### Current problem
 
-(既存機能では何ができていないか。どのユースケースが満たされていないか。
- 根拠となる 1 次情報: 既存 Issue、ユーザーからの要望ログ、関連ドキュメントのパス等)
+(What the existing features cannot do. Which use case is not met.
+ Primary sources for it: existing Issues, logs of user requests, paths of related documents, etc.)
 
-### 到達したい状態
+### Target state
 
-(このIssue完了後に何ができるようになるか。
- 「[Role] として [Goal] のために [Action] したい」のユーザーストーリー形式を 1 本以上記載する
- — `issue-review-ready` 観点 8 を満たすため必須)
+(What becomes possible after this Issue is done.
+ Write at least one user story in the form "As a [Role], I want to [Action] so that [Goal]"
+ — required to meet aspect 8 of `issue-review-ready`)
 
-## 完了条件
+## Completion criteria
 
-- [ ] (客観的に判定可能な条件。例: `kaji run` が期待通りの出力を返す)
-- [ ] (例: 対象コマンドが正しく動作する)
-- [ ] 設計書作成（`draft/design/issue-<issue_id>-<slug>.md`）
-- [ ] テスト作成（設計書のテスト戦略に従い S/M/L を網羅）
-- [ ] 影響ドキュメントの更新（設計書「影響ドキュメント」セクション参照）
-- [ ] `make check` 通過
+- [ ] (A condition that can be judged objectively. e.g. `kaji run` returns the expected output)
+- [ ] (e.g. the target command works correctly)
+- [ ] Design document written (`draft/design/issue-<issue_id>-<slug>.md`)
+- [ ] Tests written (cover S/M/L following the test strategy in the design document)
+- [ ] Affected documents updated (see the "Affected documents" section of the design document)
+- [ ] `make check` passes
 
-### ワークフロー完了後の確認項目
+### Post-workflow checks
 
-- なし
+- None
 
-## 参考
+## References
 
-- 関連 Issue/PR: #xxx（あれば）
-- 参考ドキュメント: docs/xxx
-- (その他の 1 次情報 URL)
+- Related Issue/PR: #xxx (if any)
+- Reference documents: docs/xxx
+- (Other primary-source URLs)
 ```
 
-## 本文生成時のチェックポイント
+**Checkpoints when writing the body**
 
-`issue-review-ready` の **共通観点 1〜7・14・15 + feat 固有観点 8〜9** を満たすため、以下を対話で必ず収集する:
+To meet **common aspects 1-7, 14, 15 + feat-specific aspects 8-9** of `issue-review-ready`, always collect the following in the dialogue:
 
-1. **対象領域の特定**（共通観点 2, 7）: 対象モジュール / ディレクトリ / ファイルパスの明示
-2. **ユースケース / ユーザーストーリー**（feat 観点 8）: 「[Role] として [Goal] のために [Action] したい」形式を 1 本以上、または「誰が / どういう状況で / 何をしたくて / どう嬉しいか」の箇条書き。抽象的な「新機能を追加する」だけでは不可
-3. **スコープ境界の宣言**（feat 観点 9）: bug 修正 / refactor / docs-only の混在を明示的に除外する記述。上記「スコープ境界」セクションを埋める
-4. **完了条件の判定可能性**（共通観点 4）: 「〜が表示される」「〜がレスポンスに含まれる」等、CLI or 目視で判定可能な形
-5. **1 次情報の明示**（共通観点 5）: 現状の問題の根拠となる既存 Issue / ログ / ドキュメントパス
-6. **代替検討**: 既存機能での代替が難しい根拠（`issue-review-design` で深く問われる）
-7. **事後確認の分離**（共通観点 14）: merge・実機適用・外部応答後など、workflow を RETRY しても環境非依存で同じ結果を得られない確認だけを末尾サブセクションへ移す。該当時は `- なし` を具体的な `- [ ]` 項目へ置換する
-   - 事後確認を書くときは、確認項目の後に小見出し `#### 確認できる時期` を添え、その確認がいつできるかを正本 [`workflow_completion_criteria.md` § 確認できる時期の書き方](../../../../docs/dev/workflow_completion_criteria.md#確認できる時期の書き方) の書式で書く。待つ条件がなければ `- 即時` と書く（例: `- release: v0.25.0 の後`、`- close: #123 の close の後`）
+1. **Target area** (common aspects 2, 7): name the target module / directory / file path
+2. **Use case / user story** (feat aspect 8): at least one story in the form "As a [Role], I want to [Action] so that [Goal]", or bullets for "who / in what situation / wants to do what / how it helps". An abstract "add a new feature" is not enough
+3. **Scope boundary declaration** (feat aspect 9): a statement that explicitly excludes mixing in bug fixes / refactoring / docs-only changes. Fill in the "Scope boundary" section above
+4. **Judgeable completion criteria** (common aspect 4): a form that can be judged by CLI or by eye, such as "... is shown" or "... is included in the response"
+5. **Explicit primary sources** (common aspect 5): the existing Issues / logs / document paths behind the current problem
+6. **Alternatives considered**: the evidence that the existing features cannot serve instead (asked in depth by `issue-review-design`)
+7. **Separating post-workflow checks** (common aspect 14): move to the final subsection only the checks after merge, real-environment rollout, or an external response, which do not give the same result independent of the environment when the workflow is retried (RETRY). If there are such checks, replace `- None` with concrete `- [ ]` items
+   - When you write post-workflow checks, add the subheading `#### When it can be checked` after the check items and write when the check can be done in the format of the source of truth [`workflow_completion_criteria.md` § Check timing formats](../../../../docs/dev/workflow_completion_criteria.md#確認できる時期の書き方). If there is nothing to wait for, write `- 即時` (e.g. `- release: v0.25.0 の後`, `- close: #123 の close の後`)
 
-## 埋め方の補強ヒント
+**Hints for filling it in**
 
-- 「便利にする」「改善する」等の主観表現は具体的なユースケースに置き換える
-- 技術的な実装方針は Issue 本文には書かない（設計書で扱う）
-- 「なぜ今やるか」のタイミング根拠があれば「目的」に追加（締め切り、依存 Issue 等）
+- Replace subjective words such as "make it convenient" or "improve" with concrete use cases
+- Do not write the technical implementation approach in the Issue body (the design document covers it)
+- If there is a reason for the timing ("why now"), add it to "Purpose" (deadline, dependent Issue, etc.)

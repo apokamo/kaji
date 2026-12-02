@@ -44,8 +44,13 @@ from kaji_harness.verdict import (
 
 START_STEP_ID = "start"
 VALID_STATUSES = frozenset({"PASS", "ABORT"})
-BRANCH_LABEL = "ブランチ"
-DIRECTORY_LABEL = "ディレクトリ"
+BRANCH_LABEL = "Branch"
+DIRECTORY_LABEL = "Directory"
+# 書き直さない既存の start PASS 報告（日本語の表ラベル）を同一性判定で読むための対応（Issue #582）。
+_LEGACY_IDENTITY_LABELS: dict[str, str] = {
+    "ブランチ": BRANCH_LABEL,
+    "ディレクトリ": DIRECTORY_LABEL,
+}
 
 # env 名 -> IssueContext の属性名。runner が注入した値と provider context の一致を検査する。
 _ENV_CONTEXT_FIELDS: tuple[tuple[str, str], ...] = (
@@ -141,6 +146,7 @@ def parse_report_identity(body: str) -> ReportIdentity | None:
         if match is None:
             continue
         label = match.group("label").strip()
+        label = _LEGACY_IDENTITY_LABELS.get(label, label)
         if label in values:
             values[label].add(_normalize_cell(match.group("value")))
     branches = values[BRANCH_LABEL]
@@ -250,13 +256,13 @@ class WorktreeState(Enum):
 
 
 _WORKTREE_ABORT_REASONS: dict[WorktreeState, str] = {
-    WorktreeState.PATH_ON_OTHER_BRANCH: "worktree_dir は別 branch（または detached）で登録済み",
-    WorktreeState.BRANCH_IN_OTHER_PATH: "branch は別パスの worktree で checkout 済み",
+    WorktreeState.PATH_ON_OTHER_BRANCH: "worktree_dir is registered on another branch (or detached)",
+    WorktreeState.BRANCH_IN_OTHER_PATH: "branch is checked out in a worktree at another path",
     WorktreeState.BRANCH_WITHOUT_WORKTREE: (
-        "branch は存在するが worktree 未登録（既存 branch を自動で attach しない）"
+        "branch exists but has no registered worktree (an existing branch is not attached automatically)"
     ),
-    WorktreeState.PATH_EXISTS_UNREGISTERED: "worktree_dir は未登録だがパスが既に存在する",
-    WorktreeState.REGISTERED_PATH_MISSING: "worktree_dir は登録済みだがディレクトリが無い（prunable）",
+    WorktreeState.PATH_EXISTS_UNREGISTERED: "worktree_dir is not registered but the path already exists",
+    WorktreeState.REGISTERED_PATH_MISSING: "worktree_dir is registered but the directory is missing (prunable)",
 }
 
 
@@ -412,19 +418,19 @@ def _base_text(facts: ReportFacts) -> str:
     remote_base = f"{facts.remote}/{facts.base}"
     if facts.reused:
         return (
-            f"{remote_base} との現在の共通祖先（{facts.base_sha}）。"
-            "作成時の基点とは限らない（merge / rebase で変わりうる）"
+            f"Current merge base with {remote_base} ({facts.base_sha})."
+            " Not necessarily the base at creation (merge / rebase can change it)"
         )
-    return f"{remote_base}（{facts.base_sha}）"
+    return f"{remote_base} ({facts.base_sha})"
 
 
 def _symlink_text(created: bool) -> str:
-    return "シンボリックリンク作成済み" if created else "シンボリックリンク確認済み（既存）"
+    return "symlink created" if created else "symlink verified (existing)"
 
 
 def _overlay_text(overlay: OverlayStatus) -> str:
     if overlay == "absent":
-        return "不要（main に未配置）"
+        return "not needed (absent in main)"
     return _symlink_text(overlay == "created")
 
 
@@ -444,43 +450,46 @@ def render_report(facts: ReportFacts, verdict: Verdict) -> str:
         ``## Worktree セットアップ完了`` で始まる本文。
     """
     rows = [
-        "| 項目 | 値 |",
-        "|------|-----|",
+        "| Item | Value |",
+        "|------|-------|",
         _table_row("Issue", facts.issue_ref),
         _table_row(BRANCH_LABEL, facts.identity.branch),
         _table_row(DIRECTORY_LABEL, facts.identity.directory),
-        _table_row("基点", _base_text(facts)),
+        _table_row("Base", _base_text(facts)),
     ]
     if facts.reused:
         rows.append(
-            _table_row("再利用", "既存 worktree を検証して再利用（reset / checkout / 削除なし）")
+            _table_row(
+                "Reuse", "existing worktree verified and reused (no reset / checkout / delete)"
+            )
         )
     rows += [
         _table_row("venv", _symlink_text(facts.venv_created)),
         _table_row("config overlay", _overlay_text(facts.overlay)),
         _table_row(
-            "メタ情報", "Issue本文に追記済み" if facts.note_added else "Issue本文に記載済み（既存）"
+            "Metadata",
+            "added to the Issue body" if facts.note_added else "already in the Issue body",
         ),
     ]
-    parts = ["## Worktree セットアップ完了", "", *rows]
+    parts = ["## Worktree setup complete", "", *rows]
     if facts.local_ahead:
         parts += [
             "",
-            f"> 注意: ローカル `{facts.base}` に `{facts.remote}/{facts.base}` へ未 push の commit が"
-            f" {facts.local_ahead} 件あります。",
-            "> これらは worktree の基点に含まれていません。",
+            f"> Note: local `{facts.base}` has {facts.local_ahead} commit(s) not pushed to"
+            f" `{facts.remote}/{facts.base}`.",
+            "> They are not included in the base of the worktree.",
         ]
     parts += [
         "",
-        "### 次のステップ",
+        "### Next steps",
         "",
-        "このタスクに関する今後のコマンドは、すべて以下のディレクトリ内で実行してください:",
+        "Run every further command for this task inside the following directory:",
         "",
         f"cd {facts.identity.directory}",
         "",
-        "### クリーンアップ（作業完了後）",
+        "### Cleanup (after the work is done)",
         "",
-        f"作業が完了したら `/issue-close {facts.issue_id}` を実行してください。",
+        f"When the work is done, run `/issue-close {facts.issue_id}`.",
         "",
         format_verdict_block(verdict),
     ]
@@ -508,26 +517,29 @@ def build_pass_verdict(facts: ReportFacts, *, comment_posted: bool) -> Verdict:
     remote_base = f"{facts.remote}/{facts.base}"
     if facts.reused:
         worktree_line = (
-            f"既存 worktree {facts.identity.directory}（{facts.identity.branch}）を検証して再利用"
-            f"（Git 書き込みなし）。fetch 直後の {remote_base} と FETCH_HEAD の一致を確認し、"
-            f"現在の共通祖先は {facts.base_sha}"
+            f"Verified and reused the existing worktree {facts.identity.directory}"
+            f" ({facts.identity.branch}) without writing to Git. Confirmed that {remote_base}"
+            f" right after the fetch matches FETCH_HEAD; the current merge base is {facts.base_sha}"
         )
     else:
         worktree_line = (
-            f"fetch 直後の {remote_base}（{facts.base_sha}）と FETCH_HEAD の一致を確認し、"
-            f"{facts.identity.branch} を {facts.identity.directory} に --no-track で作成"
+            f"Confirmed that {remote_base} ({facts.base_sha}) right after the fetch matches"
+            f" FETCH_HEAD, and created {facts.identity.branch} at {facts.identity.directory}"
+            " with --no-track"
         )
     evidence = "\n".join(
         [
             worktree_line,
             f"venv: {_symlink_text(facts.venv_created)}",
             f"config overlay: {_overlay_text(facts.overlay)}",
-            f"Issue NOTE: {'追記' if facts.note_added else '既存を確認'}",
-            f"報告コメント: {'投稿' if comment_posted else '同一の start PASS 報告が既存のため省略'}",
+            f"Issue NOTE: {'added' if facts.note_added else 'existing one confirmed'}",
+            f"Report comment: {'posted' if comment_posted else 'skipped (the same start PASS report exists)'}",
         ]
     )
     reason = (
-        "既存 worktree を検証して再利用し、start を完了" if facts.reused else "Worktree 構築成功"
+        "Verified and reused the existing worktree; start completed"
+        if facts.reused
+        else "Worktree created"
     )
     return _validated("PASS", reason, evidence, "")
 
@@ -552,13 +564,16 @@ def build_abort_verdict(
     Returns:
         検証済みの ABORT verdict（suggestion は常に再実行コマンドを含む）。
     """
-    done = ", ".join(completed) if completed else "なし"
+    done = ", ".join(completed) if completed else "none"
     rerun = (
-        f"原因を解消してから main checkout で `kaji issue start {issue_id}` を再実行する"
-        "（一致する worktree は検証して再利用され、作成済みの NOTE / 同一報告は重複しない）。"
+        f"Resolve the cause, then rerun `kaji issue start {issue_id}` in the main checkout"
+        " (a matching worktree is verified and reused, and an existing NOTE / identical report"
+        " is not duplicated)."
     )
     full_suggestion = f"{suggestion}\n{rerun}" if suggestion else rerun
-    return _validated("ABORT", reason, f"{evidence}\n完了済みの副作用: {done}", full_suggestion)
+    return _validated(
+        "ABORT", reason, f"{evidence}\nCompleted side effects: {done}", full_suggestion
+    )
 
 
 # ============================================================
@@ -625,31 +640,35 @@ class _StartRun:
     completed: list[str]
 
     def run(self) -> StartOutcome:
-        ctx = self._provider_call("Issue context の取得に失敗", self.provider.resolve_issue_context)
+        ctx = self._provider_call(
+            "Failed to get the Issue context", self.provider.resolve_issue_context
+        )
         mismatches = find_env_mismatches(ctx, self.env)
         if mismatches:
             raise _StartAbort(
-                "runner が注入した KAJI_* と kaji issue context の値が一致しない",
+                "The KAJI_* values injected by the runner do not match kaji issue context",
                 "\n".join(mismatches),
-                "どちらの値を正とするかを確認する（state の worktree と label 由来の context の食い違い等）。",
+                "Decide which value is correct (for example, a mismatch between the state worktree and the label-derived context).",
             )
         identity = ReportIdentity.from_context(ctx)
         marker = build_kaji_verdict_marker(START_STEP_ID, "PASS")
-        issue = self._provider_call("Issue の取得に失敗", self.provider.view_issue)
+        issue = self._provider_call("Failed to get the Issue", self.provider.view_issue)
         existing = classify_start_reports(issue.comments, identity)
         if existing.decision is ReportDecision.ABORT:
             raise _StartAbort(*_unidentifiable_abort(existing.unidentifiable))
 
         main_repo = Path(
-            _git_required(self.cwd, "main checkout を解決できない", "rev-parse", "--show-toplevel")
+            _git_required(
+                self.cwd, "Cannot resolve the main checkout", "rev-parse", "--show-toplevel"
+            )
         )
         remote, base, branch = ctx.git_remote, ctx.default_branch, ctx.branch_name
         remote_base = f"{remote}/{base}"
-        _git_required(main_repo, f"git fetch {remote} {base} に失敗", "fetch", remote, base)
-        self.completed.append(f"git fetch {remote} {base}（remote-tracking ref 更新）")
+        _git_required(main_repo, f"git fetch {remote} {base} failed", "fetch", remote, base)
+        self.completed.append(f"git fetch {remote} {base} (remote-tracking ref updated)")
         fetched = _git_required(
             main_repo,
-            "fetch 後に FETCH_HEAD を解決できない",
+            "Cannot resolve FETCH_HEAD after the fetch",
             "rev-parse",
             "--verify",
             "--quiet",
@@ -657,7 +676,7 @@ class _StartRun:
         )
         tracking = _git_required(
             main_repo,
-            f"fetch 後に {remote_base} を解決できない",
+            f"Cannot resolve {remote_base} after the fetch",
             "rev-parse",
             "--verify",
             "--quiet",
@@ -665,9 +684,9 @@ class _StartRun:
         )
         if fetched != tracking:
             raise _StartAbort(
-                f"{remote_base} が fetch した FETCH_HEAD と一致しない（古い base で続行しない）",
+                f"{remote_base} does not match the fetched FETCH_HEAD (not continuing on a stale base)",
                 f"refs/remotes/{remote_base}={tracking} != FETCH_HEAD={fetched}",
-                f"remote.{remote}.fetch の refspec が {base} を {remote_base} へ写すか確認する。",
+                f"Check that the remote.{remote}.fetch refspec maps {base} to {remote_base}.",
             )
 
         # 登録照合は realpath 同士で行うが、存在の観測は realpath 前のパスで行う。
@@ -689,17 +708,17 @@ class _StartRun:
         if reused:
             common = _git_required(
                 main_repo,
-                "共通祖先を解決できない",
+                "Cannot resolve the merge base",
                 "merge-base",
                 f"refs/heads/{branch}",
                 remote_base,
             )
             base_sha = _git_required(
-                main_repo, "SHA を短縮できない", "rev-parse", "--short", common
+                main_repo, "Cannot shorten the SHA", "rev-parse", "--short", common
             )
         else:
             base_sha = _git_required(
-                main_repo, "基点 SHA を解決できない", "rev-parse", "--short", remote_base
+                main_repo, "Cannot resolve the base SHA", "rev-parse", "--short", remote_base
             )
         facts = ReportFacts(
             issue_id=self.issue_id,
@@ -719,10 +738,10 @@ class _StartRun:
         if post:
             body = f"{marker}\n{render_report(facts, verdict)}"
             self._provider_call(
-                "報告コメントの投稿に失敗",
+                "Failed to post the report comment",
                 lambda issue_id: self.provider.comment_issue(issue_id, body),
             )
-            self.completed.append("報告コメント投稿")
+            self.completed.append("report comment posted")
         return StartOutcome(
             verdict=verdict, reused=reused, note_added=facts.note_added, report_posted=post
         )
@@ -737,7 +756,7 @@ class _StartRun:
         self, main_repo: Path, worktree: Path, branch: str, base: str, *, path_exists: bool
     ) -> bool:
         listing = _git_required(
-            main_repo, "worktree 一覧を取得できない", "worktree", "list", "--porcelain"
+            main_repo, "Cannot list worktrees", "worktree", "list", "--porcelain"
         )
         entries = [
             WorktreeEntry(os.path.realpath(e.path), e.branch, e.prunable)
@@ -759,15 +778,15 @@ class _StartRun:
             return True
         if state is not WorktreeState.NEW:
             raise _StartAbort(
-                f"既存の worktree / branch が期待と一致しない: {_WORKTREE_ABORT_REASONS[state]}",
+                f"The existing worktree / branch does not match expectations: {_WORKTREE_ABORT_REASONS[state]}",
                 f"state={state.value} worktree_dir={worktree} branch={branch}\n"
                 f"git worktree list --porcelain:\n{listing}",
-                "既存の worktree / branch を確認し、不要なら利用者が整理する"
-                "（kaji は reset / 削除しない）。",
+                "Check the existing worktree / branch and clean it up yourself if it is not needed"
+                " (kaji does not reset or delete it).",
             )
         _git_required(
             main_repo,
-            "git worktree add に失敗",
+            "git worktree add failed",
             "worktree",
             "add",
             "--no-track",
@@ -776,7 +795,7 @@ class _StartRun:
             str(worktree),
             base,
         )
-        self.completed.append(f"worktree 作成（{branch} → {worktree}）")
+        self.completed.append(f"worktree created ({branch} -> {worktree})")
         return False
 
     def _ensure_symlink(self, link: Path, target: Path, label: str) -> bool:
@@ -785,23 +804,23 @@ class _StartRun:
         if state is SymlinkState.MATCHES:
             return False
         if state is SymlinkState.CONFLICT:
-            kind = f"symlink → {observed}" if observed is not None else "実ファイル / ディレクトリ"
+            kind = f"symlink -> {observed}" if observed is not None else "regular file / directory"
             raise _StartAbort(
-                f"{label} が期待と異なる参照先を持つ（上書き・削除しない）",
-                f"{link}: {kind}（期待: symlink → {target}）",
-                f"{link} を確認し、不要なら利用者が削除する。",
+                f"{label} points to an unexpected target (not overwritten or deleted)",
+                f"{link}: {kind} (expected: symlink -> {target})",
+                f"Check {link} and delete it yourself if it is not needed.",
             )
         try:
             link.parent.mkdir(exist_ok=True)
             os.symlink(target, link)
         except OSError as exc:
-            raise _StartAbort(f"{label} symlink を作成できない", f"{link}: {exc}") from exc
-        self.completed.append(f"{label} symlink 作成")
+            raise _StartAbort(f"Cannot create the {label} symlink", f"{link}: {exc}") from exc
+        self.completed.append(f"{label} symlink created")
         return True
 
     def _confirm_registered(self, main_repo: Path, worktree: Path, branch: str) -> None:
         listing = _git_required(
-            main_repo, "worktree 一覧を取得できない", "worktree", "list", "--porcelain"
+            main_repo, "Cannot list worktrees", "worktree", "list", "--porcelain"
         )
         ref = f"refs/heads/{branch}"
         if not any(
@@ -809,30 +828,33 @@ class _StartRun:
             for e in parse_worktree_porcelain(listing)
         ):
             raise _StartAbort(
-                "worktree の登録を再確認できない",
-                f"{worktree} ({ref}) が git worktree list に無い:\n{listing}",
+                "Cannot reconfirm the worktree registration",
+                f"{worktree} ({ref}) is not in git worktree list:\n{listing}",
             )
 
     def _ensure_note(self, worktree_name: str, branch: str) -> bool:
-        issue = self._provider_call("Issue の取得に失敗", self.provider.view_issue)
+        issue = self._provider_call("Failed to get the Issue", self.provider.view_issue)
         if has_worktree_note(issue.body, worktree=worktree_name, branch=branch):
             return False
         new_body = build_worktree_note_body(issue.body, worktree=worktree_name, branch=branch)
         self._provider_call(
-            "Issue NOTE の追記に失敗",
+            "Failed to add the Issue NOTE",
             lambda issue_id: self.provider.edit_issue(issue_id, body=new_body),
         )
-        self.completed.append("Issue NOTE 追記")
+        self.completed.append("Issue NOTE added")
         return True
 
 
 def _unidentifiable_abort(comments: Sequence[Comment]) -> tuple[str, str, str]:
-    listed = "\n".join(f"- {c.ref or 'n/a'}（{c.created_at or 'n/a'}）" for c in comments)
+    listed = "\n".join(f"- {c.ref or 'n/a'} ({c.created_at or 'n/a'})" for c in comments)
     return (
-        "同一か判定できない start PASS 報告があり、新規投稿すると重複しうる（書き込み前に停止）",
-        f"表の {BRANCH_LABEL} / {DIRECTORY_LABEL} 行が欠落または矛盾する start PASS 報告:\n{listed}",
-        f"次のコメント（URL / 作成日時）を確認し、同一 start の報告なら表の {BRANCH_LABEL} / "
-        f"{DIRECTORY_LABEL} 行を現在の値で補い、別物なら 1 行目の marker を外す。\n{listed}",
+        "A start PASS report cannot be identified, so posting a new one could duplicate it"
+        " (stopped before writing)",
+        f"start PASS reports whose {BRANCH_LABEL} / {DIRECTORY_LABEL} table rows are missing or"
+        f" conflicting:\n{listed}",
+        f"Check the following comments (URL / created at). If one reports the same start, fill"
+        f" in its {BRANCH_LABEL} / {DIRECTORY_LABEL} rows with the current values; otherwise"
+        f" remove the marker on its first line.\n{listed}",
     )
 
 

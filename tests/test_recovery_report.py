@@ -113,9 +113,9 @@ def test_triage_comment_contains_required_rows() -> None:
         "child_run_status",
     ):
         assert f"| {key} |" in body, f"missing row: {key}"
-    assert "### 原因（機械判定）" in body
-    assert "### 根拠" in body
-    assert "### 次アクション" in body
+    assert "### Cause (machine-classified)" in body
+    assert "### Evidence" in body
+    assert "### Next actions" in body
 
 
 def test_triage_comment_has_no_auto_close_hazard_pattern() -> None:
@@ -131,7 +131,7 @@ def test_triage_comment_has_no_verdict_marker() -> None:
 def test_triage_comment_resume_mentions_scheduled_time() -> None:
     body = render_triage_comment(decision=_decision(), issue_ref="#288")
     assert "2026-07-10T12:10:00+00:00" in body
-    assert "10 分" in body
+    assert "10 minutes" in body
 
 
 def test_triage_comment_cycle_exhausted_offers_reset_cycle() -> None:
@@ -167,7 +167,7 @@ def test_triage_comment_renders_user_precondition_error_cause() -> None:
     assert "| classification | `user_precondition_error` |" in body
     # 固定説明文（incident 起票の対象外である旨）がそのまま載る。
     assert _CAUSE_DESCRIPTIONS["user_precondition_error"] in body
-    assert "incident 起票の対象外" in _CAUSE_DESCRIPTIONS["user_precondition_error"]
+    assert "no incident is filed" in _CAUSE_DESCRIPTIONS["user_precondition_error"]
 
 
 def test_triage_comment_renders_user_interrupted_cause() -> None:
@@ -187,7 +187,7 @@ def test_triage_comment_renders_user_interrupted_cause() -> None:
     body = render_triage_comment(decision=decision, issue_ref="#403")
     assert "| classification | `user_interrupted` |" in body
     assert _CAUSE_DESCRIPTIONS["user_interrupted"] in body
-    assert "incident 起票の対象外" in _CAUSE_DESCRIPTIONS["user_interrupted"]
+    assert "no incident is filed" in _CAUSE_DESCRIPTIONS["user_interrupted"]
 
 
 def test_triage_comment_renders_agent_declared_abort_cause() -> None:
@@ -208,13 +208,15 @@ def test_triage_comment_renders_agent_declared_abort_cause() -> None:
     body = render_triage_comment(decision=decision, issue_ref="#405")
     assert "| classification | `agent_declared_abort` |" in body
     assert _CAUSE_DESCRIPTIONS["agent_declared_abort"] in body
-    assert "incident 起票の対象外" in _CAUSE_DESCRIPTIONS["agent_declared_abort"]
+    assert "no incident is filed" in _CAUSE_DESCRIPTIONS["agent_declared_abort"]
     # 改訂前の文面（incident 言及なし）が残っていないことも確認する。
-    assert "自動再開の対象にしない。障害ではないため incident 起票の対象外とする。" in body
+    assert (
+        "so it is not resumed automatically. It is not a failure, so no incident is filed." in body
+    )
     # 構成要素は他 cause と同様に不変（見出し・項目表・判断根拠・次アクション）。
     assert body.startswith("## Workflow failure triage")
-    assert "### 根拠" in body
-    assert "### 次アクション" in body
+    assert "### Evidence" in body
+    assert "### Next actions" in body
 
 
 def test_triage_comment_renders_cycle_exhausted_cause_with_reset_cycle() -> None:
@@ -232,7 +234,7 @@ def test_triage_comment_renders_cycle_exhausted_cause_with_reset_cycle() -> None
     body = render_triage_comment(decision=decision, issue_ref="#405")
     assert "| classification | `cycle_exhausted` |" in body
     assert _CAUSE_DESCRIPTIONS["cycle_exhausted"] in body
-    assert "incident 起票の対象外" in _CAUSE_DESCRIPTIONS["cycle_exhausted"]
+    assert "no incident is filed" in _CAUSE_DESCRIPTIONS["cycle_exhausted"]
     assert "--reset-cycle" in body
 
 
@@ -307,4 +309,4 @@ def test_triage_comment_renders_agent_pane_interrupted_cause() -> None:
     body = render_triage_comment(decision=decision, issue_ref="#579")
     assert "| classification | `agent_pane_interrupted` |" in body
     assert _CAUSE_DESCRIPTIONS["agent_pane_interrupted"] in body
-    assert "incident 起票の対象外" in _CAUSE_DESCRIPTIONS["agent_pane_interrupted"]
+    assert "no incident is filed" in _CAUSE_DESCRIPTIONS["agent_pane_interrupted"]

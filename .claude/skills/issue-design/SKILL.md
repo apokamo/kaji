@@ -1,244 +1,248 @@
 ---
-description: Issue要件に基づき、draft/design/に設計書を作成する。worktree内での作業が前提。
+description: Creates a design document in draft/design/ based on the Issue requirements. Must be run inside a worktree.
 name: issue-design
 ---
 
 # Issue Design
 
-指定されたIssueに基づき、設計書（Markdown）を作成します。
-設計書は `draft/design/` に作成され、`i-dev-final-check` 時に Issue 本文へアーカイブされます。
+Creates a design document (Markdown) for the given Issue.
+The design document is created in `draft/design/` and is archived into the Issue body during `i-dev-final-check`.
 
-## いつ使うか
+Write human-readable output (Issue comments, the design document, verdict reason / evidence / suggestion) in the
+output language: follow [_shared/output-language.md](../_shared/output-language.md).
 
-| タイミング | このスキルを使用 |
-|-----------|-----------------|
-| Issue着手後、実装前 | ✅ 必須 |
-| worktreeが存在しない | ❌ 先に `/issue-start` を実行 |
+## When to use
 
-**ワークフロー内の位置**: create → start → **design** → review-design → implement → review-code → doc-check → i-dev-final-check → i-pr → close
+| Timing | Use this skill |
+|--------|----------------|
+| After starting the Issue, before implementation | ✅ Required |
+| No worktree exists | ❌ Run `/issue-start` first |
 
-## 入力
+**Position in the workflow**: create → start → **design** → review-design → implement → review-code → doc-check → i-dev-final-check → i-pr → close
 
-### ハーネス経由（コンテキスト変数）
+## Input
 
-**常に注入される変数:**
+### Via the harness (context variables)
 
-| 変数 | 型 | 説明 |
-|------|-----|------|
-| `issue_id` | str | 正規化済み Issue ID（GitHub 数値） |
-| `issue_ref` | str | 人間可読の Issue 参照（GitHub では `#<issue_id>`） |
-| `step_id` | str | 現在のステップ ID |
-| `git_remote` | str | git remote 名（`provider.<type>.git_remote` config から解決）。差分範囲の基点 `[git_remote]/[default_branch]` に使用 |
-| `default_branch` | str | default branch 名（`provider.<type>.default_branch` config から解決）。差分範囲の基点に使用 |
+**Variables that are always injected:**
 
-### 手動実行（スラッシュコマンド）
+| Variable | Type | Description |
+|----------|------|-------------|
+| `issue_id` | str | Normalized Issue ID (GitHub number) |
+| `issue_ref` | str | Human-readable Issue reference (`#<issue_id>` on GitHub) |
+| `step_id` | str | Current step ID |
+| `git_remote` | str | git remote name (resolved from the `provider.<type>.git_remote` config). Used as the diff-range base `[git_remote]/[default_branch]` |
+| `default_branch` | str | Default branch name (resolved from the `provider.<type>.default_branch` config). Used as the diff-range base |
+
+### Manual run (slash command)
 
 ```
 $ARGUMENTS = <issue_id>
 ```
 
-### 解決ルール
+### Resolution rule
 
-コンテキスト変数 `issue_id` が存在すればそちらを使用。
-なければ `$ARGUMENTS` の第1引数を `issue_id` として使用。
+If the context variable `issue_id` exists, use it.
+Otherwise, use the first argument of `$ARGUMENTS` as `issue_id`.
 
-`issue_ref` はハーネス経由ではプロンプトに自動注入される（`prompt.py` 側で provider 別に整形）。手動実行時は `issue_id` から `#<issue_id>` を導出する。
+Via the harness, `issue_ref` is injected into the prompt automatically (formatted per provider in `prompt.py`). On a manual run, derive `#<issue_id>` from `issue_id`.
 
-## 前提知識の読み込み
+## Background knowledge to load
 
-以下のドキュメントを Read ツールで読み込んでから作業を開始すること。
+Read the following documents with the Read tool before starting work.
 
-### 共通（常に読み込む）
+### Common (always load)
 
-1. **開発ワークフロー**: `docs/dev/development_workflow.md`
-2. **重要判断チェックリスト**: `.claude/skills/_shared/critical-decision-checklist.md`
-3. **テスト規約**: `docs/dev/testing-convention.md`
-4. **コーディング規約**: `docs/reference/python/python-style.md`
-   - 必要に応じて `docs/reference/python/naming-conventions.md` /
+1. **Development workflow**: `docs/dev/development_workflow.md`
+2. **Critical decision checklist**: `.claude/skills/_shared/critical-decision-checklist.md`
+3. **Testing convention**: `docs/dev/testing-convention.md`
+4. **Coding conventions**: `docs/reference/python/python-style.md`
+   - As needed, also load `docs/reference/python/naming-conventions.md` /
      `type-hints.md` / `docstring-style.md` / `error-handling.md` /
-     `logging.md` を追加読込
+     `logging.md`
 
-## 前提条件
+## Preconditions
 
-- `/issue-start` が実行済みであること
-- Issue本文にWorktree情報が記載されていること
+- `/issue-start` has been run
+- The Issue body contains the Worktree information
 
-## 設計書ルール
+## Design document rules
 
-| ルール | 説明 |
-|--------|------|
-| **What & Constraint** | 入力/出力と制約のみ |
-| **Minimal How** | 実装詳細は方針のみ。疑似コードはOK |
-| **Primary Sources** | 一次情報（公式ドキュメント等）のURL/パスを必ず記載 |
-| **API仕様** | 公式リンク参照（コピペ禁止） |
-| **Test Strategy** | ID羅列ではなく検証観点を言語化 |
-| **Decision Provenance** | 人間決定の出典、AI の仮定、設計で行った詳細化を分離 |
+| Rule | Description |
+|------|-------------|
+| **What & Constraint** | Inputs/outputs and constraints only |
+| **Minimal How** | Implementation details as approach only. Pseudocode is OK |
+| **Primary Sources** | Always list the URL/path of primary sources (official documentation, etc.) |
+| **API specifications** | Refer to the official link (no copy-paste) |
+| **Test Strategy** | Put the verification viewpoints into words instead of listing IDs |
+| **Decision Provenance** | Separate the source of human decisions, AI assumptions, and the refinements made in the design |
 
-本フェーズは重要方針を新たに決める場ではなく、**決定済み方針を実装可能な粒度へ
-詳細化する場**である。詳細化と未決事項の境界は
-[_shared/critical-decision-checklist.md](../_shared/critical-decision-checklist.md)
-の可逆性基準で判定する。
+This phase is not the place to make new key decisions; it is **the place to refine decided approaches to an
+implementable level of detail**. Judge the boundary between refinement and undecided matters with the
+reversibility criterion in
+[_shared/critical-decision-checklist.md](../_shared/critical-decision-checklist.md).
 
-### 一次情報のアクセス可能性ルール
+### Accessibility rule for primary sources
 
-> **重要**: レビュワー（agent）がアクセスできない一次情報は使用できません。
+> **Important**: Primary sources that the reviewer (agent) cannot access must not be used.
 
-| 情報の種類 | 対応方法 |
-|------------|----------|
-| 公開URL | そのまま記載（推奨） |
-| ログイン必須/有償 | ローカルにダウンロードしてリポジトリに配置、または該当箇所を引用 |
-| 社内限定/NDA | 使用不可。公開版ドキュメントを探すか、該当箇所のスクリーンショット・引用で代替 |
+| Kind of information | How to handle it |
+|---------------------|------------------|
+| Public URL | List it as is (recommended) |
+| Login required / paid | Download it and place it in the repository, or quote the relevant part |
+| Internal only / NDA | Not allowed. Find a public version, or substitute a screenshot or quote of the relevant part |
 
-設計レビュー時にアクセス不可の一次情報があると、レビューが中断されます。
+If the design review finds an inaccessible primary source, the review is interrupted.
 
-## 共通ルール
+## Common rules
 
-- [_shared/report-unrelated-issues.md](../_shared/report-unrelated-issues.md) — 作業中に発見した無関係な問題の報告ルール
-- [_shared/critical-decision-checklist.md](../_shared/critical-decision-checklist.md) — 人間の重要判断、AI の仮定、one-way door の分類と停止条件の正本
+- [_shared/report-unrelated-issues.md](../_shared/report-unrelated-issues.md) — rules for reporting unrelated problems found during the work
+- [_shared/critical-decision-checklist.md](../_shared/critical-decision-checklist.md) — source of truth for the classification of human key decisions, AI assumptions, and one-way doors, and for the stop conditions
 
-## 実行手順
+## Procedure
 
-### Step 1: Worktree 情報の取得
+### Step 1: Get the Worktree information
 
-[_shared/worktree-resolve.md](../_shared/worktree-resolve.md) の手順に従い、
-Worktree の絶対パスを取得すること。以降のステップではこのパスを使用する。
+Follow the procedure in [_shared/worktree-resolve.md](../_shared/worktree-resolve.md) to get
+the absolute path of the Worktree. Use this path in the following steps.
 
-### Step 1.5: type の判定と type 別ガイドの読み込み
+### Step 1.5: Determine the type and load the type-specific guide
 
-Issue ラベルから `type:*` ラベルを **配列として** 取得する:
+Get the `type:*` labels from the Issue labels **as an array**:
 
 ```bash
 kaji issue view [issue_id] --json labels --jq '[.labels[].name] | map(select(startswith("type:")))'
 ```
 
-**cardinality チェック（先に判定）**:
+**Cardinality check (decide this first)**:
 
-- **配列要素数が 2 以上** → 複数 type ラベルが付与されている。設計フェーズに入らず処理を停止し、`/issue-review-ready` への差し戻しを案内する（ABORT）。type ラベルは Issue ごとに 1 つに限定する責務
-- **配列が空** → type ラベル未付与。設計フェーズに入らず処理を停止し、`/issue-review-ready` への差し戻しを案内する（ABORT）。前段レディネスで type ラベル付与を確保する責務
-- **配列要素数が 1** → その要素を採用し、以下の判定に進む
+- **The array has 2 or more elements** → multiple type labels are set. Do not enter the design phase; stop and point to a send-back to `/issue-review-ready` (ABORT). Limiting each Issue to one type label is that step's responsibility
+- **The array is empty** → no type label is set. Do not enter the design phase; stop and point to a send-back to `/issue-review-ready` (ABORT). Ensuring the type label is set is the responsibility of the earlier readiness step
+- **The array has exactly 1 element** → adopt that element and continue with the decision below
 
-**type 値による分岐**:
+**Branch by type value**:
 
-1. **`type:docs`** → **本スキル対象外**。`/i-doc-update` を使用すること。処理を停止し、ユーザーに誘導する（ABORT）
-2. **canonical（`type:feature` / `type:bug` / `type:refactor`）** → 対応するファイルを Read
-3. **canonical 外（`type:test` / `type:chore` / `type:perf` / `type:security` など）** → `feat.md` を Read（フォールバック規則）
+1. **`type:docs`** → **out of scope for this skill**. Use `/i-doc-update`. Stop and guide the user there (ABORT)
+2. **canonical (`type:feature` / `type:bug` / `type:refactor`)** → Read the corresponding file
+3. **non-canonical (`type:test` / `type:chore` / `type:perf` / `type:security`, etc.)** → Read `feat.md` (fallback rule)
 
-| type | 読み込むファイル |
-|------|------------------|
+| type | File to load |
+|------|--------------|
 | `type:feature` | `.claude/skills/_shared/design-by-type/feat.md` |
 | `type:bug` | `.claude/skills/_shared/design-by-type/bug.md` |
 | `type:refactor` | `.claude/skills/_shared/design-by-type/refactor.md` |
-| canonical 外 | `.claude/skills/_shared/design-by-type/feat.md`（フォールバック） |
+| non-canonical | `.claude/skills/_shared/design-by-type/feat.md` (fallback) |
 
-読み込んだ type 別ガイドは、Step 2 の設計書セクション構成・必須項目・テスト戦略の判断基準として使う。
+Use the loaded type-specific guide as the criteria for the design document's section structure, required items, and test strategy in Step 2.
 
-### Step 1.55: 重要判断の分類と停止判定
+### Step 1.55: Classify key decisions and decide whether to stop
 
-Issue 本文・人間の Issue コメント・指定された source of truth を読み、
-`_shared/critical-decision-checklist.md` に従って判断を次の 3 種類に分類する。
+Read the Issue body, human Issue comments, and the designated source of truth, and classify the decisions
+into the following 3 kinds according to `_shared/critical-decision-checklist.md`.
 
-1. 決定済み方針の詳細化
-2. two-way door の未決
-3. one-way door の未決
+1. Refinement of a decided approach
+2. Undecided two-way door
+3. Undecided one-way door
 
-既存設計書がある場合は、その「重要判断 provenance」も入力に含める。人間が source of
-truth と指定した資料を、設計上の都合で上書き・弱化・参考資料へ格下げしない。一次情報
-同士が矛盾し、優先順位が人間未決なら AI が選択しない。
+If a design document already exists, include its "Key decision provenance" in the input as well. Do not
+overwrite, weaken, or demote to mere reference material any document that a human designated as the source of
+truth for design convenience. If primary sources contradict each other and a human has not decided their
+priority, the AI does not choose.
 
-- 分類 1: 出典と決定範囲を特定し、Step 2 で範囲内の詳細化を記録する
-- 分類 2: AI の仮定、根拠、後段の検査先を特定し、Step 2 で記録して進む
-- 分類 3: Step 2 以降へ進まず `ABORT`。`suggestion` に決めるべき項目、競合する
-  選択肢・情報源、再開条件を列挙する
+- Kind 1: identify the source and the scope of the decision, and record the refinement within that scope in Step 2
+- Kind 2: identify the AI assumption, its basis, and where a later step checks it; record them in Step 2 and continue
+- Kind 3: do not proceed to Step 2 or later; `ABORT`. In `suggestion`, list the items to decide, the competing
+  options and sources, and the condition for resuming
 
-分類 3 になりやすい代表軸は、同正本の「one-way door になりやすい判断軸」を参照する。
-項目名ではなく「誤ったときに後段で安く直せるか」で判定する。人間決定は存在し、参照や
-書式が不足しているだけなら、設計書で provenance を補完して進めてよい。
+For representative axes that tend to become kind 3, see "Decision axes that tend to be one-way doors" in the same source of truth.
+Decide by "can it be fixed cheaply later if it is wrong", not by the item name. If a human decision exists and
+only the reference or format is missing, you may supplement the provenance in the design document and continue.
 
-### Step 1.6: BACK 経由再起動の検出と分岐
+### Step 1.6: Detect a restart via BACK and branch
 
-`dev` workflow では `review-code` / `i-dev-final-check` 等が `BACK` verdict を返すと、戻し先が `design` の場合に本 skill が再起動される
-（`.kaji/wf/official/dev.yaml:134` の `review-code` の `BACK: design` 等）。この再起動経路では設計書・implementation commit が既に存在するため、初回起動を前提とした
-Step 2 以降の通常フローを素朴に実行すると scope 違反になる。本 Step では Step 1 で解決済みの `[worktree_dir]` を使って内部状態を観測し、初回起動 / BACK
-経由再起動を分岐する。
+In the `dev` workflow, when `review-code` / `i-dev-final-check` etc. return a `BACK` verdict whose target is `design`, this skill is restarted
+(e.g. `BACK: design` of `review-code` at `.kaji/wf/official/dev.yaml:134`). On this restart path the design document and implementation commits already exist, so
+naively running the normal flow from Step 2, which assumes a first run, is a scope violation. This step observes the internal state with the `[worktree_dir]` resolved in Step 1 and branches between a first run and a restart via
+BACK.
 
-**ステップ挿入位置の原則**: 本 Step は Step 1（worktree resolve）と Step 1.5（type 判定）の **直後** に位置する。worktree 絶対パスは Step 1 で確定し、
-type ラベルの cardinality / canonical 判定（複数付与 / 未付与 / `type:docs`）は再起動経路でも崩せないガードとして Step 1.5 で先に走らせる。本 Step では
-`[worktree_dir]` は Step 1 で取得した絶対パスを再利用し、再解決しない。
+**Principle for the step position**: this step comes **right after** Step 1 (worktree resolve) and Step 1.5 (type determination). The worktree absolute path is fixed in Step 1, and
+the type label cardinality / canonical checks (multiple labels / no label / `type:docs`) run first in Step 1.5 as guards that the restart path cannot bypass. In this step,
+`[worktree_dir]` reuses the absolute path obtained in Step 1 and is not resolved again.
 
-#### 観測コマンド
+#### Observation commands
 
-以下の 3 観測を実施する。すべて Step 1 で解決済みの `[worktree_dir]` を前提とする。
+Make the following 3 observations. All of them assume the `[worktree_dir]` resolved in Step 1.
 
 ```bash
-# 1. 既存設計書の有無
+# 1. Whether a design document exists
 ls [worktree_dir]/draft/design/issue-[issue_id]-*.md 2>/dev/null
 
-# 2. 設計後コミット（実装または skill/doc 改修）の有無
-#    fix/[issue_id] ブランチが [git_remote]/[default_branch] から枝分かれ後、commit が
-#    2 件以上ある（最初は設計書作成 commit、それ以外に implementation /
-#    skill / doc 改修 commit が存在）。Python 実装範囲（kaji_harness/ tests/
-#    Makefile pyproject.toml）に pathspec を固定すると instruction-only
-#    （.claude/skills/ 改修）/ docs-only Issue を取りこぼすため、
-#    リポジトリ全体 commit から draft/design/ を除外する方式とする。
+# 2. Whether post-design commits (implementation or skill/doc changes) exist
+#    The fix/[issue_id] branch has 2 or more commits since it branched off
+#    [git_remote]/[default_branch] (the first is the design document commit; besides it,
+#    implementation / skill / doc change commits exist). Fixing the pathspec to the Python
+#    implementation scope (kaji_harness/ tests/ Makefile pyproject.toml) would miss
+#    instruction-only (.claude/skills/ changes) / docs-only Issues, so count commits
+#    across the whole repository and exclude draft/design/.
 TOTAL=$(git -C [worktree_dir] log --oneline [git_remote]/[default_branch]..HEAD | wc -l)
 NON_DESIGN=$(git -C [worktree_dir] log --oneline [git_remote]/[default_branch]..HEAD -- ':(exclude)draft/design/' | wc -l)
-# 該当条件: TOTAL >= 2 かつ NON_DESIGN >= 1
+# Condition: TOTAL >= 2 and NON_DESIGN >= 1
 
-# 3. 直近の戻し先 `design` の `BACK` verdict マーカーコメントの有無
-#    producer skill（review-code / i-dev-final-check / implement 等）は判定
-#    コメント投稿時に `kaji issue comment --verdict-step <step> --verdict-status
-#    <STATUS>` を無条件付与し、CLI が body 1 行目に決定的な HTML マーカー
-#    `<!-- kaji-verdict: step=<step> status=<STATUS> -->` を埋め込む
-#    （契約の正本は CLI コード = kaji_harness/providers/markers.py。ADR 008
-#    決定 3: cross-skill 契約は SKILL.md 散文ではなく CLI/harness 層に置く）。
+# 3. Whether a recent BACK verdict marker comment with target `design` exists
+#    Producer skills (review-code / i-dev-final-check / implement, etc.) always pass
+#    `kaji issue comment --verdict-step <step> --verdict-status <STATUS>` when they post
+#    a verdict comment, and the CLI embeds the deterministic HTML marker
+#    `<!-- kaji-verdict: step=<step> status=<STATUS> -->` on line 1 of the body
+#    (the source of truth for the contract is the CLI code = kaji_harness/providers/markers.py.
+#    ADR 008 decision 3: cross-skill contracts live in the CLI/harness layer, not in SKILL.md prose).
 #
-#    consumer は **このマーカーのみ** を参照する。旧来の判定見出しゲート
-#    （`# コードレビュー結果` / `## 最終チェック結果` の OR）と旧 regex
-#    （`[x] Changes Requested / BACK` / `| 判定 |.*BACK`）は完全削除した
-#    （ADR 008 決定 1: 後方互換フォールバックを残さない。旧検出は一度も
-#    機能していないため互換対象の「動いていた過去」が存在しない）。
+#    The consumer refers **only to this marker**. The old verdict-heading gate
+#    (OR of the old Japanese code-review-result / final-check-result headings) and the old regex
+#    (`[x] Changes Requested / BACK` / a BACK row in the old verdict table) were removed completely
+#    (ADR 008 decision 1: no backward-compatible fallback. The old detection never
+#    worked, so there is no "working past" to stay compatible with).
 #
-#    design を戻し先とする status 集合 = {BACK, BACK_DESIGN}
-#      - dev 系 workflow の bare `BACK`（implement / review-code 発）は常に
-#        design 行き。`BACK_DESIGN`（final-check 発）も design 行き
-#      - `BACK_IMPLEMENT` / `BACK_FALLBACK` は完全一致で除外される
-#        （regex は status トークン全体を照合。部分一致しない）
-#      - design を戻し先とする新 status を追加した場合のみ、この status 集合
-#        （`(BACK|BACK_DESIGN)` の alternation）に追記する
+#    Set of statuses whose target is design = {BACK, BACK_DESIGN}
+#      - In dev-family workflows, a bare `BACK` (from implement / review-code) always
+#        goes to design. `BACK_DESIGN` (from final-check) also goes to design
+#      - `BACK_IMPLEMENT` / `BACK_FALLBACK` are excluded by exact match
+#        (the regex matches the whole status token, never a partial match)
+#      - Only when a new status that targets design is added, append it to this status set
+#        (the `(BACK|BACK_DESIGN)` alternation)
 #
-#    (a) 1 行目マーカー厳密照合: body を改行で切った 1 行目全体を、CLI の
-#        marker 文法（kaji_harness/providers/markers.py の `_VERDICT_MARKER_RE`。
-#        metadata token を含む）と `^...-->$` で照合する。2 行目以降の marker
-#        引用も、1 行目の marker の後ろに説明文が続く行（例:
-#        `<!-- kaji-verdict: step=design status=PASS --> は例です。`）も検出しない。
-#        metadata のキーが重複する行（例: `... run=r1 run=r2 -->`）も、CLI の
-#        `parse_kaji_verdict_marker` と同じく marker として扱わない
-#    (b) comment 単位フィルタ: `.comments[]` イテレーションで comment 境界
-#        を維持する（複数 comment を改行連結した stream の grep 誤検出を排除）
-#    (c) fail-loud: kaji / jq が失敗した場合に「BACK 検出ゼロ＝初回起動」と
-#        silent fallthrough すると scope 違反を再発する。`2>/dev/null` を
-#        付けず、取得（kaji issue view）と jq の終了状態を別々に確かめる
-#        （取得が JSON を出力してから非 0 で終了した場合も失敗とする）。
-#        どちらかが失敗したら BACK_COUNT が空文字となり (e) で ABORT に流す
+#    (a) Strict line-1 marker match: match the whole first line of the body (split on newlines)
+#        against the CLI marker grammar (`_VERDICT_MARKER_RE` in kaji_harness/providers/markers.py,
+#        including metadata tokens) anchored with `^...-->$`. Do not detect a marker quoted on
+#        line 2 or later, nor a line where explanatory text follows the marker on line 1 (e.g.
+#        `<!-- kaji-verdict: step=design status=PASS --> is an example.`).
+#        A line with duplicated metadata keys (e.g. `... run=r1 run=r2 -->`) is not treated
+#        as a marker either, the same as the CLI's `parse_kaji_verdict_marker`
+#    (b) Per-comment filter: keep comment boundaries by iterating `.comments[]`
+#        (avoids false grep matches on a stream of comments joined with newlines)
+#    (c) fail-loud: if kaji / jq fails and we silently fall through as "zero BACK detected =
+#        first run", the scope violation comes back. Do not add `2>/dev/null`;
+#        check the exit status of the fetch (kaji issue view) and of jq separately
+#        (a fetch that prints JSON and then exits non-zero is also a failure).
+#        If either fails, BACK_COUNT becomes an empty string and (e) routes it to ABORT
 #
-#    `kaji issue view --json comments` は top-level object で、コメント配列を
-#    `.comments` プロパティに持つ（各要素は GitHub REST API の Issue Comments
-#    リソース。`body` / `created_at` 等のフィールドあり）。gh 互換の `--json`
-#    フィールド指定形（https://cli.github.com/manual/gh_issue_view ）を使う。
+#    `kaji issue view --json comments` returns a top-level object that holds the comment array in
+#    the `.comments` property (each element is a GitHub REST API Issue Comments
+#    resource with fields such as `body` / `created_at`). Use the gh-compatible `--json`
+#    field form (https://cli.github.com/manual/gh_issue_view ).
 #
-#    (f) 消費済みの final-check 差し戻しを除外: `step=final-check status=BACK_DESIGN` の
-#        後に `step=design status=PASS` がある場合、その差し戻しは消費済み（処理済み）で
-#        数えない（_shared/rebuttal.md § 6）。bare `BACK`（review-code / implement 発）の
-#        数え方は従来どおり変えない
+#    (f) Exclude consumed final-check send-backs: if `step=design status=PASS` comes after
+#        `step=final-check status=BACK_DESIGN`, that send-back is consumed (already handled) and
+#        is not counted (_shared/rebuttal.md § 6). The counting of a bare `BACK` (from review-code /
+#        implement) stays unchanged
 ```
 
-観測 3 の判定（上の (a)〜(f) を実装する）:
+Decision for observation 3 (implements (a)–(f) above):
 
 ```bash
 # rebuttal: design-back-count
-# body 1 行目全体を CLI の marker 文法（kaji_harness/providers/markers.py）で照合する（後ろに文字が続く行は marker でない）。
-# metadata のキーが重複する行も、CLI の parse_kaji_verdict_marker と同じく marker でない。
-# 取得（kaji issue view）と jq は別々に終了状態を見る。どちらかが失敗したら BACK_COUNT は空のまま（下で ABORT）
+# Match the whole line 1 of the body against the CLI marker grammar (kaji_harness/providers/markers.py); a line with trailing text is not a marker.
+# A line with duplicated metadata keys is not a marker either, the same as the CLI's parse_kaji_verdict_marker.
+# Check the exit status of the fetch (kaji issue view) and of jq separately. If either fails, BACK_COUNT stays empty (ABORT below)
 BACK_COUNT=""
 if COMMENTS_JSON=$(kaji issue view [issue_id] --json comments); then
     BACK_COUNT=$(printf '%s\n' "$COMMENTS_JSON" | jq '
@@ -255,12 +259,12 @@ if COMMENTS_JSON=$(kaji issue view [issue_id] --json comments); then
 ') || BACK_COUNT=""
 fi
 
-# (e) fail-loud handler: kaji / jq 失敗時は BACK_COUNT が空文字。silent
-#     に初回フローへ進めず、workflow runner が読める ABORT verdict ブロック
-#     を stdout に出力した上で Step 2 以降には進まない。`exit 1` 単体では
-#     workflow runner 側で `VerdictNotFound` 扱いになり on:ABORT 遷移が
-#     成立しないため、必ず `---VERDICT--- ... ---END_VERDICT---` を stdout
-#     に出してから skill を終了する。
+# (e) fail-loud handler: when kaji / jq fails, BACK_COUNT is an empty string. Do not
+#     silently proceed to the first-run flow; print an ABORT verdict block that the
+#     workflow runner can read to stdout, and do not proceed to Step 2 or later.
+#     `exit 1` alone is treated as `VerdictNotFound` by the workflow runner and the
+#     on:ABORT transition does not happen, so always print
+#     `---VERDICT--- ... ---END_VERDICT---` to stdout before ending the skill.
 if [ -z "$BACK_COUNT" ]; then
     cat <<'VERDICT_BLOCK'
 ---VERDICT---
@@ -268,42 +272,42 @@ status: ABORT
 reason: |
   BACK detection pipeline failed (kaji issue view / jq error).
 evidence: |
-  `kaji issue view [issue_id] --json comments | jq ...` の評価に
-  失敗し BACK_COUNT が空文字となった。初回フローへの silent fallthrough は
-  既存設計書の上書きという scope 違反を再発させるため抑止する。
+  Evaluating `kaji issue view [issue_id] --json comments | jq ...` failed
+  and BACK_COUNT became an empty string. A silent fallthrough to the first-run flow
+  would bring back the scope violation of overwriting the existing design document, so it is blocked.
 suggestion: |
-  kaji CLI / GitHub API 接続 / .kaji/config.toml の `[provider]` 設定を
-  確認した上で `/issue-design [issue_id]` を再実行してください。
+  Check the kaji CLI, the GitHub API connection, and the `[provider]` settings in .kaji/config.toml,
+  then run `/issue-design [issue_id]` again.
 ---END_VERDICT---
 VERDICT_BLOCK
     exit 1
 fi
-# BACK_COUNT >= 1 → design 再入マーカーあり
+# BACK_COUNT >= 1 → a design re-entry marker exists
 #
-# `--json comments` は gh 互換の構造（`.comments[].body`）を返す。
+# `--json comments` returns a gh-compatible structure (`.comments[].body`).
 ```
 
-`[worktree_dir]` は Step 1 で取得した絶対パスを再利用する（再解決しない）。
+`[worktree_dir]` reuses the absolute path obtained in Step 1 (it is not resolved again).
 
-#### 分岐判定
+#### Branch decision
 
-観測 1（既存設計書）・観測 2（設計後コミット）・観測 3（design 再入マーカー `BACK_COUNT >= 1`）の 3 値で 4 分岐する:
+Branch 4 ways on the 3 values: observation 1 (existing design document), observation 2 (post-design commits), and observation 3 (design re-entry marker `BACK_COUNT >= 1`):
 
-| 観測 1 | 観測 2 | 観測 3 | 分岐先 |
+| Observation 1 | Observation 2 | Observation 3 | Branch |
 |:---:|:---:|:---:|--------|
-| ✓ | ✓ | ✓ | BACK 経由再起動 → **Step 1.7** に進む |
-| ✓ | ✓ | ✗（`BACK_COUNT == 0`） | **曖昧状態 → fail-safe ABORT**（下記ブロックを stdout に出力して終了） |
-| ✗ または（✓ ∧ 観測 2 ✗） | | | 初回起動（または近接ケース） → **Step 2** 以降の通常フロー |
-| `BACK_COUNT` が空文字（パイプライン失敗） | | | fail-loud ABORT（観測 3 の (e) handler で処理済み） |
+| ✓ | ✓ | ✓ | Restart via BACK → go to **Step 1.7** |
+| ✓ | ✓ | ✗ (`BACK_COUNT == 0`) | **Ambiguous state → fail-safe ABORT** (print the block below to stdout and end) |
+| ✗ or (✓ ∧ observation 2 ✗) | | | First run (or a near case) → normal flow from **Step 2** |
+| `BACK_COUNT` is an empty string (pipeline failure) | | | fail-loud ABORT (already handled by the (e) handler of observation 3) |
 
-**fail-safe ABORT（設計書あり + 設計後コミットあり + マーカーなし）**: 「設計書と設計後コミットが揃っているのに design 再入マーカーが 1 件も無い」曖昧状態では、初回起動扱いで Step 2 に進むと既存設計書を上書きしうる。消費済みの `final-check BACK_DESIGN`（後に `design PASS` がある差し戻し）しか無い場合もここに入る。処理済みの差し戻しを Step 1.7 で再適用せず、初回フローで上書きもしない。この帰結を「上書き事故」から「一時停止」に変えるため ABORT する（決定 5・ADR 008 帰結。これは後方互換策ではなく恒久的な安全設計であり、producer のマーカー付与失敗時の backstop を兼ねる）。該当時は次のブロックを stdout に出力して skill を終了する。
+**fail-safe ABORT (design document present + post-design commits present + no marker)**: in the ambiguous state where "the design document and post-design commits are both present, but there is not a single design re-entry marker", proceeding to Step 2 as a first run could overwrite the existing design document. The case where only a consumed `final-check BACK_DESIGN` (a send-back followed by `design PASS`) exists also lands here. Do not re-apply an already handled send-back in Step 1.7, and do not overwrite in the first-run flow. ABORT to turn the outcome from an "overwrite accident" into a "pause" (decision 5 and the ADR 008 consequence. This is not a backward-compatibility measure but a permanent safety design, and it also serves as the backstop when a producer fails to attach the marker). When this applies, print the following block to stdout and end the skill.
 
-復旧の案内は、直近の `design PASS` marker コメントより後に差し戻しコメントがあるかで分ける。処理済みの指摘を再投稿すると、新しい marker として数えられ Step 1.7 がそれを再適用するため、再投稿を案内してよいのは (ii) だけである:
+Split the recovery guidance by whether a send-back comment exists after the latest `design PASS` marker comment. Reposting an already handled finding makes it count as a new marker and Step 1.7 re-applies it, so reposting may be suggested only in (ii):
 
-- **(i) 直近の `design PASS` より後に差し戻しコメントが無い**（消費済みの差し戻ししか無い場合を含む）: 差し戻しは処理済み。どの判定コメントも再投稿しない。新しい差し戻しが必要なら発行元 step（`final-check` 等）を再実行して新しい判定を出させ、不要なら design の次の step から workflow を再開する
-- **(ii) 直近の `design PASS` より後に、marker の無い差し戻しコメントがある**（producer のマーカー付与失敗）: そのコメントだけを、発行元 step と status を付けて再投稿する（`[step]` / `[status]` は そのコメントの発行元・status に置換）
+- **(i) No send-back comment after the latest `design PASS`** (including the case where only consumed send-backs exist): the send-back is already handled. Do not repost any verdict comment. If a new send-back is needed, rerun the issuing step (`final-check` etc.) so it issues a new verdict; otherwise, resume the workflow from the step after design
+- **(ii) A send-back comment without a marker exists after the latest `design PASS`** (the producer failed to attach the marker): repost only that comment, with its issuing step and status (replace `[step]` / `[status]` with that comment's issuing step and status)
 
-ブロックの suggestion は (i) / (ii) を条件付きで両方示す。報告では、Issue コメントを確認してどちらに当たるかも書く:
+The block's suggestion shows both (i) and (ii) as conditional cases. In the report, also state which one applies after checking the Issue comments:
 
 ```bash
 cat <<'VERDICT_BLOCK'
@@ -313,44 +317,43 @@ reason: |
   Ambiguous restart state: design doc + post-design commit exist but no
   kaji-verdict BACK/BACK_DESIGN marker was found among issue comments.
 evidence: |
-  観測 1（設計書あり）と観測 2（設計後コミットあり）が真だが、観測 3 の
-  開いている design 再入マーカー（<!-- kaji-verdict: ... status=(BACK|BACK_DESIGN) -->。
-  後に design PASS がある final-check BACK_DESIGN は消費済みとして除く）が 0 件だった。
-  初回起動扱いで Step 2 に進むと既存設計書を上書きするため停止する。
+  Observation 1 (design document present) and observation 2 (post-design commits present) are true, but
+  observation 3 found 0 open design re-entry markers (<!-- kaji-verdict: ... status=(BACK|BACK_DESIGN) -->;
+  a final-check BACK_DESIGN followed by design PASS is excluded as consumed).
+  Proceeding to Step 2 as a first run would overwrite the existing design document, so this stops.
 suggestion: |
-  (i) 直近の design PASS より後に差し戻しコメントが無い場合: 処理済みの差し戻しなので再投稿しない。
-  新しい差し戻しが必要なら発行元 step（final-check 等）を再実行して新しい判定を出させ、
-  不要なら design の次の step から workflow を再開してください。
-  (ii) 直近の design PASS より後に marker の無い差し戻しコメントがある場合のみ: そのコメントを
-  `kaji issue comment [issue_id] --verdict-step [step] --verdict-status [status] --body <再投稿内容>`
-  で verdict マーカー付きに再投稿してから `/issue-design [issue_id]` を再実行してください。
+  (i) If there is no send-back comment after the latest design PASS: it is an already handled send-back, so do not repost it.
+  If a new send-back is needed, rerun the issuing step (final-check etc.) so it issues a new verdict;
+  otherwise, resume the workflow from the step after design.
+  (ii) Only if there is a send-back comment without a marker after the latest design PASS: repost that comment
+  with a verdict marker using `kaji issue comment [issue_id] --verdict-step [step] --verdict-status [status] --body <reposted content>`,
+  then run `/issue-design [issue_id]` again.
 ---END_VERDICT---
 VERDICT_BLOCK
 exit 1
 ```
 
-> **マーカー単一情報源と誤検出防止**: 旧実装は「判定見出しゲート + `[x] Changes Requested / BACK` regex」を使い、producer 側テンプレートがその表現を一度も出力していなかったため BACK 検出が常に 0 だった（本 Issue の根本原因）。新実装は CLI が決定的に付与する 1 行目マーカーのみを参照する。producer の判定コメントは status によらず無条件でマーカーを持つため、review-design の RETRY コメントや final-check のメニュー行が BACK と誤検出されることは status 語彙レベルで構造的に排除される。「新しい判定 step を追加したら見出しリストに追記する」という旧保守点は消え、「design を戻し先とする新 status を追加したら観測 3 の status 集合（`(BACK|BACK_DESIGN)`）に追記する」だけになる。
+> **Single source for the marker and preventing false detection**: the old implementation used "a verdict-heading gate + the `[x] Changes Requested / BACK` regex", and since the producer templates never emitted that wording, BACK detection was always 0 (the root cause of the original Issue). The new implementation refers only to the line-1 marker that the CLI attaches deterministically. Producer verdict comments always carry the marker regardless of status, so a review-design RETRY comment or a final-check menu line being falsely detected as BACK is structurally ruled out at the status-vocabulary level. The old maintenance point "when you add a new verdict step, append it to the heading list" is gone; the only one left is "when you add a new status that targets design, append it to the status set of observation 3 (`(BACK|BACK_DESIGN)`)".
 
-> **fail-loud**: kaji CLI / GitHub API が失敗した場合に `2>/dev/null` で stderr を握りつぶし「BACK 検出ゼロ → 初回フロー」と silent fallthrough すると、本 Issue が防ぎたかった failure mode（既存設計書を上書きする scope 違反）を別経路で再発させる。観測 3 のパイプラインは stderr 抑止を付けず、`$BACK_COUNT` が空文字なら **`---VERDICT--- status: ABORT ... ---END_VERDICT---` ブロックを stdout に出力した上で** skill を終了し、Step 2 以降に進まない（`exit 1` 単体では workflow runner が `VerdictNotFound` 扱いとなり `on:ABORT` 遷移が成立しないため、verdict block の出力は必須）。
+> **fail-loud**: if the kaji CLI / GitHub API fails and stderr is swallowed with `2>/dev/null`, silently falling through as "zero BACK detected → first-run flow" brings back, by another path, the failure mode that the original Issue set out to prevent (a scope violation that overwrites the existing design document). The observation 3 pipeline does not suppress stderr, and if `$BACK_COUNT` is an empty string, the skill **prints a `---VERDICT--- status: ABORT ... ---END_VERDICT---` block to stdout and then** ends, without proceeding to Step 2 or later (`exit 1` alone is treated as `VerdictNotFound` by the workflow runner and the `on:ABORT` transition does not happen, so printing the verdict block is required).
 
-> **重要**: 「implementation 済みを検出したから ABORT する」という分岐は採用しない。BACK 経由再起動という workflow 仕様上の正当な遷移
-> （`docs/dev/workflow-authoring.md:130` の `BACK = 差し戻し。前段ステップを再実行` 定義）に対しては Step 1.7 で `PASS` を返して通常フローに復帰させる。
+> **Important**: do not adopt a branch of "ABORT because implementation was detected". For a restart via BACK, which is a legitimate transition in the workflow specification
+> (the `BACK` = send-back: rerun an earlier step definition at `docs/dev/workflow-authoring.md:130`), return `PASS` in Step 1.7 and return to the normal flow.
 
-### Step 1.7: BACK 経由再起動時の修正/再確認フロー
+### Step 1.7: Fix / recheck flow on a restart via BACK
 
-Step 1.6 で BACK 経由再起動と判定された場合のみ実行する。`PASS` 復帰を原則とし、`ABORT` を返すのは「設計レビュー観点で根本的に修正不能」と判断できる
-場合に限定する。
+Run this only when Step 1.6 decided it is a restart via BACK. Returning with `PASS` is the rule; return `ABORT` only when you can judge that the problem is "fundamentally unfixable from the design-review viewpoint".
 
-#### サブステップ
+#### Sub-steps
 
-1. **既存設計書の読込**: `[worktree_dir]/draft/design/issue-[issue_id]-*.md` を `Read` で読む
-2. **直近 BACK verdict の特定**: Step 1.6 と同じ verdict マーカーフィルタ（消費済みの `final-check BACK_DESIGN` の除外 (f) を含む）を用いて、body 1 行目に `<!-- kaji-verdict: step=<step> status=(BACK|BACK_DESIGN) -->` を持つ comment のうち **配列末尾（直近）のもの** を選び、その 2 行目以降（判定コメント本体）から指摘リストを抽出する。発行元 step（マーカーの `step=` 値。`review-code` / `final-check` / `implement` 等）は問わない。抽出コマンド例:
+1. **Read the existing design document**: `Read` `[worktree_dir]/draft/design/issue-[issue_id]-*.md`
+2. **Identify the latest BACK verdict**: with the same verdict marker filter as Step 1.6 (including (f), the exclusion of consumed `final-check BACK_DESIGN`), pick **the last (latest) one in the array** among comments whose body line 1 is `<!-- kaji-verdict: step=<step> status=(BACK|BACK_DESIGN) -->`, and extract the list of findings from line 2 onward (the verdict comment body). The issuing step (the marker's `step=` value: `review-code` / `final-check` / `implement`, etc.) does not matter. Example extraction command:
 
 ```bash
 # rebuttal: design-back-select
-# body 1 行目全体を CLI の marker 文法（kaji_harness/providers/markers.py）で照合する（後ろに文字が続く行は marker でない）。
-# metadata のキーが重複する行も、CLI の parse_kaji_verdict_marker と同じく marker でない。
-# 取得（kaji issue view）と jq は別々に終了状態を見る。どちらかが失敗したら LAST_BACK は空のまま（下で ABORT）
+# Match the whole line 1 of the body against the CLI marker grammar (kaji_harness/providers/markers.py); a line with trailing text is not a marker.
+# A line with duplicated metadata keys is not a marker either, the same as the CLI's parse_kaji_verdict_marker.
+# Check the exit status of the fetch (kaji issue view) and of jq separately. If either fails, LAST_BACK stays empty (ABORT below)
 LAST_BACK=""
 if COMMENTS_JSON=$(kaji issue view [issue_id] --json comments); then
     LAST_BACK=$(printf '%s\n' "$COMMENTS_JSON" | jq -r '
@@ -366,463 +369,463 @@ if COMMENTS_JSON=$(kaji issue view [issue_id] --json comments); then
       | if length == 0 then "NONE" else (last | .value) end
 ') || LAST_BACK=""
 fi
-# 空文字（パイプライン失敗）または NONE（Step 1.6 の判定と食い違い）なら処理済みの指摘を拾わないよう ABORT
+# If empty (pipeline failure) or NONE (disagrees with the Step 1.6 decision), ABORT so an already handled finding is not picked up
 if [ -z "$LAST_BACK" ] || [ "$LAST_BACK" = "NONE" ]; then
     cat <<'VERDICT_BLOCK'
 ---VERDICT---
 status: ABORT
 reason: |
-  直近の開いている design 差し戻し（BACK / BACK_DESIGN）を特定できない。
+  Cannot identify the latest open design send-back (BACK / BACK_DESIGN).
 evidence: |
-  kaji issue view [issue_id] --json comments | jq ... が失敗した、または開いている差し戻しが無かった
-  （後に design PASS がある final-check BACK_DESIGN は消費済みとして除く）。
+  kaji issue view [issue_id] --json comments | jq ... failed, or there was no open send-back
+  (a final-check BACK_DESIGN followed by design PASS is excluded as consumed).
 suggestion: |
-  kaji CLI と GitHub API の接続、および差し戻しコメントの marker を確認し、/issue-design [issue_id] を再実行する。
+  Check the kaji CLI and the GitHub API connection, and the marker of the send-back comment, then run /issue-design [issue_id] again.
 ---END_VERDICT---
 VERDICT_BLOCK
     exit 1
 fi
 printf '%s\n' "$LAST_BACK"
 ```
-3. **指摘の分類**: 各指摘を「設計起因」「実装起因」に分類する
-   - **設計起因**: 設計書の不備が原因の指摘（IF 設計の漏れ、テスト戦略の未定義、一次情報不足、影響ドキュメント漏れ等）
-   - **実装起因**: 設計は正しいが実装が逸脱した指摘（見出し表記、コード品質、テスト失敗等）
-4. **分岐実行**:
-   - 設計起因の指摘がある場合 → 該当箇所のみ最小修正 → 設計書を `git commit` → 下記「コメント書式（修正あり）」を投稿 → **`PASS`**
-   - 設計起因の指摘が無い場合 → 設計書未変更 → 下記「コメント書式（修正なし）」を投稿 → **`PASS`**
-   - 設計レビュー観点で根本的に修正不能（例: 一次情報そのものが消失、要件の前提が崩壊） → **`ABORT`**
+3. **Classify the findings**: classify each finding as "design-caused" or "implementation-caused"
+   - **Design-caused**: a finding caused by a gap in the design document (missing interface design, undefined test strategy, insufficient primary sources, missing Affected documents, etc.)
+   - **Implementation-caused**: the design is correct but the implementation deviated (heading notation, code quality, test failures, etc.)
+4. **Run the branch**:
+   - If there is a design-caused finding → make a minimal fix to the relevant parts only → `git commit` the design document → post the "Comment format (with fixes)" below → **`PASS`**
+   - If there is no design-caused finding → leave the design document unchanged → post the "Comment format (no fixes)" below → **`PASS`**
+   - Fundamentally unfixable from the design-review viewpoint (e.g. the primary source itself is gone, the premise of the requirements has collapsed) → **`ABORT`**
 
-判定根拠（どの指摘を設計起因と判定したか）はコメントに必ず含める。
+Always include the basis for the decision (which findings you judged design-caused) in the comment.
 
-**final-check 発の差し戻し（`BACK_DESIGN`）の場合**: 直近 BACK verdict の発行元が `final-check`（`step=final-check status=BACK_DESIGN`）なら、
-その残件表を入力に [_shared/rebuttal.md](../_shared/rebuttal.md) § 1 の処置表を作り、下記の設計再確認コメントに載せる。
-`反論` の行は設計書を直さない。このコメント（`step=design status=PASS`）が差し戻しの消費 marker になり、
-次の `i-dev-final-check` はこの処置表を読んで反論の採否を判定する（`_shared/rebuttal.md` § 6）。
-発行元が `review-code` / `implement` の場合は従来どおり（処置表は不要）。
+**For a send-back from final-check (`BACK_DESIGN`)**: if the issuer of the latest BACK verdict is `final-check` (`step=final-check status=BACK_DESIGN`),
+take its Remaining items as input, build the Disposition table of [_shared/rebuttal.md](../_shared/rebuttal.md) § 1, and put it in the design recheck comment below.
+`Rebuttal` rows do not change the design document. This comment (`step=design status=PASS`) becomes the consumption marker for the send-back, and
+the next `i-dev-final-check` reads this Disposition table to decide whether to accept each Rebuttal (`_shared/rebuttal.md` § 6).
+If the issuer is `review-code` / `implement`, proceed as before (no Disposition table needed).
 
-> **verdict マーカーの付与（必須）**: 下記いずれのコメント書式を投稿する場合も、`kaji issue comment [issue_id] --commit --verdict-step design --verdict-status <STATUS> --body-file - <<'EOF' ... EOF` の形で verdict マーカーを付与する。`<STATUS>` は本サブステップで返す status（`PASS` 復帰なら `PASS`、根本的に修正不能なら `ABORT`）に置換する。`status=PASS` / `status=ABORT` はいずれも Step 1.6 の BACK 再入検出（`BACK` / `BACK_DESIGN` のみ計数）にヒットしないため、この「設計再確認結果」コメント自身が次回の BACK 検出母集団を汚すことは構造的に起きない（旧実装ではこのコメントが regex を引用して誤検出源になっていた）。
+> **Attaching the verdict marker (required)**: whichever comment format below you post, attach the verdict marker in the form `kaji issue comment [issue_id] --commit --verdict-step design --verdict-status <STATUS> --body-file - <<'EOF' ... EOF`. Replace `<STATUS>` with the status this sub-step returns (`PASS` when returning with `PASS`, `ABORT` when fundamentally unfixable). Neither `status=PASS` nor `status=ABORT` is hit by the BACK re-entry detection of Step 1.6 (which counts only `BACK` / `BACK_DESIGN`), so this "design recheck result" comment itself structurally cannot pollute the population for the next BACK detection (in the old implementation, this comment quoted the regex and became a source of false detection).
 
-#### コメント書式（修正なし: 設計変更不要）
-
-```markdown
-## 設計再確認結果（BACK 経由再起動）
-
-直近の `BACK: design` verdict（発行元 step: <review-code | i-dev-final-check 等>）を確認しました。
-
-### 直近 BACK verdict の指摘内容
-
-- 指摘 1: ...
-- 指摘 2: ...
-
-### 設計起因 / 実装起因の分類
-
-| 指摘 | 分類 | 根拠 |
-|------|------|------|
-| 指摘 1 | 実装起因 | 設計書 X 節で要件は明示済み。実装側の逸脱 |
-| 指摘 2 | 実装起因 | ... |
-
-### 判定
-
-設計起因の指摘は無し → 設計書を変更せず PASS を返します。
-後続フロー（review-design → implement）で実装を修正してください。
-```
-
-#### コメント書式（修正あり: 設計書を更新）
+#### Comment format (no fixes: no design change needed)
 
 ```markdown
-## 設計再確認結果（BACK 経由再起動）
+## Design recheck result (restart via BACK)
 
-直近の `BACK: design` verdict（発行元 step: <review-code | i-dev-final-check 等>）を確認し、設計書の以下箇所を修正しました。
+Checked the latest `BACK: design` verdict (issuing step: <review-code | i-dev-final-check etc.>).
 
-### 修正箇所
+### Findings of the latest BACK verdict
 
-- 設計書 X 節: ...
-- 設計書 Y 節: ...
+- Finding 1: ...
+- Finding 2: ...
 
-### 直近 BACK verdict 指摘の分類
+### Design-caused / implementation-caused classification
 
-| 指摘 | 分類 | 対応 |
-|------|------|------|
-| 指摘 1 | 設計起因 | 設計書 X 節を修正 |
-| 指摘 2 | 実装起因 | 後続 implement フェーズで対応 |
+| Finding | Classification | Basis |
+|---------|----------------|-------|
+| Finding 1 | Implementation-caused | The requirement is stated in section X of the design document. The implementation deviated |
+| Finding 2 | Implementation-caused | ... |
 
-### 判定
+### Verdict
 
-設計修正完了 → PASS。
+No design-caused findings → returning PASS without changing the design document.
+Fix the implementation in the following flow (review-design → implement).
 ```
 
-> **規約遵守**: 本コメント本文に auto-close hazard pattern（`Clos(e[sd]?|ing)` / `Fix(e[sd]|ing)?` / `Resolv(e[sd]?|ing)` / `Implement(s|ing|ed)?`
-> の直後 `#[0-9]`）を書かない。指摘参照は `指摘 N` / `Must Fix item N` / `point N` 形式に統一する
-> （参照: [`docs/dev/shared_skill_rules.md`](../../../docs/dev/shared_skill_rules.md) § auto close keyword 回避規約）。
+#### Comment format (with fixes: design document updated)
 
-#### Step 1.7 終了後の挙動
+```markdown
+## Design recheck result (restart via BACK)
 
-BACK 経由再起動フローで `PASS` を返した場合、Step 2 以降の通常フローは実行しない。`PASS` で復帰すれば `.kaji/wf/official/dev.yaml:82` の
-`design` の `PASS: review-design` 遷移が機能し、通常フロー（`review-design` → `implement` → `review-code`）が再開する。
+Checked the latest `BACK: design` verdict (issuing step: <review-code | i-dev-final-check etc.>) and fixed the following parts of the design document.
 
-#### 初回起動への影響（後方互換）
+### Fixed parts
 
-Step 1.6 の 3 観測のうち少なくとも 1 つが欠ける初回起動時は、Step 1.6 はノーオペとして素通りし Step 2 以降の通常フローに進む。初回起動の挙動は完全に不変。
+- Design document section X: ...
+- Design document section Y: ...
 
-### Step 2: 設計書の作成
+### Classification of the latest BACK verdict findings
 
-1. **ディレクトリ作成**（絶対パスを使用）:
+| Finding | Classification | Action |
+|---------|----------------|--------|
+| Finding 1 | Design-caused | Fixed section X of the design document |
+| Finding 2 | Implementation-caused | Handled in the following implement phase |
+
+### Verdict
+
+Design fix complete → PASS.
+```
+
+> **Convention**: do not write an auto-close hazard pattern (`Clos(e[sd]?|ing)` / `Fix(e[sd]|ing)?` / `Resolv(e[sd]?|ing)` / `Implement(s|ing|ed)?`
+> immediately followed by `#[0-9]`) in this comment body. Refer to findings only in the form `Finding N` / `Must Fix item N` / `point N`
+> (see: [`docs/dev/shared_skill_rules.md`](../../../docs/dev/shared_skill_rules.md) § auto-close keyword avoidance convention).
+
+#### Behavior after Step 1.7
+
+When the restart-via-BACK flow returns `PASS`, do not run the normal flow from Step 2. Returning with `PASS` lets the
+`PASS: review-design` transition of `design` at `.kaji/wf/official/dev.yaml:82` work, and the normal flow (`review-design` → `implement` → `review-code`) resumes.
+
+#### Effect on the first run (backward compatibility)
+
+On a first run, where at least one of the 3 observations of Step 1.6 is missing, Step 1.6 passes through as a no-op and the normal flow from Step 2 runs. The first-run behavior is completely unchanged.
+
+### Step 2: Create the design document
+
+1. **Create the directory** (use the absolute path):
    ```bash
    mkdir -p [worktree_dir]/draft/design
    ```
 
-2. **ファイル名決定**:
+2. **Decide the file name**:
    - `draft/design/issue-[issue_id]-[short-name].md`
-   - 例: `draft/design/issue-42-workflow.md`
+   - Example: `draft/design/issue-42-workflow.md`
 
-3. **設計書テンプレート**:
+3. **Design document template** (write the headings in the output language; see [_shared/output-language.md](../_shared/output-language.md) § 5 "Design document"):
 
 ```markdown
-# [設計] タイトル
+# [Design] Title
 
 Issue: [issue_ref]
 
-## 概要
+## Summary
 
-(何を実現するか、1-2文で)
+(What it achieves, in 1-2 sentences)
 
-## 背景・目的
+## Background and purpose
 
-(なぜこの変更が必要か)
+(Why this change is needed)
 
-## インターフェース
+## Interface
 
-### 入力
+### Input
 
-(引数、パラメータ、設定など)
+(Arguments, parameters, settings, etc.)
 
-### 出力
+### Output
 
-(戻り値、副作用、生成物など)
+(Return values, side effects, artifacts, etc.)
 
-### 使用例
+### Usage examples
 
 \`\`\`python
-# ユーザーコード例
+# Example user code
 \`\`\`
 
-## 制約・前提条件
+## Constraints and assumptions
 
-- (技術的制約)
-- (ビジネス制約)
-- (依存関係)
+- (Technical constraints)
+- (Business constraints)
+- (Dependencies)
 
-## 方針
+## Approach
 
-(実装の大まかな方針。疑似コードOK)
+(The general implementation approach. Pseudocode is OK)
 
-## 重要判断 provenance
+## Key decision provenance
 
-| 判断 | 方針 | 出典または仮定 | 設計で行った詳細化 |
-|------|------|----------------|--------------------|
-| (後段で独立に検査できる判断) | (採用方針) | (Issue 本文/人間コメント/既存契約、または「AI の仮定」+ 根拠 + 後段の検査先) | (決定範囲内で具体化した内容) |
+| Decision | Approach | Source or assumption | Refinement made in the design |
+|----------|----------|----------------------|-------------------------------|
+| (A decision that a later step can check independently) | (Adopted approach) | (Issue body / human comment / existing contract, or "AI assumption" + basis + where a later step checks it) | (What was made concrete within the scope of the decision) |
 
-> 重要判断がない場合も省略せず、「該当なし」と確認根拠を記載する。
-> source of truth の格下げ、出典のない one-way door、AI 仮定の人間決定への偽装は禁止。
+> Even when there is no key decision, do not omit this; write "None" and the basis for that check.
+> Demoting the source of truth, a one-way door without a source, and disguising an AI assumption as a human decision are prohibited.
 
-## テスト戦略
+## Test strategy
 
-> **CRITICAL**: 変更タイプに応じて妥当な検証方針を定義すること。
-> 実行時コード変更では Small / Medium / Large の観点を定義し、
-> docs-only / metadata-only / packaging-only 変更では変更固有検証と
-> 恒久テストを追加しない理由を明記する。
-> 詳細は [テスト規約](../../../docs/dev/testing-convention.md) 参照。
+> **CRITICAL**: Define a verification approach that fits the change type.
+> For runtime code changes, define the Small / Medium / Large viewpoints.
+> For docs-only / metadata-only / packaging-only changes, state the change-specific verification
+> and the reason for not adding permanent tests.
+> See the [testing convention](../../../docs/dev/testing-convention.md) for details.
 
-### 変更タイプ
-- (実行時コード変更 / docs-only / metadata-only / packaging-only)
+### Change type
+- (Runtime code change / docs-only / metadata-only / packaging-only)
 
-### 実行時コード変更の場合
+### For runtime code changes
 
-#### Small テスト
-- (検証対象を列挙: 単体ロジック、バリデーション、マッピング等)
-- (不要な場合: 不要理由と `docs/dev/testing-convention.md` の 4 条件の充足根拠)
+#### Small tests
+- (List what is verified: unit logic, validation, mapping, etc.)
+- (If not needed: the reason, and the basis for meeting the 4 conditions in `docs/dev/testing-convention.md`)
 
-#### Medium テスト
-- (検証対象を列挙: DB連携、内部サービス結合等)
-- (不要な場合: 不要理由と `docs/dev/testing-convention.md` の 4 条件の充足根拠)
+#### Medium tests
+- (List what is verified: DB integration, internal service integration, etc.)
+- (If not needed: the reason, and the basis for meeting the 4 conditions in `docs/dev/testing-convention.md`)
 
-#### Large テスト
-- (検証対象を列挙: 実API疎通、E2Eデータフロー等)
-- (不要な場合: 不要理由と `docs/dev/testing-convention.md` の 4 条件の充足根拠)
+#### Large tests
+- (List what is verified: real API connectivity, E2E data flow, etc.)
+- (If not needed: the reason, and the basis for meeting the 4 conditions in `docs/dev/testing-convention.md`)
 
-### docs-only / metadata-only / packaging-only の場合
+### For docs-only / metadata-only / packaging-only changes
 
-#### 変更固有検証
-- (例: `make verify-docs`、隔離環境での `uv pip install -e .`、`importlib.metadata` 確認)
+#### Change-specific verification
+- (e.g. `make verify-docs`, `uv pip install -e .` in an isolated environment, checking `importlib.metadata`)
 
-#### 恒久テストを追加しない理由
-- (`docs/dev/testing-convention.md` の 4 条件に沿って記載)
+#### Why no permanent tests are added
+- (Write it along the 4 conditions in `docs/dev/testing-convention.md`)
 
-### 長時間 acceptance の配置
+### Placement of long-running acceptance
 
-> **CRITICAL**: 受入処理が 1 つの step attempt の timeout 内に決定論的に収まらない設計を作らない。
-> agent step の hard deadline は延長されない（正本: [workflow-authoring.md](../../../docs/dev/workflow-authoring.md) § timeout と attempt deadline）。
-> 本小節は省略しない。対象がない場合も「該当なし」と根拠を記載する。
+> **CRITICAL**: Do not create a design whose acceptance processing does not deterministically fit within the timeout of one step attempt.
+> The hard deadline of an agent step is not extended (source of truth: [workflow-authoring.md](../../../docs/dev/workflow-authoring.md) § timeout and attempt deadline).
+> Do not omit this subsection. When nothing applies, write "None" and the basis.
 
-**対象**: nested full workflow（`kaji run` の入れ子実行）、外部 agent を含む dogfood、修正ごとに
-fresh 環境で繰り返す acceptance、その他 1 回の所要見積が配置先 step の timeout の 25% を超える検証。
+**What applies**: a nested full workflow (nested `kaji run`), dogfooding that includes an external agent, acceptance repeated in a
+fresh environment for each fix, and any other verification whose estimated duration for one run exceeds 25% of the timeout of the step it is placed in.
 
-対象がある場合、次のどちらか一方を必須とする:
+If something applies, one of the following is required:
 
-- **(a) bounded 根拠**: 配置先 step の **attempt 全体** が timeout 内に収まることを数値で示す。
-  実装・失敗修正の見積 ＋ acceptance 以外の検証（pytest / `make check` / Pre-Handoff Review 等）の見積
-  ＋ acceptance の実行回数上限 × 1 回の所要見積（過去 run の実測等を根拠にする）＋ 報告・commit・
-  verdict 保存の時間 ＋ 予備時間 R ≤ 配置先 step の timeout。失敗→修正→再実行の回数上限を含める。
-  R = `min(max(300 秒, 0.1 × T), 0.25 × T)`（T = 配置先 step の timeout 秒数）
-- **(b) 分離**: 独立 acceptance step または別 workflow へ分離し、分離先と、元 Issue の完了条件として
-  その acceptance がどこで実行・証跡化されるかを明記する
+- **(a) Bounded basis**: show with numbers that the **whole attempt** of the step it is placed in fits within the timeout.
+  Estimate for implementation and fixing failures + estimate for verification other than acceptance (pytest / `make check` / Pre-Handoff Review, etc.)
+  + upper limit on the number of acceptance runs × estimated duration of one run (based on measurements from past runs, etc.) + time for reporting, commit,
+  and saving the verdict + reserve time R ≤ the timeout of the step it is placed in. Include the upper limit on fail → fix → rerun cycles.
+  R = `min(max(300 seconds, 0.1 × T), 0.25 × T)` (T = the timeout in seconds of the step it is placed in)
+- **(b) Separation**: separate it into an independent acceptance step or a different workflow, and state the destination and where that acceptance is
+  run and evidenced as a Completion criterion of the original Issue
 
-元 Issue の必須 acceptance を別 Issue へ移す、または省略して完了扱いにすることは完了条件の変更であり、
-設計 agent は選ばない。分離に必要な workflow 変更が Issue のスコープ外になる場合も同様に、
-Step 1.55 の「スコープ変更」軸として `ABORT` し、人間に分離方式を確認する。
+Moving a required acceptance of the original Issue to another Issue, or omitting it and treating the Issue as complete, is a change to the Completion criteria,
+and the design agent does not choose it. Likewise, if the workflow change needed for the separation is outside the Issue's scope,
+`ABORT` under the "scope change" axis of Step 1.55 and ask a human about the separation approach.
 
-- (対象の有無、対象がある場合は (a) の数値式または (b) の分離先。対象がなければ「該当なし」と根拠)
+- (Whether anything applies; if it does, the numeric formula of (a) or the destination of (b). If nothing applies, "None" and the basis)
 
-## 影響ドキュメント
+## Affected documents
 
-この変更により更新が必要になる可能性のあるドキュメントを列挙する。
+List the documents that this change may require updating.
 
-| ドキュメント | 影響の有無 | 理由 |
-|-------------|-----------|------|
-| docs/adr/ | あり/なし | (新しい技術選定がある場合) |
-| docs/ARCHITECTURE.md | あり/なし | (アーキテクチャ変更がある場合) |
-| docs/dev/ | あり/なし | (ワークフロー・開発手順変更がある場合) |
-| docs/reference/ | あり/なし | (API仕様・規約変更がある場合) |
-| docs/cli-guides/ | あり/なし | (CLI仕様変更がある場合) |
-| AGENTS.md / CLAUDE.md | あり/なし | (規約変更がある場合) |
+| Document | Affected | Reason |
+|----------|----------|--------|
+| docs/adr/ | Yes/No | (When there is a new technology choice) |
+| docs/ARCHITECTURE.md | Yes/No | (When the architecture changes) |
+| docs/dev/ | Yes/No | (When the workflow or development procedure changes) |
+| docs/reference/ | Yes/No | (When API specifications or conventions change) |
+| docs/cli-guides/ | Yes/No | (When the CLI specification changes) |
+| AGENTS.md | Yes/No | (When conventions change) |
 
-## 参照情報（Primary Sources）
+## References (Primary Sources)
 
-| 情報源 | URL/パス | 根拠（引用/要約） |
-|--------|----------|-------------------|
-| (公式ドキュメント名) | (URL) | (設計判断の裏付けとなる引用または要約) |
+| Source | URL/path | Basis (quote/summary) |
+|--------|----------|-----------------------|
+| (Official documentation name) | (URL) | (Quote or summary that supports the design decision) |
 
-> **重要**: 設計判断の根拠となる一次情報を必ず記載してください。
-> - URLだけでなく、**根拠（引用/要約）** も記載必須
-> - レビュー時に一次情報の記載がない場合、設計レビューは中断されます
+> **Important**: Always list the primary sources that are the basis for design decisions.
+> - Not only the URL: the **basis (quote/summary)** is also required
+> - If primary sources are missing at review time, the design review is interrupted
 ```
 
-### Step 2.5: 完了条件の段階確認
+### Step 2.5: Staged check of the Completion criteria
 
-設計書の品質と Issue 完了条件の充足を段階的に確認する。
+Check the quality of the design document and whether the Issue's Completion criteria are met, step by step.
 
-1. **必須セクションの存在確認**:
-   - [ ] 概要
-   - [ ] 背景・目的
-   - [ ] インターフェース（入力・出力）
-   - [ ] 制約・前提条件
-   - [ ] 方針
-   - [ ] 重要判断 provenance
-   - [ ] テスト戦略（変更タイプに応じたセクション）
-   - [ ] 影響ドキュメント
-   - [ ] 参照情報（Primary Sources）
+1. **Check that the required sections exist**:
+   - [ ] Summary
+   - [ ] Background and purpose
+   - [ ] Interface (Input / Output)
+   - [ ] Constraints and assumptions
+   - [ ] Approach
+   - [ ] Key decision provenance
+   - [ ] Test strategy (sections that fit the change type)
+   - [ ] Affected documents
+   - [ ] References (Primary Sources)
 
-2. **内容の妥当性確認**:
-   - テスト戦略が変更タイプに対して妥当か
-   - Primary Sources に根拠が記載されているか
-   - 重要判断 provenance で人間決定の出典、AI の仮定、設計で行った詳細化が分離されているか
-   - source of truth の格下げや one-way door の自己解釈がないか
-   - 影響ドキュメントが網羅的か
+2. **Check that the content is valid**:
+   - Whether the test strategy is valid for the change type
+   - Whether the Primary Sources include the basis
+   - Whether Key decision provenance separates the source of human decisions, AI assumptions, and the refinements made in the design
+   - Whether there is no demotion of the source of truth and no self-interpretation of a one-way door
+   - Whether the Affected documents are comprehensive
 
-3. **Issue 完了条件の段階確認**:
-   Issue 本文に `## 完了条件` セクションがある場合、
-   `### ワークフロー完了後の確認項目` を除いた設計段階で確認可能な条件を確認する。
-   - 設計書に必要なセクションが完了条件の要求を満たしているか
-   - 技術制約や前提条件が設計書に反映されているか
+3. **Staged check of the Issue's Completion criteria**:
+   If the Issue body has a `## Completion criteria` section,
+   check the conditions that can be checked at the design stage, excluding `### Post-workflow checks`.
+   - Whether the design document has the sections that the Completion criteria require
+   - Whether technical constraints and assumptions are reflected in the design document
 
-4. **workflow 内 / workflow 外の分離確認**:
-   `docs/dev/workflow_completion_criteria.md` § workflow 内完了条件と事後確認の分離に従い、
-   workflow を RETRY して環境非依存で同じ結果を得られない項目が通常完了条件へ混在していないか確認する。
-   誤分類を見つけた場合は、[`_shared/skill-tmp-resolve.md`](../_shared/skill-tmp-resolve.md) で
-   一時ファイルの置き場 `[skill_tmp_dir]` を 1 回だけ解決し（失敗したら本文を編集せず `ABORT`）、
-   現在の Issue 本文を `[skill_tmp_dir]/issue-body.md` に取得する。項目の文言とチェック状態を維持したまま
-   `## 完了条件` の末尾サブセクション `### ワークフロー完了後の確認項目` との間で移動し、
-   `kaji issue edit [issue_id] --commit --body-file "[skill_tmp_dir]/issue-body.md"` で反映する。
-   事後確認がなければ同サブセクションを削除するか `- なし` とする。
+4. **Check the separation between in-workflow and outside-workflow items**:
+   Following [workflow_completion_criteria.md § Separating in-workflow completion criteria from post-workflow checks](../../../docs/dev/workflow_completion_criteria.md#workflow-内完了条件と事後確認の分離),
+   check that the ordinary Completion criteria do not mix in items that cannot produce the same result independent of the environment when the workflow is RETRYed.
+   If you find a misclassification, resolve the temporary file location `[skill_tmp_dir]` exactly once with
+   [`_shared/skill-tmp-resolve.md`](../_shared/skill-tmp-resolve.md) (if it fails, `ABORT` without editing the body), and
+   fetch the current Issue body into `[skill_tmp_dir]/issue-body.md`. Keeping the item wording and check state unchanged,
+   move the item between the Completion criteria and `### Post-workflow checks`, the last subsection of `## Completion criteria`,
+   and apply it with `kaji issue edit [issue_id] --commit --body-file "[skill_tmp_dir]/issue-body.md"`.
+   If there are no post-workflow checks, delete that subsection or write `- None`.
 
-不足がある場合は設計書を補完してからコミットする。この段階で確認した条件は、Step 4 の Issue コメントに含めて後段への証跡とする。
+If anything is missing, supplement the design document before committing. Include the conditions checked at this stage in the Issue comment of Step 4 as evidence for later steps.
 
-### Step 2.6: Self-Check（ハンドオフ前 / MANDATORY）
+### Step 2.6: Self-Check (before handoff / MANDATORY)
 
-`/issue-review-design` の rubric と作業中の設計書を突き合わせ、handoff 直前の楽観バイアスを抑止する。**重複チェックリストは作成しない**。review-design SKILL.md を **rubric の単一情報源** として参照し、不足があれば Step 3（コミット）に進む前に設計書を補完する。
+Compare the design document in progress against the `/issue-review-design` rubric to suppress optimism bias right before handoff. **Do not create a duplicate checklist**. Refer to the review-design SKILL.md as the **single source of the rubric**, and if anything is missing, supplement the design document before proceeding to Step 3 (commit).
 
-#### 参照する review-design rubric の節
+#### Sections of the review-design rubric to refer to
 
-`.claude/skills/issue-review-design/SKILL.md` の以下節を **直接読む**:
+**Read directly** the following sections of `.claude/skills/issue-review-design/SKILL.md`:
 
-1. **Step 1.5（一次情報の記載と Gate Check）**
-   - 設計書「参照情報（Primary Sources）」の URL/パスが記載されているか
-   - 一次情報の引用 / 要約が「設計判断の裏付け」として機能しているか
-   - アクセス可能性ルール（公開URL / ログイン必須 / 社内限定）に違反していないか
-   - 設計書「重要判断 provenance」が 4 要素（判断 / 方針 / 出典または仮定 / 設計で行った詳細化）を持つか
-   - 人間決定の出典を検証でき、AI の仮定に根拠と後段の検査先があるか
-2. **Step 2 § type の取得と観点の重み付け**
-   - 採用した type ラベルに対応する重み付け表（feat / bug / refactor / docs）と設計書の重点が整合しているか
-   - **feat**: 代替案 / ユースケース / 使用例の有無
-   - **bug**: OB / EB の 1 次情報裏付け / 再現手順最小 / 根本原因「なぜ」/ 同根の他壊れ箇所の調査
-   - **refactor**: ベースライン計測コマンド / 改善指標の測定可能性 / 公開 IF 不変宣言 / safety net 方針
-3. **Step 2 § レビュー基準 1〜5**
-   - 1. 抽象化と責務の分離（What & Why / Constraints）
-   - 2. インターフェース設計（Usage Sample / Idiomatic / Naming）
-   - 3. 信頼性とエッジケース（Source of Truth / Error Handling / 一次情報との乖離）
-   - 4. 検証可能性（テストサイズ別検証観点 / `docs/dev/testing-convention.md` の 4 条件マッピング / 不正当な省略理由の排除）
-   - 5. 影響ドキュメント
-4. **重要判断と provenance**
-   - `_shared/critical-decision-checklist.md` の 3 分類と可逆性基準に従っているか
-   - 人間決定の出典と AI の仮定が区別され、仮定に後段の検査先があるか
-   - source of truth を上書き・弱化・格下げしていないか
-   - one-way door の未決が見つかった場合は handoff せず `ABORT` する
+1. **Step 1.5 (primary sources and the Gate Check)**
+   - Whether the design document's "References (Primary Sources)" lists URLs/paths
+   - Whether the quotes / summaries of primary sources work as "support for design decisions"
+   - Whether the accessibility rule (public URL / login required / internal only) is violated
+   - Whether the design document's "Key decision provenance" has the 4 elements (decision / approach / source or assumption / refinement made in the design)
+   - Whether the source of human decisions can be verified, and whether AI assumptions have a basis and a place where a later step checks them
+2. **Step 2 § Get the type and weight the viewpoints**
+   - Whether the weighting table for the adopted type label (feat / bug / refactor / docs) and the emphasis of the design document agree
+   - **feat**: whether there are alternatives / use cases / usage examples
+   - **bug**: primary-source support for OB / EB / minimal reproduction steps / the "why" of the root cause / investigation of other breakages with the same root
+   - **refactor**: baseline measurement command / measurability of improvement metrics / declaration that the public interface is unchanged / safety-net approach
+3. **Step 2 § Review criteria 1–5**
+   - 1. Abstraction and separation of responsibilities (What & Why / Constraints)
+   - 2. Interface design (Usage Sample / Idiomatic / Naming)
+   - 3. Reliability and edge cases (Source of Truth / Error Handling / divergence from primary sources)
+   - 4. Testability (verification viewpoints per test size / mapping to the 4 conditions in `docs/dev/testing-convention.md` / ruling out illegitimate reasons for omission)
+   - 5. Affected documents
+4. **Key decisions and provenance**
+   - Whether it follows the 3 kinds and the reversibility criterion of `_shared/critical-decision-checklist.md`
+   - Whether human decision sources and AI assumptions are distinguished, and whether assumptions have a place where a later step checks them
+   - Whether the source of truth is not overwritten, weakened, or demoted
+   - If an undecided one-way door is found, do not hand off; `ABORT`
 
-#### Self-Check の実施手順
+#### Self-Check procedure
 
-1. 上記 4 節を順に Read する
-2. 設計書を読み直し、各節の checklist 項目に対する充足度を内部で評価する
-3. 不足が見つかったら **Step 3 に進む前に設計書を補完** する（補完後、本 Step 2.6 を再実行）
-4. 結果（節ごとの判定と不足の有無）を Step 4 の Issue コメント `## Self-Check 結果` セクションに転記する
+1. Read the 4 sections above in order
+2. Reread the design document and evaluate internally how well it meets the checklist items of each section
+3. If something is missing, **supplement the design document before proceeding to Step 3** (after supplementing, rerun this Step 2.6)
+4. Copy the result (the decision per section and whether anything was missing) into the `## Self-Check result` section of the Issue comment in Step 4
 
-#### 出力フォーマット（Issue コメントへの転記用、Step 4 で使用）
+#### Output format (for copying into the Issue comment, used in Step 4)
 
 ```markdown
-## Self-Check 結果（design pre-handoff）
+## Self-Check result (design pre-handoff)
 
-- **経路**: main-session self-check
-- **対象 commit**: <git-sha>
-- **参照 rubric**: `/issue-review-design` SKILL.md Step 1.5 / Step 2 § type 重み付け / Step 2 § 重要判断 audit / Step 2 § レビュー基準 1〜5
+- **Route**: main-session self-check
+- **Target commit**: <git-sha>
+- **Rubric referred to**: `/issue-review-design` SKILL.md Step 1.5 / Step 2 § type weighting / Step 2 § key decision audit / Step 2 § review criteria 1–5
 
-### Step 1.5: Gate Check（一次情報・provenance）
-- 判定: ✅ / ⚠️ / ❌
-- 根拠: 設計書「参照情報（Primary Sources）」と「重要判断 provenance」セクションの状態
+### Step 1.5: Gate Check (primary sources, provenance)
+- Decision: ✅ / ⚠️ / ❌
+- Basis: the state of the design document's "References (Primary Sources)" and "Key decision provenance" sections
 
-### Step 2 § type 重み付け（type: <採用 type>）
-- 判定: ✅ / ⚠️ / ❌
-- 根拠: 重点観点との整合
+### Step 2 § type weighting (type: <adopted type>)
+- Decision: ✅ / ⚠️ / ❌
+- Basis: agreement with the emphasized viewpoints
 
-### Step 2 § 重要判断 audit
-- 判定: ✅ / ⚠️ / ❌
-- 根拠: provenance、人間決定、AI 仮定、source of truth の確認結果
+### Step 2 § key decision audit
+- Decision: ✅ / ⚠️ / ❌
+- Basis: the results of checking provenance, human decisions, AI assumptions, and the source of truth
 
-### Step 2 § レビュー基準 1〜5
-- 1. 抽象化と責務の分離: ✅ / ⚠️ / ❌
-- 2. インターフェース設計: ✅ / ⚠️ / ❌
-- 3. 信頼性とエッジケース: ✅ / ⚠️ / ❌
-- 4. 検証可能性: ✅ / ⚠️ / ❌
-- 5. 影響ドキュメント: ✅ / ⚠️ / ❌
+### Step 2 § review criteria 1–5
+- 1. Abstraction and separation of responsibilities: ✅ / ⚠️ / ❌
+- 2. Interface design: ✅ / ⚠️ / ❌
+- 3. Reliability and edge cases: ✅ / ⚠️ / ❌
+- 4. Testability: ✅ / ⚠️ / ❌
+- 5. Affected documents: ✅ / ⚠️ / ❌
 
-### 補完した項目
-- （補完前に検出した不足と、補完内容を列挙。なければ「無し」）
+### Supplemented items
+- (List the gaps detected before supplementing and what was supplemented. If none, "None")
 
 ### Self-Check Verdict
-- **Yes** — handoff 可（全 ✅ または ⚠️ のみで補完済み）
-- **With fixes** — 補完後に再度本フェーズを実行する必要あり
-- **No** — `/issue-fix-design` 相当の大幅修正が必要（本フェーズで自己解決できない）
+- **Yes** — ready for handoff (all ✅, or only ⚠️ that have been supplemented)
+- **With fixes** — this phase must be run again after supplementing
+- **No** — a large fix equivalent to `/issue-fix-design` is needed (cannot be resolved within this phase)
 ```
 
-> **規約遵守**: 本コメント本文に auto-close hazard pattern（`Clos(e[sd]?|ing)` / `Fix(e[sd]|ing)?` / `Resolv(e[sd]?|ing)` / `Implement(s|ing|ed)?` の直後 `#[0-9]`）を書かない。指摘参照は `指摘 N` / `Must Fix item N` / `point N` 形式に統一する（参照: [`docs/dev/shared_skill_rules.md`](../../../docs/dev/shared_skill_rules.md) § auto close keyword 回避規約）。
+> **Convention**: do not write an auto-close hazard pattern (`Clos(e[sd]?|ing)` / `Fix(e[sd]|ing)?` / `Resolv(e[sd]?|ing)` / `Implement(s|ing|ed)?` immediately followed by `#[0-9]`) in this comment body. Refer to findings only in the form `Finding N` / `Must Fix item N` / `point N` (see: [`docs/dev/shared_skill_rules.md`](../../../docs/dev/shared_skill_rules.md) § auto-close keyword avoidance convention).
 
-### Step 3: コミット
+### Step 3: Commit
 
 ```bash
 cd [worktree_dir] && git add draft/design/ && git commit -m "docs: add design for [issue_ref]"
 ```
 
-### Step 4: Issueにコメント
+### Step 4: Comment on the Issue
 
-設計完了をIssueにコメントします。
+Post a comment on the Issue that the design is complete.
 
-**verdict マーカーの無条件付与（必須）**: 設計完了コメントには `--verdict-step design --verdict-status PASS` を付与する（design が完了時に返す status は `PASS`）。CLI が body 1 行目に `<!-- kaji-verdict: step=design status=PASS -->` を付与する。これは自身の判定コメントであり、無条件付与原則（ADR 008 決定 3）の一貫性のために付ける。`status=PASS` のため Step 1.6 の BACK 再入検出（`BACK` / `BACK_DESIGN` のみ計数）には決してヒットしない。
+**Always attach the verdict marker (required)**: attach `--verdict-step design --verdict-status PASS` to the design-complete comment (the status design returns on completion is `PASS`). The CLI adds `<!-- kaji-verdict: step=design status=PASS -->` on line 1 of the body. This is the skill's own verdict comment, and the marker is attached for consistency with the always-attach principle (ADR 008 decision 3). Since it is `status=PASS`, it is never hit by the BACK re-entry detection of Step 1.6 (which counts only `BACK` / `BACK_DESIGN`).
 
 ```bash
 kaji issue comment [issue_id] --commit \
   --verdict-step design --verdict-status PASS \
   --body-file - <<'EOF'
-## 設計書作成完了
+## Design document created
 
-設計書を作成しました。
+Created the design document.
 
-### 成果物
+### Deliverables
 
-- **ファイル**: `draft/design/issue-[issue_id]-xxx.md`
+- **File**: `draft/design/issue-[issue_id]-xxx.md`
 
-### 設計の要点
+### Key points of the design
 
-1. **What**: (何を実現するか)
-2. **Why**: (なぜこの設計か)
-3. **Constraints**: (主な制約)
+1. **What**: (what it achieves)
+2. **Why**: (why this design)
+3. **Constraints**: (main constraints)
 
-### 重要判断 provenance
+### Key decision provenance
 
-- (人間決定の出典、AI の仮定と検査先、設計で行った詳細化の要点)
+- (Key points: sources of human decisions, AI assumptions and where they are checked, refinements made in the design)
 
-### テスト戦略
+### Test strategy
 
-- (主要な検証ポイント)
+- (Main verification points)
 
-### Self-Check 結果（design pre-handoff）
+### Self-Check result (design pre-handoff)
 
-(Step 2.6 で生成した「Self-Check 結果」ブロックをそのまま貼り付け。経路 / 対象 commit / 参照 rubric / 5 観点判定 / 補完項目 / Verdict)
+(Paste the "Self-Check result" block generated in Step 2.6 as is: Route / Target commit / Rubric referred to / decisions for the 5 viewpoints / supplemented items / Verdict)
 
-### 完了条件の段階確認
+### Staged check of the Completion criteria
 
-この段階で確認可能な workflow 内完了条件（`### ワークフロー完了後の確認項目` は除外）:
+In-workflow Completion criteria that can be checked at this stage (excluding `### Post-workflow checks`):
 
-- [ ] (確認した条件1): ✅ 設計書の○○セクションで対応
-- [ ] (確認した条件2): ✅ 設計書の△△セクションで対応
-- (未確認の条件があれば): 実装段階以降で確認予定
+- [ ] (Checked condition 1): ✅ handled in section ○○ of the design document
+- [ ] (Checked condition 2): ✅ handled in section △△ of the design document
+- (If any condition is not checked yet): to be checked at the implementation stage or later
 
-### 次のステップ
+### Next step
 
-`/issue-review-design [issue_id]` でレビューをお願いします。
+Please review with `/issue-review-design [issue_id]`.
 EOF
 ```
 
-### Step 5: 完了報告
+### Step 5: Completion report
 
-以下の形式で報告してください:
+Report in the following format:
 
 ```
-## 設計書作成完了
+## Design document created
 
-| 項目 | 値 |
-|------|-----|
+| Item | Value |
+|------|-------|
 | Issue | [issue_ref] |
-| 設計書 | draft/design/issue-[issue_id]-xxx.md |
-| コミット | [commit-hash] |
+| Design document | draft/design/issue-[issue_id]-xxx.md |
+| Commit | [commit-hash] |
 
-### 次のステップ
+### Next step
 
-`/issue-review-design [issue_id]` でレビューを実施してください。
+Run the review with `/issue-review-design [issue_id]`.
 ```
 
-## Verdict 出力
+## Verdict output
 
-実行完了後、以下の形式で verdict を出力すること:
+After the run completes, output the verdict in the following format:
 
 ```
 ---VERDICT---
 status: PASS
 reason: |
-  設計書作成・コミット完了
+  Design document created and committed
 evidence: |
-  draft/design/issue-XX-*.md を作成
+  Created draft/design/issue-XX-*.md
 suggestion: |
 ---END_VERDICT---
 ```
 
-**重要**: verdict は **stdout にそのまま出力** すること。Issue コメントや Issue 本文更新とは別に、最終的な verdict ブロックは stdout に残す。
+**Important**: output the verdict **directly to stdout**. Separately from Issue comments and Issue body updates, leave the final verdict block on stdout.
 
-### status の選択基準
+### Criteria for choosing the status
 
-| status | 条件 |
-|--------|------|
-| PASS | 設計書作成・コミット完了、または BACK 経由再起動時の設計再確認完了（Step 1.6 / 1.7）|
-| ABORT | 以下のいずれか: (a) one-way door が人間未決、または source of truth 間の優先順位が未決 / (b) Issue 要件が論理的に破綻しており、設計レベルで実現不能 / (c) BACK 経由再起動だが、指摘内容が設計レビュー観点で根本的に修正不能（例: 一次情報そのものが消失、要件の前提が崩壊）|
+| status | Condition |
+|--------|-----------|
+| PASS | The design document is created and committed, or the design recheck on a restart via BACK is complete (Step 1.6 / 1.7) |
+| ABORT | Any of the following: (a) a one-way door is undecided by a human, or the priority between sources of truth is undecided / (b) the Issue requirements are logically broken and cannot be realized at the design level / (c) a restart via BACK, but the findings are fundamentally unfixable from the design-review viewpoint (e.g. the primary source itself is gone, the premise of the requirements has collapsed) |
 
-one-way door の `ABORT` では、`suggestion` に人間が決める項目、競合する選択肢・
-情報源、再開条件を具体的に列挙する。設計 agent が妥当そうな方針を選んで続行しない。
+For a one-way door `ABORT`, list concretely in `suggestion` the items a human decides, the competing options and
+sources, and the condition for resuming. The design agent does not pick a plausible approach and continue.
 
-> **重要**: 「既に implementation commit がある」「BACK 経由で再起動された」ことそれ自体は `ABORT` 条件に **含めない**。BACK 経由再起動は workflow YAML 仕様上の正当な遷移であり、Step 1.6 / 1.7 で `PASS` 復帰させる（`docs/dev/workflow-authoring.md:130` の `BACK = 差し戻し。前段ステップを再実行` 定義との整合）。
+> **Important**: "implementation commits already exist" or "restarted via BACK" are **not** in themselves `ABORT` conditions. A restart via BACK is a legitimate transition in the workflow YAML specification, and Step 1.6 / 1.7 return with `PASS` (consistent with the `BACK` = send-back: rerun an earlier step definition at `docs/dev/workflow-authoring.md:130`).

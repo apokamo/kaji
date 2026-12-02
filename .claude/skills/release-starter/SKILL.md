@@ -1,61 +1,62 @@
 ---
 name: release-starter
-description: "独立 review 済み starter candidate を承認 gate 後に atomic push し、検証済み snapshot として公開する。"
+description: "After an approval gate, atomically pushes a starter candidate that passed independent review, and publishes it as a verified snapshot."
 ---
 
 # Release Starter
 
-`/release-starter <tracking_issue_id>` で managed starter の検証済み template snapshot を公開する。
+`/release-starter <tracking_issue_id>` publishes the verified template snapshot of a managed starter.
+
+Write human-readable output in the output language: follow [_shared/output-language.md](../_shared/output-language.md).
 
 ## Pre-flight
 
-1. tracking Issue と [starter sync runbook](../../../docs/operations/release/starter-sync-runbook.md) から
-   target（= 本文の現在の `syncing` batch から求まる `active_target`）、`covered_targets`（同じ
-   batch の target 集合）、starter identity、local path を解決する。同じ本文読み取りから
-   `tracking_issue_has_pending_tasks`（現在の batch 以外に `open` 行が残っているか）も導出する。
-2. `kaji issue resolve-verdict <id> --step review-starter-update --require-meta target
-   --require-meta base --require-meta candidate` を実行し、最新 verdict が独立 review PASS で、
-   meta.target == active_target、meta.candidate == local main HEAD であることを確認する。未検出、
-   不正 marker、meta 欠落、不一致は fail-closed で ABORT。
-3. local main clean、target kaji Release published、dependency / lockfile version 整合、quality gate を確認する。
-4. `meta.base == meta.candidate` の N/A を release-plan より先に分岐し、N/A では
-   release-plan を呼ばない。ただし N/A でも close 前に remote main == meta.base
-   (== meta.candidate) を必須とし、review PASS 後に remote main が前進していれば
-   stale review evidence として ABORT する。変更 candidate の場合だけ、この時点で初めて
-   [pre-flight and recovery](references/preflight-and-recovery.md) を読み、手順1で導出した
-   `tracking_issue_has_pending_tasks` を含む観測 JSON を release-plan へ渡す。未公開 path は
-   remote main == meta.base、公開済み残処理 path は remote main == meta.candidate を必須にする。
+1. From the tracking Issue and the [starter sync runbook](../../../docs/operations/release/starter-sync-runbook.md),
+   resolve the target (= the `active_target` derived from the current `syncing` batch of the body), `covered_targets` (the
+   set of targets in the same batch), the starter identity, and the local path. From the same reading of the body, also derive
+   `tracking_issue_has_pending_tasks` (whether any `open` rows remain outside the current batch).
+2. Run `kaji issue resolve-verdict <id> --step review-starter-update --require-meta target
+   --require-meta base --require-meta candidate`, and confirm that the latest verdict is an independent review PASS,
+   meta.target == active_target, and meta.candidate == the local main HEAD. Not found,
+   an invalid marker, missing meta, or a mismatch → fail closed with ABORT.
+3. Check that local main is clean, the target kaji Release is published, the dependency / lockfile versions are consistent, and the quality gate passes.
+4. Branch on N/A (`meta.base == meta.candidate`) before release-plan; on N/A,
+   do not call release-plan. Even on N/A, however, remote main == meta.base
+   (== meta.candidate) is required before close; if remote main has moved on after the review PASS,
+   ABORT as stale review evidence. Only for a changed candidate, read
+   [pre-flight and recovery](references/preflight-and-recovery.md) for the first time at this point, and pass release-plan an observation JSON
+   that includes the `tracking_issue_has_pending_tasks` derived in step 1. The unpublished path
+   requires remote main == meta.base; the path with published leftover work requires remote main == meta.candidate.
 
 ## Publish
 
-- N/A (`meta.base == meta.candidate`): 上記の先行分岐で、独立 review PASS かつ remote main ==
-  meta.base (== meta.candidate) を確認した後だけ完了 bookkeeping（後述）を実行する。
-  remote main が前進していれば stale review evidence として ABORT する。starter tag / Release は
-  作らない。
-- ref push path: candidate SHA と `kaji-vX.Y.Z` または `kaji-vX.Y.Z-rN` を提示し、workflow 外で
-  **人間の明示承認**を得てから annotated tag と main を `git push --atomic` する。
-- push 後は [Release notes template](templates/release-notes.md) から `gh release create` を実行し、
-  続けて完了 bookkeeping を行う。
-- route 2 の部分成功再実行は release-plan の `remaining_actions` のうち `create_release` だけを
-  実行する（不足していれば `gh release create` を再試行。新 tag、ref push、再承認は不要）。
-  `update_state_table` / `close_tracking_issue` / `promote_next_task` は状態表更新・Issue
-  close が未完了であることを示す参考情報に留め、直接実行しない。実行は必ず下記の完了
-  bookkeeping（`kaji starter task-plan`）経由で行う（判定の二重化防止。詳細は
-  [pre-flight and recovery](references/preflight-and-recovery.md)）。
+- N/A (`meta.base == meta.candidate`): in the early branch above, run the completion bookkeeping (below) only after confirming
+  the independent review PASS and remote main == meta.base (== meta.candidate).
+  If remote main has moved on, ABORT as stale review evidence. Do not create a starter tag / Release.
+- ref push path: show the candidate SHA and `kaji-vX.Y.Z` or `kaji-vX.Y.Z-rN`, get
+  **a person's explicit approval** outside the workflow, then `git push --atomic` the annotated tag and main.
+- After the push, run `gh release create` from the [Release notes template](templates/release-notes.md), and
+  then do the completion bookkeeping.
+- A rerun after partial success on route 2 runs only `create_release` among the release-plan `remaining_actions`
+  (if it is missing, retry `gh release create`. No new tag, ref push, or re-approval is needed).
+  `update_state_table` / `close_tracking_issue` / `promote_next_task` are only reference information showing that the state table update / Issue
+  close are not done; do not run them directly. Always run them through the completion
+  bookkeeping below (`kaji starter task-plan`) (to avoid deciding twice. Details:
+  [pre-flight and recovery](references/preflight-and-recovery.md)).
 
-### 完了 bookkeeping（`kaji starter task-plan` の `completion`）
+### Completion bookkeeping (`completion` of `kaji starter task-plan`)
 
-kaji Release 状態表更新と tracking Issue close は `kaji starter task-plan` に `completion` を
-渡して判定する。`completion.batch` は `active_target` を含む batch id、`completed_targets` は
-`covered_targets` と**完全一致**する集合（部分集合・上位集合は ABORT）、`published_tag` は
-ref push path なら公開した tag 名、N/A path なら `null` にする。
+The kaji Release state table update and the tracking Issue close are decided by passing `completion` to
+`kaji starter task-plan`. `completion.batch` is the batch id that contains `active_target`, `completed_targets` is a set that
+**exactly matches** `covered_targets` (a subset or superset is ABORT), and `published_tag` is
+the published tag name on the ref push path, or `null` on the N/A path.
 
 ```bash
 kaji starter task-plan <<EOF
 {
   "issue_id": <tracking_issue_id>,
   "issue_state": "open",
-  "body": "<tracking Issue の現在の本文>",
+  "body": "<current body of the tracking Issue>",
   "completion": {
     "batch": "<active batch id>",
     "completed_targets": <covered_targets>,
@@ -65,27 +66,27 @@ kaji starter task-plan <<EOF
 EOF
 ```
 
-返る `TaskPlan` を次のとおり適用する:
+Apply the returned `TaskPlan` as follows:
 
-1. `state_table_updates` の各行（`kaji_release` / `status` / `starter_release` / `reason`）を
-   kaji Release の repository 別状態表へ適用する（`active_target` の行が `PASS`、束ねた他行が
-   理由付き `N/A`。N/A path は全行が理由付き `N/A`）。
-2. `next_body` が非 `null` なら、それを tracking Issue 本文へ反映する（対象 batch 行を `done` にする）。
-3. `close_allowed` が真の場合に限り tracking Issue を close する。偽の場合（他 batch や `open` の
-   後続タスクが残っている）は close せず、Issue は開いたまま維持する。次回の `/update-starter` が
-   `promote_next_task` として残りの `open` 行から新しい batch を開始する。
-4. 状態表更新・本文更新・close のいずれかが部分失敗した場合、同じ `completion` で
-   `kaji starter task-plan` を再実行する（`route: 5` の冪等再適用。`state_table_updates` は
-   初回と同一の値になるため、再適用しても値が変わらない）。
+1. Apply each row of `state_table_updates` (`kaji_release` / `status` / `starter_release` / `reason`) to
+   the per-repository state table of the kaji Release (the `active_target` row becomes `PASS`, the other bundled rows become
+   `N/A` with a reason. On the N/A path, every row is `N/A` with a reason).
+2. If `next_body` is not `null`, put it into the tracking Issue body (this sets the target batch rows to `done`).
+3. Close the tracking Issue only when `close_allowed` is true. When it is false (other batches or `open`
+   follow-up tasks remain), do not close it; keep the Issue open. The next `/update-starter`
+   starts a new batch from the remaining `open` rows as `promote_next_task`.
+4. If the state table update, body update, or close partly fails, rerun
+   `kaji starter task-plan` with the same `completion` (an idempotent reapply of `route: 5`. `state_table_updates` gets
+   the same values as the first time, so reapplying does not change the values).
 
 ## Guardrails
 
-force push、tag 上書き、lightweight tag、review 前 publish を禁止する。GitHub Release 作成の再試行で
-`kaji-vX.Y.Z-rN` を増やさない。starter の失敗を理由に公開済み kaji tag / Release / PyPI を rollback
-しない。観測矛盾は ABORT し、人間へ値を提示する。
+Force push, overwriting a tag, lightweight tags, and publishing before review are forbidden. Do not increase
+`kaji-vX.Y.Z-rN` when retrying the GitHub Release creation. Do not roll back the published kaji tag / Release / PyPI
+because a starter failed. ABORT on contradictory observations, and show the values to a person.
 
 ## Verdict
 
-`PASS | ABORT`。報告コメントに `--verdict-step release-starter --verdict-status <STATUS>` を付け、
-コメント末尾と stdout に共通 verdict block を出す。注入時は全外部副作用の後、最後に
-prompt の `kaji verdict publish` で `verdict_path` へ公開する（直接書かない）。ABORT は復旧 suggestion を必須とする。
+`PASS | ABORT`. Add `--verdict-step release-starter --verdict-status <STATUS>` to the report comment, and
+print the common verdict block at the end of the comment and on stdout. When injected, after all external side effects, finally
+publish it to `verdict_path` with the prompt's `kaji verdict publish` (do not write it directly). ABORT requires a recovery suggestion.

@@ -54,8 +54,8 @@ def test_template_keeps_placeholders(placeholder: str) -> None:
 def test_skill_section_3_uses_whole_template_as_body() -> None:
     section = _between(
         _SKILL.read_text(encoding="utf-8"),
-        "### 3. follow-up Issue の作成",
-        "### 4. 親本文へのマーカー追記",
+        "### 3. Create the follow-up Issue",
+        "### 4. Append the marker to the parent body",
     )
-    assert "ファイル全体" in section
-    assert "placeholder 以外" in section
+    assert "whole template file" in section
+    assert "other than the placeholders" in section

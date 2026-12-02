@@ -1120,7 +1120,7 @@ class TestExecuteHerdr:
 
     @pytest.mark.parametrize(
         ("agent", "expected"),
-        [("codex", "'$design を実行してください。'"), ("claude", "''")],
+        [("codex", "'$design — run this skill.'"), ("claude", "''")],
     )
     def test_wrapper_command_carries_skill_invocation_for_codex_only(
         self, tmp_path: Path, agent: str, expected: str
@@ -1171,7 +1171,7 @@ class TestExecuteHerdr:
         launcher = (tmp_path / "herdr-launcher.sh").read_text(encoding="utf-8")
         assert launcher.count(expected) >= 1
         if agent == "claude":
-            assert "を実行してください。" not in launcher
+            assert "run this skill." not in launcher
 
     def test_verdict_recording_metadata_and_owned_cleanup(self, tmp_path: Path) -> None:
         prompt_path = tmp_path / "prompt.txt"

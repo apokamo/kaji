@@ -23,10 +23,10 @@ from pathlib import Path
 import pytest
 
 _SKILL = Path(__file__).resolve().parent.parent / ".claude/skills/issue-close/SKILL.md"
-_SECTION_2 = "### 2. 親マーカーと既存 Issue の確認"
-_SECTION_3 = "### 3. follow-up Issue の作成"
-_SECTION_4 = "### 4. 親本文へのマーカー追記"
-_SECTION_END = "> **結果を記録**: `follow_up_result`"
+_SECTION_2 = "### 2. Check the parent marker and existing Issues"
+_SECTION_3 = "### 3. Create the follow-up Issue"
+_SECTION_4 = "### 4. Append the marker to the parent body"
+_SECTION_END = "> **Record the result**: `follow_up_result`"
 _PLACEHOLDER = "[follow_up_issue_id]"
 _PARENT_ID = "551"
 _MARKER_PREFIX = "<!-- kaji-follow-up-issue:"
@@ -292,12 +292,12 @@ class TestCreateBlock:
     ids=["section_2", "section_3"],
 )
 def test_sections_record_follow_up_issue_id(start: str, end: str) -> None:
-    assert "文脈変数 `follow_up_issue_id`" in _section(start, end)
+    assert "context variable `follow_up_issue_id`" in _section(start, end)
 
 
 @pytest.mark.small
 def test_section_4_keeps_skip_for_existing_valid_marker() -> None:
-    assert "既存の 1 件を維持する" in _section(_SECTION_4, _SECTION_END)
+    assert "keep the existing one" in _section(_SECTION_4, _SECTION_END)
 
 
 # ---------------------------------------------------------------------------
@@ -311,7 +311,9 @@ def test_section_4_keeps_skip_for_existing_valid_marker() -> None:
 _COMPLETION_CRITERIA = (
     Path(__file__).resolve().parent.parent / "docs/dev/workflow_completion_criteria.md"
 )
-_LINE_RULE = "行全体がマーカーだけの行"
+# skill は英語（#582）、正本の docs は #583 の英訳まで日本語のため、照合する文言を分ける
+_LINE_RULE_SKILL = "only a line that is the marker and nothing else"
+_LINE_RULE_CRITERIA = "行全体がマーカーだけの行"
 _FULL_LINE_MARKER_RE = re.compile(r"^<!-- kaji-follow-up-issue: [0-9]+ -->$")
 _FOLLOW_UP_ID = "777"
 _PARENT_REF_MARKER = f"<!-- kaji-follow-up-parent: #{_PARENT_ID} -->"
@@ -586,5 +588,5 @@ def test_line_rule_is_documented_in_skill_and_criteria() -> None:
     begin = criteria.index("## follow-up Issue への移管")
     transfer_section = criteria[begin : criteria.index("\n## ", begin + 1)]
 
-    assert _LINE_RULE in _section(_SECTION_2, _SECTION_3)
-    assert _LINE_RULE in transfer_section
+    assert _LINE_RULE_SKILL in _section(_SECTION_2, _SECTION_3)
+    assert _LINE_RULE_CRITERIA in transfer_section

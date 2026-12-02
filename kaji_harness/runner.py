@@ -40,7 +40,7 @@ from .interactive_terminal import HERDR_UNTRACKED_SESSIONS_FILENAME, execute_int
 from .logger import RunLogger
 from .models import CLIResult, CostInfo, CycleDefinition, Step, Verdict, Workflow
 from .preflight import preflight_workflow
-from .prompt import build_prompt
+from .prompt import build_prompt, language_rules_path
 from .providers import IssueContext, IssueProvider, PRContext, get_provider, normalize_id
 from .providers.github import GitHubProviderError
 from .recovery.models import (
@@ -650,6 +650,8 @@ class _StepExecutor:
             pr_context=pr_context,
             verdict_path=str(verdict_path),
             attempt_deadline=deadline,
+            output_language=self.config.output.language,
+            language_rules_path=language_rules_path(self.config.paths.skill_dir),
         )
         (attempt_dir / "prompt.txt").write_text(prompt, encoding="utf-8")
         attempt_started_at_ref.append(deadline.started_at)
@@ -1271,7 +1273,7 @@ class WorkflowRunner:
                         status=cycle.on_exhaust,
                         reason=f"Cycle '{cycle.name}' exhausted",
                         evidence=f"{cycle.max_iterations} iterations reached",
-                        suggestion="手動で確認してください",
+                        suggestion="Check it manually",
                     )
                     logger.log_failure_event(
                         kind="cycle_exhausted",

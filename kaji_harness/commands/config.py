@@ -112,6 +112,33 @@ def cmd_config_default_branch(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def cmd_config_output_language(args: argparse.Namespace) -> int:
+    """Print resolved ``[output] language`` to stdout.
+
+    Issue #582 で導入。手動起動の skill は harness が注入する ``output_language`` を
+    持たないため、``.kaji/config.toml`` の実効値を副作用なく取得する read-only エントリ。
+    provider の解決は不要なので ``get_provider()`` は呼ばない。未設定時は ``en``。
+
+    Exit codes:
+        0: 解決成功（stdout に言語タグ + ``"\\n"``）
+        2: config 不在 or 不正（stderr に診断メッセージ）
+    """
+    start_dir = args.workdir.resolve()
+    if not start_dir.is_dir():
+        print(
+            f"Error: --workdir '{args.workdir}' is not a valid directory",
+            file=sys.stderr,
+        )
+        return EXIT_INVALID_INPUT
+    try:
+        config = KajiConfig.discover(start_dir=start_dir)
+    except (ConfigNotFoundError, ConfigLoadError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return EXIT_INVALID_INPUT
+    sys.stdout.write(f"{config.output.language}\n")
+    return EXIT_OK
+
+
 def cmd_config_artifacts_dir(args: argparse.Namespace) -> int:
     """Print the resolved artifacts dir (main-worktree-based) to stdout.
 

@@ -1,29 +1,29 @@
 <!-- kaji-follow-up-parent: [parent_issue_ref] -->
 
-## 親 Issue
+## Parent Issue
 
 - [parent_issue_ref] [parent_issue_title]
 
-## 未完了の確認項目
+## Unchecked items
 
 [unchecked_items]
 
-## 確認できる時期
+## When it can be checked
 
 [check_timing]
 
-## 参照 docs
+## Reference docs
 
 [reference_docs]
 
-## 証跡の記録先
+## Where to record evidence
 
-- 各確認の実行日時、対象環境、操作またはコマンド、観測結果をこの Issue のコメントへ記録する
-- 親 Issue のコメントや PR を根拠に使う場合は、参照先をコメントに明記する
-- すべての証跡が揃った項目だけを `[x]` に更新する
+- Record the date and time, target environment, operation or command, and observed result of each check as a comment on this Issue
+- When a comment on the parent Issue or a PR is used as evidence, name the reference in the comment
+- Change an item to `[x]` only when all of its evidence is in place
 
-## 完了と close 方針
+## Completion and close policy
 
-- 本 Issue は workflow が自動 close しない
-- 全項目の証跡を人間が確認し、すべて `[x]` になった後に手動で close する
-- 未確認、失敗、判定不能の項目が 1 件でもあれば open のまま維持する
+- The workflow does not close this Issue automatically
+- A person reviews the evidence for every item and closes the Issue by hand after all items are `[x]`
+- Keep the Issue open while even one item is unchecked, failed, or undecidable

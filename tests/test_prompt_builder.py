@@ -7,6 +7,7 @@ injection, and previous_verdict handling.
 
 from __future__ import annotations
 
+import re
 from datetime import UTC, datetime
 from pathlib import Path
 from unittest.mock import patch
@@ -17,7 +18,7 @@ import yaml
 from kaji_harness.cli import build_cli_args
 from kaji_harness.deadline import AttemptDeadline
 from kaji_harness.models import CycleDefinition, Step, Verdict, Workflow
-from kaji_harness.prompt import build_prompt, skill_invocation_line
+from kaji_harness.prompt import build_prompt, language_rules_path, skill_invocation_line
 from kaji_harness.providers import PRContext
 from kaji_harness.state import SessionState
 from kaji_harness.verdict import STRICT_PATTERN
@@ -467,9 +468,11 @@ class TestVerdictPathInjection:
         assert f"- verdict_path: {path}" in prompt
         # 出力要件に保存先 path と comment 末尾追記契約が含まれる
         assert f"`{path}`" in prompt
-        assert "作業報告 Issue comment の末尾" in prompt
-        assert "harness の完了トリガ" in prompt
-        assert prompt.index("作業報告 Issue comment の末尾") < prompt.index("kaji verdict publish")
+        assert "to the end of the work-report Issue comment" in prompt
+        assert "the harness's completion trigger" in prompt
+        assert prompt.index("to the end of the work-report Issue comment") < prompt.index(
+            "kaji verdict publish"
+        )
         # stdout 互換 block も残る
         assert "---VERDICT---" in prompt
         assert "---END_VERDICT---" in prompt
@@ -588,7 +591,7 @@ class TestVerdictPublishInstruction:
         assert command.startswith("kaji verdict publish --status=STATUS")
         for field in ("reason", "evidence", "suggestion"):
             assert f"""--{field}="$(cat <<'KAJI_VERDICT_EOF'""" in command
-        assert f"`STATUS` を {' | '.join(on)} のいずれか 1 つに置き換える" in prompt
+        assert f"Replace `STATUS` with exactly one of {' | '.join(on)}" in prompt
 
     @pytest.mark.parametrize(("on", "verdict_path"), _EXAMPLE_CASES)
     def test_no_handwritten_yaml_instruction(
@@ -598,26 +601,28 @@ class TestVerdictPublishInstruction:
         target = verdict_path or "[verdict_path]"
 
         assert "pure YAML" not in prompt
-        assert f"`{target}` に保存" not in prompt
-        assert f"`{target}` に直接書き込まない" in prompt
-        assert f"`{target}` を手書きせず" in prompt
+        assert f"saved to `{target}`" not in prompt
+        assert f"Do not write to `{target}` directly" in prompt
+        assert f"Do not hand-write `{target}`" in prompt
 
     def test_exit_code_guidance(self) -> None:
         prompt = _prompt_for_example({"PASS": "review", "ABORT": "__end__"}, _VERDICT_PATH)
 
-        assert "exit 0: 公開完了" in prompt
-        assert "exit 1: 入力が無効" in prompt
-        assert "同じコマンドを再実行する" in prompt
-        assert "exit 2 / 3: 再実行では解決しない" in prompt
+        assert "exit 0: published" in prompt
+        assert "exit 1: invalid input" in prompt
+        assert "rerun the same command" in prompt
+        assert "exit 2 / 3: rerunning will not help" in prompt
 
     def test_comment_and_stdout_steps_precede_publish(self) -> None:
         prompt = _prompt_for_example({"PASS": "review", "ABORT": "__end__"}, _VERDICT_PATH)
 
-        comment = prompt.index("1. 作業報告 Issue comment の末尾")
-        stdout = prompt.index("2. 互換のため、同じ block を stdout にも出力する")
-        publish = prompt.index("3. 最後に、同じ内容を次のコマンドで公開する")
+        comment = prompt.index(
+            "1. Append the following `---VERDICT---` block to the end of the work-report"
+        )
+        stdout = prompt.index("2. For compatibility, also print the same block to stdout")
+        publish = prompt.index("3. Finally, publish the same content with the following command")
         assert comment < stdout < publish
-        assert "書き方の規則（YAML の外の注記）" in prompt
+        assert "Writing rules (notes outside the YAML)" in prompt
 
 
 # ============================================================
@@ -674,9 +679,12 @@ class TestAttemptDeadlineInjection:
 
         prompt = _prompt_with_deadline(_make_step(), _deadline(6000, started))
 
-        assert "## 実行期限" in prompt
-        assert "2026-10-03T06:07:28Z" in prompt.split("## 実行期限")[1].split("## 出力要件")[0]
-        assert prompt.index("## 実行期限") < prompt.index("## 出力要件")
+        assert "## Execution deadline" in prompt
+        assert (
+            "2026-10-03T06:07:28Z"
+            in prompt.split("## Execution deadline")[1].split("## Output requirements")[0]
+        )
+        assert prompt.index("## Execution deadline") < prompt.index("## Output requirements")
         assert "date -u +%Y-%m-%dT%H:%M:%SZ" in prompt
 
     def test_none_omits_variables_and_section(self) -> None:
@@ -685,7 +693,7 @@ class TestAttemptDeadlineInjection:
         assert "step_timeout_seconds" not in prompt
         assert "attempt_started_at_utc" not in prompt
         assert "attempt_deadline_utc" not in prompt
-        assert "## 実行期限" not in prompt
+        assert "## Execution deadline" not in prompt
 
     def test_tiny_timeout_is_rendered(self) -> None:
         started = datetime(2026, 10, 3, 23, 59, 59, tzinfo=UTC)
@@ -728,26 +736,26 @@ class TestSkillInvocationLine:
     def test_codex_uses_dollar_mention(self) -> None:
         step = _make_step(skill="review", agent="codex")
 
-        assert skill_invocation_line(step) == "$review を実行してください。"
+        assert skill_invocation_line(step) == "$review — run this skill."
 
     @pytest.mark.parametrize("agent", ["claude", "antigravity"])
     def test_other_agents_keep_backtick_form(self, agent: str) -> None:
         step = _make_step(skill="review", agent=agent)
 
-        assert skill_invocation_line(step) == "スキル `review` を実行してください。"
+        assert skill_invocation_line(step) == "Run the skill `review`."
 
     def test_codex_prompt_first_line_is_dollar_mention(self) -> None:
         """再現テスト: 修正前は先頭行がバッククォート形式で FAIL する。"""
         prompt = _build(_make_step(skill="review", agent="codex"))
 
-        assert prompt.splitlines()[0] == "$review を実行してください。"
-        assert "スキル `review`" not in prompt
+        assert prompt.splitlines()[0] == "$review — run this skill."
+        assert "the skill `review`" not in prompt
 
     @pytest.mark.parametrize("agent", ["claude", "antigravity"])
     def test_non_codex_prompt_first_line_unchanged(self, agent: str) -> None:
         prompt = _build(_make_step(skill="review", agent=agent))
 
-        assert prompt.splitlines()[0] == "スキル `review` を実行してください。"
+        assert prompt.splitlines()[0] == "Run the skill `review`."
 
     def test_body_after_first_line_is_backend_independent(self) -> None:
         codex_body = _build(_make_step(agent="codex")).splitlines()[1:]
@@ -764,3 +772,73 @@ class TestSkillInvocationLine:
         args = build_cli_args(step, prompt, Path("/work"), session_id, "auto")
 
         assert args[-1].startswith("$review ")
+
+
+# ============================================================
+# Output language (Issue #582)
+# ============================================================
+
+_CJK_RE = re.compile(r"[぀-ヿ㐀-鿿＀-￯]")
+
+
+def _build_full(
+    output_language: str | None = None,
+    language_rules_path: str | None = None,
+) -> str:
+    """deadline・verdict_path・cycle・previous_verdict を含む最大構成の prompt を返す。"""
+    step = _make_step(resume="implement")
+    cycle = CycleDefinition(
+        name="impl", entry="implement", loop=["implement"], max_iterations=3, on_exhaust="ABORT"
+    )
+    verdict = Verdict(status="RETRY", reason="r", evidence="e", suggestion="s")
+    deadline = AttemptDeadline.start(timeout_seconds=600)
+    language_kwargs: dict[str, str] = {}
+    if output_language is not None:
+        language_kwargs["output_language"] = output_language
+    if language_rules_path is not None:
+        language_kwargs["language_rules_path"] = language_rules_path
+    return build_prompt(
+        step,
+        "42",
+        _make_state(last_transition_verdict=verdict),
+        _make_workflow(steps=[step], cycles=[cycle]),
+        issue_context=make_issue_context(issue_id="42"),
+        pr_context=PRContext(pr_id="7", pr_ref="#7"),
+        verdict_path="/tmp/verdict.yaml",
+        attempt_deadline=deadline,
+        **language_kwargs,
+    )
+
+
+@pytest.mark.small
+class TestOutputLanguage:
+    """``output_language`` 変数と ``## Output language`` 節（Issue #582）。"""
+
+    def test_configured_language_is_injected(self) -> None:
+        prompt = _build_full(
+            output_language="ja", language_rules_path=".claude/skills/_shared/output-language.md"
+        )
+        assert "- output_language: ja" in prompt
+        section = prompt.split("## Output language")[1].split("## ")[0]
+        assert "`ja`" in section
+        assert "`.claude/skills/_shared/output-language.md`" in section
+
+    def test_default_language_is_en_and_section_is_present(self) -> None:
+        prompt = _build_full()
+        assert "- output_language: en" in prompt
+        section = prompt.split("## Output language")[1].split("## ")[0]
+        assert "`en`" in section
+        assert "`.claude/skills/_shared/output-language.md`" in section
+
+    def test_section_precedes_output_requirements(self) -> None:
+        prompt = _build_full(output_language="ja")
+        assert prompt.index("## Output language") < prompt.index("## Output requirements")
+
+    @pytest.mark.parametrize("language", ["en", "ja"])
+    def test_prompt_has_no_japanese_text(self, language: str) -> None:
+        prompt = _build_full(output_language=language)
+        assert _CJK_RE.findall(prompt) == []
+
+    def test_language_rules_path_follows_skill_dir(self) -> None:
+        assert language_rules_path(".claude/skills") == ".claude/skills/_shared/output-language.md"
+        assert language_rules_path("skills/") == "skills/_shared/output-language.md"

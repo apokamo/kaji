@@ -929,3 +929,33 @@ class TestRunnerAbortBestEffort:
         # progress.md に aborted attempt が現れる。
         progress = (tmp_path / ".kaji-artifacts" / "99" / "progress.md").read_text()
         assert "implement (attempt 1): ABORT" in progress
+
+
+@pytest.mark.medium
+class TestRunnerOutputLanguage:
+    """Issue #582: agent 経路の prompt.txt に ``[output] language`` が入る。"""
+
+    @pytest.mark.parametrize(
+        ("extra", "expected"), [("", "en"), ('[output]\nlanguage = "ja"\n', "ja")]
+    )
+    def test_prompt_txt_carries_output_language(
+        self, tmp_path: Path, extra: str, expected: str
+    ) -> None:
+        workflow = _single_step_workflow()
+        runner = _make_runner(tmp_path, workflow)
+        cfg = tmp_path / ".kaji" / "config.toml"
+        cfg.write_text(cfg.read_text() + "\n" + extra)
+        runner.config = KajiConfig._load(cfg)
+
+        with (
+            patch("kaji_harness.runner.execute_cli", return_value=_cli_result("PASS")),
+            patch("kaji_harness.runner.validate_skill_exists"),
+        ):
+            runner.run()
+
+        prompt = (
+            _run_root(tmp_path) / "steps" / "implement" / "attempt-001" / "prompt.txt"
+        ).read_text(encoding="utf-8")
+        assert f"- output_language: {expected}\n" in prompt
+        assert "## Output language" in prompt
+        assert "`.claude/skills/_shared/output-language.md`" in prompt

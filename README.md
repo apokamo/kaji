@@ -67,6 +67,20 @@ session, and a review loop that reached its iteration limit also needs
 - [Herdr](https://herdr.dev/) 0.8.2 or newer if you use the interactive terminal runner
 - A target repository with kaji skills under `.claude/skills/`
 
+If you run Claude Code, note that kaji's agent instructions live in `AGENTS.md` (there is no root
+`CLAUDE.md`). Claude Code reads `AGENTS.md` only under these conditions:
+
+- Claude Code v2.1.277 or newer. Some sessions, such as those on Amazon Bedrock or with telemetry
+  disabled, need v2.1.281 or newer.
+- With the default Project instructions setting in `/config` (`claude-md-or-agents-md`), Claude Code
+  does not read `AGENTS.md` when a `CLAUDE.md` (including `CLAUDE.local.md` and `.claude/CLAUDE.md`)
+  exists in the working folder or a folder above it. Choose `claude-md-and-agents-md` to read both.
+- If you disable the built-in plugin that reads `AGENTS.md` with `/plugin`, Claude Code does not read it.
+- The first session right after upgrading from v2.1.276 or older may not read it.
+
+See [Choose which instruction files load](https://code.claude.com/docs/en/memory#choose-which-instruction-files-load)
+and [When AGENTS.md support is unavailable](https://code.claude.com/docs/en/memory#when-agentsmd-support-is-unavailable).
+
 ### Install kaji
 
 Install from PyPI:

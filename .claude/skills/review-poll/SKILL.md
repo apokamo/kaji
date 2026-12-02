@@ -1,194 +1,200 @@
 ---
-description: codex auto-review (chatgpt-codex-connector[bot]) の reactions / reviews / review summary comment を polling して PASS / RETRY / BACK_FALLBACK を判定し、PASS 時は PR head SHA に紐づく承認証跡を保存する。GitHub 限定。
+description: Polls the reactions, reviews, and review summary comment of the codex auto-review (chatgpt-codex-connector[bot]), decides PASS / RETRY / BACK_FALLBACK, and on PASS saves approval evidence tied to the PR head SHA. GitHub only.
 name: review-poll
 exec_script: kaji_harness.scripts.review_poll_entry
 ---
 
 # Review Poll
 
-GitHub `chatgpt-codex-connector[bot]` (id `199175422`) の auto-review シグナルを polling し、
-verdict を出力する skill。`review` skill との二重起動を避け、auto-review クレジット不足時のみ
-`BACK_FALLBACK` 経由で既存 `review` skill (codex agent) に fallback させる。
+A skill that polls the auto-review signals of GitHub `chatgpt-codex-connector[bot]` (id `199175422`) and
+outputs a verdict. It avoids running twice alongside the `review` skill, and falls back to the existing
+`review` skill (codex agent) via `BACK_FALLBACK` only when auto-review credits run out.
 
-本 skill は LLM agent を起動しない deterministic skill であり、`kaji_harness.scripts.review_poll_entry`
-module を直接 subprocess 実行する。entry module が env から PR 情報を解決し、polling 本体
-`kaji_harness.scripts.codex_review_poll` に委譲する。
+This skill is a deterministic skill that does not start an LLM agent; it runs the
+`kaji_harness.scripts.review_poll_entry` module directly as a subprocess. The entry module resolves the PR
+information from env and delegates to the polling body `kaji_harness.scripts.codex_review_poll`.
 
-起動経路は 2 系統あり、いずれも同じ entry module に合流する:
+There are two start paths, and both join at the same entry module:
 
-- **builtin workflow（`dev` / `dev-thorough` / `docs`）**:
-  各 YAML が `exec: [kaji, pr, review-poll]` で installed `kaji` CLI 経由で起動し、
-  CLI 側 (`kaji pr review-poll`) が同 entry module（`review_poll_entry.main`）へ委譲する。
-  dispatch の正本は YAML 側の `exec` step であり、agent / model / effort はスキーマレベルで
-  指定不可（指定すると `kaji validate` が reject）。対象 repo の Python 環境ではなく installed
-  `kaji` CLI 経由で起動するため可搬性が高い。
-- **skill 単体起動・再利用**: frontmatter の `exec_script: kaji_harness.scripts.review_poll_entry`
-  が契約となり、harness が同 entry module を ``python -m`` で subprocess 実行する。
+- **builtin workflow (`dev` / `dev-thorough` / `docs`)**:
+  Each YAML starts it through the installed `kaji` CLI with `exec: [kaji, pr, review-poll]`,
+  and the CLI side (`kaji pr review-poll`) delegates to the same entry module (`review_poll_entry.main`).
+  The source of truth for dispatch is the `exec` step in the YAML; agent / model / effort cannot be
+  specified at the schema level (`kaji validate` rejects them if specified). Because it starts through the
+  installed `kaji` CLI rather than the target repo's Python environment, it is highly portable.
+- **Standalone start / reuse of the skill**: the frontmatter `exec_script: kaji_harness.scripts.review_poll_entry`
+  is the contract, and the harness runs the same entry module as a subprocess with ``python -m``.
 
-どちらの経路でも、入力（env）/ verdict 仕様の正本は entry module（`review_poll_entry`）であり、
-本ファイルの記述はその契約のミラーである。
+On either path, the source of truth for the input (env) / verdict specification is the entry module
+(`review_poll_entry`); this file mirrors that contract.
 
-## いつ使うか
+## When to use
 
-| タイミング | このスキル |
-|-----------|-----------|
-| PR 作成後、codex auto-review が走っている GitHub 環境 | ✅ 必須 |
-| `review-poll` で `BACK_FALLBACK` を受けた場合 | 既存 `review` skill (codex agent) に進む |
+| Timing | This skill |
+|--------|-----------|
+| After PR creation, in a GitHub environment where codex auto-review runs | ✅ Required |
+| When `review-poll` returns `BACK_FALLBACK` | Proceed to the existing `review` skill (codex agent) |
 
-**ワークフロー内の位置**: i-pr → [PR 作成] → **review-poll**（builtin workflow では `exec` step として起動）→ (PASS=close / RETRY=pr-fix / BACK_FALLBACK=review fallback)
+**Position in the workflow**: i-pr → [PR creation] → **review-poll** (started as an `exec` step in builtin workflows) → (PASS=close / RETRY=pr-fix / BACK_FALLBACK=review fallback)
 
-## 入力（harness が env として注入）
+## Input (injected by the harness as env)
 
-| env 変数 | 必須 | 説明 |
+| env variable | Required | Description |
 |---------|------|------|
-| `KAJI_ISSUE_ID` | ✅ | PR 解決の検索キー |
-| `KAJI_PROVIDER_TYPE` | ✅ | `github` 以外は ABORT |
-| `KAJI_GIT_REMOTE` | ✅ | owner/repo 解決 (`git remote get-url`) |
-| `KAJI_WORKTREE_DIR` | ✅ | `git remote get-url` 実行 cwd |
-| `KAJI_PR_ID` | 任意 | harness 側で解決済みの場合のみ。未設定なら `kaji pr list` で取得 |
-| `KAJI_VERDICT_PATH` | PASS には必須 | runner が注入する `verdict.yaml` の絶対パス。承認証跡の保存先 `<dirname>/review-poll-evidence.json` の導出に使う。未設定のまま PASS 条件が成立すると `ABORT`（`evidence unavailable`） |
+| `KAJI_ISSUE_ID` | ✅ | Search key for resolving the PR |
+| `KAJI_PROVIDER_TYPE` | ✅ | ABORT if not `github` |
+| `KAJI_GIT_REMOTE` | ✅ | Resolves owner/repo (`git remote get-url`) |
+| `KAJI_WORKTREE_DIR` | ✅ | cwd for running `git remote get-url` |
+| `KAJI_PR_ID` | Optional | Only when already resolved on the harness side. If unset, obtained with `kaji pr list` |
+| `KAJI_VERDICT_PATH` | Required for PASS | Absolute path of `verdict.yaml` injected by the runner. Used to derive the approval evidence location `<dirname>/review-poll-evidence.json`. If the PASS conditions are met while it is unset, the result is `ABORT` (`evidence unavailable`) |
 
-これらの env は entry module（`review_poll_entry`）が正本として解釈する。builtin workflow の
-`exec` step は `agent` / `model` / `effort` をスキーマで拒否するため、これらを指定する余地はない。
+The entry module (`review_poll_entry`) interprets these env variables as the source of truth. The `exec` step of
+builtin workflows rejects `agent` / `model` / `effort` in the schema, so there is no room to specify them.
 
-## 検出ロジック（仕様）
+## Detection logic (specification)
 
-`+1` reaction は commit SHA を持たないため、**`+1` 単独では承認にしない**（Issue #429）。
-SHA を持つ bot シグナルと `+1` の 2 シグナルが揃ったときだけ PASS にする。
+A `+1` reaction carries no commit SHA, so **a `+1` alone is never approval** (Issue #429).
+PASS only when both signals are present: a bot signal that carries a SHA, and the `+1`.
 
-SHA を持つ bot シグナルの主は、trusted bot の review summary comment（本文先頭
-`<!-- codex-pull-request-review-summary -->`、`updated_at` が最新の 1 件）にある機械可読 state
-`<!-- codex-review-state:v1 {JSON} -->`（`code_review` / `security_review` ごとに full `commit_sha`・`status`・
-`has_any_findings`）である（Issue #473）。review 本文の見出しや summary の表（第三者 bot の表示用 markup）は
-判定に使わない（Issue #478）。
+The main bot signal that carries a SHA is the machine-readable state
+`<!-- codex-review-state:v1 {JSON} -->` (full `commit_sha`, `status`, and `has_any_findings` for each of
+`code_review` / `security_review`) in the trusted bot's review summary comment (body starting with
+`<!-- codex-pull-request-review-summary -->`, the single one with the latest `updated_at`) (Issue #473). Review body
+headings and the summary table (display markup of a third-party bot) are not used for the decision (Issue #478).
 
-### state 経路（summary に `codex-review-state:v1` がある）
+### State path (the summary has `codex-review-state:v1`)
 
-| 観測 | verdict |
+| Observation | verdict |
 |------|---------|
-| state marker はあるが、版が `v1` でない / 2 個以上ある / JSON が壊れている / 検証に失敗（`completed` なのに `commit_sha` が null、`code_review` が `completed` なのに `has_any_findings` が null 等）/ 最新の summary が複数で選べない | **即時** `BACK_FALLBACK`（timeout を待たない） |
-| `code_review.commit_sha == head_sha`（full SHA 一致）・`status == "completed"`・`has_any_findings == true`（`security_review` が null でも） | `RETRY` |
-| `security_review.commit_sha == head_sha`（full SHA 一致）・`status == "completed"`・`has_any_findings == true` | `RETRY` |
-| 上の RETRY 2 行に当たらず、`code_review` または `security_review` が `commit_sha == head_sha`（full SHA 一致）・`status == "failed"`（bot が review を完了できなかった。`has_any_findings` は見ない） | **即時** `BACK_FALLBACK`（`eyes` が残っていても待たない。Issue #572） |
-| `security_review` が `completed`・`has_any_findings == null` で、`commit_sha` が head 以外 | **即時** `BACK_FALLBACK` |
-| `security_review` が head の `completed`・`has_any_findings == null`（null 経路）で、trusted bot による summary 以外の Issue comment が 1 件以上ある | **即時** `BACK_FALLBACK`（`+1` を待たない） |
-| `code_review` が head で `completed`・指摘なし、head 向けの `security_review` があればそれも `completed`・指摘なし（`has_any_findings == false`、または null 経路で上の行に当たらない）、head 上に bot review がない、かつ bot の `+1` が `created_at >= head_committed_at` **かつ** `created_at >= floor(summary comment の updated_at) + 1 秒` | `PASS` 候補（下記「確定確認」を通れば `PASS`。null 経路は確定時に追加確認あり） |
-| `commit_sha` が head と異なる、`status` が `completed` でない（未観測の値を含む。head の full SHA に一致する `failed` は上の行で即時 `BACK_FALLBACK`）、head 向け `security_review` が未完了（`commit_sha` が null の `failed` を含む。承認保留のまま待つ）、`+1` がない / stale、head 上に bot review がある（null 経路も同じ） | terminal にしない（`eyes` → in_progress、なければ前の状態のまま） |
+| A state marker exists, but the version is not `v1` / there are 2 or more / the JSON is broken / validation fails (`commit_sha` is null although `completed`, `has_any_findings` is null although `code_review` is `completed`, etc.) / the latest summary cannot be chosen because there are several | **Immediate** `BACK_FALLBACK` (does not wait for the timeout) |
+| `code_review.commit_sha == head_sha` (full SHA match), `status == "completed"`, `has_any_findings == true` (even if `security_review` is null) | `RETRY` |
+| `security_review.commit_sha == head_sha` (full SHA match), `status == "completed"`, `has_any_findings == true` | `RETRY` |
+| Neither of the two RETRY rows above applies, and `code_review` or `security_review` has `commit_sha == head_sha` (full SHA match) and `status == "failed"` (the bot could not complete the review; `has_any_findings` is not checked) | **Immediate** `BACK_FALLBACK` (does not wait even if `eyes` remains. Issue #572) |
+| `security_review` is `completed` with `has_any_findings == null`, and `commit_sha` is not the head | **Immediate** `BACK_FALLBACK` |
+| `security_review` is `completed` on the head with `has_any_findings == null` (null path), and there are 1 or more Issue comments by the trusted bot other than the summary | **Immediate** `BACK_FALLBACK` (does not wait for `+1`) |
+| `code_review` is `completed` on the head with no findings; if there is a `security_review` for the head, it is also `completed` with no findings (`has_any_findings == false`, or the null path that does not hit the row above); there is no bot review on the head; and the bot's `+1` has `created_at >= head_committed_at` **and** `created_at >= floor(summary comment updated_at) + 1 second` | `PASS` candidate (`PASS` if it passes the "Final confirmation" below. The null path has additional checks at confirmation) |
+| `commit_sha` differs from the head, `status` is not `completed` (including unobserved values; `failed` matching the head's full SHA is immediate `BACK_FALLBACK` in the row above), the `security_review` for the head is not complete (including `failed` with a null `commit_sha`; keep waiting with approval on hold), there is no `+1` / the `+1` is stale, there is a bot review on the head (same for the null path) | Not terminal (`eyes` → in_progress; otherwise keep the previous state) |
 
-- 指摘の有無は `has_any_findings` で判定し、`has_unresolved_findings` は使わない（`pr-fix` は thread を resolve しないため）
-- `security_review` の `status` が null（未実行）、または `commit_sha` が head 以外の commit の場合は判定に影響しない
-  （ただし head 以外の commit の `completed`・`has_any_findings == null` は即時 `BACK_FALLBACK`）
-- **security_review の null 経路（Issue #557）**: 2026-11 以降、bot は `security_review` を `completed`・`has_any_findings: null`
-  で返す。null の意味は公式に定義されていないため、保守者決定（2026-11-09 / 11-12）に従い、上記の PASS 条件に加えて
-  (a) 未解決の head bot thread がない、(b) trusted bot による summary 以外の Issue comment がない、をすべて満たすときだけ
-  「security の指摘なし」として扱う。それ以外の null は PASS にしない（fail-closed）
-  - (b) は PR の Issue comment（全ページ）で、trusted bot の comment のうち本文が summary marker で始まらないもの（本文が
-    文字列でないものを含む）を数える。エラー文面に機械可読な仕様がないので文面では判定しない。正常な受領 comment が
-    将来追加された場合も fallback する（上流の仕様が分かった時点で絞り込む）
-  - (a) は確定時に GraphQL `reviewThreads` を全ページ取得し、`isResolved == false` で、trusted bot（`Bot.databaseId == 199175422`）の
-    comment の `commit.oid` / `originalCommit.oid` の少なくとも一方が head か null の thread、および thread 内の comment を
-    全件見られない（`comments.pageInfo.hasNextPage`）thread を数える。`isOutdated` だけでは除外しない
-  - この受け入れは文書化されていない bot 挙動（👍 の意味、指摘時に `true` と inline review が出ること）に依存する。上流が
-    null の意味を定義・修正したら見直す
-- review 本文・summary の表は見ない（review 投稿から state 更新までの数秒は次の poll で拾う）
-- 同じ head の再 review で指摘なしになっても、head 上に bot review が残るので PASS しない。`eyes` を観測した後なら
-  `IN_PROGRESS_TIMEOUT_SEC` で `ABORT`、観測しないままなら `NO_REACTION_TIMEOUT_SEC` で `BACK_FALLBACK` になる
+- Whether there are findings is decided by `has_any_findings`; `has_unresolved_findings` is not used (because `pr-fix` does not resolve threads)
+- If the `status` of `security_review` is null (not run), or `commit_sha` is a commit other than the head, it does not affect the decision
+  (however, `completed` with `has_any_findings == null` on a commit other than the head is immediate `BACK_FALLBACK`)
+- **Null path of security_review (Issue #557)**: since 2026-11, the bot returns `security_review` as `completed` with `has_any_findings: null`.
+  The meaning of null is not officially defined, so following the maintainer decisions (2026-11-09 / 11-12), in addition to the PASS
+  conditions above, it is treated as "no security findings" only when all of the following hold:
+  (a) there is no unresolved head bot thread, and (b) there is no Issue comment by the trusted bot other than the summary.
+  Any other null does not PASS (fail-closed)
+  - (b) counts, among the PR's Issue comments (all pages), the trusted bot's comments whose body does not start with the summary marker
+    (including bodies that are not strings). Error messages have no machine-readable specification, so the decision is not based on
+    their wording. If a normal acknowledgement comment is added in the future, this also falls back (narrow it once the upstream
+    specification is known)
+  - (a) at confirmation fetches all pages of GraphQL `reviewThreads` and counts threads with `isResolved == false` in which at least one of
+    `commit.oid` / `originalCommit.oid` of a comment by the trusted bot (`Bot.databaseId == 199175422`) is the head or null, plus threads
+    whose comments cannot all be seen (`comments.pageInfo.hasNextPage`). `isOutdated` alone does not exclude a thread
+  - This acceptance depends on undocumented bot behavior (the meaning of 👍; that findings come with `true` and an inline review).
+    Revisit it once upstream defines or fixes the meaning of null
+- Review bodies and the summary table are not read (the few seconds between a review being posted and the state being updated are
+  picked up by the next poll)
+- Even if a re-review of the same head has no findings, the bot review remains on the head, so it does not PASS. If `eyes` has been
+  observed, it ends with `ABORT` at `IN_PROGRESS_TIMEOUT_SEC`; if not, with `BACK_FALLBACK` at `NO_REACTION_TIMEOUT_SEC`
 
-### state がない summary
+### Summary without state
 
-summary comment がない、最新の summary に state marker がない、または最新の summary が複数でどれも state marker を
-持たない場合は、**PASS / RETRY を判定しない**（terminal シグナルなし。review 本文・summary の表は読まない）。
-`eyes` があれば in_progress、なければ前の状態のまま待ち、既存の timeout で終わる:
+If there is no summary comment, the latest summary has no state marker, or there are several latest summaries and none has a state
+marker, **PASS / RETRY is not decided** (no terminal signal; review bodies and the summary table are not read).
+With `eyes` it is in_progress; otherwise it keeps the previous state and waits, ending with the existing timeouts:
 
-| 状況 | verdict |
+| Situation | verdict |
 |------|---------|
-| `eyes` を一度も観測しない（init のまま） | `NO_REACTION_TIMEOUT_SEC`（60s）経過で `BACK_FALLBACK` |
-| `eyes` を観測した後、state を持たない summary のまま | `IN_PROGRESS_TIMEOUT_SEC`（1800s）経過で `ABORT` |
-| 待機中に summary へ state が付いた | 以後は state 経路で判定（即時 `BACK_FALLBACK` / `RETRY` / `PASS` / 待機） |
+| `eyes` is never observed (stays at init) | `BACK_FALLBACK` after `NO_REACTION_TIMEOUT_SEC` (60s) |
+| After `eyes` is observed, the summary still has no state | `ABORT` after `IN_PROGRESS_TIMEOUT_SEC` (1800s) |
+| State is added to the summary while waiting | From then on, decided by the state path (immediate `BACK_FALLBACK` / `RETRY` / `PASS` / wait) |
 
-### 共通
+### Common
 
-| 観測 | verdict |
+| Observation | verdict |
 |------|---------|
-| `NO_REACTION_TIMEOUT_SEC` (60s) 経過しても上記いずれも観測されず（stale `+1` のみ・summary なしの `+1` のみ・state なし summary の `+1` のみ・完了と同じ秒の `+1` のみ も含む） | `BACK_FALLBACK` |
-| `IN_PROGRESS_TIMEOUT_SEC` (1800s) 経過しても結論が出ない、または GitHub API 連続失敗 | `ABORT` |
-| polling 中・確定の前後で PR head が固定 head と変わった / PR が open でない（`head changed`） | `ABORT` |
-| `--head-sha` が 40 桁小文字 hex でない、証跡の検証・書き込み失敗、`KAJI_VERDICT_PATH` 未設定（`evidence unavailable`） | `ABORT` |
+| None of the above is observed after `NO_REACTION_TIMEOUT_SEC` (60s) (including only a stale `+1`, only a `+1` without a summary, only a `+1` on a summary without state, or only a `+1` in the same second as completion) | `BACK_FALLBACK` |
+| No conclusion after `IN_PROGRESS_TIMEOUT_SEC` (1800s), or consecutive GitHub API failures | `ABORT` |
+| During polling or before/after confirmation, the PR head changed from the fixed head / the PR is not open (`head changed`) | `ABORT` |
+| `--head-sha` is not 40 lowercase hex characters, evidence validation or write failed, `KAJI_VERDICT_PATH` unset (`evidence unavailable`) | `ABORT` |
 
-- **完了と同じ秒の `+1`**: reaction は秒精度、完了時刻・更新時刻はそれより細かいため、同じ秒だと前後が決まらない。
-  その場合は承認にせず、既存 timeout で `BACK_FALLBACK`（`review` skill）へ縮退する（安全側）。
-- **summary comment の形式は第三者（bot）の仕様**: 形式が変わると PASS が出なくなり `BACK_FALLBACK` へ縮退する。
-  誤って PASS する方向には壊れない（fail-closed）。
-- **head が変わったら再評価せず停止する**: 評価対象を黙って入れ替えない。`kaji run <workflow> <issue> --from review-poll` で再実行する。
-- reviews API は履歴を返すため、workflow 起動前に投稿された現在 head への bot review も
-  `commit_id == head_sha` で検出でき、PASS を止める根拠になる（PR #176 シナリオ。RETRY の判定は state で行う）。
-- リスト系 API は全ページ（paginate + slurp）を取得して平坦化する（2 ページ目以降のシグナルも拾う）。
+- **`+1` in the same second as completion**: reactions have second precision, while completion and update times are finer, so within the
+  same second the order cannot be determined. In that case it is not approval; it degrades to `BACK_FALLBACK` (`review` skill) with the
+  existing timeout (the safe side).
+- **The summary comment format is a third-party (bot) specification**: if the format changes, PASS stops appearing and it degrades to
+  `BACK_FALLBACK`. It does not break in the direction of a wrong PASS (fail-closed).
+- **If the head changes, stop without re-evaluating**: do not silently replace what is being evaluated. Rerun with
+  `kaji run <workflow> <issue> --from review-poll`.
+- The reviews API returns history, so a bot review on the current head posted before the workflow started can also be detected by
+  `commit_id == head_sha`, which is a reason to block PASS (PR #176 scenario. The RETRY decision is made by state).
+- List APIs fetch all pages (paginate + slurp) and flatten them (signals on page 2 and later are also picked up).
 
-bot 識別は **id 一致**（`199175422`）を主、login を副チェックにする。trusted bot 以外の comment にある state は読まない。
+Bot identification uses **id match** (`199175422`) as the main check and login as a secondary check. State in comments not by the trusted bot is not read.
 
-### 確定確認と承認証跡
+### Final confirmation and approval evidence
 
-`PASS` 候補を得たら、次の順で確定する。どこかで失敗したら `PASS` ではなく `ABORT`。
+Once a `PASS` candidate is obtained, confirm it in the following order. If any step fails, the result is `ABORT`, not `PASS`.
 
-1. `pulls/{n}` を再取得して head が固定 head のままであることを確認する（判定直前）
-2. security_review の null 経路のときだけ、PR の Issue comment（全ページ）を再取得する。再取得した最新 summary の
-   `codex-review-state` が PASS 候補（comment ID・URL・`updated_at`・code / security の値）と一致しなければ古い候補では
-   確定しない: 再取得した comment で判定し直して `RETRY`（指摘あり）/ `BACK_FALLBACK` ならそれを返し、それ以外（更新・
-   欠落）は次の poll で再評価する。一致すれば (b) を、GraphQL `reviewThreads`（全ページ）を取得して (a) を数える。
-   どちらかが 1 以上なら `BACK_FALLBACK`（証跡は書かない）。取得失敗・応答の形が想定外（`errors`・`hasNextPage` なのに
-   cursor が進まない・`Bot.databaseId` が整数でない・`oid` が 40 桁 hex でない等。thread は Pydantic の strict model で
-   検証する）は API 失敗として連続失敗カウンタに数える
-3. `pulls/{n}` をもう一度取得して head を確認する（判定直後）。full SHA の完全一致で承認しているので
-   PR commits は引かない
-4. 証跡を検証して `dirname(KAJI_VERDICT_PATH)/review-poll-evidence.json` へ atomic write する
-5. その後で `PASS` verdict を stdout へ出力する（`verdict.yaml` が PASS なら同じ attempt に証跡が必ずある）
+1. Fetch `pulls/{n}` again and confirm the head is still the fixed head (just before the decision)
+2. Only on the null path of security_review, fetch the PR's Issue comments (all pages) again. If the `codex-review-state` of the
+   re-fetched latest summary does not match the PASS candidate (comment ID, URL, `updated_at`, code / security values), do not confirm
+   with the old candidate: re-decide with the re-fetched comment and return `RETRY` (findings) / `BACK_FALLBACK` if that is the result;
+   otherwise (updated / missing) re-evaluate at the next poll. If it matches, count (b), and fetch GraphQL `reviewThreads` (all pages)
+   to count (a). If either is 1 or more, `BACK_FALLBACK` (no evidence is written). A fetch failure or an unexpected response shape
+   (`errors`, `hasNextPage` with a cursor that does not advance, `Bot.databaseId` not an integer, `oid` not 40 hex characters, etc.;
+   threads are validated with a strict Pydantic model) counts toward the consecutive failure counter as an API failure
+3. Fetch `pulls/{n}` once more and check the head (just after the decision). Approval is based on an exact full SHA match,
+   so PR commits are not fetched
+4. Validate the evidence and atomically write it to `dirname(KAJI_VERDICT_PATH)/review-poll-evidence.json`
+5. Only after that, output the `PASS` verdict to stdout (if `verdict.yaml` is PASS, the same attempt always has evidence)
 
-`PASS` 以外では証跡を書かない。証跡は `kaji_harness/review_poll_evidence.py` の model で検証した JSON で、
-`schema_version` / `kind` / `result` / `provider` / `repository` / `pull_request`（番号・URL）/
-`reviewed_head`（40 桁 SHA・commit 時刻）/ `approval` / `checks` / `fetched_at` / `decided_at` を持つ。
+No evidence is written for anything other than `PASS`. The evidence is JSON validated by the model in `kaji_harness/review_poll_evidence.py`,
+with `schema_version` / `kind` / `result` / `provider` / `repository` / `pull_request` (number, URL) /
+`reviewed_head` (40-character SHA, commit time) / `approval` / `checks` / `fetched_at` / `decided_at`.
 
-`schema_version` は `3`（`ReviewPollEvidenceV3`。producer は v3 だけを書く）。`approval` は bot identity・`+1` reaction の ID と時刻・
-`review_state`（summary comment の ID / URL / `updated_at`・`state_version: "v1"`・観測した `code_review` /
-`security_review` の `commit_sha` / `status` / `has_any_findings`）。`checks` は head SHA の 3 回の確認結果、
-現在 head への bot review 件数、`security_null_checks`。`security_null_checks` は null 経路のときだけ
-`{"unresolved_head_bot_threads": 0, "bot_non_summary_issue_comments": 0}`（確定時に数えた (a)(b) の件数）で、それ以外は null。
+`schema_version` is `3` (`ReviewPollEvidenceV3`; the producer writes only v3). `approval` holds the bot identity, the ID and time of the
+`+1` reaction, and `review_state` (ID / URL / `updated_at` of the summary comment, `state_version: "v1"`, and the observed `commit_sha` /
+`status` / `has_any_findings` of `code_review` / `security_review`). `checks` holds the results of the 3 head SHA checks,
+the number of bot reviews on the current head, and `security_null_checks`. `security_null_checks` is
+`{"unresolved_head_bot_threads": 0, "bot_non_summary_issue_comments": 0}` (the counts of (a)(b) taken at confirmation) only on the null
+path, and null otherwise.
 
-整合不変条件 I1〜I9 は producer（Pydantic）と consumer（`issue-close` の jq。`schema_version` が `2` / `3` 以外なら拒否。
-`2` は upgrade 前に作られた attempt の証跡で、null 経路を受け入れない）の共通契約で、正本は `docs/ARCHITECTURE.md` の
-「review-poll の承認証跡」節。
+The consistency invariants I1 to I9 are a common contract between the producer (Pydantic) and the consumer (the jq in `issue-close`;
+it rejects any `schema_version` other than `2` / `3`. `2` is evidence of an attempt created before the upgrade and does not accept the
+null path). The source of truth is the review-poll approval evidence section (`review-poll-evidence.json`) of `docs/ARCHITECTURE.md`.
 
-PASS 確定後に head が動く隙間は、`issue-close` が証跡を現在の PR と照合し、
-`--match-head-commit` 付きで merge することで閉じる。
+The gap in which the head moves after PASS is confirmed is closed by `issue-close`, which checks the evidence against the current PR
+and merges with `--match-head-commit`.
 
-## 運用パラメータ
+## Operating parameters
 
-`kaji_harness/scripts/codex_review_poll.py` の定数:
+Constants in `kaji_harness/scripts/codex_review_poll.py`:
 
-| 名前 | 値 | 用途 |
+| Name | Value | Purpose |
 |------|-----|------|
-| `POLL_INTERVAL_SEC` | 10 | GitHub API 呼び出し間隔 |
-| `NO_REACTION_TIMEOUT_SEC` | 60 | bot reaction 無しのまま経過 → `BACK_FALLBACK` |
-| `IN_PROGRESS_TIMEOUT_SEC` | 1800 | `eyes` 観測後の全体 cap → `ABORT` |
-| `EYES_GRACE_SEC` | 10 | `eyes` 消失後の伝搬待ち |
+| `POLL_INTERVAL_SEC` | 10 | Interval between GitHub API calls |
+| `NO_REACTION_TIMEOUT_SEC` | 60 | Elapsed with no bot reaction → `BACK_FALLBACK` |
+| `IN_PROGRESS_TIMEOUT_SEC` | 1800 | Overall cap after `eyes` is observed → `ABORT` |
+| `EYES_GRACE_SEC` | 10 | Wait for propagation after `eyes` disappears |
 
-## Verdict 出力
+## Verdict output
 
-entry module / polling 本体が `---VERDICT---` ブロックを stdout に出力する:
+The entry module / polling body outputs a `---VERDICT---` block to stdout:
 
-| status | 条件 |
+| status | Condition |
 |--------|------|
-| PASS | summary comment の `codex-review-state:v1` が示す現在 head の完了（`completed`・指摘なし）の後に付いた bot `+1` を観測し、確定確認と証跡保存を完了 |
-| RETRY | `codex-review-state:v1` で現在 head の `code_review` / `security_review` が `completed`・指摘あり |
-| BACK_FALLBACK | timeout までいずれも観測されず、`codex-review-state` があるのに解析できない（即時）、または `codex-review-state:v1` で現在 head（full SHA 一致）の `code_review` / `security_review` が `failed`（即時。RETRY 判定の後）→ `review` step に fallback |
-| ABORT | provider mismatch / PR 未解決 / head 情報欠落 / remote url parse 失敗 / GitHub API 連続失敗 / IN_PROGRESS_TIMEOUT 超過 / `head changed` / `evidence unavailable` |
+| PASS | Observed a bot `+1` added after the completion (`completed`, no findings) of the current head shown by `codex-review-state:v1` in the summary comment, and completed the final confirmation and evidence save |
+| RETRY | `codex-review-state:v1` shows `code_review` / `security_review` of the current head as `completed` with findings |
+| BACK_FALLBACK | None observed until the timeout; `codex-review-state` exists but cannot be parsed (immediate); or `codex-review-state:v1` shows `code_review` / `security_review` of the current head (full SHA match) as `failed` (immediate, after the RETRY decision) → fall back to the `review` step |
+| ABORT | provider mismatch / PR not resolved / head information missing / remote url parse failure / consecutive GitHub API failures / IN_PROGRESS_TIMEOUT exceeded / `head changed` / `evidence unavailable` |
 
-PASS の `evidence` には人間向けの補助として `pr=<owner>/<repo>#<n>` / `head_sha=<40桁>` / `reaction_id=<id>` /
-`summary_comment=<url>` / `evidence_path=<絶対パス>` を含める。機械照合の正本は JSON 証跡である。
+The `evidence` of PASS includes, as a human-readable aid, `pr=<owner>/<repo>#<n>` / `head_sha=<40 characters>` / `reaction_id=<id>` /
+`summary_comment=<url>` / `evidence_path=<absolute path>`. The source of truth for machine matching is the JSON evidence.
 
-deterministic script のため verdict 出力後は **必ず `return 0`** で終了する。catastrophic 失敗
-（`gh` CLI 不在 / 通信不能等）は raise させ、harness が `ScriptExecutionError` で fail-loud
-扱いとする（Issue #204 設計書 § exit code と verdict の優先順位）。
+Because this is a deterministic script, it **always exits with `return 0`** after outputting the verdict. Catastrophic failures
+(`gh` CLI missing / no connectivity, etc.) are raised, and the harness treats them as fail-loud with `ScriptExecutionError`
+(Issue #204 design document § priority of exit code and verdict).
 
-> **規約**: 本 skill 出力に auto-close hazard pattern（`Clos(e[sd]?|ing)` /
-> `Fix(e[sd]|ing)?` / `Resolv(e[sd]?|ing)` / `Implement(s|ing|ed)?` の直後 `#[0-9]`）を
-> 書かない。
+> **Rule**: Do not write an auto-close hazard pattern (`Clos(e[sd]?|ing)` /
+> `Fix(e[sd]|ing)?` / `Resolv(e[sd]?|ing)` / `Implement(s|ing|ed)?` directly followed by `#[0-9]`) in this
+> skill's output.

@@ -36,7 +36,7 @@ def _abort(reason: str, evidence: str) -> int:
         "status: ABORT\n"
         f"reason: |\n  {reason}\n"
         f"evidence: |\n  {evidence}\n"
-        "suggestion: |\n  review-poll skill の env / PR 状態を手動確認してから再実行する。\n"
+        "suggestion: |\n  Check the review-poll skill env and the PR state manually, then rerun.\n"
         "---END_VERDICT---\n"
     )
     return 0

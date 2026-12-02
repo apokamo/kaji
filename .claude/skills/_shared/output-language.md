@@ -1,0 +1,133 @@
+# Output Language
+
+The single definition of how skills choose the output language, write headings, and read headings.
+Skills are written in English. The artifacts they produce for people follow the repository's output language.
+
+## 1. Decide the output language
+
+1. If the prompt has the context variable `output_language`, use it.
+2. Otherwise (a skill started by hand, such as `/pr-fix`), run:
+
+   ```bash
+   kaji config output-language 2>/dev/null || echo en
+   ```
+
+   The command prints the `[output] language` value of `.kaji/config.toml` (default `en`).
+   If the command fails, use `en`.
+
+The value is a BCP 47 style language tag (`en`, `ja`, `pt-BR`, ...). To look up the heading table below,
+use the lowercased primary subtag (`ja-JP` → `ja`).
+
+## 2. Writing rules
+
+- Write the human-readable artifacts in the output language: Issue comments, Issue and PR titles and bodies,
+  design documents, and the verdict `reason` / `evidence` / `suggestion`.
+- Write headings in the output language. When a skill names a heading in English:
+  - if the table in section 5 has a column for the output language, use that column's text exactly;
+  - otherwise, translate the English name into the output language with the same meaning.
+- Never translate the machine-matched tokens in section 4, code, identifiers, commands, file paths,
+  verdict status values, or HTML markers. Write them exactly as listed.
+
+## 3. Reading rules
+
+When a skill refers to a heading by its English name, treat all of the following as the same heading:
+
+- the English name;
+- the text in any language column of the table in section 5;
+- a heading with the same meaning in any language, regardless of the configured output language.
+
+Regardless of the output language, also read the existing Japanese headings of Issues, comments, and design
+documents that were written before skills were translated (for example `## 完了条件` and `## 設計書`).
+They are not rewritten. The `ja` column of section 5 lists them.
+
+If a body has both the English heading and its Japanese counterpart for the same section, treat it as a
+duplicated heading (the skill's rule for duplicates applies).
+
+## 4. Machine-matched tokens (never translated)
+
+These strings are matched by `grep` / `jq` / code or shared between skills. Write and read them exactly as shown,
+whatever the output language is.
+
+| Token | Where it is matched |
+|-------|---------------------|
+| `<!-- kaji-verdict: step=<step> status=<STATUS> ... -->` (first line of a comment) | harness, `kaji issue comment --verdict-*`, re-entry checks in skills |
+| `---VERDICT---` / `---END_VERDICT---` and the status values (`PASS`, `RETRY`, `BACK`, `BACK_*`, `ABORT`) | harness verdict parser |
+| `<!-- kaji-follow-up-issue: N -->` / `<!-- kaji-follow-up-parent: #N -->` | `issue-close` |
+| `<!-- kaji-design-attachment -->` (the line just before the attached design heading) | `i-dev-final-check` (duplicate attachment check) |
+| `## Pre-Handoff Review` | `issue-review-code` Step 1.4, `issue-implement/references/pre-handoff-review.md` |
+| `- **Route**:` (existing comments may have `- **経路**:`; read both) | `issue-review-code` Step 1.4 |
+| The five check-timing formats `- 即時` / `- 日付: YYYY-MM-DD 以降` / `- close: #<n> の close の後` / `- release: vX.Y.Z の後` / `- その他: <free text>` | `issue-close` § 3. Source of truth: [workflow_completion_criteria.md § 確認できる時期の書き方](../../../docs/dev/workflow_completion_criteria.md#確認できる時期の書き方). Only the `<free text>` after `その他:` and the reason note in `（…）` at the end of a line follow the output language |
+| The fixed parts of the `issue-close` § 3 replacement lines: `- その他: 親の記載「` … `」は標準の書き方ではない` and `- その他: 親 Issue ` … `に確認できる時期の記載がない` | `issue-close` § 3 |
+| `> **Worktree**:` / `> **Branch**:` (the NOTE the harness writes) | `_shared/worktree-resolve.md`, `issue-close` |
+| Labels such as `type:feature` / `type:bug` / `type:refactor` / `type:docs` | `startswith("type:")` in skills |
+| `## [Unreleased]` / `### BREAKING CHANGE` (CHANGELOG) | `release` |
+
+## 5. Heading table
+
+The `ja` column is the exact text of the Japanese headings used before skills were translated. Writing in `ja`
+produces the same strings, so new and existing Issues share one set of headings.
+
+### Issue body (issue-create templates)
+
+| English | ja |
+|---------|----|
+| Summary | 概要 |
+| Purpose | 目的 |
+| Current problem | 現状の問題 |
+| Target state | 到達したい状態 |
+| Scope boundary (feat only, required) | スコープ境界（feat 専用・必須） |
+| Observed Behavior (OB) | Observed Behavior（OB） |
+| Expected Behavior (EB) | Expected Behavior（EB） |
+| Steps to Reproduce | 再現手順（Steps to Reproduce） |
+| Impact (initial assessment) | 影響範囲（初期評価） |
+| Current problem (measurable) | 現状の問題（測定可能な形で） |
+| Improvement metrics (measurable targets) | 改善指標（測定可能な目標） |
+| Explicit target scope | 対象スコープの明示 |
+| Change approach | 変更方針 |
+| Out of scope | スコープ外 |
+| Completion criteria | 完了条件 |
+| Post-workflow checks | ワークフロー完了後の確認項目 |
+| When it can be checked | 確認できる時期 |
+| References | 参考 |
+| Decisions | 決定事項 |
+| Key decisions | 重要判断 |
+
+### Follow-up Issue body (issue-close template)
+
+| English | ja |
+|---------|----|
+| Parent Issue | 親 Issue |
+| Unchecked items | 未完了の確認項目 |
+| When it can be checked | 確認できる時期 |
+| Where to record evidence | 証跡の記録先 |
+| Completion and close policy | 完了と close 方針 |
+| Reference docs | 参照 docs |
+
+### Design document (issue-design)
+
+| English | ja |
+|---------|----|
+| Summary | 概要 |
+| Background and purpose | 背景・目的 |
+| Interface | インターフェース |
+| Input | 入力 |
+| Output | 出力 |
+| Usage examples | 使用例 |
+| Constraints and assumptions | 制約・前提条件 |
+| Approach | 方針 |
+| Key decision provenance | 重要判断 provenance |
+| Test strategy | テスト戦略 |
+| Change type | 変更タイプ |
+| Placement of long-running acceptance | 長時間 acceptance の配置 |
+| Affected documents | 影響ドキュメント |
+| References (primary sources) | 参照情報（Primary Sources） |
+
+### Comments
+
+| English | ja |
+|---------|----|
+| Design document | 設計書 |
+| Pre-deadline checkpoint (implement) | 期限前 checkpoint（implement） |
+| Disposition table | 処置表 |
+| Remaining items | 残件表 |
+| Final check result | 最終チェック結果 |

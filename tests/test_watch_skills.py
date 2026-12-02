@@ -51,8 +51,11 @@ def test_triage_answers_only_class_1_and_2_questions() -> None:
     """#545 A4: 絶対規則 1 は分類 1・2 だけ答え、分類 3 と迷ったものは保守者に回す。"""
     text = TRIAGE.read_text(encoding="utf-8")
     assert "agent の質問には答えない" not in text
-    assert "分類 1・2 だけ答える" in text
-    assert "分類 3 と、分類に迷ったものは答えずに報告して保守者に回す" in text
+    assert "only for categories 1 and 2" in text
+    assert (
+        "Do not answer category 3 or anything whose category is unclear; report it and hand it to the"
+        " maintainer" in text
+    )
     assert "<!-- kaji-watch-triage: answer key=<event key> -->" in text
     assert "--retry-failed-step" in text
     assert "kaji watch record" in text
@@ -69,27 +72,109 @@ _UNIT_NAMES = {"issue": "issue", "run": "run_id", "step": "step", "attempt": "at
 _UNIT_NAMES["anchor"] = "anchor"
 
 
-def _auto_table(path: Path) -> dict[str, tuple[tuple[str, ...], int]]:
+def _auto_rows(path: Path) -> dict[str, list[str]]:
+    """自動復旧の表を ID → [停止, 操作, 上限の単位, 上限] の dict で返す（行の順序を保つ）。"""
     match = AUTO_SECTION.search(path.read_text(encoding="utf-8"))
     assert match is not None, f"{path}: auto-recovery section not found"
-    table: dict[str, tuple[tuple[str, ...], int]] = {}
+    rows: dict[str, list[str]] = {}
     for line in match.group(1).strip().splitlines()[2:]:
         cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
-        unit = tuple(_UNIT_NAMES[part.strip()] for part in cells[3].split("・"))
-        table[cells[0]] = (unit, int(cells[4]))
-    return table
+        assert len(cells) == 5, line
+        rows[cells[0]] = cells[1:]
+    return rows
+
+
+def _auto_table(path: Path) -> dict[str, tuple[tuple[str, ...], int]]:
+    # 単位の区切りは skill（英語）が ", "、#545 の設計書（日本語）が "・"
+    return {
+        key: (
+            tuple(_UNIT_NAMES[part.strip()] for part in re.split(r"[・,]", cells[2])),
+            int(cells[3]),
+        )
+        for key, cells in _auto_rows(path).items()
+    }
+
+
+# #545 D1 の発動条件（停止）と操作の、設計書（日本語）と skill（英語。Issue #582 で英訳）の対応。
+# skill は英語、設計書は日本語のためバイト一致では比べられない。どちらかの文面を変えたらこの対応も直す
+# （対応が崩れたまま片方だけ変わることを防ぐ）。
+_AUTO_RECOVERY_TRANSLATION: dict[str, tuple[tuple[str, str], tuple[str, str]]] = {
+    "continue-sent": (
+        (
+            "一時エラー（`at capacity`・rate limit・`overloaded`・5xx・接続の一時的な失敗）で止まった `pane_idle`",
+            "`continue` を送り、`working` に戻るかを待つ",
+        ),
+        (
+            "`pane_idle` stopped by a transient error (`at capacity`, rate limit, `overloaded`, 5xx,"
+            " a temporary connection failure)",
+            "Send `continue` and wait to see whether it returns to `working`",
+        ),
+    ),
+    "wait": (
+        (
+            "usage limit（画面に再開の予定時刻がある。なければ continue-sent として扱う）",
+            "予定時刻まで待つ（記録して自分のタブを閉じる）",
+        ),
+        (
+            "usage limit (the screen shows the scheduled resume time; if it does not, treat it as"
+            " continue-sent)",
+            "Wait until the scheduled time (record it and close your own tab)",
+        ),
+    ),
+    "dialog-answered": (
+        (
+            "repo の main checkout・worktree の中のパスへの信頼・取り込みのダイアログ",
+            "許可で答える",
+        ),
+        (
+            "A dialog asking to trust or import a path inside the repo's main checkout or a worktree",
+            "Answer with allow",
+        ),
+    ),
+    "question-answered": (
+        (
+            "step の agent の質問のうち `critical-decision-checklist.md` の分類 1・2",
+            "答える（分類 2 は仮定・根拠・後段の検査先を Issue にコメント）",
+        ),
+        (
+            "A question from the step's agent in category 1 or 2 of `critical-decision-checklist.md`",
+            "Answer it (for category 2, comment the assumption, the basis, and the later check point"
+            " on the Issue)",
+        ),
+    ),
+    "retry-sent": (
+        (
+            "環境が原因の member の失敗（`aborted`）",
+            "失敗した step から 1 回やり直す（`kaji recover <workflow> <issue> --retry-failed-step`）",
+        ),
+        (
+            "A member failure caused by the environment (`aborted`)",
+            "Retry once from the failed step (`kaji recover <workflow> <issue> --retry-failed-step`)",
+        ),
+    ),
+}
+_CODE_SPAN = re.compile(r"`[^`]+`")
 
 
 def test_triage_auto_recovery_table_matches_code_and_design() -> None:
     from kaji_harness.watch.constants import AUTO_RECOVERY_LIMITS
 
     assert _auto_table(TRIAGE) == AUTO_RECOVERY_LIMITS
+    skill = _auto_rows(TRIAGE)
+    assert list(skill) == list(_AUTO_RECOVERY_TRANSLATION)
+    for key, (_, english) in _AUTO_RECOVERY_TRANSLATION.items():
+        assert tuple(skill[key][:2]) == english, key
     if DESIGN_545.is_file():  # 設計書は merge 前の draft にだけある
         assert _auto_table(DESIGN_545) == AUTO_RECOVERY_LIMITS
-        design = AUTO_SECTION.search(DESIGN_545.read_text(encoding="utf-8"))
-        skill = AUTO_SECTION.search(TRIAGE.read_text(encoding="utf-8"))
-        assert design is not None and skill is not None
-        assert design.group(1) == skill.group(1)
+        design = _auto_rows(DESIGN_545)
+        assert list(design) == list(skill)
+        for key, (japanese, _) in _AUTO_RECOVERY_TRANSLATION.items():
+            assert tuple(design[key][:2]) == japanese, key
+            # 訳さないコード（停止の種別・コマンド・ファイル名）は両方で同じ（語順は言語で変わる）
+            for column in (0, 1):
+                assert sorted(_CODE_SPAN.findall(design[key][column])) == sorted(
+                    _CODE_SPAN.findall(skill[key][column])
+                ), (key, column)
 
 
 def _table_after(text: str, heading: str) -> list[str]:
@@ -109,19 +194,19 @@ def test_triage_retry_child_table_matches_classifier() -> None:
     from kaji_harness.watch.recovery import RETRY_CHILD_STATES
 
     text = TRIAGE.read_text(encoding="utf-8")
-    rows = _table_after(text, "#### やり直しと起動の確認")
+    rows = _table_after(text, "#### Retry and start confirmation")
     assert len(rows) == 5
-    found = [re.search(r"（`([a-z_]+)`", row) for row in rows]
+    found = [re.search(r"\(`([a-z_]+)`", row) for row in rows]
     assert tuple(m.group(1) for m in found if m is not None) == RETRY_CHILD_STATES
     assert "latest_run.recovery.parent_run_id" in text
 
 
 def test_triage_usage_limit_table() -> None:
     text = TRIAGE.read_text(encoding="utf-8")
-    rows = _table_after(text, "#### usage limit の予定時刻の前後")
+    rows = _table_after(text, "#### Before and after the scheduled usage-limit reset time")
     assert len(rows) == 9
-    assert "**古い予定時刻を `wait` に渡さない**" in text
-    assert "**`retry` より先に** `record --outcome wait --until <予定時刻>`" in text
+    assert "**Do not pass an old scheduled time to `wait`**" in text
+    assert "**Before `retry`**, `record --outcome wait --until <scheduled time>`" in text
 
 
 def test_issue_close_calls_watch_labels() -> None:
@@ -135,8 +220,8 @@ RUN_WATCHED = ROOT / ".claude" / "skills" / "run-watched" / "SKILL.md"
 
 def test_run_watched_forbids_hand_written_yaml_and_direct_launch() -> None:
     text = RUN_WATCHED.read_text(encoding="utf-8")
-    assert "series YAML と draft を手で書かない" in text
-    assert "`kaji run` / `kaji run-series` を直接起動しない" in text
+    assert "Do not write the series YAML or the draft by hand" in text
+    assert "Do not start `kaji run` / `kaji run-series` directly" in text
     assert "python -m kaji_harness.scripts.run_watched plan" in text
     assert "python -m kaji_harness.scripts.run_watched execute --draft" in text
     link = ROOT / ".agents" / "skills" / "run-watched"

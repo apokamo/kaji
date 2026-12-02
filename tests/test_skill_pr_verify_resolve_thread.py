@@ -46,7 +46,7 @@ def test_review_comments_fetch_includes_id_and_in_reply_to_id(text: str) -> None
 
 @pytest.mark.medium
 def test_has_thread_resolution_step(text: str) -> None:
-    assert "### Step 3.5: 確認済みスレッドの解決" in text
+    assert "### Step 3.5: Resolve confirmed threads" in text
 
 
 # スレッド集約の規則（結果区分の語）は tests/test_skill_rebuttal.py::
@@ -55,28 +55,28 @@ def test_has_thread_resolution_step(text: str) -> None:
 
 @pytest.mark.medium
 def test_failure_does_not_change_verdict(text: str) -> None:
-    assert "スレッド解決の成否は status に影響しない" in text
+    assert "Whether threads were resolved does not affect the status" in text
 
 
 @pytest.mark.medium
 def test_result_comment_has_thread_resolution_table(text: str) -> None:
     # Approve / Changes Requested の両テンプレートに表がある
-    assert text.count("### レビュースレッドの解決") >= 2
-    for result in ("resolved", "already_resolved", "失敗:", "未解決のまま:"):
+    assert text.count("### Resolving review threads") >= 2
+    for result in ("resolved", "already_resolved", "Failed:", "Left unresolved:"):
         assert result in text
 
 
 @pytest.mark.medium
 def test_completion_report_lists_unresolved_threads(text: str) -> None:
-    report = text.split("### Step 5: 完了報告", 1)[1].split("## Verdict 出力", 1)[0]
-    assert "解決できなかったスレッド" in report
+    report = text.split("### Step 5: Completion report", 1)[1].split("## Verdict output", 1)[0]
+    assert "Threads that could not be resolved" in report
 
 
 # ============================================================
 # Issue #589: Step 3.5 のブロックが単体で resolve-thread を起動する
 # ============================================================
 
-_STEP_3_5 = "### Step 3.5: 確認済みスレッドの解決"
+_STEP_3_5 = "### Step 3.5: Resolve confirmed threads"
 _RESOLVE_CALL = "kaji pr resolve-thread [pr_id] --comment [root_comment_id]"
 
 
@@ -122,7 +122,7 @@ def test_step_3_5_resolves_skill_tmp_dir_before_running(text: str) -> None:
     step = _step_3_5(text)
     assert "skill-tmp-resolve.md" in step
     # 解決できなければ resolve-thread を実行せず失敗として転記する
-    assert "一時ディレクトリを解決できない" in step
+    assert "could not resolve the temporary directory" in step
 
 
 _DEFAULT_BRANCH_CMD = "cd [worktree_dir] && kaji config default-branch"
@@ -138,8 +138,8 @@ def test_step_3_5_resolves_default_branch_when_not_injected(text: str) -> None:
     assert step.index(_DEFAULT_BRANCH_CMD) < step.index(_RESOLVE_CALL)
     # 取得に失敗したら resolve-thread を実行しない（一時ディレクトリの解決失敗と同じ扱い）
     after = step.split(_DEFAULT_BRANCH_CMD, 1)[1].split(_RESOLVE_CALL, 1)[0]
-    assert "非 0 終了" in after
-    assert "一時ディレクトリを解決できない" in after
+    assert "exits non-zero" in after
+    assert "could not resolve the temporary directory" in after
     # 入力表にも手動起動時の取得元を書く
     row = next(ln for ln in text.splitlines() if ln.startswith("| `default_branch` |"))
     assert "kaji config default-branch" in row
@@ -241,7 +241,7 @@ def test_resolve_block_reports_cli_exit_code_on_failure(
     assert run.calls == ["pr resolve-thread 123 --comment 456"]
     lines = run.stdout.splitlines()
     assert len(lines) == 1, run.stdout
-    assert lines[0].startswith(f"456: 失敗 (rc={exit_code}): "), lines[0]
+    assert lines[0].startswith(f"456: failed (rc={exit_code}): "), lines[0]
     assert "error: " in lines[0]
     assert "detail line two" in lines[0]
     assert list(skill_tmp_dir.iterdir()) == []
@@ -262,7 +262,7 @@ def test_resolve_block_does_not_run_cli_without_stderr_file(
 
     assert run.returncode != 0
     assert run.calls == []
-    assert run.stdout.splitlines() == ["456: 失敗 (stderr の保存先を作成できない)"]
+    assert run.stdout.splitlines() == ["456: failed (could not create the stderr location)"]
 
 
 # ============================================================

@@ -384,8 +384,8 @@ class IncidentContext:
 
 def _fuzzy_lines(fuzzy: tuple[FuzzyCandidate, ...]) -> list[str]:
     if not fuzzy:
-        return ["- 関連候補なし（あいまい照合の閾値未満）。"]
-    return [f"- `#{f.issue_id}`（score {f.score:.2f}）" for f in fuzzy]
+        return ["- No related candidates (below the fuzzy-match threshold)."]
+    return [f"- `#{f.issue_id}` (score {f.score:.2f})" for f in fuzzy]
 
 
 def render_incident_issue(
@@ -403,39 +403,39 @@ def render_incident_issue(
         ("exception_type", sig.exception_type),
         ("schema", str(sig.schema_version)),
         ("hash", sig.fingerprint_hash),
-        ("初回 run_id", ctx.run_id),
-        ("発生元 issue", f"`{ctx.source_issue_ref}`"),
+        ("first run_id", ctx.run_id),
+        ("source issue", f"`{ctx.source_issue_ref}`"),
         ("failed_step", ctx.failed_step or "n/a"),
         ("workflow", f"`{ctx.workflow_path}`" if ctx.workflow_path else "n/a"),
     ]
     lines = [
         render_identity_marker(sig),
         "",
-        "## インシデント概要",
+        "## Incident summary",
         "",
-        "| 項目 | 値 |",
-        "|------|----|",
+        "| Item | Value |",
+        "|------|-------|",
     ]
     lines += [f"| {k} | {v} |" for k, v in rows]
-    lines += ["", "## 識別指紋", "", render_fingerprint_block(sig.fingerprint)]
-    lines += ["", "## 根拠", ""]
+    lines += ["", "## Identity fingerprint", "", render_fingerprint_block(sig.fingerprint)]
+    lines += ["", "## Evidence", ""]
     if ctx.evidence:
         lines += [f"- {sanitize_evidence(item)}" for item in ctx.evidence]
     else:
-        lines.append("- 根拠 artifact を収集できなかった。")
+        lines.append("- Could not collect evidence artifacts.")
     if ctx.error_excerpt:
         lines += ["", "```", sanitize_evidence(ctx.error_excerpt), "```"]
-    lines += ["", "## 関連の可能性（助言専用・起票判断には使わない）", ""]
+    lines += ["", "## Possibly related (advisory only; not used to decide filing)", ""]
     lines += _fuzzy_lines(ctx.fuzzy)
     if regression_of is not None:
         lines += [
             "",
-            "## 関連",
+            "## Related",
             "",
-            f"- 過去に人間が resolve 済みの同一署名イシュー `#{regression_of}` の"
-            "リグレッションの可能性がある。",
+            f"- This may be a regression of `#{regression_of}`, an issue with the same signature"
+            " that a human resolved earlier.",
         ]
-    lines += ["", "---", "", f"ラベル運用ガイド: [`{labels_guide_path}`]({labels_guide_path})"]
+    lines += ["", "---", "", f"Label guide: [`{labels_guide_path}`]({labels_guide_path})"]
     return title, "\n".join(lines) + "\n"
 
 
@@ -452,25 +452,25 @@ def render_occurrence_comment(
         render_occurrence_marker(sig, run_id=e.run_id, source_issue=e.source_issue)
         for e in marker_entries
     ]
-    lines = [*markers, "", "## インシデント再発", "", "| 項目 | 値 |", "|------|----|"]
+    lines = [*markers, "", "## Incident recurrence", "", "| Item | Value |", "|------|-------|"]
     lines += [
-        f"| 今回 run_id | `{ctx.run_id}` |",
-        f"| 発生元 issue | `{ctx.source_issue_ref}` |",
+        f"| this run_id | `{ctx.run_id}` |",
+        f"| source issue | `{ctx.source_issue_ref}` |",
         f"| failed_step | `{ctx.failed_step or 'n/a'}` |",
-        f"| 再発回数 (N) | `{count}` |",
+        f"| recurrence count (N) | `{count}` |",
     ]
     if len(marker_entries) > 1:
         backfilled = ", ".join(e.run_id for e in marker_entries if e.run_id != ctx.run_id)
-        lines += ["", f"backfill した過去 run_id: {backfilled}"]
-    lines += ["", "## 根拠", ""]
+        lines += ["", f"Backfilled past run_ids: {backfilled}"]
+    lines += ["", "## Evidence", ""]
     if ctx.evidence:
         lines += [f"- {sanitize_evidence(item)}" for item in ctx.evidence]
     else:
-        lines.append("- 根拠 artifact を収集できなかった。")
+        lines.append("- Could not collect evidence artifacts.")
     if ctx.error_excerpt:
         lines += ["", "```", sanitize_evidence(ctx.error_excerpt), "```"]
     if ctx.fuzzy:
-        lines += ["", "## 関連の可能性（助言専用）", ""]
+        lines += ["", "## Possibly related (advisory only)", ""]
         lines += _fuzzy_lines(ctx.fuzzy)
     return "\n".join(lines) + "\n"
 

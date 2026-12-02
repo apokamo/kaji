@@ -1,47 +1,49 @@
 ---
-description: docs-only の更新を行う。コードやテストは変更せず、現行実装・CLI・運用方針との整合を確認しながら docs を修正する。
+description: Performs docs-only updates. Does not change code or tests; fixes docs while checking consistency with the current implementation, CLI, and operating policy.
 name: i-doc-update
 ---
 
 # I Doc Update
 
-ドキュメント修正専用のスキル。
-このスキルの目的は **ドキュメントのみを更新すること** である。コード、設定、テストは変更しない。
-ただし、docs の記述が現行実装や運用方針と矛盾していないかは厳格に確認する。
+A skill dedicated to documentation changes.
+The purpose of this skill is **to update documentation only**. It does not change code, configuration, or tests.
+However, it strictly checks that the docs do not contradict the current implementation or operating policy.
 
-## いつ使うか
+Write human-readable output in the output language: follow [_shared/output-language.md](../_shared/output-language.md).
 
-| タイミング | このスキルを使用 |
-|-----------|-----------------|
-| docs-only Issue の主作業 | ✅ 必須 |
-| コード変更を伴う Issue | ❌ `issue-implement` / `i-dev-final-check` を使用 |
+## When to use
 
-**ワークフロー内の位置**: review-ready → start → **update-doc** → review-doc → (fix-doc → verify-doc) → i-doc-final-check → i-pr → close
+| Timing | Use this skill |
+|--------|----------------|
+| Main work of a docs-only Issue | ✅ Required |
+| Issue that includes code changes | ❌ Use `issue-implement` / `i-dev-final-check` |
 
-## 入力
+**Position in the workflow**: review-ready → start → **update-doc** → review-doc → (fix-doc → verify-doc) → i-doc-final-check → i-pr → close
 
-### ハーネス経由（コンテキスト変数）
+## Input
 
-| 変数 | 型 | 説明 |
-|------|-----|------|
-| `issue_id` | str | 正規化済み Issue ID（GitHub 数値） |
-| `issue_ref` | str | 人間可読の Issue 参照（GitHub では `#<issue_id>`） |
-| `step_id` | str | 現在のステップ ID |
+### Via the harness (context variables)
 
-### 手動実行（スラッシュコマンド）
+| Variable | Type | Description |
+|----------|------|-------------|
+| `issue_id` | str | Normalized Issue ID (GitHub number) |
+| `issue_ref` | str | Human-readable Issue reference (`#<issue_id>` on GitHub) |
+| `step_id` | str | Current step ID |
+
+### Manual run (slash command)
 
 ```
 $ARGUMENTS = <issue_id>
 ```
 
-### 解決ルール
+### Resolution rule
 
-コンテキスト変数 `issue_id` が存在すればそちらを使用。
-なければ `$ARGUMENTS` の第1引数を `issue_id` として使用。
+If the context variable `issue_id` exists, use it.
+Otherwise, use the first argument of `$ARGUMENTS` as `issue_id`.
 
-`issue_ref` はハーネス経由ではプロンプトに自動注入される（`prompt.py` 側で provider 別に整形）。手動実行時は `issue_id` から `#<issue_id>` を導出する。
+Via the harness, `issue_ref` is injected into the prompt automatically (formatted per provider in `prompt.py`). In a manual run, derive `#<issue_id>` from `issue_id`.
 
-## 前提知識の読み込み
+## Background reading
 
 1. [docs/dev/development_workflow.md](../../../docs/dev/development_workflow.md)
 2. [docs/dev/docs_maintenance_workflow.md](../../../docs/dev/docs_maintenance_workflow.md)
@@ -49,28 +51,28 @@ $ARGUMENTS = <issue_id>
 4. [docs/dev/shared_skill_rules.md](../../../docs/dev/shared_skill_rules.md)
 5. `docs/README.md`
 6. `README.md`
-7. 変更対象 docs と関連する実装、workflow、設計書、運用ドキュメント
+7. The target docs and the related implementation, workflows, design documents, and operations documents
 
-## ガードレール
+## Guardrails
 
-- コード、設定、テストは変更しない
-- 事実確認のための read / search / 最小限のコマンド確認は許可
-- `make verify-docs` による全体確認は許可
-- docs だけでは解決できない不整合を見つけた場合は `ABORT`
+- Do not change code, configuration, or tests
+- Reads, searches, and minimal command checks for fact-checking are allowed
+- A full check with `make verify-docs` is allowed
+- If you find an inconsistency that docs alone cannot resolve, return `ABORT`
 
-## 実行手順
+## Procedure
 
-### Step 1: Worktree 情報の取得
+### Step 1: Get the worktree information
 
-[_shared/worktree-resolve.md](../_shared/worktree-resolve.md) の手順に従い、
-Worktree の絶対パスを取得すること。以降のステップではこのパスを使用する。
+Follow [_shared/worktree-resolve.md](../_shared/worktree-resolve.md) to get the absolute path of the worktree.
+Use this path in the following steps.
 
-### Step 2: 設計書と Issue の確認
+### Step 2: Check the design document and the Issue
 
-1. Issue 本文とコメントを確認
-2. 設計書を確認（docs-only 運用では設計書は任意。存在する場合のみ参照する）:
+1. Read the Issue body and comments
+2. Check the design document (in docs-only work the design document is optional; read it only if it exists):
    ```bash
-   # 設計書が存在する場合のみ表示。マッチが無くても失敗しない
+   # Show the design document only if it exists. Does not fail when nothing matches
    shopt -s nullglob
    files=([worktree_dir]/draft/design/issue-[issue_id]-*.md)
    if (( ${#files[@]} > 0 )); then
@@ -79,16 +81,16 @@ Worktree の絶対パスを取得すること。以降のステップではこ�
      echo "[i-doc-update] no draft design file for issue [issue_id] (skipping)"
    fi
    ```
-3. 変更対象 docs と expected outcome を整理
+3. List the target docs and the expected outcome
 
-4. final-check の差し戻しから再入したかを判定する（正本: [_shared/rebuttal.md](../_shared/rebuttal.md) § 1・§ 6）。
-   最新の `step=final-check status=BACK` marker の後に `step=doc-update status=PASS` marker が無ければ、差し戻しは開いている。
+4. Decide whether this run re-enters from a final-check send-back (source of truth: [_shared/rebuttal.md](../_shared/rebuttal.md) § 1 and § 6).
+   If there is no `step=doc-update status=PASS` marker after the latest `step=final-check status=BACK` marker, the send-back is open.
 
 ```bash
 # rebuttal: doc-update-reentry
-# body 1 行目全体を CLI の marker 文法（kaji_harness/providers/markers.py）で照合する（後ろに文字が続く行は marker でない）。
-# metadata のキーが重複する行も、CLI の parse_kaji_verdict_marker と同じく marker でない。
-# 取得（kaji issue view）と jq は別々に終了状態を見る。どちらかが失敗したら REENTRY は空のまま（下で ABORT）
+# Match the whole first line of the body against the CLI marker grammar (kaji_harness/providers/markers.py) (a line with trailing characters is not a marker).
+# A line with duplicated metadata keys is not a marker either, the same as the CLI's parse_kaji_verdict_marker.
+# Check the exit status of the fetch (kaji issue view) and of jq separately. If either fails, REENTRY stays empty (ABORT below)
 REENTRY=""
 if COMMENTS_JSON=$(kaji issue view [issue_id] --json comments); then
     REENTRY=$(printf '%s\n' "$COMMENTS_JSON" | jq -r '
@@ -107,110 +109,111 @@ if [ -z "$REENTRY" ]; then
 ---VERDICT---
 status: ABORT
 reason: |
-  final-check の差し戻しからの再入を判定できない（kaji issue view / jq の失敗）。
+  Cannot decide whether this run re-enters from a final-check send-back (kaji issue view / jq failed).
 evidence: |
-  kaji issue view [issue_id] --json comments | jq ... の評価に失敗し REENTRY が空文字になった。
-  差し戻しが開いているか不明のまま通常フローへ進むと、処置表（_shared/rebuttal.md § 1）を作らずに進んでしまう。
+  Evaluating kaji issue view [issue_id] --json comments | jq ... failed and REENTRY became an empty string.
+  Going on to the normal flow without knowing whether a send-back is open would skip the Disposition table (_shared/rebuttal.md § 1).
 suggestion: |
-  kaji CLI と GitHub API の接続を確認し、/i-doc-update を再実行する。
+  Check the connection between the kaji CLI and the GitHub API, then run /i-doc-update again.
 ---END_VERDICT---
 VERDICT_BLOCK
     exit 1
 fi
-# open → final-check の差し戻しが開いている（処置表を作る）。none / closed → 通常の docs 更新
+# open → a final-check send-back is open (build a Disposition table). none / closed → normal docs update
 ```
 
-   - **`open`**: 最新の `step=final-check status=BACK` コメントの残件表を入力に処置表を作る。`反論` の行は直さない。
-     処置表は Step 7 のコメントに載せる。
-   - **`none` / `closed`**: 通常の docs 更新として進める（処置表は不要）。
+   - **`open`**: Build a Disposition table from the Remaining items of the latest `step=final-check status=BACK` comment. Do not fix the `Rebuttal` rows.
+     Put the Disposition table in the Step 7 comment.
+   - **`none` / `closed`**: Proceed as a normal docs update (no Disposition table needed).
 
-### Step 3: 整合性監査
+### Step 3: Consistency audit
 
-[docs/dev/documentation_update_criteria.md](../../../docs/dev/documentation_update_criteria.md)
-の 3 観点（事実整合性・実装整合性・運用整合性）に沿って、最低限以下を確認する。
+Following the three viewpoints (factual consistency, implementation consistency, operational consistency) of
+[docs/dev/documentation_update_criteria.md](../../../docs/dev/documentation_update_criteria.md),
+check at least the following.
 
-- `docs/` の記述が現行コードと矛盾していないか
-- `AGENTS.md` / `CLAUDE.md` のコマンド、禁止事項、運用ルールと矛盾しないか
-- `docs/dev/development_workflow.md` と workflow/skill 構成が一致しているか
-- links、参照パス、コマンド例が壊れていないか
+- The content of `docs/` does not contradict the current code
+- It does not contradict the commands, prohibitions, and operating rules in `AGENTS.md`
+- `docs/dev/development_workflow.md` matches the workflow/skill structure
+- Links, referenced paths, and command examples are not broken
 
-### Step 4: docs 更新
+### Step 4: Update the docs
 
-必要なドキュメントだけを更新する。
+Update only the documents that need it.
 
-### Step 5: 全体リンクチェック
+### Step 5: Full link check
 
-初回に以下を実行し、既存 docs 全体の状態を確認する。
+Run the following first to see the state of all existing docs.
 
 ```bash
 cd [worktree_dir] && source .venv/bin/activate && make verify-docs
 ```
 
-- 今回の変更と無関係な既存エラーは、この Issue で無理に解消しない
-- 無関係な既存エラーは別 Issue を作成して追跡する
-- 全体チェック結果が大量エラーでレビュー可能性を損なう場合は、結果把握後に変更ファイル中心の確認へ切り替える
+- Do not force a fix in this Issue for existing errors unrelated to this change
+- Create a separate Issue to track unrelated existing errors
+- If the full check produces so many errors that the result hurts reviewability, switch to checking mainly the changed files after you understand the result
 
-### Step 6: コミット
+### Step 6: Commit
 
 ```bash
 cd [worktree_dir] && git add docs/ README.md .kaji/wf/ .claude/skills/ .agents/skills/ && git commit -m "docs: update for [issue_ref]"
 ```
 
-必要に応じて変更対象パスを絞ってよい。
+You may narrow the paths to the changed ones as needed.
 
-### Step 7: Issue コメント
+### Step 7: Issue comment
 
-**verdict マーカーの無条件付与（必須）**: 判定コメントには **常に** `--verdict-step doc-update --verdict-status <STATUS>` を付ける。`<STATUS>` は本 skill が「Verdict 出力」で返す status（`PASS` / `ABORT`）に置き換える。CLI が body 1 行目に `<!-- kaji-verdict: step=doc-update status=<STATUS> -->` を付け、`kaji issue resolve-verdict --step doc-update` と runner の comment fallback はこの marker で発行元 step を特定する。PASS でも省略しない（条件付きの付与は禁止。[docs/dev/shared_skill_rules.md § verdict マーカー契約](../../../docs/dev/shared_skill_rules.md#verdict-マーカー契約producer-consumer)）。投稿前に判定を確定してから status を決める。
+**Always add the verdict marker (required)**: **always** add `--verdict-step doc-update --verdict-status <STATUS>` to the verdict comment. Replace `<STATUS>` with the status this skill returns in "Verdict output" (`PASS` / `ABORT`). The CLI adds `<!-- kaji-verdict: step=doc-update status=<STATUS> -->` as the first line of the body, and `kaji issue resolve-verdict --step doc-update` and the runner's comment fallback use this marker to identify the step that posted it. Do not omit it even on PASS (adding it conditionally is prohibited. [docs/dev/shared_skill_rules.md § verdict marker contract](../../../docs/dev/shared_skill_rules.md#verdict-マーカー契約producer-consumer)). Decide the verdict before posting, then choose the status.
 
 ```bash
 kaji issue comment [issue_id] --commit \
   --verdict-step doc-update --verdict-status <STATUS> \
   --body-file - <<'EOF'
-## docs-only 更新完了
+## Docs-only update complete
 
-### 更新内容
+### Changes
 
-- (更新したドキュメント)
-- (関連 workflow / skill)
+- (updated documents)
+- (related workflows / skills)
 
-### 整合確認
+### Consistency check
 
-- 実装 / workflow / 既存 docs / AGENTS.md / CLAUDE.md との整合を確認
-- `make verify-docs` による初回全体リンクチェックを実施
+- Checked consistency with the implementation / workflows / existing docs / AGENTS.md
+- Ran the initial full link check with `make verify-docs`
 
-### 処置表（final-check の差し戻しから再入した場合のみ）
+### Disposition table (only when re-entering from a final-check send-back)
 
-(Step 2 で `open` の場合。書式は `_shared/rebuttal.md` § 1.1。該当しなければこの節を削除する)
+(When Step 2 returned `open`. Format: `_shared/rebuttal.md` § 1.1. Delete this section if it does not apply)
 
-- 入力: <final-check BACK コメントの URL>
-- 版: 修正前 <SHA> → 修正後 <SHA>
+- Input: <URL of the final-check BACK comment>
+- Versions: pre-fix <SHA> → post-fix <SHA>
 
-| 指摘 | 処置 | 理由 | 証跡 |
-|------|------|------|------|
-| 指摘 1: (要旨) | 同意 / 反論 | (理由) | (変えた場所と版 / 証跡・代わりの案・残るリスク) |
+| Finding | Disposition | Reason | Evidence |
+|---------|-------------|--------|----------|
+| Finding 1: (summary) | Agree / Rebuttal | (reason) | (changed location and version / evidence, alternative, remaining risk) |
 
-### 次のステップ
+### Next step
 
-`/i-doc-review [issue_id]` でレビューを実施してください。
+Run the review with `/i-doc-review [issue_id]`.
 EOF
 ```
 
-## Verdict 出力
+## Verdict output
 
 ```text
 ---VERDICT---
 status: PASS
 reason: |
-  docs-only の更新を完了した
+  Completed the docs-only update
 evidence: |
-  対象ドキュメントと関連 workflow/skills を更新し、現行実装・CLI・運用方針との整合を確認した
+  Updated the target documents and the related workflows/skills, and checked consistency with the current implementation, CLI, and operating policy
 suggestion: |
 ---END_VERDICT---
 ```
 
-### status の選択基準
+### Status selection criteria
 
-| status | 条件 |
-|--------|------|
-| PASS | docs 更新完了 |
-| ABORT | docs だけでは安全に対処できない |
+| status | Condition |
+|--------|-----------|
+| PASS | The docs update is complete |
+| ABORT | Cannot be handled safely with docs alone |

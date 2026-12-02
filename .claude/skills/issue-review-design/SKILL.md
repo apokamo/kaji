@@ -1,412 +1,415 @@
 ---
-description: 設計ドキュメントに対し、汎用的なソフトウェア設計原則に基づいてレビューを行う。
+description: Reviews a design document against general software design principles.
 name: issue-review-design
 ---
 
 # Issue Review Design
 
-> **重要**: このスキルは実装/設計を行ったセッションとは **別のセッション** で実行することを推奨します。
-> 同一セッションで実行すると、実装時のバイアスがレビュー判断に影響する可能性があります。
+> **Important**: Running this skill in a **different session** from the one that did the implementation/design is recommended.
+> Running it in the same session can let bias from the implementation affect the review judgment.
 
-実装フェーズに入る前に、設計ドキュメントの品質を検証します。
-特定の実装詳細（How）に依存せず、要件（What）、制約（Constraints）、および利用者視点（UX）が明確に定義されているかを確認します。
+Verifies the quality of the design document before entering the implementation phase.
+Without depending on specific implementation details (How), checks that the requirements (What), constraints (Constraints), and the user's viewpoint (UX) are clearly defined.
 
-## いつ使うか
+Write human-readable output (Issue comments, verdict reason / evidence / suggestion) in the output language:
+follow [_shared/output-language.md](../_shared/output-language.md).
 
-| タイミング | このスキルを使用 |
-|-----------|-----------------|
-| 設計完了後、実装開始前 | ✅ 必須 |
-| 仕様変更時の再レビュー | ⚠️ 推奨 |
+## When to use
 
-**ワークフロー内の位置**: design → **review-design** → (fix → verify) → implement
+| Timing | Use this skill |
+|--------|----------------|
+| After the design is complete, before implementation starts | ✅ Required |
+| Re-review after a specification change | ⚠️ Recommended |
 
-## 入力
+**Position in the workflow**: design → **review-design** → (fix → verify) → implement
 
-### ハーネス経由（コンテキスト変数）
+## Input
 
-**常に注入される変数:**
+### Via the harness (context variables)
 
-| 変数 | 型 | 説明 |
-|------|-----|------|
-| `issue_id` | str | 正規化済み Issue ID（GitHub 数値） |
-| `issue_ref` | str | 人間可読の Issue 参照（GitHub では `#<issue_id>`） |
-| `step_id` | str | 現在のステップ ID |
+**Variables that are always injected:**
 
-**条件付きで注入される変数:**
+| Variable | Type | Description |
+|----------|------|-------------|
+| `issue_id` | str | Normalized Issue ID (GitHub number) |
+| `issue_ref` | str | Human-readable Issue reference (`#<issue_id>` on GitHub) |
+| `step_id` | str | Current step ID |
 
-| 変数 | 型 | 条件 | 説明 |
-|------|-----|------|------|
-| `cycle_count` | int | サイクル内ステップのみ | 現在のイテレーション番号 |
-| `max_iterations` | int | サイクル内ステップのみ | サイクルの上限回数 |
+**Variables that are injected conditionally:**
 
-### 手動実行（スラッシュコマンド）
+| Variable | Type | Condition | Description |
+|----------|------|-----------|-------------|
+| `cycle_count` | int | Only for steps inside a cycle | Current iteration number |
+| `max_iterations` | int | Only for steps inside a cycle | Upper limit of the cycle |
+
+### Manual run (slash command)
 
 ```
 $ARGUMENTS = <issue_id>
 ```
 
-### 解決ルール
+### Resolution rule
 
-コンテキスト変数 `issue_id` が存在すればそちらを使用。
-なければ `$ARGUMENTS` の第1引数を `issue_id` として使用。
+If the context variable `issue_id` exists, use it.
+Otherwise, use the first argument of `$ARGUMENTS` as `issue_id`.
 
-`issue_ref` はハーネス経由ではプロンプトに自動注入される（`prompt.py` 側で provider 別に整形）。手動実行時は `issue_id` から `#<issue_id>` を導出する。
+Via the harness, `issue_ref` is injected into the prompt automatically (formatted per provider in `prompt.py`). On a manual run, derive `#<issue_id>` from `issue_id`.
 
-## 前提知識の読み込み
+## Background knowledge to load
 
-以下のドキュメントを Read ツールで読み込んでから作業を開始すること。
+Read the following documents with the Read tool before starting work.
 
-1. **テスト規約**: `docs/dev/testing-convention.md`
-2. **コーディング規約**: `docs/reference/python/python-style.md`
-   - 必要に応じて `docs/reference/python/naming-conventions.md` /
+1. **Testing convention**: `docs/dev/testing-convention.md`
+2. **Coding conventions**: `docs/reference/python/python-style.md`
+   - As needed, also load `docs/reference/python/naming-conventions.md` /
      `type-hints.md` / `docstring-style.md` / `error-handling.md` /
-     `logging.md` を追加読込
-3. **開発ワークフロー**: `docs/dev/development_workflow.md`
+     `logging.md`
+3. **Development workflow**: `docs/dev/development_workflow.md`
 
-## 共通ルール
+## Common rules
 
-- [_shared/report-unrelated-issues.md](../_shared/report-unrelated-issues.md) — 作業中に発見した無関係な問題の報告ルール
-- [_shared/rebuttal.md](../_shared/rebuttal.md) — `RETRY` の報告に載せる残件表の書式（§ 1.2）
-- [_shared/critical-decision-checklist.md](../_shared/critical-decision-checklist.md) — 人間の重要判断、AI の仮定、one-way door の分類と停止条件の正本。レビュー前に必ず読み込む
+- [_shared/report-unrelated-issues.md](../_shared/report-unrelated-issues.md) — rules for reporting unrelated problems found during the work
+- [_shared/rebuttal.md](../_shared/rebuttal.md) — format of the Remaining items table to include in a `RETRY` report (§ 1.2)
+- [_shared/critical-decision-checklist.md](../_shared/critical-decision-checklist.md) — source of truth for the classification of human key decisions, AI assumptions, and one-way doors, and for the stop conditions. Always load it before the review
 
-## 実行手順
+## Procedure
 
-### Step 1: Worktree 情報の取得
+### Step 1: Get the Worktree information
 
-[_shared/worktree-resolve.md](../_shared/worktree-resolve.md) の手順に従い、
-Worktree の絶対パスを取得すること。以降のステップではこのパスを使用する。
+Follow the procedure in [_shared/worktree-resolve.md](../_shared/worktree-resolve.md) to get
+the absolute path of the Worktree. Use this path in the following steps.
 
-### Step 1.5: 設計書の読み込み、一次情報・provenance の確認（Gate Check）
+### Step 1.5: Load the design document and check primary sources and provenance (Gate Check)
 
-1. **設計書の読み込み**:
+1. **Load the design document**:
    ```bash
    cat [worktree_dir]/draft/design/issue-[issue_id]-*.md
    ```
 
-2. **一次情報の記載を確認**:
+2. **Check that primary sources are listed**:
 
-設計書に以下が明記されているか確認：
+Check that the design document clearly states the following:
 
-- [ ] **参照した一次情報の一覧**（公式ドキュメント、RFC、API仕様書、ライブラリのソースコード等）
-- [ ] **各一次情報へのURL/パス**（検証可能な形式）
+- [ ] **The list of primary sources referred to** (official documentation, RFCs, API specifications, library source code, etc.)
+- [ ] **The URL/path of each primary source** (in a verifiable form)
 
-3. **重要判断 provenance を確認**:
+3. **Check Key decision provenance**:
 
-- [ ] `判断 / 方針 / 出典または仮定 / 設計で行った詳細化` の 4 要素がある
-- [ ] 人間決定の出典を検証できる
-- [ ] AI の仮定が人間決定と区別され、根拠と後段の検査先を持つ
-- [ ] 「該当なし」の場合も、その確認根拠がある
+- [ ] It has the 4 elements `decision / approach / source or assumption / refinement made in the design`
+- [ ] The source of human decisions can be verified
+- [ ] AI assumptions are distinguished from human decisions and have a basis and a place where a later step checks them
+- [ ] Even for "None", the basis for that check is given
 
-#### Gate Check の判定順
+#### Order of the Gate Check decision
 
-1. provenance と一次情報を Issue 本文・人間コメント・指定された source of truth に
-   突き合わせる
-2. one-way door の真の未決、または source of truth 間の未解決な矛盾があれば、
-   通常レビューへ進まず `ABORT`
-3. 人間決定は存在し、一次情報や provenance の記載・参照が不足している、または
-   設計が明示済み方針を上書き・弱化・格下げしているが元の決定へ戻せる場合は
-   `RETRY`（Changes Requested）
+1. Compare the provenance and primary sources against the Issue body, human comments, and the designated
+   source of truth
+2. If there is a truly undecided one-way door, or an unresolved contradiction between sources of truth,
+   do not proceed to the normal review; `ABORT`
+3. If a human decision exists but the listing or referencing of primary sources or provenance is insufficient, or
+   the design overwrites, weakens, or demotes an explicitly stated approach but can be restored to the original decision,
+   `RETRY` (Changes Requested)
 
-`ABORT` の場合は `--verdict-step review-design --verdict-status ABORT` を付けたコメントに、
-未決の判断、競合する選択肢・情報源、再開条件を列挙して終了する。`RETRY` に流して
-`/issue-fix-design` に人間判断を補完させない。
+For `ABORT`, list the undecided decisions, the competing options and sources, and the condition for resuming in a comment
+with `--verdict-step review-design --verdict-status ABORT`, then end. Do not route it to `RETRY` and have
+`/issue-fix-design` fill in the human judgment.
 
-#### 一次情報または provenance の記載不備 → 早期リターン
+#### Primary sources or provenance not listed properly → early return
 
-人間決定自体は確認できるが、設計書の一次情報または provenance の記載がない、または
-不十分な場合は、**レビュー本体に入らず**以下のコメントを投稿して終了する（この早期
-リターンは Changes Requested = `RETRY` 相当のため verdict マーカーを `RETRY` で付与する）。
+If the human decision itself can be confirmed but the design document does not list primary sources or provenance, or
+lists them insufficiently, **do not enter the main review**; post the following comment and end (this early
+return is equivalent to Changes Requested = `RETRY`, so attach the verdict marker with `RETRY`).
 
 ```bash
 kaji issue comment [issue_id] --commit \
   --verdict-step review-design --verdict-status RETRY \
   --body-file - <<'EOF'
-# 設計レビュー：一次情報 / provenance の記載が必要
+# Design review: primary sources / provenance must be listed
 
-## 指摘事項
+## Findings
 
-設計書の**一次情報（Primary Sources）または重要判断 provenance の記載が不十分です**。
+The design document's **primary sources (Primary Sources) or Key decision provenance are not listed sufficiently**.
 
-設計レビューを行うには、以下を設計書に追記してください：
+To run the design review, add the following to the design document:
 
-### 必要な情報
+### Required information
 
-1. **参照した一次情報の一覧**
-   - 公式ドキュメント、RFC、API仕様書、ライブラリのソースコード等
-   - URLまたはファイルパスを明記
+1. **The list of primary sources referred to**
+   - Official documentation, RFCs, API specifications, library source code, etc.
+   - State the URL or file path
 
-2. **一次情報から得た根拠**
-   - 設計判断の裏付けとなる情報を引用または要約
+2. **The basis taken from the primary sources**
+   - Quote or summarize the information that supports the design decisions
 
-3. **重要判断 provenance**
-   - 判断 / 方針 / 出典または仮定 / 設計で行った詳細化
-   - AI の仮定には根拠と後段の検査先を明記
+3. **Key decision provenance**
+   - Decision / approach / source or assumption / refinement made in the design
+   - For AI assumptions, state the basis and where a later step checks them
 
-### 例
+### Example
 
 \`\`\`markdown
-## 参照情報（Primary Sources）
+## References (Primary Sources)
 
-| 情報源 | URL/パス | 根拠（引用/要約） |
-|--------|----------|------------------------|
-| Python公式ドキュメント | https://docs.python.org/... | 「〜を使用することで...」（該当箇所の引用） |
-| Pydantic 2 Migration | https://docs.pydantic.dev/... | 〜が推奨されている（要約） |
+| Source | URL/path | Basis (quote/summary) |
+|--------|----------|-----------------------|
+| Python official documentation | https://docs.python.org/... | "By using ..., ..." (quote of the relevant part) |
+| Pydantic 2 Migration | https://docs.pydantic.dev/... | ... is recommended (summary) |
 \`\`\`
 
-## 残件表
+## Remaining items
 
-| ID | 要旨 | 根拠 | 由来 |
-|----|------|------|------|
-| 指摘 1 | 設計書に一次情報（Primary Sources）と重要判断 provenance を追記する（不足している項目を具体的に書く） | (設計書の path と commit SHA) | `初回` |
+| ID | Summary | Basis | Origin |
+|----|---------|-------|--------|
+| Finding 1 | Add primary sources (Primary Sources) and Key decision provenance to the design document (state the missing items concretely) | (Path and commit SHA of the design document) | `Initial` |
 
-## 判定
+## Verdict
 
-❌ **Changes Requested** - 一次情報を追記後、再度レビューを依頼してください。
+❌ **Changes Requested** - Add the primary sources, then request the review again.
 
-### 次のステップ
+### Next step
 
-\`/issue-fix-design [issue_id]\` で一次情報を追記
+\`/issue-fix-design [issue_id]\` to add the primary sources
 EOF
 ```
 
-**この時点でレビュー終了。Step 2以降は実行しない。**
+**The review ends here. Do not run Step 2 or later.**
 
 ---
 
-### Step 2: 設計レビュー（一次情報を参照）
+### Step 2: Design review (referring to primary sources)
 
-一次情報と重要判断 provenance が記載され、Gate Check で one-way door の真の未決が
-ない場合のみ、このステップに進みます。
+Proceed to this step only when primary sources and Key decision provenance are listed and the Gate Check found no truly
+undecided one-way door.
 
-**重要**: レビュー時は設計書の記述だけでなく、**一次情報を実際に参照**して整合性を確認してください。
+**Important**: when reviewing, check consistency not only with what the design document says but also by **actually referring to the primary sources**.
 
-#### レビュー時の一次情報活用
+#### Using primary sources during the review
 
-1. **一次情報を取得**: 設計書に記載されたURLにアクセス、またはファイルを読み込んで確認
-2. **整合性チェック**: 設計内容が一次情報と矛盾していないか検証
-3. **最新性チェック**: 一次情報が古くなっていないか（deprecatedなAPI等）確認
+1. **Get the primary sources**: access the URLs listed in the design document, or read the files
+2. **Consistency check**: verify that the design does not contradict the primary sources
+3. **Currency check**: check that the primary sources are not outdated (deprecated APIs, etc.)
 
-#### 一次情報にアクセスできない場合
+#### When a primary source cannot be accessed
 
-一次情報にアクセスできない場合は **Changes Requested** として設計者に対応を求めてください。
+If a primary source cannot be accessed, ask the designer to address it as **Changes Requested**.
 
-対応方法は `issue-design` の「一次情報のアクセス可能性ルール」を参照：
-- 公開URL → そのまま記載
-- ログイン必須/有償 → ダウンロードしてリポジトリ配置、または該当箇所を引用
-- 社内限定/NDA → 使用不可、公開版または引用で代替
+For how to address it, see the "Accessibility rule for primary sources" in `issue-design`:
+- Public URL → list it as is
+- Login required / paid → download it and place it in the repository, or quote the relevant part
+- Internal only / NDA → not allowed; substitute a public version or a quote
 
-#### type の取得と観点の重み付け
+#### Get the type and weight the viewpoints
 
-Issue ラベルから `type:*` ラベルを **配列として** 取得し、共通観点の重み付けを調整する:
+Get the `type:*` labels from the Issue labels **as an array** and adjust the weighting of the common viewpoints:
 
 ```bash
 kaji issue view [issue_id] --json labels --jq '[.labels[].name] | map(select(startswith("type:")))'
 ```
 
-**cardinality チェック（先に判定）**:
+**Cardinality check (decide this first)**:
 
-- **配列要素数が 2 以上** → 複数 type ラベルが付与されている。設計レビューに入らず、`/issue-review-ready` への差し戻しを Must Fix として投稿する（observation: 複数 type ラベル付与）。Changes Requested で停止する
-- **配列が空** → type ラベル未付与。設計レビューに入らず、`/issue-review-ready` への差し戻しを Must Fix として投稿する（observation: type ラベル未付与）
-- **配列要素数が 1** → その要素を採用し、以下の判定に進む
+- **The array has 2 or more elements** → multiple type labels are set. Do not enter the design review; post a send-back to `/issue-review-ready` as a Must Fix (observation: multiple type labels set). Stop with Changes Requested
+- **The array is empty** → no type label is set. Do not enter the design review; post a send-back to `/issue-review-ready` as a Must Fix (observation: no type label set)
+- **The array has exactly 1 element** → adopt that element and continue with the decision below
 
-**type 値による分岐**:
+**Branch by type value**:
 
-1. **canonical（`type:feature` / `type:bug` / `type:refactor` / `type:docs`）** → 対応する重み付けを適用
-2. **canonical 外（`type:test` / `type:chore` / `type:perf` / `type:security` など）** → `type:feature` と同等に扱う（フォールバック規則）
+1. **canonical (`type:feature` / `type:bug` / `type:refactor` / `type:docs`)** → apply the corresponding weighting
+2. **non-canonical (`type:test` / `type:chore` / `type:perf` / `type:security`, etc.)** → treat it the same as `type:feature` (fallback rule)
 
-**type 別重み付け（共通観点 1〜5 に対する強調度）**:
+**Weighting per type (emphasis on common viewpoints 1–5)**:
 
-| 観点 | feat | bug | refactor | docs |
-|------|:----:|:---:|:--------:|:----:|
-| 1. 抽象化と責務の分離 | **高**（IF 設計が中心） | 中 | **高**（責務再編が主題） | — |
-| 2. インターフェース設計 | **高**（使用例・命名・idiom 必須） | 低（IF 原則不変） | 中（IF 不変の確認） | — |
-| 3. 信頼性とエッジケース | 高（新規ロジックのエラー系） | **高**（OB/EB 整合・同根の漏れ） | 低（振る舞い非変更） | — |
-| 4. 検証可能性（テスト戦略） | **高**（S/M/L 網羅） | **高**（再現テスト必須） | **高**（safety net・bridging test） | — |
-| 5. 影響ドキュメント | 高 | 中 | 中 | **高**（docs-only なら主題） |
+| Viewpoint | feat | bug | refactor | docs |
+|-----------|:----:|:---:|:--------:|:----:|
+| 1. Abstraction and separation of responsibilities | **High** (interface design is central) | Medium | **High** (reorganizing responsibilities is the subject) | — |
+| 2. Interface design | **High** (usage examples, naming, idioms required) | Low (interface unchanged in principle) | Medium (confirm the interface is unchanged) | — |
+| 3. Reliability and edge cases | High (error paths of new logic) | **High** (OB/EB consistency, gaps with the same root) | Low (behavior unchanged) | — |
+| 4. Testability (test strategy) | **High** (S/M/L coverage) | **High** (reproduction test required) | **High** (safety net, bridging test) | — |
+| 5. Affected documents | High | Medium | Medium | **High** (the subject if docs-only) |
 
-**type 固有の追加観点**:
+**Type-specific additional viewpoints**:
 
-- **feat**: 代替案の検討がある / ユースケースが具体的 / 使用例が実装前に提示されている
-- **bug**: OB と EB が 1 次情報で裏付けられている / 再現手順が最小 / 根本原因が「なぜ」まで書かれている / 同根の他の壊れ箇所が調査済み
-- **refactor**: ベースライン計測コマンドが明記 / 改善指標が測定可能 / 公開 IF 不変の宣言がある / safety net テストの方針が明確
-- **docs**: type=docs は基本的に `/i-doc-review` の守備範囲。dev workflow の review-design に来るのは誤経路 → `/i-doc-update` への差し戻しを検討
+- **feat**: alternatives were considered / use cases are concrete / usage examples are presented before implementation
+- **bug**: OB and EB are supported by primary sources / reproduction steps are minimal / the root cause is written down to the "why" / other breakages with the same root have been investigated
+- **refactor**: the baseline measurement command is stated / improvement metrics are measurable / there is a declaration that the public interface is unchanged / the safety-net test approach is clear
+- **docs**: type=docs is basically the territory of `/i-doc-review`. Arriving at review-design of the dev workflow is a wrong route → consider a send-back to `/i-doc-update`
 
-> **重み付けの運用**: 上表で「高」にあたる観点で不足があれば Must Fix として CR 判定。「低」は Should Fix に留める。type に関係しない観点（共通）の指摘は従来通り Must / Should を内容に応じて判断する。
+> **Applying the weighting**: if a viewpoint marked "High" in the table above has a gap, decide CR with a Must Fix. For "Low", keep it as a Should Fix. For findings on viewpoints unrelated to the type (common ones), decide Must / Should by content as before.
 
-#### 重要判断 audit
+#### Key decision audit
 
-`_shared/critical-decision-checklist.md` を正本として、一般的な設計品質レビューより先に
-次を独立検査する。
+Using `_shared/critical-decision-checklist.md` as the source of truth, check the following independently before the
+general design quality review.
 
-1. Issue 本文、人間コメント、既存契約、指定された source of truth から人間決定を辿れるか
-2. 設計が人間決定の範囲内を詳細化しており、判断自体を上書き・弱化していないか
-3. source of truth を人間の確認なしに参考資料へ格下げしていないか
-4. AI の仮定が明示され、two-way door であり、根拠と後段の検査先を持つか
-5. 同正本の「one-way door になりやすい判断軸」を参照し、代表軸の未決を AI が
-   自己解釈で埋めていないか
+1. Whether human decisions can be traced from the Issue body, human comments, existing contracts, and the designated source of truth
+2. Whether the design refines within the scope of the human decision, without overwriting or weakening the decision itself
+3. Whether the source of truth has not been demoted to reference material without human confirmation
+4. Whether AI assumptions are explicit, are two-way doors, and have a basis and a place where a later step checks them
+5. Referring to "Decision axes that tend to be one-way doors" in the same source of truth, whether the AI has not filled
+   an undecided representative axis with its own interpretation
 
-判定は次のとおり。
+Decide as follows.
 
-- 真の未決や source of truth の矛盾 → `ABORT`
-- 決定は存在するが provenance の転記・参照が不十分、または明示済み方針から逸脱 → `RETRY`
-- 決定済み方針の詳細化と、検査可能な two-way door の仮定のみ → 通常レビューを継続
+- Truly undecided matters or a contradiction in the source of truth → `ABORT`
+- A decision exists but the provenance transcription or referencing is insufficient, or the design deviates from an explicitly stated approach → `RETRY`
+- Only refinement of decided approaches and checkable two-way-door assumptions → continue with the normal review
 
-#### レビュー基準
+#### Review criteria
 
-以下の汎用的な原則に基づいてレビューしてください。
+Review based on the following general principles.
 
-1. **抽象化と責務の分離 (Abstraction & Scope)**:
-   - **What & Why**: 「何を作るか」と「なぜ作るか」が明確か？
-   - **No Implementation Details**: 特定の言語やライブラリの内部実装（How）に過度に踏み込んでいないか？（疑似コードはOK）
-   - **Constraints**: システムの制約条件（性能、セキュリティ、依存関係）が明記されているか？
+1. **Abstraction and separation of responsibilities (Abstraction & Scope)**:
+   - **What & Why**: is it clear "what to build" and "why to build it"?
+   - **No Implementation Details**: does it avoid going too deep into the internal implementation (How) of a specific language or library? (Pseudocode is OK)
+   - **Constraints**: are the system's constraints (performance, security, dependencies) stated?
 
-2. **インターフェース設計 (Interface Design)**:
-   - **Usage Sample**: 利用者が実際に使用する際のコード例やAPI定義が含まれているか？
-   - **Idiomatic**: そのインターフェースは、対象言語やプラットフォームの慣習（Idioms）に適合しているか？
-   - **Naming**: 直感的で意図が伝わる命名がなされているか？
+2. **Interface design (Interface Design)**:
+   - **Usage Sample**: does it include example code or API definitions for how users will actually use it?
+   - **Idiomatic**: does the interface fit the conventions (idioms) of the target language or platform?
+   - **Naming**: are the names intuitive and do they convey the intent?
 
-3. **信頼性とエッジケース (Reliability)**:
-   - **Source of Truth**: 一次情報の内容と設計が整合しているか？（コピペではなく理解に基づいているか）
-   - **Decision Provenance**: 人間決定の出典、AI の仮定、設計で行った詳細化が分離されているか？
-   - **No Downgrade**: 人間指定の source of truth が上書き・弱化・格下げされていないか？
-   - **Error Handling**: 正常系だけでなく、異常系（エラー、境界値）の挙動が定義されているか？
-   - **一次情報との乖離**: 一次情報に記載されているが設計で考慮されていない点はないか？
+3. **Reliability and edge cases (Reliability)**:
+   - **Source of Truth**: is the design consistent with the content of the primary sources? (Is it based on understanding rather than copy-paste?)
+   - **Decision Provenance**: are the source of human decisions, AI assumptions, and the refinements made in the design separated?
+   - **No Downgrade**: is the source of truth designated by a human not overwritten, weakened, or demoted?
+   - **Error Handling**: is the behavior defined not only for the normal path but also for abnormal paths (errors, boundary values)?
+   - **Divergence from primary sources**: is there anything stated in the primary sources that the design does not take into account?
 
-4. **検証可能性 (Testability)**:
-   - テストケースの羅列ではなく、**「検証すべき観点」**が言語化されているか？
-   - **変更タイプに応じたテスト戦略チェック（`docs/dev/testing-convention.md` 準拠）**:
-     - [ ] 変更タイプ（実行時コード変更 / docs-only / metadata-only / packaging-only）が明示されているか
-     - [ ] 実行時コード変更なら Small / Medium / Large の検証観点が定義されているか
-     - [ ] 恒久テストを追加しない場合、その理由が「docs-only / metadata-only / packaging-only 変更」節の 4 条件に沿って示されているか
-     - [ ] スキップ時のエビデンス（既存テスト名、外部保証、確認内容）が記載されているか
-     - [ ] `uv pip install -e .` など副作用のある検証を行う場合、隔離方針が明記されているか
-     - [ ] 「長時間 acceptance の配置」小節があるか。対象（nested full workflow・外部 agent を含む dogfood・fresh 環境での反復 acceptance・1 回の所要見積が配置先 step の timeout の 25% 超の検証）がある場合、(a) 配置先 step の attempt 全体が timeout 内に収まる数値根拠（実装・検証・acceptance 実行回数上限 × 所要見積・報告時間・予備時間 R の合計 ≤ timeout）か、(b) 独立 acceptance step / 別 workflow への分離（分離先と証跡化場所）のいずれかがあるか。対象があるのにどちらもない設計は Changes Requested（`RETRY`）。対象なしの場合は「該当なし」の根拠があるか
-   - **原則として新規テストを要求する変更**（`testing-convention.md` の「実行時の振る舞いを変える変更」節参照）: ドメインロジック追加・条件分岐追加・データ変換仕様変更・API 契約変更・過去障害の再発防止。これらに該当する変更でテストを省略している場合は Changes Requested
-   - **不正当な省略理由**（「省略してはいけない理由」節に該当する場合は Changes Requested）:
-     - 「実行時間が長い」「Large テストはステージングで検証」など → サンプル期間等で短縮可能 / CI で再現できる構成にすること
-     - 「API キーがない」「DB が起動していない」など環境不備 → 修正可能な問題でありスキップ理由ではない
-     - 実行時コード変更に対し「Small テストで十分カバーされている」→ テストサイズごとに検証対象が異なる
+4. **Testability (Testability)**:
+   - Are **"the viewpoints to verify"** put into words, rather than a list of test cases?
+   - **Test strategy check per change type (per `docs/dev/testing-convention.md`)**:
+     - [ ] Is the change type (runtime code change / docs-only / metadata-only / packaging-only) stated?
+     - [ ] For a runtime code change, are the Small / Medium / Large verification viewpoints defined?
+     - [ ] When no permanent tests are added, is the reason given along the 4 conditions in the "docs-only / metadata-only / packaging-only changes" section?
+     - [ ] Is the evidence for skipping (existing test names, external guarantees, what was checked) listed?
+     - [ ] When running verification with side effects such as `uv pip install -e .`, is the isolation approach stated?
+     - [ ] Is there a "Placement of long-running acceptance" subsection? If something applies (a nested full workflow, dogfooding that includes an external agent, acceptance repeated in a fresh environment, verification whose estimated duration for one run exceeds 25% of the timeout of the step it is placed in), is there either (a) a numeric basis that the whole attempt of the step it is placed in fits within the timeout (implementation, verification, upper limit on acceptance runs × estimated duration, reporting time, and reserve time R summing to ≤ timeout), or (b) separation into an independent acceptance step / a different workflow (the destination and where it is evidenced)? A design where something applies but neither is present is Changes Requested (`RETRY`). When nothing applies, is there a basis for "None"?
+   - **Changes that require new tests in principle** (see the "Changes that alter runtime behavior" section of `testing-convention.md`): adding domain logic, adding conditional branches, changing data conversion specifications, changing API contracts, preventing recurrence of past incidents. If a change of these kinds omits tests, it is Changes Requested
+   - **Illegitimate reasons for omission** (if it falls under the "Reasons that must not be used for omission" section, it is Changes Requested):
+     - "It takes too long to run", "Large tests are verified in staging", etc. → it can be shortened with a sample period, etc. / make it reproducible in CI
+     - Environment gaps such as "there is no API key" or "the DB is not running" → these are fixable problems, not reasons to skip
+     - For a runtime code change, "it is sufficiently covered by Small tests" → what is verified differs by test size
 
-5. **影響ドキュメント**:
-   - 「影響ドキュメント」セクションが存在し、影響範囲が適切に評価されているか？
+5. **Affected documents**:
+   - Does the "Affected documents" section exist, and is the scope of impact assessed properly?
 
-### Step 2.5: 完了条件の段階確認
+### Step 2.5: Staged check of the Completion criteria
 
-Issue 本文に `## 完了条件` セクションがある場合、設計が完了条件を充足できる構造になっているか確認する。
+If the Issue body has a `## Completion criteria` section, check that the design is structured so it can meet the Completion criteria.
 
-確認対象の例:
-- 設計書のテスト方針が完了条件の要求を満たしているか
-- 影響ドキュメントの評価が完了条件と整合しているか
-- 設計段階で対応すべき条件が漏れていないか
+Examples of what to check:
+- Whether the test approach of the design document meets what the Completion criteria require
+- Whether the assessment of Affected documents is consistent with the Completion criteria
+- Whether no condition that should be handled at the design stage is missing
 
-確認結果は Step 3 の Issue コメントに含めて後段への証跡とする。
+Include the result in the Issue comment of Step 3 as evidence for later steps.
 
-### Step 3: レビュー結果のコメント
+### Step 3: Comment the review result
 
-レビュー結果をGitHub Issueにコメントします。
+Comment the review result on the GitHub Issue.
 
-**verdict マーカーの無条件付与（必須）**: レビュー結果コメントには **常に** `--verdict-step review-design --verdict-status <STATUS>` を付与する。`<STATUS>` は本 skill が返す status（`PASS` / `RETRY` / `ABORT`）に置換する。review-design は design 再入 BACK を発行しないが、マーカーの無条件付与により「review-design の Changes Requested コメントが `issue-design` Step 1.6 で design 再入 BACK と誤検出される」旧バグの再発経路を status 語彙レベルで構造的に排除する（ADR 008 決定 3。旧実装ではこの混同が誤検出源だった）。「BACK のときだけ付ける」条件付き出力は禁止。
+**Always attach the verdict marker (required)**: **always** attach `--verdict-step review-design --verdict-status <STATUS>` to the review result comment. Replace `<STATUS>` with the status this skill returns (`PASS` / `RETRY` / `ABORT`). review-design does not issue a design re-entry BACK, but always attaching the marker structurally rules out, at the status-vocabulary level, the recurrence path of the old bug where "a review-design Changes Requested comment is falsely detected as a design re-entry BACK in `issue-design` Step 1.6" (ADR 008 decision 3. In the old implementation, this confusion was a source of false detection). Conditional output of "attach it only for BACK" is prohibited.
 
 ```bash
 kaji issue comment [issue_id] --commit \
   --verdict-step review-design --verdict-status <STATUS> \
   --body-file - <<'EOF'
-# 設計レビュー結果
+# Design review result
 
-## 重要判断 audit
+## Key decision audit
 
-- **人間決定の出典**: (確認した Issue 節、コメント、既存契約)
-- **AI の仮定**: (仮定、可逆性、後段の検査先。なければ「なし」)
-- **source of truth**: (指定と、上書き・格下げがないことの確認)
-- **one-way door**: (未決なし / 未決項目と停止理由)
+- **Source of human decisions**: (Issue sections, comments, existing contracts that were checked)
+- **AI assumptions**: (assumption, reversibility, where a later step checks it. If none, "None")
+- **Source of truth**: (what is designated, and confirmation that it is not overwritten or demoted)
+- **One-way door**: (none undecided / undecided items and the reason for stopping)
 
-## 参照した一次情報
+## Primary sources referred to
 
-（レビュー時に確認した一次情報とその確認結果）
+(The primary sources checked during the review and the result of the check)
 
-| 情報源 | 確認結果 |
-|--------|----------|
-| [URL] | ✅ 設計と整合 / ⚠️ 差異あり |
+| Source | Check result |
+|--------|--------------|
+| [URL] | ✅ consistent with the design / ⚠️ differs |
 
-## 概要
+## Summary
 
-(設計の明確さと、実装着手の可否判定)
+(Clarity of the design, and whether implementation can start)
 
-## 指摘事項 (Must Fix)
+## Findings (Must Fix)
 
-- [ ] **指摘 1 — 項目**: 指摘内容
-  - (要件の欠落、論理的な矛盾、不明確なインターフェースなど)
-  - **一次情報との関連**: （該当する場合）
+- [ ] **Finding 1 — item**: content of the finding
+  - (Missing requirements, logical contradictions, unclear interfaces, etc.)
+  - **Relation to primary sources**: (if applicable)
 
-## 残件表
+## Remaining items
 
-<!-- Changes Requested（RETRY）の場合は必ず載せる。Must Fix の各項目を `指摘 N` の 1 行にし、次の修正側はこの表だけを入力にする（_shared/rebuttal.md § 1.2） -->
+<!-- Always include this for Changes Requested (RETRY). Make each Must Fix item one `Finding N` row; the next fixing side takes only this table as input (_shared/rebuttal.md § 1.2) -->
 
-| ID | 要旨 | 根拠 | 由来 |
-|----|------|------|------|
-| 指摘 1 | (求める修正) | (設計書の節・行と commit SHA) | `初回` |
+| ID | Summary | Basis | Origin |
+|----|---------|-------|--------|
+| Finding 1 | (Requested fix) | (Section/line of the design document and commit SHA) | `Initial` |
 
-## 改善提案 (Should Fix)
+## Suggestions (Should Fix)
 
-- **項目**: 提案内容
-  - (より良い命名、将来性を考慮した構造の提案など)
+- **Item**: content of the suggestion
+  - (Better naming, a structure that considers future needs, etc.)
 
-## 完了条件の段階確認
+## Staged check of the Completion criteria
 
-設計段階の完了条件に対する充足判定:
+Whether the design-stage Completion criteria are met:
 
-- [ ] (条件1): ✅ 設計書の○○で対応 / ❌ 不足（理由）
-- [ ] (条件2): ✅ / ❌
+- [ ] (Condition 1): ✅ handled in ○○ of the design document / ❌ missing (reason)
+- [ ] (Condition 2): ✅ / ❌
 
-## 判定
+## Verdict
 
-[ ] Approve (実装着手可)
-[ ] Changes Requested (設計修正が必要)
+[ ] Approve (implementation can start)
+[ ] Changes Requested (design fix needed)
 EOF
 ```
 
-### Step 4: 完了報告
+### Step 4: Completion report
 
-以下の形式で報告してください:
+Report in the following format:
 
 ```
-## 設計レビュー完了
+## Design review complete
 
-| 項目 | 値 |
-|------|-----|
+| Item | Value |
+|------|-------|
 | Issue | [issue_ref] |
-| 判定 | Approve / Changes Requested |
+| Verdict | Approve / Changes Requested |
 
-### 次のステップ
+### Next step
 
-- Approve: `/issue-implement [issue_id]` で実装を開始
-- Changes Requested: `/issue-fix-design [issue_id]` で修正
+- Approve: start implementation with `/issue-implement [issue_id]`
+- Changes Requested: fix with `/issue-fix-design [issue_id]`
 ```
 
-## Verdict 出力
+## Verdict output
 
-実行完了後、以下の形式で verdict を出力すること:
+After the run completes, output the verdict in the following format:
 
 ```
 ---VERDICT---
 status: PASS
 reason: |
-  設計品質基準を満たしている
+  Meets the design quality criteria
 evidence: |
-  重要判断 provenance と source of truth を Issue・一次情報に照合済み。AI 仮定は two-way door として後段の検査先が明記され、未決の one-way door はない。テスト戦略 S/M/L 網羅
+  Checked Key decision provenance and the source of truth against the Issue and the primary sources. AI assumptions are two-way doors with the place where a later step checks them stated, and there is no undecided one-way door. Test strategy covers S/M/L
 suggestion: |
 ---END_VERDICT---
 ```
 
-**重要**: verdict は **stdout にそのまま出力** すること。Issue コメントや Issue 本文更新とは別に、最終的な verdict ブロックは stdout に残す。
+**Important**: output the verdict **directly to stdout**. Separately from Issue comments and Issue body updates, leave the final verdict block on stdout.
 
-### status の選択基準
+### Criteria for choosing the status
 
-| status | 条件 |
-|--------|------|
+| status | Condition |
+|--------|-----------|
 | PASS | Approve |
-| RETRY | 人間決定は存在するが provenance・一次情報の記載が不足、明示済み方針を上書き・弱化・格下げしているが復元可能、またはその他の Changes Requested |
-| ABORT | one-way door が人間未決、source of truth が未解決に矛盾、またはその他の重大な問題 |
+| RETRY | A human decision exists but the listing of provenance or primary sources is insufficient, the design overwrites, weakens, or demotes an explicitly stated approach but can be restored, or any other Changes Requested |
+| ABORT | A one-way door is undecided by a human, the sources of truth contradict each other unresolved, or any other serious problem |
 
-`ABORT` の `suggestion` には、人間が決める項目、競合する選択肢・情報源、再開条件を
-具体的に列挙する。
+In the `ABORT` `suggestion`, list concretely the items a human decides, the competing options and sources, and the condition
+for resuming.

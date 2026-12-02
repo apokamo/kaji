@@ -27,7 +27,7 @@ _SKILL = Path(__file__).resolve().parent.parent / ".claude/skills/issue-close/SK
 _BLOCK_RE = re.compile(r"```(?:bash|sh)\n(# kaji-issue-tmp-cleanup\n.*?)\n```", re.DOTALL)
 _RESULT_PREFIX = "TMP_CLEANUP_RESULT="
 _ISSUE = "509"
-_REPORT_ROW = "| 一時ディレクトリ | [tmp_cleanup_result] |"
+_REPORT_ROW = "| Temporary directory | [tmp_cleanup_result] |"
 
 
 def _skill_text() -> str:
@@ -61,9 +61,9 @@ def test_cleanup_block_is_extractable_once() -> None:
 @pytest.mark.small
 def test_step_5_6_is_between_issue_close_and_report() -> None:
     text = _skill_text()
-    step_5_5 = text.index("### Step 5.5: Issue クローズ")
-    step_5_6 = text.index("### Step 5.6: Issue の一時作業ディレクトリ削除")
-    step_6 = text.index("### Step 6: 完了報告")
+    step_5_5 = text.index("### Step 5.5: Close the Issue")
+    step_5_6 = text.index("### Step 5.6: Delete the Issue's temporary work directory")
+    step_6 = text.index("### Step 6: Completion report")
     assert step_5_5 < step_5_6 < step_6
     assert step_5_6 < text.index("# kaji-issue-tmp-cleanup") < step_6
 
@@ -72,8 +72,8 @@ def test_step_5_6_is_between_issue_close_and_report() -> None:
 @pytest.mark.parametrize(
     ("start", "end"),
     [
-        ("#### 6a. Issue コメント投稿", "#### 6b. stdout 報告"),
-        ("#### 6b. stdout 報告", "## Verdict 出力"),
+        ("#### 6a. Post the Issue comment", "#### 6b. stdout report"),
+        ("#### 6b. stdout report", "## Verdict output"),
     ],
 )
 def test_report_tables_include_tmp_cleanup_result(start: str, end: str) -> None:
@@ -120,11 +120,11 @@ def test_cleanup_block_reads_worktree_list_nul_separated() -> None:
 @pytest.mark.small
 def test_step_5_6_states_default_branch_substitution_rule() -> None:
     section = _between(_skill_text(), "### Step 5.6:", "# kaji-issue-tmp-cleanup")
-    assert "エスケープしない" in section
+    assert "do not escape" in section
     assert "`:`" in section
-    assert "制御文字" in section
+    assert "control character" in section
     assert "NUL" in section
-    assert "シェルに入る前のバイト列" in section
+    assert "bytes of the value before it enters the shell" in section
     assert "--porcelain -z" in section
     assert "Git 2.36" in section
 
@@ -387,7 +387,7 @@ def test_deletes_only_issue_dir_of_default_branch_checkout(repo: _Repo, cwd_name
 
     result = _run(repo, cwd=getattr(repo, cwd_name))
 
-    assert result == "削除済み"
+    assert result == "deleted"
     assert not repo.target.exists()
     assert (repo.kaji_tmp / ".gitignore").read_text(encoding="utf-8") == "*\n"
     assert (repo.kaji_tmp / "510" / "0001" / "keep.txt").read_text(encoding="utf-8") == (
@@ -405,7 +405,7 @@ def test_skips_when_default_branch_checkout_is_missing(repo: _Repo) -> None:
 
     result = _run(repo, default_branch="no-such-branch")
 
-    assert result.startswith("スキップ（")
+    assert result.startswith("skipped (")
     assert _tree(repo.root) == before
 
 
@@ -423,7 +423,7 @@ def test_skips_when_ancestor_is_symlink(repo: _Repo, linked: str) -> None:
 
     result = _run(repo)
 
-    assert result.startswith("スキップ（")
+    assert result.startswith("skipped (")
     assert _tree(repo.root / "external") == before
     assert (repo.target / "f").exists()
 
@@ -440,7 +440,7 @@ def test_protects_running_attempt_dir_in_numbered_layout(repo: _Repo) -> None:
 
     result = _run(repo, close_via_harness="1", kaji_tmp_dir=keep)
 
-    assert result == f"削除済み（実行中 attempt dir を保持: {keep}）"
+    assert result == f"deleted (kept the running attempt dir: {keep})"
     assert _tree(repo.target) == {
         "0003": "<dir>",
         "0003/c.txt": "running",
@@ -462,7 +462,7 @@ def test_protects_running_attempt_dir_and_ancestors_in_run_id_layout(repo: _Repo
 
     result = _run(repo, close_via_harness="1", kaji_tmp_dir=keep)
 
-    assert result == f"削除済み（実行中 attempt dir を保持: {keep}）"
+    assert result == f"deleted (kept the running attempt dir: {keep})"
     assert _tree(repo.target) == {
         "261018140038": "<dir>",
         "261018140038/close": "<dir>",
@@ -479,7 +479,7 @@ def test_manual_close_deletes_whole_issue_dir(repo: _Repo) -> None:
 
     result = _run(repo)
 
-    assert result == "削除済み"
+    assert result == "deleted"
     assert not repo.target.exists()
     assert repo.kaji_tmp.is_dir()
 
@@ -492,7 +492,7 @@ def test_reports_absent_issue_dir(repo: _Repo) -> None:
 
     result = _run(repo)
 
-    assert result == "対象なし"
+    assert result == "nothing to delete"
     assert _tree(repo.root) == before
 
 
@@ -507,7 +507,7 @@ def test_skips_invalid_issue_id(repo: _Repo, issue_id: str) -> None:
 
     result = _run(repo, issue_id=issue_id)
 
-    assert result.startswith("スキップ（")
+    assert result.startswith("skipped (")
     assert _tree(repo.root) == before
 
 
@@ -520,7 +520,7 @@ def test_skips_when_issue_dir_is_symlink(repo: _Repo) -> None:
 
     result = _run(repo)
 
-    assert result.startswith("スキップ（")
+    assert result.startswith("skipped (")
     assert _tree(repo.root) == before
 
 
@@ -542,7 +542,7 @@ def test_skips_when_kaji_tmp_dir_cannot_be_protected(repo: _Repo, kaji_tmp_dir_k
 
     result = _run(repo, close_via_harness="1", kaji_tmp_dir=kaji_tmp_dir)
 
-    assert result.startswith("スキップ（")
+    assert result.startswith("skipped (")
     assert _tree(repo.root) == before
 
 
@@ -555,7 +555,7 @@ def test_skips_without_kaji_tmp_dir_unless_manual(repo: _Repo, close_via_harness
 
     result = _run(repo, close_via_harness=close_via_harness)
 
-    assert result.startswith("スキップ（")
+    assert result.startswith("skipped (")
     assert _tree(repo.root) == before
 
 
@@ -567,7 +567,7 @@ def test_deletes_whole_issue_dir_when_kaji_tmp_dir_is_outside(repo: _Repo) -> No
 
     result = _run(repo, close_via_harness="1", kaji_tmp_dir=elsewhere)
 
-    assert result == "削除済み"
+    assert result == "deleted"
     assert not repo.target.exists()
     assert (elsewhere / "running.txt").read_text(encoding="utf-8") == "running"
 
@@ -582,7 +582,7 @@ def test_does_not_follow_symlink_inside_issue_dir(repo: _Repo) -> None:
 
     result = _run(repo)
 
-    assert result == "削除済み"
+    assert result == "deleted"
     assert not repo.target.exists()
     assert (other / "keep.txt").read_text(encoding="utf-8") == "other issue"
 
@@ -599,7 +599,7 @@ def test_deletes_dotfiles(repo: _Repo) -> None:
 
     result = _run(repo, close_via_harness="1", kaji_tmp_dir=keep)
 
-    assert result == f"削除済み（実行中 attempt dir を保持: {keep}）"
+    assert result == f"deleted (kept the running attempt dir: {keep})"
     assert _tree(repo.target) == {
         "0002": "<dir>",
         "0002/keep.txt": "running",
@@ -620,7 +620,7 @@ def test_reports_partial_failure_and_exits_zero(repo: _Repo) -> None:
     finally:
         locked.chmod(stat.S_IRWXU)
 
-    assert result == f"一部削除失敗（要手動対応: {repo.target / '0001'}）"
+    assert result == f"partially failed (manual action needed: {repo.target / '0001'})"
     assert (locked / "a.txt").exists()
     assert not (repo.target / "0002").exists()
 
@@ -660,7 +660,7 @@ def test_skips_when_directory_cannot_be_listed_before_deletion(
     finally:
         locked.chmod(stat.S_IRWXU)
 
-    assert result == f"スキップ（列挙できない: {locked}）"
+    assert result == f"skipped (cannot list: {locked})"
     assert _tree(repo.root) == before
 
 
@@ -682,7 +682,7 @@ def test_reports_partial_failure_when_ancestor_cannot_be_listed_after_deletion(
     finally:
         locked.chmod(stat.S_IRWXU)
 
-    assert result == f"一部削除失敗（要手動対応: {locked}）"
+    assert result == f"partially failed (manual action needed: {locked})"
     assert not (repo.target / "0001").exists()
     assert old.exists()
     assert (keep / "c.txt").read_text(encoding="utf-8") == "running"
@@ -753,8 +753,8 @@ def test_does_not_delete_sibling_of_main_checkout_path_with_newline(
 
     result = _run_unsafe(repo)
 
-    assert result.startswith("スキップ（"), result
-    assert "改行" in result
+    assert result.startswith("skipped ("), result
+    assert "newline" in result
     assert keep.is_dir()
     assert _tree(repo.root) == before
 
@@ -773,7 +773,7 @@ def test_manual_close_uses_checkout_of_quoted_default_branch(repo: _Repo) -> Non
         repo, default_branch=_QUOTED_BRANCH, main_repo=rel, check_fixture=False, errexit=True
     )
 
-    assert result == "削除済み"
+    assert result == "deleted"
     assert not target.exists()
     assert (repo.target / "0001" / "b.txt").exists()
 
@@ -799,7 +799,7 @@ def test_harness_close_keeps_running_attempt_with_quoted_default_branch(repo: _R
         errexit=True,
     )
 
-    assert result == f"削除済み（実行中 attempt dir を保持: {keep.resolve()}）"
+    assert result == f"deleted (kept the running attempt dir: {keep.resolve()})"
     assert _tree(target) == {"0002": "<dir>", "0002/keep.txt": "running"}
 
 
@@ -823,7 +823,7 @@ def test_skips_on_invalid_default_branch(
         trap=terminator_trap,
     )
 
-    assert result.startswith("スキップ（default branch 名が不正"), result
+    assert result.startswith("skipped (invalid default branch name"), result
     assert _tree(repo.root) == before
 
 
@@ -855,7 +855,7 @@ def test_skips_on_nul_default_branch_from_config(
         trap=terminator_trap,
     )
 
-    assert result.startswith("スキップ（default branch 名が不正"), result
+    assert result.startswith("skipped (invalid default branch name"), result
     assert _tree(repo.root) == before
 
 
@@ -893,7 +893,7 @@ def test_all_blocks_select_main_checkout_path_with_control_byte(
 
     result = _run(repo, main_repo=repo.main, check_fixture=False)
 
-    assert result == "削除済み"
+    assert result == "deleted"
     assert not (repo.main / "tmp" / "kaji" / _ISSUE).exists()
 
 
@@ -901,7 +901,7 @@ def test_all_blocks_select_main_checkout_path_with_control_byte(
 @pytest.mark.large_local
 @pytest.mark.parametrize(
     ("main_name", "reason"),
-    [("m\x01a\nb\x02c", "改行"), ("ma'in", "' を含む")],
+    [("m\x01a\nb\x02c", "newline"), ("ma'in", "contains '")],
     ids=["newline-with-control-bytes", "single-quote"],
 )
 def test_skips_unsafe_main_checkout_path(
@@ -913,7 +913,7 @@ def test_skips_unsafe_main_checkout_path(
 
     result = _run_unsafe(repo)
 
-    assert result.startswith("スキップ（"), result
+    assert result.startswith("skipped ("), result
     assert reason in result
     assert _tree(repo.root) == before
 
@@ -928,6 +928,6 @@ def test_skips_prunable_main_checkout(repo: _Repo) -> None:
 
     result = _run_unsafe(repo)
 
-    assert result.startswith("スキップ（"), result
+    assert result.startswith("skipped ("), result
     assert "prunable" in result
     assert _tree(repo.root) == before

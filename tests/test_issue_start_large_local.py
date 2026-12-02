@@ -284,8 +284,8 @@ def test_normal_run_order_note_report_and_verdict_artifact(
     )
     [report] = provider.start_reports
     remote_short = _out(fx.maintainer, "rev-parse", "--short", "origin/main")
-    assert f"| 基点 | origin/main（{remote_short}） |" in report.body
-    assert "| config overlay | シンボリックリンク作成済み |" in report.body
+    assert f"| Base | origin/main ({remote_short}) |" in report.body
+    assert "| config overlay | symlink created |" in report.body
     assert parse_verdict(report.body, set(VALID_STATUSES)) == verdict
 
 
@@ -300,7 +300,7 @@ def test_local_ahead_commits_are_excluded_and_reported(
     assert verdict.status == "PASS"
     assert not (fx.worktree() / "local.txt").exists()
     [report] = provider.start_reports
-    assert "ローカル `main` に `origin/main` へ未 push の commit が 1 件" in report.body
+    assert "local `main` has 1 commit(s) not pushed to `origin/main`" in report.body
 
 
 # ============================================================
@@ -422,8 +422,8 @@ def test_rerun_after_worktree_creation_keeps_user_changes(
     assert os.readlink(wt / ".venv") == str(fx.maintainer / ".venv")
     assert provider.writes == ["edit_issue", "comment_issue"]
     [report] = provider.start_reports
-    assert "| 再利用 |" in report.body
-    assert "現在の共通祖先" in report.body
+    assert "| Reuse |" in report.body
+    assert "Current merge base" in report.body
 
 
 def test_rerun_after_comment_failure_posts_once_without_duplicate_note(
@@ -510,7 +510,7 @@ def test_unidentifiable_report_aborts_before_any_git_or_issue_write(
 
     assert verdict.status == "ABORT"
     assert "https://example/c/1" in verdict.suggestion
-    assert "完了済みの副作用: なし" in verdict.evidence
+    assert "Completed side effects: none" in verdict.evidence
     assert _out(fx.maintainer, "rev-parse", "refs/remotes/origin/main") == tracking_before
     assert _branch_sha(fx.maintainer, _BRANCH) is None
     assert not fx.worktree().exists()
@@ -536,4 +536,4 @@ def test_legal_prefix_first_run_and_rerun(
     assert wt.name == f"{prefix}-fix-1"
     assert _out(wt, "branch", "--show-current") == _BRANCH
     assert len(provider.start_reports) == 1
-    assert f"| ディレクトリ | ../{prefix}-fix-1 |" in provider.start_reports[0].body
+    assert f"| Directory | ../{prefix}-fix-1 |" in provider.start_reports[0].body

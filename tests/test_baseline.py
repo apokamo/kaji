@@ -391,7 +391,7 @@ def test_non_clean_github_comment_uses_provider_boundary_spy(
     assert len(calls) == 1
     assert calls[0][:6] == ("issue", "comment", "346", "--repo", "owner/repo", "--body")
     body = calls[0][6]
-    assert body.startswith("## Baseline Check 結果\n")
+    assert body.startswith("## Baseline Check result\n")
     assert "`known_failures`" in body
     assert artifact.measured_commit in body
 

@@ -409,21 +409,21 @@ class RecoveryHandler:
 
     def _bug_issue_body(self, decision: RecoveryDecision) -> str:
         lines = [
-            "## 概要",
+            "## Summary",
             "",
-            f"`kaji run` の failure triage が run `{decision.run_id}` "
-            f"（Issue `{self.issue_ref}`）で決定論的な矛盾を検出した。",
+            f"The `kaji run` failure triage detected a deterministic contradiction in run "
+            f"`{decision.run_id}` (Issue `{self.issue_ref}`).",
             "",
-            "## 判断根拠",
+            "## Evidence for the decision",
             "",
             *[f"- {sanitize_evidence(item)}" for item in decision.evidence],
             "",
-            "## 元 run の artifact",
+            "## Artifacts of the original run",
             "",
             f"- `{self.run_dir}`",
             f"- workflow: `{decision.workflow_path}`",
             "",
-            "## 自動再開の実施有無",
+            "## Whether automatic resume was attempted",
             "",
             f"- auto recovery: attempted={str(decision.auto_recovery_attempted).lower()}",
         ]

@@ -223,19 +223,21 @@ def test_step_2_and_step_4_state_abort_conditions() -> None:
     text = _skill_text()
     step_2 = _between(text, "### Step 2:", "### Step 2.1")
     assert "ABORT" in step_2
-    assert "Step 2.5 以降へ進まない" in step_2
+    assert "do not go on to Step 2.5 or later" in step_2
     assert "[main_repo]" in step_2
     step_4 = _between(text, "### Step 4:", "### Step 4.5")
-    assert "削除せず" in step_4
+    assert "without removing anything" in step_4
     assert "ABORT" in step_4
-    assert "Step 3 の merge は再実行しない" in step_4
+    assert "do not run the merge of Step 3 again" in step_4
     abort_rows = [
         line
-        for line in _between(text, "### status の選択基準", "Step 5.6 の").splitlines()
+        for line in _between(
+            text, "### Status criteria", "The result of deleting the temporary directory"
+        ).splitlines()
         if line.startswith("| ABORT |")
     ]
     assert len(abort_rows) == 1
-    assert "main checkout の特定失敗" in abort_rows[0]
+    assert "failure to identify the main checkout" in abort_rows[0]
 
 
 @pytest.mark.medium
@@ -251,15 +253,15 @@ def test_step_2_1_checks_start_dir_before_merge() -> None:
 @pytest.mark.medium
 def test_step_5_6_note_no_longer_relies_on_step_2_bare_behavior() -> None:
     step_5_6 = _between(_skill_text(), "### Step 5.6:", "### Step 6:")
-    assert ".bare` になるため" not in step_5_6
+    assert "`.bare` (not a checkout)" not in step_5_6
     assert "[main_repo]" in step_5_6
 
 
 def _post_removal_blocks() -> list[str]:
     text = _skill_text()
     sections = [
-        _between(text, "## 共通: ワークフロー完了後の確認項目の移管", "### provider=github の場合"),
-        _between(text, "### Step 4.5", "## Verdict 出力"),
+        _between(text, "## Common: transfer of Post-workflow checks", "### When provider=github"),
+        _between(text, "### Step 4.5", "## Verdict output"),
     ]
     return [block for section in sections for block in _explicit_shell_blocks(section)]
 
@@ -291,7 +293,9 @@ def _resolve_prefixes() -> list[str]:
     """共通移管手順と Step 5.4 が skill-tmp-resolve のブロックの前に置く 1 行を返す。"""
     text = _skill_text()
     sections = [
-        _between(text, "## 共通: ワークフロー完了後の確認項目の移管", "### 2. 親マーカー"),
+        _between(
+            text, "## Common: transfer of Post-workflow checks", "### 2. Check the parent marker"
+        ),
         _between(text, "### Step 5.4:", "### Step 5.5:"),
     ]
     return [p for section in sections for p in _RESOLVE_PREFIX_RE.findall(section)]

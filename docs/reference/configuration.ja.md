@@ -56,6 +56,7 @@ overlay（`.kaji/config.local.toml`）が tracked を上書きできるのは **
   サブテーブルは key 単位でマージされる。`type = "local"` は overlay 由来でも拒否される
   （[`[provider]`](#provider) 参照）。
 - tracked と overlay の双方に `[provider]` が無い場合のみ、loader は provider を `None` として返す。
+- `[output]` も overlay 対象外。出力言語はリポジトリ単位で決める値のため、overlay の `[output]` は読まない。
 - `[incident]` も overlay 対象外。tracked `.kaji/config.toml` のみから読み、overlay に書かれた
   `[incident]` は無視される（ラベル名はリポジトリ単位の規約のため）。
 - `[paths]`（`artifacts_dir` / `skill_dir` / `worktree_prefix` / `design_dir`）は overlay 対象外。`PathsConfig` は
@@ -220,6 +221,29 @@ transient_label = "incident:cause:transient"
 [旧名からの移行手順](../dev/incident-labels.md#旧名からの移行手順) を参照。
 
 各ラベルの意味は [incident ラベル運用ガイド](../dev/incident-labels.md) を参照。
+
+### `[output]`
+
+任意（Issue #582）。agent が人向けに書く成果物（Issue コメント、Issue / PR の title と本文、設計書、
+verdict の `reason` / `evidence` / `suggestion`）の言語。
+
+| key | 必須/任意 | 型 | 既定 | 用途 |
+|-----|-----------|----|------|------|
+| `language` | 任意 | str | `"en"` | BCP 47 形の言語タグ（`en` / `ja` / `pt-BR` / `zh-Hant` など） |
+
+検証（読み込み時に `ConfigLoadError`。Pydantic model・`extra="forbid"` / `strict=True`）: `output` は table、
+未知 key は拒否、`language` は `[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*` に全体一致する文字列（前後空白不可）。
+書式に合えば任意の言語を受け付け、言語名の辞書照合はしない。大文字小文字は保持する。
+
+挙動:
+
+- harness は agent step の指示文（`prompt.txt`）にコンテキスト変数 `output_language` と `## Output language` 節を
+  入れる。節は見出しの規則 `<paths.skill_dir>/_shared/output-language.md` を指す。`exec` / `exec_script` の step は
+  指示文を持たないため対象外。
+- 手動起動の skill は `kaji config output-language` で値を得る（実効値を出力。未設定は `en`。config 不在・不正は exit 2）。
+- harness が自分で書く報告（start 報告、failure triage、incident Issue、baseline check など）は常に英語で、この設定に従わない。
+
+overlay 対象外: tracked `.kaji/config.toml` のみを読む。
 
 ### `[provider]`
 

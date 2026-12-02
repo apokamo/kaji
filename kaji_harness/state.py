@@ -187,7 +187,7 @@ class SessionState:
                 line += f" ({detail})"
             lines.append(line)
         if self.cycle_counts:
-            lines.append("\n## サイクル")
+            lines.append("\n## Cycles")
             for name, count in self.cycle_counts.items():
                 lines.append(f"- {name}: {count} iterations")
         path = self._state_dir / "progress.md"

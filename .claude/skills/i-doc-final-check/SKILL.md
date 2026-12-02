@@ -1,47 +1,50 @@
 ---
-description: docs-only workflow 向けの最終チェック。docs 整合と Issue 状態を確認し、PR に進めるか判定する。
+description: Final check for the docs-only workflow. Checks docs consistency and the Issue state, and decides whether the work can go on to the PR.
 name: i-doc-final-check
 ---
 
 # I Doc Final Check
 
-docs-only workflow の PR 前最終ゲート。
-現行実装、CLI、運用方針、workflow 定義との整合を確認し、docs-only として PR に進めるかを判定する。
+The final gate of the docs-only workflow before the PR.
+It checks consistency with the current implementation, the CLI, the operating policy, and the workflow definitions,
+and decides whether the work can go on to the PR as docs-only.
 
-## いつ使うか
+Write human-readable output in the output language: follow [_shared/output-language.md](../_shared/output-language.md).
 
-| タイミング | このスキルを使用 |
-|-----------|-----------------|
-| `/i-doc-review` または `/i-doc-verify` で Approve 後 | ✅ 必須 |
+## When to use
 
-**ワークフロー内の位置**: i-doc-update → i-doc-review → **i-doc-final-check** → i-pr → close
+| Timing | Use this skill |
+|--------|----------------|
+| After Approve in `/i-doc-review` or `/i-doc-verify` | ✅ Required |
 
-## 入力
+**Position in the workflow**: i-doc-update → i-doc-review → **i-doc-final-check** → i-pr → close
 
-### ハーネス経由（コンテキスト変数）
+## Input
 
-**常に注入される変数:**
+### Through the harness (context variables)
 
-| 変数 | 型 | 説明 |
-|------|-----|------|
-| `issue_id` | str | 正規化済み Issue ID（GitHub 数値） |
-| `issue_ref` | str | 人間可読の Issue 参照（GitHub では `#<issue_id>`） |
-| `step_id` | str | 現在のステップ ID |
+**Always injected:**
 
-### 手動実行（スラッシュコマンド）
+| Variable | Type | Description |
+|----------|------|-------------|
+| `issue_id` | str | Normalized Issue ID (GitHub number) |
+| `issue_ref` | str | Human-readable Issue reference (`#<issue_id>` on GitHub) |
+| `step_id` | str | Current step ID |
+
+### Manual run (slash command)
 
 ```
 $ARGUMENTS = <issue_id>
 ```
 
-### 解決ルール
+### Resolution rule
 
-コンテキスト変数 `issue_id` が存在すればそちらを使用。
-なければ `$ARGUMENTS` の第1引数を `issue_id` として使用。
+If the context variable `issue_id` exists, use it.
+Otherwise use the first argument of `$ARGUMENTS` as `issue_id`.
 
-`issue_ref` はハーネス経由ではプロンプトに自動注入される（`prompt.py` 側で provider 別に整形）。手動実行時は `issue_id` から `#<issue_id>` を導出する。
+Through the harness, `issue_ref` is injected into the prompt automatically (formatted per provider in `prompt.py`). In a manual run, derive `#<issue_id>` from `issue_id`.
 
-## 前提知識の読み込み
+## Background to load
 
 1. [docs/dev/docs_maintenance_workflow.md](../../../docs/dev/docs_maintenance_workflow.md)
 2. [docs/dev/workflow_completion_criteria.md](../../../docs/dev/workflow_completion_criteria.md)
@@ -49,26 +52,26 @@ $ARGUMENTS = <issue_id>
 4. [docs/dev/shared_skill_rules.md](../../../docs/dev/shared_skill_rules.md)
 5. `docs/README.md`
 
-## 実施内容
+## What to do
 
-1. worktree と branch を解決する
-1.5. 前回の差し戻しを確認し、これから返す `BACK` が何回目かを数える（後述 Step 1.5 詳細）
-2. docs / workflow / skill 参照の整合を確認する
-3. links、コマンド例、導線の整合を確認する（`make verify-docs`）
-4. Issue 本文の完了条件を照合し、`### ワークフロー完了後の確認項目` を除く充足状態を更新する
-5. Issue に最終チェック結果をコメントする（verdict marker 付き。下記 Step 5 詳細）
+1. Resolve the worktree and branch
+1.5. Check the previous send-back and count which `BACK` this would be (see Step 1.5 details below)
+2. Check the consistency of docs / workflow / skill references
+3. Check the consistency of links, command examples, and navigation (`make verify-docs`)
+4. Check the completion criteria in the Issue body and update their state, excluding `### Post-workflow checks`
+5. Comment the final check result on the Issue (with the verdict marker; see Step 5 details below)
 
-## Step 1.5 詳細: 前回の差し戻しの確認
+## Step 1.5 details: check the previous send-back
 
-final-check の差し戻しの決まりは [_shared/rebuttal.md](../_shared/rebuttal.md) § 6 を正本とする。
-確認・判定（Step 2 以降）に入る前に、この Issue で final-check がすでに返した `BACK` 系の回数を数える。
-数えるのは body 1 行目が `step=final-check` の `BACK` 系 marker のコメントだけで、`RETRY` による再実行は回数に数えない。
+The source of truth for final-check send-backs is [_shared/rebuttal.md](../_shared/rebuttal.md) § 6.
+Before the checks and the judgment (Step 2 on), count how many `BACK`-family verdicts final-check has already returned on this Issue.
+Count only comments whose body line 1 is a `BACK`-family marker with `step=final-check`. Reruns caused by `RETRY` are not counted.
 
 ```bash
 # rebuttal: final-check-back-count
-# body 1 行目全体を CLI の marker 文法（kaji_harness/providers/markers.py）で照合する（後ろに文字が続く行は marker でない）。
-# metadata のキーが重複する行も、CLI の parse_kaji_verdict_marker と同じく marker でない。
-# 取得（kaji issue view）と jq は別々に終了状態を見る。どちらかが失敗したら PRIOR は空のまま（下で ABORT）
+# Match the whole body line 1 with the CLI marker grammar (kaji_harness/providers/markers.py) (a line with trailing characters is not a marker).
+# A line with duplicated metadata keys is not a marker either, the same as the CLI parse_kaji_verdict_marker.
+# Check the exit status of the fetch (kaji issue view) and of jq separately. If either fails, PRIOR stays empty (ABORT below)
 PRIOR=""
 if COMMENTS_JSON=$(kaji issue view [issue_id] --json comments); then
     PRIOR=$(printf '%s\n' "$COMMENTS_JSON" | jq '
@@ -84,142 +87,142 @@ if [ -z "$PRIOR" ]; then
 ---VERDICT---
 status: ABORT
 reason: |
-  final-check の BACK 回数を数えられない（kaji issue view / jq の失敗）。
+  Cannot count the final-check BACK verdicts (kaji issue view / jq failed).
 evidence: |
-  kaji issue view [issue_id] --json comments | jq ... の評価に失敗し PRIOR が空文字になった。
-  回数不明のまま 1 回目として扱うと、2 回目以降の理由の制限（_shared/rebuttal.md § 6）を外してしまう。
+  Evaluating kaji issue view [issue_id] --json comments | jq ... failed and PRIOR became an empty string.
+  Treating an unknown count as the first time would drop the limit on reasons from the second time on (_shared/rebuttal.md § 6).
 suggestion: |
-  kaji CLI と GitHub API の接続を確認し、final-check を再実行する。
+  Check the kaji CLI and the connection to the GitHub API, then rerun final-check.
 ---END_VERDICT---
 VERDICT_BLOCK
     exit 1
 fi
-# PRIOR == 0 → これから返す BACK 系は 1 回目（理由を制限しない）
-# PRIOR >= 1 → これから返す BACK 系は 2 回目以降（理由を 3 つに限る）
+# PRIOR == 0 → the BACK-family verdict about to be returned is the first (reasons are not limited)
+# PRIOR >= 1 → the BACK-family verdict about to be returned is the second or later (reasons are limited to 3)
 ```
 
-- **`PRIOR == 0`**: これから返す `BACK` は 1 回目であり、理由を制限しない（初回実行か `RETRY` による再実行かを問わない）。
-- **`PRIOR >= 1`**: 次を行う。
-  1. 直近の自分の `BACK` コメント（前回の差し戻し）の残件表と、その後の `step=doc-update status=PASS` marker
-     コメント（差し戻しを消費した対応報告）の処置表を読む。
-  2. 処置表の各行を `_shared/rebuttal.md` § 4 の 3 観点で判定し、結果区分を報告の「前回の差し戻しへの判定」に記録する。
-     処置表が無い場合は、差分で判定せず前回の指摘をすべて閉じていないものとして扱う（`_shared/rebuttal.md` § 1.4）。
-     版の照合は `_shared/rebuttal.md` § 1.3 の final-check の規則に従う。差し戻し先 step の後の review・実装・修正の
-     commit で HEAD は進むため、修正後 SHA が HEAD の ancestor であればよく、HEAD との一致は求めない。
-     `git diff <修正後 SHA>..HEAD` で同じ箇所が元に戻っていないことも確かめる。
-  3. これから返す `BACK` は 2 回目以降であり、理由を次の 3 つに限る。
-     1. まだ満たしていない完了条件
-     2. 前回の指摘のうち閉じていないもの（`未解消 / 残存`、`反論不採用 / 残存`、`一部採用` の残り）
-     3. 直前の修正による退行
-  4. それ以外の発見は `Should Fix` または判定外の観察として報告に残し、`BACK` の理由にしない。
-- **`RETRY` の扱い**: final-check 内で閉じる修正のための `RETRY` は、回数に数えず、理由も制限しない。
-- `BACK` を返す報告は、次の修正側（`i-doc-update`）が読む残件表（`_shared/rebuttal.md` § 1.2）を必ず持つ。
+- **`PRIOR == 0`**: the `BACK` about to be returned is the first, and its reasons are not limited (whether this is the first run or a rerun caused by `RETRY`).
+- **`PRIOR >= 1`**: do the following.
+  1. Read the Remaining items of your latest `BACK` comment (the previous send-back), and the Disposition table of the `step=doc-update status=PASS` marker
+     comment after it (the response report that consumed the send-back).
+  2. Judge each row of the Disposition table from the 3 viewpoints of `_shared/rebuttal.md` § 4, and record the result category in the report under "Judgment on the previous send-back".
+     If there is no Disposition table, do not judge from the diff; treat all previous findings as not closed (`_shared/rebuttal.md` § 1.4).
+     Check the versions by the final-check rule of `_shared/rebuttal.md` § 1.3. The review, implementation, and fix commits after
+     the send-back target step move HEAD forward, so it is enough that the post-fix SHA is an ancestor of HEAD; matching HEAD is not required.
+     Also check with `git diff <post-fix SHA>..HEAD` that the same places were not reverted.
+  3. The `BACK` about to be returned is the second or later, and its reasons are limited to these 3.
+     1. Completion criteria that are not met yet
+     2. Previous findings that are not closed (`Unresolved / remains`, `Rebuttal rejected / remains`, and the rest of `Partially accepted`)
+     3. Regressions caused by the latest fix
+  4. Report any other finding as `Should Fix` or as an observation outside the verdict, and do not use it as a reason for `BACK`.
+- **Handling `RETRY`**: a `RETRY` for a fix that closes inside final-check is not counted, and its reasons are not limited.
+- A report that returns `BACK` always has Remaining items (`_shared/rebuttal.md` § 1.2) for the next fixing step (`i-doc-update`) to read.
 
-## Step 3 詳細: リンク整合性
+## Step 3 details: link consistency
 
 ```bash
 cd [worktree_dir] && source .venv/bin/activate && make verify-docs
 ```
 
-exit 0 必須。`verify-docs` の検査対象には root `AGENTS.md` も含まれる。
+Exit 0 is required. The targets of `verify-docs` include the root `AGENTS.md`.
 
-## Step 4 詳細: Issue 本文の完了条件更新
+## Step 4 details: update the completion criteria in the Issue body
 
-Issue 本文に `## 完了条件` セクション（チェックボックス形式）がある場合:
+When the Issue body has a `## Completion criteria` section (checkbox form):
 
-`### ワークフロー完了後の確認項目` は PASS 判定と本文更新の対象外とする。
+`### Post-workflow checks` is outside the PASS judgment and the body update.
 
-### PASS の場合
+### On PASS
 
-同サブセクションより前にある workflow 内完了条件のチェックボックスだけを `[x]` に更新する。
-事後確認のチェックボックスは `[ ]` のまま維持する。
+Update to `[x]` only the checkboxes of the in-workflow completion criteria that come before that subsection.
+Keep the checkboxes of the post-workflow checks `[ ]`.
 
-一時ファイルの置き場 `[skill_tmp_dir]` は、本文を取得する前に
-[`_shared/skill-tmp-resolve.md`](../_shared/skill-tmp-resolve.md) で 1 回だけ解決する。
-解決に失敗した場合（終了コードが非 0、または出力が空）は本文を編集せず `ABORT` とする。
+Resolve the place for temporary files, `[skill_tmp_dir]`, once with
+[`_shared/skill-tmp-resolve.md`](../_shared/skill-tmp-resolve.md) before getting the body.
+If the resolution fails (non-zero exit code or empty output), do not edit the body and return `ABORT`.
 
 ```bash
 kaji issue view [issue_id] --json body -q '.body' > "[skill_tmp_dir]/issue-body.md"
-# 確認済み条件を [x] に変更
+# Change the checked criteria to [x]
 kaji issue edit [issue_id] --commit --body-file "[skill_tmp_dir]/issue-body.md"
 ```
 
-### BACK の場合
+### On BACK
 
-チェックボックスは `[ ]` のまま残す。コメントで未充足条件と戻し先を明示し、残件表（`_shared/rebuttal.md` § 1.2）を載せる。
+Leave the checkboxes `[ ]`. State the unmet criteria and the send-back target in the comment, and include the Remaining items (`_shared/rebuttal.md` § 1.2).
 
-### RETRY の場合
+### On RETRY
 
-本文更新は行わない（軽微修正後に再実行するため）。
+Do not update the body (the check is rerun after a minor fix).
 
-## Step 5 詳細: 最終チェック結果のコメント
+## Step 5 details: comment the final check result
 
-status に関わらず（PASS / RETRY / BACK / ABORT のいずれでも）1 コメントにまとめて投稿する。
-`--verdict-step final-check --verdict-status <STATUS>` は常に付ける（`<STATUS>` は下記 Verdict 出力で返す
-status と一致させる）。1 行目の verdict marker は `kaji issue comment` が付与する
-（[shared_skill_rules.md](../../../docs/dev/shared_skill_rules.md) § verdict マーカー契約）。
+Whatever the status (PASS / RETRY / BACK / ABORT), post a single comment.
+Always add `--verdict-step final-check --verdict-status <STATUS>` (make `<STATUS>` match the status returned in
+Verdict output below). `kaji issue comment` adds the verdict marker on line 1
+([shared_skill_rules.md](../../../docs/dev/shared_skill_rules.md) § verdict marker contract).
 
 ```bash
 kaji issue comment [issue_id] --commit \
   --verdict-step final-check --verdict-status <STATUS> \
   --body-file - <<'EOF'
-## docs 最終チェック結果
+## Docs final check result
 
-### 確認結果
+### Check results
 
-- docs / workflow / skill 参照の整合: (結果)
-- `make verify-docs`: (終了状態)
-- 完了条件: (充足状況。`### ワークフロー完了後の確認項目` は対象外)
-- Issue 本文更新: (PASS: 更新済み / それ以外: 未更新)
+- Consistency of docs / workflow / skill references: (result)
+- `make verify-docs`: (exit status)
+- Completion criteria: (state; `### Post-workflow checks` is excluded)
+- Issue body update: (PASS: updated / otherwise: not updated)
 
-### 前回の差し戻しへの判定
+### Judgment on the previous send-back
 
-(Step 1.5 で `PRIOR >= 1` の場合のみ。`PRIOR == 0` なら「なし（1 回目）」と書く)
+(Only when `PRIOR >= 1` in Step 1.5. When `PRIOR == 0`, write "None (first time)")
 
-| 指摘 | 結果 | 理由 |
-|------|------|------|
-| 指摘 1 | `修正済み` / `未解消 / 残存` / `反論採用 / 指摘撤回` / `反論不採用 / 残存` / `一部採用` | (3 観点の判定) |
+| Finding | Result | Reason |
+|---------|--------|--------|
+| Finding 1 | `Fixed` / `Unresolved / remains` / `Rebuttal accepted / finding withdrawn` / `Rebuttal rejected / remains` / `Partially accepted` | (judgment from the 3 viewpoints) |
 
-### 未充足条件・戻し先
+### Unmet criteria and send-back target
 
-(BACK / RETRY / ABORT の場合のみ。未充足条件と戻し先・再実行条件を明示する。BACK の場合は 1 回目 / 2 回目以降を書く)
+(Only for BACK / RETRY / ABORT. State the unmet criteria, the send-back target, and the rerun condition. For BACK, write whether it is the first or the second or later)
 
-### 残件表
+### Remaining items
 
-(BACK と RETRY の場合。`_shared/rebuttal.md` § 1.2。RETRY は BACK の回数に数えない)
+(For BACK and RETRY. `_shared/rebuttal.md` § 1.2. RETRY is not counted toward the BACK count)
 
-| ID | 要旨 | 根拠 | 由来 |
-|----|------|------|------|
-| 指摘 1 | (求める最小の修正) | (path と版) | 初回 / (結果区分) / 退行 |
+| ID | Summary | Basis | Origin |
+|----|---------|-------|--------|
+| Finding 1 | (the minimum fix required) | (path and version) | Initial / (result category) / Regression |
 
-### 判定外の観察
+### Observations outside the verdict
 
-(2 回目以降の BACK 理由にしない発見、Should Fix。無ければ「なし」)
+(Findings not used as reasons for a second or later BACK, and Should Fix. Write "None" if there are none)
 
-(末尾に、下記「Verdict 出力」で返す内容と同じ verdict block を `---VERDICT---` / `---END_VERDICT---` で囲んで付ける)
+(At the end, add the same verdict block as returned in "Verdict output" below, enclosed in `---VERDICT---` / `---END_VERDICT---`)
 EOF
 ```
 
-## Verdict 出力
+## Verdict output
 
 ```text
 ---VERDICT---
 status: PASS
 reason: |
-  docs-only workflow の最終チェックを完了し、PR に進める状態を確認した
+  Completed the final check of the docs-only workflow and confirmed the work can go on to the PR
 evidence: |
-  make verify-docs 通過、事後確認を除く workflow 内完了条件充足、Issue 本文更新済み
+  make verify-docs passed, the in-workflow completion criteria excluding the post-workflow checks are met, and the Issue body is updated
 suggestion: |
 ---END_VERDICT---
 ```
 
-### status の選択基準
+### Status selection criteria
 
-| status | 条件 |
-|--------|------|
-| PASS | PR に進める（事後確認を除く workflow 内完了条件がすべて充足、本文更新済み） |
-| RETRY | final-check 文脈で閉じる軽微修正後に再実行する |
-| BACK | docs 更新フェーズに戻す（未充足条件と戻し先を明示）。2 回目以降（Step 1.5 で `PRIOR >= 1`）は理由を `_shared/rebuttal.md` § 6 の 3 つに限る |
-| ABORT | docs だけでは解決できない、または Step 1.5 の回数の取得失敗 |
+| status | Condition |
+|--------|-----------|
+| PASS | Can go on to the PR (all in-workflow completion criteria, excluding the post-workflow checks, are met, and the body is updated) |
+| RETRY | Rerun after a minor fix that closes in the final-check context |
+| BACK | Return to the docs update phase (state the unmet criteria and the send-back target). From the second time on (`PRIOR >= 1` in Step 1.5), the reasons are limited to the 3 in `_shared/rebuttal.md` § 6 |
+| ABORT | Cannot be solved by docs alone, or failure to get the count in Step 1.5 |
 
-> `RETRY` による再実行は `BACK` の回数に数えず、`RETRY` の理由は制限しない。
+> Reruns caused by `RETRY` are not counted toward the `BACK` count, and the reasons for `RETRY` are not limited.

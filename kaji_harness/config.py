@@ -187,6 +187,37 @@ class _WatchSection(BaseModel):
         return value
 
 
+_LANGUAGE_TAG_RE = re.compile(r"[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*")
+
+
+@dataclass(frozen=True)
+class OutputConfig:
+    """``[output]`` セクション（Issue #582）。
+
+    Attributes:
+        language: agent が書く成果物の言語（BCP 47 形の言語タグ）。既定は ``"en"``。
+    """
+
+    language: str = "en"
+
+
+class _OutputSection(BaseModel):
+    """``[output]`` の入力境界モデル。検証後は ``OutputConfig`` へ詰め替える。"""
+
+    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
+
+    language: str = OutputConfig.language
+
+    @field_validator("language")
+    @classmethod
+    def _validate_language(cls, value: str) -> str:
+        if _LANGUAGE_TAG_RE.fullmatch(value) is None:
+            raise ValueError(
+                f"must be a BCP 47 style language tag such as 'en', 'ja' or 'pt-BR' (got {value!r})"
+            )
+        return value
+
+
 @dataclass(frozen=True)
 class KajiConfig:
     """Top-level kaji configuration.
@@ -207,6 +238,7 @@ class KajiConfig:
     provider_overlay_present: bool = False
     incident: IncidentConfig = field(default_factory=IncidentConfig)
     watch: WatchConfig | None = None
+    output: OutputConfig = field(default_factory=OutputConfig)
 
     @property
     def artifacts_dir(self) -> Path:
@@ -286,6 +318,8 @@ class KajiConfig:
 
         watch = cls._parse_watch(path, data, overlay_data, local_overlay_path)
 
+        output = cls._parse_output(path, data)
+
         return cls(
             repo_root=repo_root,
             paths=paths,
@@ -294,6 +328,7 @@ class KajiConfig:
             provider_overlay_present=overlay_present,
             incident=incident,
             watch=watch,
+            output=output,
         )
 
     @staticmethod
@@ -364,6 +399,32 @@ class KajiConfig:
             )
             raise ConfigLoadError(path, details) from exc
         return IncidentConfig(**model.model_dump())
+
+    @staticmethod
+    def _parse_output(path: Path, data: dict[str, object]) -> OutputConfig:
+        """Parse the optional ``[output]`` section (tracked config only, Issue #582).
+
+        ``config.local.toml`` の ``[output]`` は読まない（出力言語は repo のチームで決める値）。
+
+        Raises:
+            ConfigLoadError: ``output`` が table でない、または値の検証に失敗した場合。
+        """
+        section = data.get("output")
+        if section is None:
+            return OutputConfig()
+        if not isinstance(section, dict):
+            raise ConfigLoadError(path, "[output] must be a table")
+        try:
+            model = _OutputSection.model_validate(section)
+        except ValidationError as e:
+            details = "; ".join(
+                f"output.{'.'.join(str(part) for part in err['loc'])}: {err['msg']}"
+                if err["loc"]
+                else f"output: {err['msg']}"
+                for err in e.errors()
+            )
+            raise ConfigLoadError(path, details) from e
+        return OutputConfig(language=model.language)
 
     @staticmethod
     def _parse_watch(

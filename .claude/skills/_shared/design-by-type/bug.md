@@ -1,91 +1,111 @@
-# Design by Type: bug（バグ修正）
+# Design by Type: bug (bug fix)
 
-`type:bug` ラベルが付いた Issue の設計書を書く際の構成指針。
+Structure guidelines for writing the design document of an Issue labeled `type:bug`.
 
-## bug 設計の性格
+Write the design document in the output language: follow [_shared/output-language.md](../output-language.md).
+The section names below are English names; write them in the output language as that file says.
 
-- 「既存の挙動が壊れている」が前提。**What**（正しい挙動）と **Why**（現状との乖離）をまず固定する。
-- 新規 IF 設計は原則なし。既存 IF の振る舞い修正が主。
-- 再現条件が曖昧なまま実装に入ると、直したつもりの箇所と真因がずれる → **再現手順を設計書で固定**する。
+## Nature of a bug design
 
-## 必須セクション
+- The premise is that "existing behavior is broken". First pin down **What** (the correct behavior) and **Why** (the
+  gap from the current state).
+- As a rule, no new interface design. The main work is correcting the behavior of an existing interface.
+- If implementation starts while the reproduction conditions are vague, the place you think you fixed and the root
+  cause drift apart → **pin down the reproduction steps in the design document**.
 
-### 1. 概要（1〜2 文）
+## Required sections
 
-- どのモジュール / コマンド / API で、**何が** 期待と異なるかを 1 文。
-- 例: 「`kaji run` が `--from` 指定時に前段ステップの verdict を読み込まず、強制的に最初から再実行する」
+### 1. Summary (1–2 sentences)
 
-### 2. 背景・目的（OB / EB 必須）
+- One sentence on **what** differs from expectations, and in which module / command / API.
+- Example: "When `--from` is given, `kaji run` does not load the verdicts of earlier steps and forcibly reruns from the
+  beginning"
 
-以下 2 セクションを明示的に分けて記述:
+### 2. Background and purpose (OB / EB required)
 
-- **Observed Behavior (OB)**: 観測された壊れた挙動。ログ / スクリーンショット / 再現したコマンド出力を根拠として引用。
-- **Expected Behavior (EB)**: あるべき挙動。根拠（仕様書・既存テスト・ユーザー要求）を 1 次情報で裏付け。
+Write the following two sections explicitly separated:
 
-> **Bettenburg et al. (2008)**: 良い bug report は OB + EB + steps-to-reproduce を備える。設計書でもこの 3 点を分離して書く。
+- **Observed Behavior (OB)**: the broken behavior that was observed. Quote logs / screenshots / the output of the
+  reproducing command as evidence.
+- **Expected Behavior (EB)**: the correct behavior. Back it up with primary sources (specifications, existing tests,
+  user requirements).
 
-### 3. 再現手順（steps-to-reproduce）
+> **Bettenburg et al. (2008)**: a good bug report has OB + EB + steps-to-reproduce. The design document also writes
+> these three separately.
 
-最小再現環境と手順を番号付きで列挙:
+### 3. Steps to reproduce
 
-1. 前提データ / 環境（ワークフロー YAML、環境変数、入力データ）
-2. 実行コマンド / 操作手順
-3. 観測される出力（OB）
+List the minimal reproduction environment and steps, numbered:
 
-再現できない bug は設計フェーズに入ってはいけない → Issue 本文に再現可能な情報を揃えてから再着手する。
+1. Preconditions: data / environment (workflow YAML, environment variables, input data)
+2. Command to run / operations
+3. Observed output (OB)
 
-### 4. 根本原因（Root Cause）
+A bug that cannot be reproduced must not enter the design phase → gather reproducible information in the Issue body,
+then start again.
 
-コード調査の結果を書く。単なる「ここを直す」ではなく:
+### 4. Root cause
 
-- 問題のあるロジックが**なぜ**間違っているか
-- **いつから**壊れているか（`git blame` or 関連 PR 番号）
-- 同じ原因で**他にも壊れている箇所がないか**の調査結果
+Write the results of the code investigation. Not just "fix this place", but:
 
-### 5. インターフェース
+- **Why** the problematic logic is wrong
+- **Since when** it has been broken (`git blame` or the related PR number)
+- The results of checking whether **other places are broken by the same cause**
 
-bug 修正では IF は原則維持。変更する場合は:
+### 5. Interface
 
-- 変更前 / 変更後を明示
-- 後方互換性の評価（既存呼び出し側への影響）
+In a bug fix, the interface is kept as a rule. If it changes:
 
-### 6. 変更スコープ
+- State before / after explicitly
+- Assess backward compatibility (impact on existing callers)
 
-- 影響するモジュール・ファイル群を明示
-- kaji は Python 単一スタック。Scope 分岐は扱わない
+### 6. Change scope
 
-### 7. 方針（修正アプローチ）
+- State the affected modules and files explicitly
+- kaji is a single Python stack. Scope branching is not handled
 
-- 最小侵襲で直す案を優先（影響範囲を局所化）
-- リファクタ混在は避ける（混ぜるなら別 Issue 推奨）
+### 7. Approach (fix approach)
 
-### 8. テスト戦略（再現テスト必須）
+- Prefer the least invasive fix (keep the impact local)
+- Avoid mixing in refactoring (if you must, a separate Issue is recommended)
 
-**bug 固有ルール**: 修正前に Red になる再現テスト（regression test）を必ず 1 本以上定義する。省略不可。
+### 8. Test strategy (reproduction test required)
 
-> **escape clause（実ログによる実装前 Red 代替）**: bug Issue 本文またはリンク先に OB を直接示す実世界障害ログ（失敗コマンド・エラー文言・exit code・API 応答・関連 Issue/PR の実行ログ等）が存在し、恒久回帰テストがその OB に対応する EB を検証する場合、その実ログを **実装前 Red 証跡の代替**として扱ってよい。この場合でも恒久回帰テスト自体（修正後に Green）は必須で省略不可。実ログが OB と対応しない場合、単なる省力化・実行時間短縮・後付け都合を理由とする場合は代替不可。
+**bug-specific rule**: always define at least one reproduction test (regression test) that is Red before the fix.
+This cannot be omitted.
 
-[docs/dev/testing-convention.md](../../../../docs/dev/testing-convention.md) のサイズ定義に従い、根本原因の層に合わせてサイズを選ぶ:
+> **Escape clause (real logs instead of a pre-implementation Red)**: if the bug Issue body or a linked page has a
+> real-world failure log that directly shows the OB (a failing command, an error message, an exit code, an API
+> response, the run log of a related Issue/PR, and so on), and the permanent regression test verifies the EB that
+> corresponds to that OB, that real log may be treated **in place of the pre-implementation Red evidence**. Even then,
+> the permanent regression test itself (Green after the fix) is required and cannot be omitted. If the real log does
+> not correspond to the OB, or the reason is merely saving effort, shortening run time, or after-the-fact convenience,
+> the substitution is not allowed.
 
-- 純粋ロジック → Small
-- ファイル I/O / サブプロセス / 内部サービス結合 → Medium
-- 外部 API / E2E → Large
+Follow the size definitions in [docs/dev/testing-convention.md](../../../../docs/dev/testing-convention.md) and choose
+the size to match the layer of the root cause:
 
-再現テストは OB を assert する形で書き、修正前に FAIL → 修正後に PASS へ遷移することを設計の検証とする。
+- Pure logic → Small
+- File I/O / subprocess / internal service integration → Medium
+- External API / E2E → Large
 
-### 9. 影響ドキュメント
+Write the reproduction test so that it asserts the OB; the design is verified when it changes from FAIL before the fix
+to PASS after the fix.
 
-- 仕様書（`docs/cli-guides/`, `docs/reference/python/`, `docs/dev/`）に OB が「正しい挙動」として書かれていた場合、修正対象
-- `CHANGELOG` / リリースノートへの記載（運用ルール次第。kaji 現行では未運用）
+### 9. Affected documents
 
-### 10. 参照情報
+- If specifications (`docs/cli-guides/`, `docs/reference/python/`, `docs/dev/`) describe the OB as the "correct
+  behavior", they are targets of the fix
+- Entries in the `CHANGELOG` / release notes (depends on operating rules; not currently used in kaji)
 
-- 過去の類似 Issue / PR 番号
-- 関連する 1 次情報（仕様書の該当箇所、API リファレンス）
+### 10. References
 
-## よくある指摘
+- Numbers of similar past Issues / PRs
+- Related primary sources (the relevant part of specifications, API references)
 
-- 再現手順が曖昧 → review-design で CR
-- 根本原因の調査が浅く「ここを直す」だけで**なぜ**が書かれていない
-- 再現テストが設計書に明示されていない
-- リファクタが混在している（Scope 逸脱）
+## Common findings
+
+- Vague reproduction steps → CR in review-design
+- A shallow root cause investigation that only says "fix this place" without **why**
+- The reproduction test is not stated in the design document
+- Refactoring mixed in (out of scope)

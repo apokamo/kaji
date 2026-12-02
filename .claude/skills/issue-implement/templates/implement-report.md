@@ -1,105 +1,108 @@
 # Implementation Report Template
 
-この template は `/issue-implement` Step 9 の直前にだけ読む。
+Read this template only just before `/issue-implement` Step 9.
 
-## Issue コメント
+Write the comment in the output language: follow [_shared/output-language.md](../../_shared/output-language.md)
+(headings, labels, and prose below follow the output language; markers, commands, and verdict status values do not).
 
-`<STATUS>` はこの skill が返す正式 status と一致させる。verdict marker は常に付ける。
+## Issue comment
+
+Make `<STATUS>` match the formal status this skill returns. Always add the verdict marker.
 
 ````bash
 kaji issue comment [issue_id] --commit \
   --verdict-step implement --verdict-status <STATUS> \
   --body "$(cat <<'COMMENT_EOF'
-## 実装完了報告 (TDD)
+## Implementation completion report (TDD)
 
-設計に基づき、TDD で実装しました。
+Implemented with TDD based on the design.
 
-### 実施内容
+### What was done
 
-- **テスト / 検証**: (追加・更新したテストまたは変更固有検証)
-- **実装**: (実装内容)
+- **Tests / verification**: (tests added or updated, or change-specific verification)
+- **Implementation**: (what was implemented)
 
-### テスト結果
+### Test results
 
 ```
-(Step 7 で保持した pytest の出力をそのまま貼り付け。`make check` 経路ではその出力の pytest 部分)
+(paste the pytest output kept in Step 7 as is. On the `make check` path, the pytest part of that output)
 ```
 
-| 項目 | 結果 |
-|------|------|
-| テスト総数 | XX |
+| Item | Result |
+|------|--------|
+| Total tests | XX |
 | passed | XX |
 | failed | XX (baseline: YY, regression: 0) |
 | errors | XX (baseline: YY, regression: 0) |
 | skipped | XX |
-| Small テスト | XX passed |
-| Medium テスト | XX passed |
-| Large テスト | XX passed |
+| Small tests | XX passed |
+| Medium tests | XX passed |
+| Large tests | XX passed |
 
-### 品質チェック結果
+### Quality check results
 
 ```
-(Step 7 で保持した ruff check / ruff format --check / mypy の出力をそのまま貼り付け。`make check` 経路ではその出力の該当部分)
+(paste the ruff check / ruff format --check / mypy output kept in Step 7 as is. On the `make check` path, the relevant part of that output)
 ```
 
-### 変更ファイル
+### Changed files
 
-- `path/to/file`: (変更内容)
+- `path/to/file`: (what changed)
 
-### Pre-Handoff Review 結果
+### Pre-Handoff Review result
 
-- Pre-Handoff Review コメント数 (`PHR_COUNT`): XX
-- 最終 verdict: Yes / With fixes / No
-- 最新コメント: (リンクまたは投稿日時)
+- Number of Pre-Handoff Review comments (`PHR_COUNT`): XX
+- Final verdict: Yes / With fixes / No
+- Latest comment: (link or posting time)
 
-### 処置表（final-check の差し戻しから再入した場合のみ）
+### Disposition table (only when re-entering from a final-check send-back)
 
-(SKILL.md Step 2.8 で `open` の場合。書式は `_shared/rebuttal.md` § 1.1。該当しなければこの節を削除する)
+(When SKILL.md Step 2.8 is `open`. Format: `_shared/rebuttal.md` § 1.1. If it does not apply, delete this section)
 
-- 入力: <final-check BACK_IMPLEMENT コメントの URL>
-- 版: 修正前 <SHA> → 修正後 <SHA>
+- Input: <URL of the final-check BACK_IMPLEMENT comment>
+- Versions: pre-fix <SHA> → post-fix <SHA>
 
-| 指摘 | 処置 | 理由 | 証跡 |
-|------|------|------|------|
-| 指摘 1: (要旨) | 同意 / 反論 | (理由) | (変えた場所と版 / 証跡・代わりの案・残るリスク) |
+| Finding | Disposition | Reason | Evidence |
+|---------|-------------|--------|----------|
+| Finding 1: (summary) | Agree / Rebuttal | (reason) | (where it changed and the version / evidence, alternative, remaining risk) |
 
-### 完了条件の段階確認
+### Staged check of the Completion criteria
 
-- [ ] (条件1): ✅ 実装で対応済み / ❌ 未充足
-- [ ] (条件2): ✅ テストで確認 / ❌ 未充足
-- (未確認条件): final-check で確認予定
+- [ ] (condition 1): ✅ handled by the implementation / ❌ not met
+- [ ] (condition 2): ✅ confirmed by tests / ❌ not met
+- (unconfirmed condition): to be checked in final-check
 
-### 次のステップ
+### Next step
 
-`/issue-review-code [issue_id]` でコードレビューを実施してください。
+Run the code review with `/issue-review-code [issue_id]`.
 
 ---VERDICT---
 status: <STATUS>
 reason: |
-  (判定理由)
+  (reason for the decision)
 evidence: |
-  (pytest、ruff/format/mypy、Pre-Handoff Review の具体的証跡)
+  (concrete evidence: pytest, ruff/format/mypy, Pre-Handoff Review)
 suggestion: |
-  (BACK/ABORT 時の次アクション。不要なら `suggestion: |` の後を空にする)
+  (next action on BACK/ABORT. If not needed, leave the part after `suggestion: |` empty)
 ---END_VERDICT---
 COMMENT_EOF
 )"
 ````
 
-Baseline Check と Pre-Handoff Review の専用コメントには verdict marker を付けない。Pre-Handoff Review 本文は再投稿せず、最新コメントを参照・要約する。
+Do not add the verdict marker to the dedicated Baseline Check and Pre-Handoff Review comments. Do not re-post the Pre-Handoff Review body; refer to and summarize the latest comment.
 
-## セッション完了報告
+## Session completion report
 
 ```markdown
-## 実装完了
+## Implementation complete
 
-| 項目 | 値 |
-|------|-----|
+| Item | Value |
+|------|-------|
 | Issue | [issue_ref] |
-| テスト | XX 件追加・更新 |
-| 品質チェック | すべてパス |
+| Tests | XX added / updated |
+| Quality check | All pass |
 
-### 次のステップ
+### Next step
 
-`/issue-review-code [issue_id]` でコードレビューを実施してください。
+Run the code review with `/issue-review-code [issue_id]`.
 ```

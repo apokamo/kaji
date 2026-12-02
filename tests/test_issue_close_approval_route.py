@@ -32,11 +32,11 @@ def _between(text: str, start: str, end: str) -> str:
 
 
 def _when_to_use() -> str:
-    return _between(_skill_text(), "## いつ使うか", "## 入力")
+    return _between(_skill_text(), "## When to use", "## Input")
 
 
 def _step_2_5_1() -> str:
-    return _between(_skill_text(), "#### 2.5.1 適用判定", "#### 2.5.2")
+    return _between(_skill_text(), "#### 2.5.1 Decide whether it applies", "#### 2.5.2")
 
 
 def _table_row(section: str, first_cell_prefix: str) -> str:
@@ -54,12 +54,12 @@ def test_when_to_use_does_not_require_github_approve() -> None:
 def test_when_to_use_defines_approval_source_per_route() -> None:
     section = _when_to_use()
     for phrase in (
-        "承認の正本",
+        "source of truth for approval",
         "review-poll",
         "Step 2.5",
-        "`review` / `pr-verify` の PASS",
-        "手動起動",
-        "起動した人間",
+        "PASS of `review` / `pr-verify`",
+        "Started by hand",
+        "The person who started it",
     ):
         assert phrase in section, phrase
 
@@ -68,32 +68,32 @@ def test_when_to_use_defines_approval_source_per_route() -> None:
 def test_when_to_use_states_empty_review_decision_is_normal_for_self_pr() -> None:
     section = _when_to_use()
     assert "self-PR" in section
-    assert "`reviewDecision` が空" in section
-    assert "`reviews` が 0 件" in section
-    assert "未承認を意味しない" in section
+    assert "an empty `reviewDecision`" in section
+    assert "0 `reviews`" in section
+    assert "do not mean the PR is unapproved" in section
 
 
 @pytest.mark.small
 @pytest.mark.parametrize(
     "first_cell_prefix",
     [
-        'exit 0 で `.source == "artifact"` かつ `.status` が PASS 以外',
+        'exit 0 with `.source == "artifact"` and `.status` other than PASS',
         "exit 4",
     ],
 )
 def test_step_2_5_1_skip_rows_do_not_rejudge_approval(first_cell_prefix: str) -> None:
     row = _table_row(_step_2_5_1(), first_cell_prefix)
     assert "`MODE=skip`" in row
-    assert "再判定しない" in row
+    assert "does not judge approval again" in row
 
 
 @pytest.mark.small
 def test_step_2_5_1_skip_excludes_github_review_state_from_merge_decision() -> None:
     section = _step_2_5_1()
-    assert "`MODE=skip` で close は承認を再判定しない" in section
-    for signal in ("`reviewDecision`", "`reviews`", "`kaji-review` マーカー"):
+    assert "With `MODE=skip`, close does not judge approval again" in section
+    for signal in ("`reviewDecision`", "`reviews`", "the `kaji-review` marker"):
         assert signal in section, signal
-    assert "merge 可否の根拠にも ABORT 理由にもしない" in section
+    assert "neither as grounds for the merge nor as a reason to ABORT" in section
 
 
 @pytest.mark.small
@@ -105,7 +105,7 @@ def test_no_code_block_fetches_github_review_state() -> None:
 
 @pytest.mark.small
 def test_merge_commands_are_unchanged() -> None:
-    step_3 = _between(_skill_text(), "### Step 3: PRのマージ", "### Step 4:")
+    step_3 = _between(_skill_text(), "### Step 3: Merge the PR", "### Step 4:")
     assert "REVIEWED_SHA='[reviewed_sha]'" in step_3
     assert 'kaji pr merge [branch_name] --match-head-commit "$REVIEWED_SHA"' in step_3
     assert re.search(r"^kaji pr merge \[branch_name\]$", step_3, re.MULTILINE)
