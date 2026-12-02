@@ -83,7 +83,7 @@ Language: English | [Japanese](https://github.com/apokamo/kaji/blob/main/README.
 
 ### 回帰テストの検査内容（入出力）
 
-テストは `README.md` からリンク先（Markdown の inline / reference link の href、画像の src、HTML の `href` / `src` 属性）を抽出し、次を検査する。
+テストは `README.md` からリンク先（Markdown の inline / reference link の href、画像の src、HTML 要素の `href` / `src` 属性）を抽出し、次を検査する。HTML は正規表現ではなく HTML パーサで属性として解釈し、属性名が `href` / `src` に一致するもの（大文字小文字を区別しない）を、値の引用符の有無（`"..."` / `'...'` / 引用符なし）にかかわらず抽出する。HTML コメント内のタグ、`data-href` などの別名の属性は抽出しない。
 
 1. **形の規則**: すべてのリンク先が `https://` / `http://` / `mailto:` のいずれかで始まる。それ以外（`README.ja.md` のような相対パス、`#quick-start` のようなページ内だけのリンク、`/docs/...`、`./...`）は違反として行番号付きで報告する。
 2. **実在の規則**: `https://github.com/apokamo/kaji/blob/main/<path>` は `<path>` が repo 内のファイル、`https://github.com/apokamo/kaji/tree/main/<path>` は `<path>` が repo 内のディレクトリとして実在する。`#` 以降と `?` 以降を除き、percent-encoding を復号してから判定する。repo ルートの外に解決されるパス（`..` を含む等）は違反とする。
@@ -146,13 +146,19 @@ Language: English | [Japanese](https://github.com/apokamo/kaji/blob/main/README.
 REPO_ROOT = Path(__file__).resolve().parent.parent
 GITHUB_BASE = "https://github.com/apokamo/kaji/"
 ALLOWED_SCHEMES = ("https://", "http://", "mailto:")
-HTML_ATTR = re.compile(r"""\b(?:href|src)\s*=\s*["']([^"']*)["']""", re.IGNORECASE)
+LINK_ATTRS = frozenset({"href", "src"})
+
+class _HtmlLinkCollector(html.parser.HTMLParser):
+    # handle_starttag / handle_startendtag で attrs（名前は小文字化済み）のうち
+    # 名前が LINK_ATTRS に完全一致し値が None でないものを集める。
+    # コメントは handle_comment に渡るため集めない。data-href は名前が異なるので集めない
 
 def extract_link_targets(markdown: str) -> list[tuple[int, str]]:
     """(リンクを含むブロックの開始行 1-based, リンク先) の一覧。コードブロック・inline code は対象外。"""
     # MarkdownIt("commonmark") で parse（html 有効）
     # - inline の children: link_open.attrs["href"], image.attrs["src"]
-    # - html_block / html_inline の content: HTML_ATTR で href / src
+    # - html_block / html_inline の content: token ごとに _HtmlLinkCollector に feed して href / src
+    #   （markdown-it はインラインの <a ...> と </a> を別 token にするため token 単位で feed してよい）
     # 行番号は block token の map（ブロックの開始行）から取る。段落内の正確な行までは求めない
     # markdown-it は href を正規化し非 ASCII を percent-encode する（例: #ファイル配置 -> #%E3%83%95...）
 
@@ -176,7 +182,7 @@ def github_repo_path(target: str) -> tuple[Literal["file", "dir"], str] | None:
 | URL の形（`blob/main` / `tree/main` / repo トップ `#anchor`） | ファイルは blob、ディレクトリは tree、ページ内は repo トップ | Issue #615 本文「Expected Behavior」 | テストの規則 2 で blob はファイル、tree はディレクトリとして実在を検査 |
 | 回帰テストの検査内容 | 相対・ページ内だけのリンクが無いこと、`blob/main` / `tree/main` のパス実在（`#` 以降は除く） | Issue #615 本文「完了条件」 | 許可するスキームを `https://` / `http://` / `mailto:` とする。percent-encoding の復号、repo 外パスの拒否、空振り防止（blob リンク 1 件以上）を追加 |
 | テストのファイル名・配置 | `tests/test_readme_links.py` | AI の仮定。根拠: `docs/dev/testing-convention.md` § テストファイル命名規約（`test_<domain>.py`）。検査先: `/issue-review-design` | — |
-| リンク抽出の方式 | markdown-it-py の token から抽出し、HTML は属性の正規表現で抽出 | AI の仮定。根拠: 既存 dev 依存で `scripts/check_doc_links.py` と同じ parser。正規表現の `LINK_PATTERN` は入れ子バッジの外側リンクを取りこぼす（本設計で確認）。検査先: `/issue-review-design`、`/issue-review-code` | 抽出対象を link href / image src / HTML href・src に限定 |
+| リンク抽出の方式 | markdown-it-py の token から抽出し、HTML token は標準ライブラリ `html.parser.HTMLParser` で属性として解釈して抽出 | AI の仮定。根拠: 既存 dev 依存で `scripts/check_doc_links.py` と同じ parser。正規表現の `LINK_PATTERN` は入れ子バッジの外側リンクを取りこぼす（本設計で確認）。HTML を正規表現で抽出すると引用符なしの属性を取りこぼし、`data-href` やコメント内のタグを誤検出する（review-design 指摘 1）。`HTMLParser` は新しい依存を要さない。検査先: `/issue-review-design`、`/issue-review-code` | 抽出対象を link href / image src / HTML 要素の `href`・`src` 属性に限定。引用符の有無を問わず、コメントと `data-*` を除外 |
 | アンカー実在の検査 | 回帰テストに加えない（受け入れる制約として記録） | AI の仮定。根拠: Issue 完了条件が `#` 以降を検査対象外と定めており、加えるとスコープが広がる。検査先: `/issue-review-design` | 「制約・前提条件 › 受け入れる制約」に検出能力の低下を明記 |
 
 one-way door の未決は無い。公開 CLI / API・データ契約・運用の変更は無く、URL の形と対象範囲は保守者が決定済みである。
@@ -195,6 +201,10 @@ one-way door の未決は無い。公開 CLI / API・データ契約・運用の
 - `extract_link_targets`:
   - 入れ子のバッジ `[![alt](https://img...)](pyproject.toml)` から外側の `pyproject.toml` と内側の画像 URL の両方を取り出す（`LINK_PATTERN` の取りこぼしを再現しない）
   - HTML ブロック内の `<a href="docs/x.mp4">` と `<img src="docs/y.png">` を取り出す
+  - 引用符なし（`<a href=README.ja.md>`、`<img src=docs/assets/demo.mp4>`）、単引用符（`href='a.md'`）、大文字の属性名（`HREF=...`）を取り出す（見逃し防止）
+  - インライン HTML（段落中の `<a href=inl.md>`）を取り出す
+  - `data-href="docs/x.md"` と HTML コメント内の `<!-- <a href="c.md"> -->` を取り出さない（誤検出防止）
+  - 上記の見逃しケースを設計どおり書き換えた README 相当の文字列に加えると、規則 1 の違反として検出される
   - fenced code block と inline code 内の `[x](y)` を取り出さない
   - reference-style link（`[x][ref]` + `[ref]: docs/a.md`）の href を取り出す
   - 行番号がリンクを含むブロックの開始行と一致する（失敗メッセージから該当箇所を探せる粒度。段落内の正確な行は求めない）
@@ -251,4 +261,6 @@ one-way door の未決は無い。公開 CLI / API・データ契約・運用の
 | テスト規約 | `docs/dev/testing-convention.md` | サイズ判定（ファイル I/O → Medium）、命名規約 `test_<domain>.py` |
 | bug 設計ガイド | `.claude/skills/_shared/design-by-type/bug.md` | 修正前に Red になる回帰テストを 1 本以上定義する |
 | markdown-it-py（4.2.0、`.venv` で確認） | https://markdown-it-py.readthedocs.io/en/latest/using.html | token stream（`link_open` の `href`、`image` の `src`、`html_block` / `html_inline`）と `map`（ブロックの行範囲）。設計時に `MarkdownIt("commonmark")` で `README.md` を parse し、`options["html"]` が True、リンク先 44 件のうち許可スキーム以外が 29 件（Issue の検出コマンドの対象と一致）、reference-style link の href が取れること、非 ASCII アンカーが percent-encode されることを確認した |
+| HTML Standard § Attributes | https://html.spec.whatwg.org/multipage/syntax.html#attributes-2 | 属性値は二重引用符・単引用符・引用符なしのいずれでも書ける（要約）。抽出はこの 3 形式を扱う必要がある |
+| Python `html.parser` | https://docs.python.org/3/library/html.parser.html | `handle_starttag(tag, attrs)` の attrs は小文字化された名前と値の組で、値の引用符は除かれる。コメントは `handle_comment` に渡る（要約）。設計修正時に markdown-it-py 4.2.0 の html_block / html_inline token へ適用し、引用符なし・単引用符・大文字名を抽出し、`data-href` とコメント内タグを抽出しないことを実行確認した |
 | git 履歴 | `git blame -L3,3 -L13,13 README.md`、`git show v0.27.0:README.md` | 3 行目は `f591759`、13 行目は `bf3e676` で追加。v0.27.0 にページ内リンクは無い |
