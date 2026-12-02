@@ -149,19 +149,19 @@ def test_select_main_is_identical_in_resolver_and_issue_close() -> None:
 @pytest.mark.small
 def test_resolve_doc_states_default_branch_substitution_rule() -> None:
     text = _RESOLVE_DOC.read_text(encoding="utf-8")
-    procedure = text[text.index("## 手順") : text.index("```sh")]
-    assert "エスケープしない" in procedure
+    procedure = text[text.index("## Procedure") : text.index("```sh")]
+    assert "without escaping it" in procedure
     assert "`:`" in procedure
-    assert "制御文字" in procedure
+    assert "control character" in procedure
     assert "NUL" in procedure
-    assert "シェルに入る前のバイト列" in procedure
+    assert "bytes before the value enters the shell" in procedure
     assert "Git 2.36" in procedure
 
 
 @pytest.mark.small
 def test_resolve_doc_states_byte_level_judgement_pipeline() -> None:
     text = _RESOLVE_DOC.read_text(encoding="utf-8")
-    procedure = text[text.index("## 手順") : text.index("```sh")]
+    procedure = text[text.index("## Procedure") : text.index("```sh")]
     assert "LC_ALL=C tr -cd '\\000-\\011\\013-\\037\\177:' | wc -c" in procedure
     assert "kaji config default-branch | wc -l" in procedure
 
@@ -702,7 +702,7 @@ def test_manual_does_not_use_sibling_of_main_checkout_path_with_newline(
 
     assert result.returncode != 0, result.stdout
     assert result.stdout == ""
-    assert "改行" in result.stderr
+    assert "newline" in result.stderr
     assert _tree(repo.root) == before
 
 
@@ -732,7 +732,7 @@ def test_manual_fails_on_invalid_default_branch(
 
     assert result.returncode != 0, result.stdout
     assert result.stdout == ""
-    assert "default branch 名が不正" in result.stderr
+    assert "invalid default branch name" in result.stderr
     assert _tree(repo.root) == before
 
 
@@ -795,7 +795,7 @@ def test_manual_fails_on_nul_default_branch_from_config(
 
     assert result.returncode != 0, result.stdout
     assert result.stdout == ""
-    assert "default branch 名が不正" in result.stderr
+    assert "invalid default branch name" in result.stderr
     assert _tree(repo.root) == before
     assert not (repo.main / "tmp").exists()
 
@@ -834,7 +834,7 @@ def test_manual_uses_main_checkout_path_with_control_byte(outside_project_tmp_pa
 @pytest.mark.large_local
 @pytest.mark.parametrize(
     ("main_name", "reason"),
-    [("m\x01a\nb\x02c", "改行"), ("ma'in", "' を含む")],
+    [("m\x01a\nb\x02c", "newline"), ("ma'in", "contains '")],
     ids=["newline-with-control-bytes", "single-quote"],
 )
 def test_manual_rejects_unsafe_main_checkout_path(

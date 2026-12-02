@@ -40,7 +40,7 @@ test-large-local:
 	pytest -m large_local
 
 verify-docs:
-	python3 scripts/check_doc_links.py docs/ README.md README.ja.md CLAUDE.md .claude/skills/ AGENTS.md
+	python3 scripts/check_doc_links.py docs/ README.md README.ja.md .claude/skills/ AGENTS.md
 
 verify-packaging:
 	@scripts/verify-packaging.sh

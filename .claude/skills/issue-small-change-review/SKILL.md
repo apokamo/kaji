@@ -1,126 +1,128 @@
 ---
-description: dev-small workflow の独立レビュー・最終確認工程。実装 session と別 context で実 diff と受け入れ条件を確認し、自身で品質検証を実行して PR 前提と完了条件を判定する。tracked file は編集しない。
+description: The independent review and final check step of the dev-small workflow. In a context separate from the implementation session, it checks the actual diff against the acceptance conditions, runs the quality checks itself, and judges the PR prerequisites and the completion criteria. It does not edit tracked files.
 name: issue-small-change-review
 ---
 
 # Issue Small Change Review
 
-dev-small（`.kaji/wf/custom/dev/dev-small.yaml`）の `review-change` / `verify-change` step。
-実装した session と同じ context ではレビューしない（workflow では別 session で起動される）。
-Issue の決定事項・受け入れ条件と実 diff を照合し、HEAD に対して自分で品質検証を 1 回実行し、
-PR 前提と完了条件を確認して判定する。修正が必要なら実装側（`fix-change`）へ戻す。
+The `review-change` / `verify-change` steps of dev-small (`.kaji/wf/custom/dev/dev-small.yaml`).
+Do not review in the same context as the session that implemented the change (the workflow starts this step in a separate session).
+Compare the Issue's decisions and acceptance conditions with the actual diff, run the quality checks yourself once against HEAD,
+check the PR prerequisites and the completion criteria, and judge. If a fix is needed, send it back to the implementation side (`fix-change`).
 
-## いつ使うか
+Write human-readable output in the output language: follow [_shared/output-language.md](../_shared/output-language.md).
 
-| タイミング | このスキル |
-|-----------|-----------|
-| dev-small の `review-change`（`change` PASS 後）/ `verify-change`（`fix-change` PASS 後） | ✅ |
-| 標準 dev のコードレビュー | ❌ `/issue-review-code` |
-| PR 上のレビュー | ❌ `/review` / `/pr-verify` |
+## When to use
 
-**ワークフロー内の位置**: change → **review-change** → (fix-change → **verify-change**) → pr → review-poll → close
+| Timing | This skill |
+|--------|-----------|
+| dev-small `review-change` (after `change` PASS) / `verify-change` (after `fix-change` PASS) | ✅ |
+| Code review in the standard dev workflow | ❌ `/issue-review-code` |
+| Review on the PR | ❌ `/review` / `/pr-verify` |
 
-## 入力
+**Position in the workflow**: change → **review-change** → (fix-change → **verify-change**) → pr → review-poll → close
 
-### ハーネス経由（コンテキスト変数）
+## Input
 
-| 変数 | 用途 |
-|------|------|
-| `issue_id` / `issue_ref` / `step_id` / `verdict_path` | 対象 Issue、phase（`review-change` / `verify-change`）、verdict 保存先 |
-| `worktree_dir` / `branch_name` / `default_branch` / `git_remote` | レビュー対象（差分範囲の基点は `[git_remote]/[default_branch]`） |
-| `cycle_count` / `max_iterations` | 参照可 |
+### Through the harness (context variables)
 
-`design_path` は注入されても使わない。
+| Variable | Use |
+|----------|-----|
+| `issue_id` / `issue_ref` / `step_id` / `verdict_path` | The target Issue, the phase (`review-change` / `verify-change`), where the verdict is saved |
+| `worktree_dir` / `branch_name` / `default_branch` / `git_remote` | What is reviewed (the base of the diff range is `[git_remote]/[default_branch]`) |
+| `cycle_count` / `max_iterations` | May be referenced |
 
-### 手動実行（スラッシュコマンド）
+Do not use `design_path` even if it is injected.
+
+### Manual run (slash command)
 
 ```
 $ARGUMENTS = <issue_id>
 ```
 
-`worktree_dir` が無い場合だけ [_shared/worktree-resolve.md](../_shared/worktree-resolve.md) で絶対パスを得る。
-`step_id` が無い場合は verdict marker から phase を決める: 最新 `fix-change` `PASS` が最新の review 系報告より新しければ
-`verify-change`、それ以外は `review-change`（`kaji issue resolve-verdict [issue_id] --step <step>` の `created_at` を比較）。
-marker が欠落して `source: "artifact"` で返った場合は
-`ended_at` を ISO 8601 の時刻として比較し、`null`（時刻不明）で比較が必要なら推測せず停止する。
+Only when there is no `worktree_dir`, get the absolute path with [_shared/worktree-resolve.md](../_shared/worktree-resolve.md).
+When there is no `step_id`, decide the phase from the verdict markers: if the latest `fix-change` `PASS` is newer than the latest review-type report,
+use `verify-change`; otherwise use `review-change` (compare the `created_at` of `kaji issue resolve-verdict [issue_id] --step <step>`).
+If a marker is missing and the result comes back with `source: "artifact"`,
+compare `ended_at` as an ISO 8601 time; if it is `null` (time unknown) and a comparison is needed, stop instead of guessing.
 
-以降の `[worktree_dir]` は注入値または解決した絶対パス。Bash は毎回 `cd [worktree_dir] && ...` で実行する。
+From here on, `[worktree_dir]` is the injected value or the resolved absolute path. Run Bash as `cd [worktree_dir] && ...` every time.
 
-## 読み込み条件
+## What to read
 
-| 区分 | 読むもの | 条件 |
-|------|----------|------|
-| 通常 | Issue 本文・labels（`kaji issue view [issue_id] --json title,body,labels`） | 常時 |
-| 通常 | 最新の `change` `PASS` 報告 | review-change |
-| 通常 | 最新の `fix-change` `PASS` 報告と、それが対応した直前の最新 review 系 `RETRY` 報告 | verify-change |
-| 通常 | `git diff [git_remote]/[default_branch]...HEAD` と変更ファイル実体 | review-change |
-| 通常 | `git diff <全体レビュー済み SHA>..HEAD` と変更ファイル実体 | verify-change（起点は下記） |
-| 通常 | 自身の検証出力（成功時は終了状態・集計・JSON） | 常時 |
-| 例外 | `docs/dev/baseline-check.md` | `known_failures` / baseline 不整合 |
-| 例外 | 失敗した検証の関連ログ全文 | 検証失敗時 |
-| 例外 | `docs/dev/testing-convention.md` / `docs/reference/python/*.md` 該当節 | テストの妥当性・規約逸脱の判断が必要な場合 |
-| 例外 | `docs/dev/shared_skill_rules.md` § auto close keyword 回避 | hazard pattern の判定に迷う場合 |
-| 例外 | `docs/dev/workflow_completion_criteria.md` § 本文にチェックボックスがない場合 | 完了条件がチェックボックス形式でない場合 |
-| 通常 | [_shared/rebuttal.md](../_shared/rebuttal.md)（処置表・反論の判定・結果区分・修正による退行の扱いの正本） | verify-change |
-| 例外 | [_shared/report-unrelated-issues.md](../_shared/report-unrelated-issues.md) | 無関係な問題を発見した場合 |
+| Kind | What to read | Condition |
+|------|--------------|-----------|
+| Normal | Issue body and labels (`kaji issue view [issue_id] --json title,body,labels`) | Always |
+| Normal | The latest `change` `PASS` report | review-change |
+| Normal | The latest `fix-change` `PASS` report, and the latest review-type `RETRY` report just before it that it responded to | verify-change |
+| Normal | `git diff [git_remote]/[default_branch]...HEAD` and the changed files themselves | review-change |
+| Normal | `git diff <fully reviewed SHA>..HEAD` and the changed files themselves | verify-change (the starting point is below) |
+| Normal | Your own verification output (on success: exit status, totals, JSON) | Always |
+| Exception | `docs/dev/baseline-check.md` | `known_failures` / baseline mismatch |
+| Exception | The full related log of a failed verification | When a verification fails |
+| Exception | `docs/dev/testing-convention.md` / the relevant sections of `docs/reference/python/*.md` | When you need to judge whether tests are adequate or whether conventions are broken |
+| Exception | [shared_skill_rules.md § Avoiding auto close keywords](../../../docs/dev/shared_skill_rules.md#auto-close-keyword-回避) | When you are unsure how to judge a hazard pattern |
+| Exception | [workflow_completion_criteria.md § When the body has no checkboxes](../../../docs/dev/workflow_completion_criteria.md#本文にチェックボックスがない場合) | When the completion criteria are not in checkbox form |
+| Normal | [_shared/rebuttal.md](../_shared/rebuttal.md) (the source of truth for the Disposition table, judging Rebuttals, result categories, and how regressions caused by a fix are handled) | verify-change |
+| Exception | [_shared/report-unrelated-issues.md](../_shared/report-unrelated-issues.md) | When you find an unrelated problem |
 
-設計書、Pre-Handoff Review 報告、final-check 報告は読まず、要求もしない。Issue の全コメント履歴を無条件に読み直さない。
+Do not read or require the design document, the Pre-Handoff Review report, or the final-check report. Do not reread the whole comment history of the Issue unconditionally.
 
-入力報告の取得（1 行目の verdict marker を厳密照合し最新 1 件）:
+Getting the input reports (match the verdict marker on line 1 exactly, and take the latest one):
 
 ```bash
-# review-change: 最新の change PASS
+# review-change: the latest change PASS
 kaji issue view [issue_id] --json comments \
   | jq -r '[.comments[] | select(.body | test("^<!-- kaji-verdict: step=change status=PASS -->"))] | last | .body'
-# verify-change: 最新の fix-change PASS と、最新の review 系報告（RETRY 指摘と全体レビュー済み範囲）
+# verify-change: the latest fix-change PASS, and the latest review-type report (RETRY findings and the fully reviewed range)
 kaji issue view [issue_id] --json comments \
   | jq -r '[.comments[] | select(.body | test("^<!-- kaji-verdict: step=fix-change status=PASS -->"))] | last | .body'
 kaji issue view [issue_id] --json comments \
   | jq -r '[.comments[] | select(.body | test("^<!-- kaji-verdict: step=(review-change|verify-change) status=RETRY -->"))] | last | .body'
 ```
 
-## 実行手順（review-change）
+## Procedure (review-change)
 
-### Step 1: 前提確認
+### Step 1: Check the prerequisites
 
-- `type:*` ラベルがちょうど 1 件であること。0 件・複数・`type:docs` は ABORT。
-- 入力報告（最新 `step=change status=PASS` marker）が無ければ ABORT。
+- There must be exactly one `type:*` label. Zero, several, or `type:docs` → ABORT.
+- If there is no input report (the latest `step=change status=PASS` marker) → ABORT.
 
-### Step 2: 状態確認
+### Step 2: Check the state
 
-- HEAD full SHA を記録する。入力報告の SHA と一致しなければ、追加 commit の範囲を指摘に含める。
-- `git status --porcelain` が空でなければ、path ごとの差分を読んで原因（レビュー前停止中の未 commit 変更 / 原因不明 等）を
-  指摘に記載する。ファイルは触らない。
-- どちらの場合もレビューを打ち切らず、Step 3 の全体レビューを commit 済みの `[git_remote]/[default_branch]...HEAD` に対して行う
-  （未 commit 変更はレビュー対象外として指摘に残す）。
+- Record the full HEAD SHA. If it does not match the SHA in the input report, include the range of the extra commits in the findings.
+- If `git status --porcelain` is not empty, read the diff for each path and write the cause (uncommitted changes from a stop before review / cause unknown, etc.)
+  in the findings. Do not touch the files.
+- In either case, do not stop the review; run the full review in Step 3 against the committed `[git_remote]/[default_branch]...HEAD`
+  (uncommitted changes are outside the review and stay in the findings).
 
-### Step 3: レビュー観点（`[git_remote]/[default_branch]...HEAD` の全体）
+### Step 3: Review viewpoints (all of `[git_remote]/[default_branch]...HEAD`)
 
-| 観点 | 確認内容 |
-|------|----------|
-| (a) 要件充足 | Issue の決定事項・受け入れ条件・不変条件を満たす |
-| (b) Scope 混在 | Issue スコープ外・type 責任範囲外・無関係なついで修正がない |
-| (c) 検証の妥当性 | bug の回帰テスト、feature の新挙動テスト、refactor の振る舞い非変更、docs / metadata-only の変更固有検証 |
-| (d) docs 整合 | 挙動・運用の変更に対応する docs が更新されている |
-| (e) auto-close 規約 | commit message・追加 / 変更ファイル・報告に hazard pattern（closing keyword + Issue 番号）がない |
-| (f) 適用条件の維持 | 大きな設計判断（公開互換性・権限境界・データ移行等）が現れていない |
-| (g) 報告と実物の対応 | 報告の SHA・変更ファイル・検証内容が実物と一致する |
+| Viewpoint | What to check |
+|-----------|---------------|
+| (a) Requirements met | The Issue's decisions, acceptance conditions, and invariants are met |
+| (b) Scope mixing | There are no changes outside the Issue scope, outside the type's responsibility, or unrelated side fixes |
+| (c) Adequate verification | A regression test for a bug, tests of the new behavior for a feature, no behavior change for a refactor, change-specific verification for docs / metadata-only |
+| (d) Docs consistency | Docs that correspond to a change in behavior or operation are updated |
+| (e) Auto-close rules | Commit messages, added / changed files, and reports have no hazard pattern (a closing keyword + an Issue number) |
+| (f) Applicability still holds | No large design decision (public compatibility, permission boundaries, data migration, etc.) has appeared |
+| (g) Reports match reality | The SHA, changed files, and verification in the report match the actual ones |
 
-(b)(e) は標準 dev の Pre-Handoff Review 観点をこの独立レビューへ集約したもの。
+(b) and (e) gather the Pre-Handoff Review viewpoints of the standard dev workflow into this independent review.
 
-hazard pattern の機械確認例:
+Example of a mechanical hazard pattern check:
 
 ```bash
 cd [worktree_dir] && git log [git_remote]/[default_branch]..HEAD --format='%B' | \
   grep -iE '\b(clos(e[sd]?|ing)|fix(e[sd]|ing)?|resolv(e[sd]?|ing)|implement(s|ing|ed)?)\s*:?\s*#[0-9]'
 ```
 
-### Step 4: 自身の品質検証（HEAD に対して 1 回）
+### Step 4: Your own quality checks (once, against HEAD)
 
-Step 2 で working tree が dirty だった場合は、結果が HEAD に対応しないため実行せず「未実施（dirty tree）」と記録する
-（PASS にはならない。次の verify-change が HEAD で実行する）。
+If the working tree was dirty in Step 2, the results would not correspond to HEAD, so do not run them; record "not run (dirty tree)"
+(this is never PASS. The next verify-change runs them on HEAD).
 
-1. scope 評価: `git diff --name-only [git_remote]/[default_branch]...HEAD` の各 path を `--scope` に繰り返し渡す。`--worktree` を必ず渡す。
+1. Scope evaluation: pass each path of `git diff --name-only [git_remote]/[default_branch]...HEAD` to `--scope`, one flag per path. Always pass `--worktree`.
 
    ```bash
    cd [worktree_dir] && source .venv/bin/activate && \
@@ -128,87 +130,87 @@ Step 2 で working tree が dirty だった場合は、結果が HEAD に対応�
        --evaluate --scope <path1> --scope <path2>
    ```
 
-   `missing_baseline` / `stale_baseline` / `blocked` / `invalid`、または `known_failures` で `stop: true` か意味的関連がある → ABORT。
+   `missing_baseline` / `stale_baseline` / `blocked` / `invalid`, or `known_failures` with `stop: true` or a semantic relation → ABORT.
 2. gate:
    - `clean`: `source .venv/bin/activate && make check`
-   - `known_failures`: `ruff check kaji_harness/ tests/ experiments/` / `ruff format --check kaji_harness/ tests/ experiments/` /
-     `mypy kaji_harness/` の全 PASS と、
-     `python -m kaji_harness.scripts.baseline_precheck --worktree [worktree_dir] --compare` の `verdict: ok` かつ `regressions: []`。
-     空配列や終了コードだけで成功扱いしない
-3. 変更に応じた追加検証（docs 変更時の `make verify-docs`、workflow YAML 変更時の `make validate-workflows` 等）。
+   - `known_failures`: all of `ruff check kaji_harness/ tests/ experiments/` / `ruff format --check kaji_harness/ tests/ experiments/` /
+     `mypy kaji_harness/` PASS, and
+     `python -m kaji_harness.scripts.baseline_precheck --worktree [worktree_dir] --compare` returns `verdict: ok` and `regressions: []`.
+     Do not treat an empty array or an exit code alone as success
+3. Extra verification for the change (`make verify-docs` when docs change, `make validate-workflows` when workflow YAML changes, etc.).
 
-失敗は関連ログを引用して RETRY。検証後に `git status --porcelain` を再確認し、tracked file が変化していれば、変化した path と
-「検証（コマンド名）による変更」という原因を指摘に記載して保全し RETRY（戻さない・commit しない）。
+On failure, quote the related log and return RETRY. After verification, check `git status --porcelain` again; if a tracked file changed, write the changed paths
+and the cause "changed by verification (<command name>)" in the findings, keep the changes, and return RETRY (do not revert, do not commit).
 
-### Step 5: 判定
+### Step 5: Judge
 
-次の順に評価する。
+Evaluate in this order.
 
-- **最初に**、blocking finding の有無に関係なく、`### ワークフロー完了後の確認項目` を除く完了条件を走査し、
-  軽量経路で満たせない項目（設計書の作成・設計書への準拠・設計レビューなど、dev-small にない工程の成果物を前提とする項目。
-  判定基準の正本: `docs/dev/workflow_guide.md` § dev-small の適用条件）があれば ABORT する。RETRY より優先する。
-  判定に迷う項目は ABORT 側に倒し、判定根拠を報告に書く。
-  - 報告には該当項目（本文の文言をそのまま引用）と前提とする dev-small にない工程、人間が決める事項
-    （該当項目を dev-small に合わせて本文から変更するか、標準 dev に切り替えるか）を記す。
-    同時に見つかった blocking finding は ABORT 理由とは別に併記する（RETRY にはしない）。
-  - Issue 本文の項目は書き換え・削除・チェックしない。
-- blocking finding がある → RETRY。指摘は `指摘 N` 形式で file:line・根拠・期待する修正を書く。好み・scope 外改善・
-  将来の改善だけでは RETRY にしない（非 blocking 所見として記載可）。
-- 適用外（大きな設計判断・公開互換性・権限境界等が必要と判明）→ ABORT。
-- finding なし →
-  1. `### ワークフロー完了後の確認項目` を除く完了条件を HEAD に対して全件照合する。満たせる項目の未充足は RETRY
-     （軽量経路で満たせない項目は先頭の検査で ABORT 済み）。
-  2. PR 前提: working tree clean、HEAD == 検証した SHA、`[default_branch]` より先行する commit が 1 件以上。
-  3. Issue 本文を再取得し、確認済み項目だけ `[x]` に更新する。事後確認項目は `[ ]` のまま残す。失敗は ABORT。
+- **First**, whether or not there are blocking findings, scan the completion criteria except `### Post-workflow checks`;
+  if any item cannot be met on the lightweight route (items that assume an artifact of a step dev-small does not have, such as writing a design document,
+  following a design document, or a design review. Source of truth for the criteria: the applicability of dev-small in [workflow_guide.md](../../../docs/dev/workflow_guide.md)), return ABORT. This takes priority over RETRY.
+  When you are unsure about an item, lean toward ABORT and write the basis of the judgment in the report.
+  - In the report, write the item (quote the body text as is), the step dev-small does not have that it assumes, and what a person must decide
+    (whether to change the item in the body to fit dev-small, or to switch to the standard dev workflow).
+    List any blocking findings found at the same time separately from the ABORT reason (do not make them RETRY).
+  - Do not rewrite, delete, or check items in the Issue body.
+- There is a blocking finding → RETRY. Write each finding as `Finding N` with file:line, basis, and the expected fix. Do not return RETRY for preferences,
+  out-of-scope improvements, or future improvements alone (they may be written as non-blocking observations).
+- Not applicable (it turns out that a large design decision, public compatibility, permission boundaries, etc. are needed) → ABORT.
+- No findings →
+  1. Check every item of the completion criteria except `### Post-workflow checks` against HEAD. An unmet item that can be met is RETRY
+     (items that cannot be met on the lightweight route were already ABORTed by the first check).
+  2. PR prerequisites: the working tree is clean, HEAD == the verified SHA, and there is at least one commit ahead of `[default_branch]`.
+  3. Fetch the Issue body again and update only the checked items to `[x]`. Leave the post-workflow items as `[ ]`. On failure, ABORT.
 
      ```bash
      kaji issue view [issue_id] --json body -q '.body' > <tmp>/issue-body.md
-     # 確認済み項目だけ "- [ ]" を "- [x]" に変更する
+     # Change "- [ ]" to "- [x]" only for the checked items
      kaji issue edit [issue_id] --commit --body-file <tmp>/issue-body.md
      ```
 
-  4. PASS。
+  4. PASS.
 
-### Step 6: 報告
+### Step 6: Report
 
-下記「報告」に従い Issue コメント → stdout → `kaji verdict publish`（`verdict_path` への公開）の順に残す。
+Following "Report" below, leave the result in this order: Issue comment → stdout → `kaji verdict publish` (publishing to `verdict_path`).
 
-## 実行手順（verify-change）
+## Procedure (verify-change)
 
-review-change との差分だけを示す。Step 1 の入力報告は最新の `fix-change` `PASS` 報告（無ければ ABORT）。Step 2・4〜6 は共通。
+Only the differences from review-change are shown. The input report for Step 1 is the latest `fix-change` `PASS` report (ABORT if there is none). Steps 2 and 4–6 are shared.
 
-- 確認範囲の起点: 直近の review 系報告に記録された **全体レビュー済み SHA** を使う。
-  記録が無い（初回の全体レビューが未完了）、またはその SHA が HEAD の ancestor でない
-  （`git merge-base --is-ancestor <SHA> HEAD` が非 0）場合は、Step 3 の全体レビューを `[git_remote]/[default_branch]...HEAD` に対して
-  review-change と同じ規則（新規指摘可）で行い、完了を報告に記録する。
-- **処置表の判定（どちらの経路でも必須）**: 全体レビュー済み SHA の有無にかかわらず、直前 RETRY 報告の各指摘
-  （残件表の行）に対する fix-change の **処置表** を行ごとに [_shared/rebuttal.md](../_shared/rebuttal.md) § 4 の
-  3 観点（論理・技術・トレードオフ）で判定し、結果区分（`修正済み` / `未解消 / 残存` / `反論採用 / 指摘撤回` /
-  `反論不採用 / 残存` / `一部採用`）で記録する。上の全体レビューへ進む場合も、全体レビューとは別にこの判定を行い、
-  閉じていない行は残件表に元の ID（子 ID を含む）のまま載せる（全体レビューで見つけた指摘とは区別する）。
-  処置表・版が欠けている場合は § 1.4 に従い該当行を `未解消 / 残存` とする。処置表の版は報告と実物の照合に使う。
-  閉じた指摘を再開しない。
-- 全体レビュー済み SHA がある場合の確認範囲は、上の処置表の判定と、`git diff <全体レビュー済み SHA>..HEAD` の
-  修正影響（回帰・scope・auto-close 規約）。
-  新たに RETRY にしてよいのは、修正による退行・HEAD での検証失敗・HEAD で未充足の完了条件・報告と実物の不一致・
-  working tree の dirty に限る（レビューサイクル収束のため）。**修正による退行** は元の指摘と区別して `退行 N` の
-  番号で記録し、**判定に含める**（`RETRY`）。前回の指摘とも修正とも関係のない発見は判定に含めず、
-  [_shared/report-unrelated-issues.md](../_shared/report-unrelated-issues.md) § 確認側での使い方 に従って報告だけする
-  （上の全体レビューと HEAD 時点の検査には、この制限を適用しない）。
-- ただし Step 5 先頭の「軽量経路で満たせない完了条件」の検査には、この確認範囲の限定を適用しない。
-  HEAD 時点の Issue 本文に対して毎回行い、検出すれば RETRY より優先して ABORT する。
-- 報告の全体レビュー済み範囲は、確認を終えた HEAD に更新する。
+- Starting point of the check range: use the **fully reviewed SHA** recorded in the latest review-type report.
+  If none is recorded (the first full review has not finished), or that SHA is not an ancestor of HEAD
+  (`git merge-base --is-ancestor <SHA> HEAD` is non-zero), run the full review of Step 3 against `[git_remote]/[default_branch]...HEAD`
+  under the same rules as review-change (new findings allowed), and record its completion in the report.
+- **Judging the Disposition table (required on both paths)**: whether or not there is a fully reviewed SHA, judge the fix-change **Disposition table**
+  for each finding in the previous RETRY report (each row of the Remaining items) row by row on the
+  3 viewpoints (logic, technical, trade-off) of [_shared/rebuttal.md](../_shared/rebuttal.md) § 4, and record a result category (`Fixed` / `Unresolved / remains` /
+  `Rebuttal accepted / finding withdrawn` / `Rebuttal rejected / remains` / `Partially accepted`). Even when you go on to the full review above, do this judgment
+  separately from the full review, and put rows that are not closed in the Remaining items with their original IDs (including child IDs) (keep them apart from findings found in the full review).
+  If the Disposition table or the versions are missing, mark those rows `Unresolved / remains` following § 1.4. The versions in the Disposition table are used to compare the report with reality.
+  Do not reopen closed findings.
+- When there is a fully reviewed SHA, the check range is the Disposition table judgment above and the effect of the fixes in `git diff <fully reviewed SHA>..HEAD`
+  (regressions, scope, auto-close rules).
+  New RETRY is allowed only for regressions caused by a fix, verification failure on HEAD, completion criteria unmet on HEAD, mismatch between the report and reality,
+  and a dirty working tree (so that the review cycle converges). Record a **regression caused by the fix** with a `Regression N`
+  number, apart from the original findings; it is **included in the verdict** (`RETRY`). Findings unrelated to both the previous findings and the fixes are not included in the verdict;
+  only report them, following the verify-side usage in [_shared/report-unrelated-issues.md](../_shared/report-unrelated-issues.md)
+  (this limit does not apply to the full review above or to the checks on HEAD).
+- However, this narrowed check range does not apply to the check in the first part of Step 5 for "completion criteria that cannot be met on the lightweight route".
+  Run it every time against the Issue body at HEAD; if found, ABORT, which takes priority over RETRY.
+- Update the fully reviewed range in the report to the HEAD you finished checking.
 
-## 報告
+## Report
 
-1 コメントにまとめる。1 行目の verdict marker は `kaji issue comment` が付与する。
+Put it all in one comment. `kaji issue comment` adds the verdict marker on line 1.
 
 ```bash
 kaji issue comment [issue_id] --commit \
   --verdict-step [step_id] --verdict-status <STATUS> --body-file - <<'EOF'
-## 小修正 レビュー結果（[step_id]）
+## Small change review result ([step_id])
 
-(本文)
+(body)
 
 ---VERDICT---
 (verdict block)
@@ -216,43 +218,43 @@ kaji issue comment [issue_id] --commit \
 EOF
 ```
 
-本文の項目:
+Items in the body:
 
-- レビュー対象 full SHA、入力報告の参照（step・created_at）、判定
-- 指摘（`指摘 N`: file:line・根拠・期待する修正）または所見。verify-change は処置表の行ごとの結果区分と、修正による退行（`退行 N`）
-- RETRY 時: 残件表（`| ID | 要旨 | 根拠 | 由来 |`。閉じていない行と、判定に含める退行・新規指摘）
-- verify-change の判定外の観察（前回の指摘とも修正とも関係のない発見。判定に含めない）
-- 自身の検証: コマンド・終了状態・集計・`--evaluate` / `--compare` JSON の要点、または未実施とその理由
-- 完了条件の照合結果と本文更新結果、PR 前提
-- **全体レビュー済み範囲**: `[default_branch]...<SHA>` の全体レビューを完了した SHA。完了していなければ「未完了」と未実施の範囲・理由
-- 引き継ぎ状態: 報告時の HEAD full SHA と working tree（clean、または dirty path ごとの原因）
-- ABORT 時: 停止理由（該当条件と根拠）、人間が決める必要のある事項、branch・worktree path・HEAD full SHA・
-  `git status --porcelain` の要約、関連報告の参照、「再実行は初めから」の案内
+- The full SHA reviewed, references to the input reports (step, created_at), the verdict
+- Findings (`Finding N`: file:line, basis, expected fix) or observations. For verify-change, the result category of each Disposition table row, and regressions caused by a fix (`Regression N`)
+- On RETRY: Remaining items (`| ID | Summary | Basis | Origin |`. Rows that are not closed, and regressions and new findings included in the verdict)
+- Observations outside the verdict for verify-change (findings unrelated to both the previous findings and the fixes. Not included in the verdict)
+- Your own verification: commands, exit status, totals, the key points of the `--evaluate` / `--compare` JSON, or "not run" and why
+- The result of checking the completion criteria and of updating the body, the PR prerequisites
+- **Fully reviewed range**: the SHA up to which the full review of `[default_branch]...<SHA>` finished. If it has not finished, "not completed" with the range not reviewed and why
+- Handoff state: the full HEAD SHA at report time and the working tree (clean, or the cause for each dirty path)
+- On ABORT: the reason for stopping (the condition and its basis), what a person needs to decide, the branch, worktree path, full HEAD SHA,
+  a summary of `git status --porcelain`, references to the related reports, and the note "rerun from the beginning"
 
-成功時の検証ログ全文は貼らない。Issue コメント投稿に失敗した場合は ABORT とし、verdict を stdout に出して `kaji verdict publish` で公開する。
+Do not paste the full verification log on success. If posting the Issue comment fails, return ABORT, print the verdict to stdout, and publish it with `kaji verdict publish`.
 
-## 副作用の境界
+## Side-effect boundary
 
-Issue コメント投稿と、`PASS` 時の Issue 本文チェックボックス更新のみ。tracked file の編集・commit・push・PR 作成・merge・
-label 変更・worktree 作成/削除・session-state 編集・他 workflow 起動はしない。人間レビューはこの工程の検証・判定を代替しない。
+Only posting the Issue comment and, on `PASS`, updating the checkboxes in the Issue body. Do not edit tracked files, commit, push, create a PR, merge,
+change labels, create/remove worktrees, edit session-state, or start other workflows. A human review does not replace the verification and judgment of this step.
 
-## Verdict 出力
+## Verdict output
 
-作業報告コメント末尾、stdout に同じ内容を残し、最後に prompt の `kaji verdict publish` で `verdict_path` へ公開する（`verdict_path` を直接書かない）。
+Leave the same content at the end of the work report comment and on stdout, and finally publish it to `verdict_path` with the prompt's `kaji verdict publish` (do not write `verdict_path` directly).
 
 ```text
 ---VERDICT---
 status: PASS
 reason: |
-  全体レビューで finding なし、HEAD で自身の検証が成功し、完了条件を確認した
+  The full review found nothing, my own verification on HEAD succeeded, and the completion criteria were checked
 evidence: |
-  HEAD <full SHA>、make check exit 0（pytest N passed）、完了条件 N 件を [x] に更新
+  HEAD <full SHA>, make check exit 0 (pytest N passed), N completion criteria items updated to [x]
 suggestion: |
 ---END_VERDICT---
 ```
 
-| status | 条件（review-change / verify-change 共通） |
+| status | Condition (shared by review-change / verify-change) |
 |--------|------|
-| PASS | `[git_remote]/[default_branch]...HEAD` の全体レビューが完了済み、finding なし、working tree clean、HEAD で自身の検証が成功、完了条件を全件確認し本文更新済み、PR 前提を満たす |
-| RETRY | 具体的な修正を要する blocking finding（未 commit 変更・SHA 不一致・検証失敗・検証による tracked file の変化・軽量経路で満たせる未充足の完了条件を含む） |
-| ABORT | 適用外、軽量経路で満たせない完了条件（blocking finding の有無に関係なく RETRY より優先）、入力報告の欠落、baseline 停止基準、type ラベル不正、Issue 本文更新・コメント投稿の失敗 |
+| PASS | The full review of `[git_remote]/[default_branch]...HEAD` has finished, no findings, the working tree is clean, your own verification on HEAD succeeded, every completion criteria item was checked and the body updated, and the PR prerequisites are met |
+| RETRY | A blocking finding that needs a specific fix (including uncommitted changes, SHA mismatch, verification failure, a tracked file changed by verification, and unmet completion criteria that can be met on the lightweight route) |
+| ABORT | Not applicable, completion criteria that cannot be met on the lightweight route (takes priority over RETRY whether or not there are blocking findings), missing input report, baseline stop criteria, invalid type label, failure to update the Issue body or post the comment |

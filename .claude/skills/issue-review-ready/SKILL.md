@@ -1,197 +1,199 @@
 ---
-description: Issue本文の着手レディネスレビュー。作業着手に足る記述品質があるかを検証する全 workflow 共通ゲート。
+description: Readiness review of the Issue body. A gate shared by all workflows that checks whether the body is written well enough to start the work.
 name: issue-review-ready
 ---
 
 # Issue Review Ready
 
-Issue 本文が作業着手に足る記述品質を持つかをレビューする **全 workflow 共通**のゲートスキル。
-`issue-create` 後、`issue-start` の前に実行し、記載の矛盾・不足・根拠のない推測を指摘する。
+A gate skill **shared by all workflows** that reviews whether the Issue body is written well enough to start the work.
+Run it after `issue-create` and before `issue-start`, and point out contradictions, gaps, and unfounded guesses.
 
-## いつ使うか
+Write human-readable output in the output language: follow [_shared/output-language.md](../_shared/output-language.md).
 
-| タイミング | このスキルを使用 |
-|-----------|-----------------|
-| Issue 作成後、作業着手前 | ✅ 必須 |
-| 既に作業フェーズに入っている Issue | ❌ 不要 |
+## When to use
 
-**ワークフロー内の位置**:
+| Timing | Use this skill |
+|--------|----------------|
+| After the Issue is created, before work starts | ✅ Required |
+| An Issue already in the work phase | ❌ Not needed |
+
+**Position in the workflow**:
 
 - dev workflow: create → **review-ready** → start → design → ...
 - docs-only workflow: create → **review-ready** → start → i-doc-update → ...
 
-worktree 不要（メインリポジトリから実行可能）。
+No worktree needed (can run from the main repository).
 
-## 入力
+## Input
 
-### ハーネス経由（コンテキスト変数）
+### Through the harness (context variables)
 
-**常に注入される変数:**
+**Always injected:**
 
-| 変数 | 型 | 説明 |
-|------|-----|------|
-| `issue_id` | str | 正規化済み Issue ID（GitHub 数値） |
-| `issue_ref` | str | 人間可読の Issue 参照（GitHub では `#<issue_id>`） |
-| `step_id` | str | 現在のステップ ID |
+| Variable | Type | Description |
+|----------|------|-------------|
+| `issue_id` | str | Normalized Issue ID (GitHub number) |
+| `issue_ref` | str | Human-readable Issue reference (`#<issue_id>` on GitHub) |
+| `step_id` | str | Current step ID |
 
-### 手動実行（スラッシュコマンド）
+### Manual run (slash command)
 
 ```
 $ARGUMENTS = <issue_id>
 ```
 
-### 解決ルール
+### Resolution rule
 
-コンテキスト変数 `issue_id` が存在すればそちらを使用。
-なければ `$ARGUMENTS` の第1引数を `issue_id` として使用。
+If the context variable `issue_id` exists, use it.
+Otherwise use the first argument of `$ARGUMENTS` as `issue_id`.
 
-`issue_ref` はハーネス経由ではプロンプトに自動注入される（`prompt.py` 側で provider 別に整形）。手動実行時は `issue_id` から `#<issue_id>` を導出する。
+Through the harness, `issue_ref` is injected into the prompt automatically (formatted per provider in `prompt.py`). In a manual run, derive `#<issue_id>` from `issue_id`.
 
-## 共通ルール
+## Common rules
 
-- [_shared/rebuttal.md](../_shared/rebuttal.md) — 処置表・反論の判定・結果区分・修正による退行の扱い（正本。fix-ready の後の再レビューで使う）
-- [_shared/report-unrelated-issues.md](../_shared/report-unrelated-issues.md) — 作業中に発見した無関係な問題の報告ルール
-- [_shared/critical-decision-checklist.md](../_shared/critical-decision-checklist.md) — 人間の重要判断、AI の仮定、one-way door の分類と停止条件の正本。レビュー前に必ず読み込む
+- [_shared/rebuttal.md](../_shared/rebuttal.md) — Disposition table, judging rebuttals, result categories, handling regressions introduced by the fix (source of truth; used in the re-review after fix-ready)
+- [_shared/report-unrelated-issues.md](../_shared/report-unrelated-issues.md) — rules for reporting unrelated problems found during the work
+- [_shared/critical-decision-checklist.md](../_shared/critical-decision-checklist.md) — source of truth for classifying human key decisions, AI assumptions, and one-way doors, and for the stop conditions. Always load it before the review
 
-## チェック観点
+## Check aspects
 
-### 共通観点（全 type 共通）
+### Common aspects (all types)
 
-| # | 観点 | 指摘対象 |
-|---|------|----------|
-| 1 | **構造の完備** | 概要・目的・完了条件の3セクションが存在し、空でない |
-| 2 | **概要の具体性** | 「何を」「どこに」が特定できない曖昧な記述（対象モジュール・機能が不明） |
-| 3 | **目的の根拠** | 背景・動機がない「〜したい」だけの記述、または想像・推測に基づく理由付け |
-| 4 | **完了条件の検証可能性** | 客観的に判定不能な条件（「改善する」「最適化する」等の主観表現） |
-| 5 | **1次情報の明示** | 事実として述べている内容に根拠がない。想像や勝手な予測が事実のように書かれている |
-| 6 | **記述間の矛盾** | 概要と完了条件の不整合、目的と完了条件の乖離、スコープの暗黙的な膨張 |
-| 7 | **作業スコープの推定可能性** | 作業対象の判断材料が本文にない |
-| 14 | **workflow 内判定可能性** | 通常完了条件に merge 後・実機適用後・外部応答後など workflow の RETRY で環境非依存に再現できない確認が混在している、または事後確認欄が `## 完了条件` の末尾サブセクションになっていない |
-| 15 | **重要判断の着手可能性** | one-way door が人間未決、source of truth の指定・優先順位が矛盾、または AI が人間の判断を代行しなければ作業スコープや公開契約を確定できない |
+| # | Aspect | What to point out |
+|---|--------|-------------------|
+| 1 | **Complete structure** | The three sections Summary, Purpose, and Completion criteria exist and are not empty |
+| 2 | **Concrete summary** | Vague statements where "what" and "where" cannot be identified (target module / feature unclear) |
+| 3 | **Grounded purpose** | Only "I want to ..." without background or motivation, or reasons based on imagination or guesses |
+| 4 | **Verifiable completion criteria** | Conditions that cannot be judged objectively (subjective words such as "improve" or "optimize") |
+| 5 | **Explicit primary sources** | Statements given as facts have no evidence. Imagination or arbitrary predictions are written as if they were facts |
+| 6 | **Contradictions between statements** | Summary and Completion criteria do not match, Purpose and Completion criteria diverge, the scope silently grows |
+| 7 | **Inferable work scope** | The body has no material to judge what the work targets |
+| 14 | **Judgeable within the workflow** | The normal completion criteria mix in checks that cannot be reproduced independent of the environment by retrying the workflow (RETRY), such as after merge, after real-environment rollout, or after an external response; or the post-workflow checks are not the final subsection of `## Completion criteria` |
+| 15 | **Key decisions ready to start** | A one-way door is not decided by a human, the designation or priority of the source of truth is contradictory, or the work scope or public contract cannot be fixed unless the AI makes a human's decision |
 
-観点 14 の分類基準は
+The source of truth for the classification in aspect 14 is
 [`docs/dev/workflow_completion_criteria.md`](../../../docs/dev/workflow_completion_criteria.md)
-§ workflow 内完了条件と事後確認の分離を正本とする。誤分類は本文編集で修正可能なため
-`RETRY` とし、`ABORT` にしない。
+§ [Separating in-workflow completion criteria from post-workflow checks](../../../docs/dev/workflow_completion_criteria.md#workflow-内完了条件と事後確認の分離).
+A misclassification can be fixed by editing the body, so return `RETRY`, not `ABORT`.
 
-観点 15 は
+For aspect 15, with
 [`_shared/critical-decision-checklist.md`](../_shared/critical-decision-checklist.md)
-を正本として、Issue 本文だけでなく人間の Issue コメントと、本文で source of truth に
-指定された参照先も確認する。重要そうかではなく、誤ったときに後段で安く直せるかで
-3 分類する。
+as the source of truth, check not only the Issue body but also human Issue comments and the references the body
+designates as the source of truth. Classify into three groups by whether a mistake can be fixed cheaply later,
+not by whether it looks important.
 
-- 決定済み方針は、その出典と決定範囲が後段で辿れるなら着手可能
-- two-way door の未決は、AI の仮定として後段で検査できるなら着手可能
-- one-way door の真の未決、または source of truth 間の未解決な矛盾は `ABORT`
-- 人間決定は存在するが、本文への参照・記述が不足しているだけなら `RETRY`
+- A decided policy is ready to start if its source and the scope of the decision can be traced later
+- An open two-way door is ready to start if it can be checked later as an AI assumption
+- A truly open one-way door, or an unresolved contradiction between sources of truth, is `ABORT`
+- If a human decision exists but the body only lacks a reference to it or a statement of it, `RETRY`
 
-one-way door になりやすい代表軸は、同正本の「one-way door になりやすい判断軸」を
-参照する。個別項目を本 skill に複製せず、可逆性で判定する。
+For the typical axes that tend to be one-way doors, see "Decision axes that tend to be one-way doors" in the same
+source of truth. Do not copy individual items into this skill; judge by reversibility.
 
-### type 別追加観点
+### Additional aspects by type
 
-Issue のラベル（`type:feature` / `type:bug` / `type:refactor` / `type:docs`）に応じて、上記共通観点に加えて以下を確認する。
+Depending on the Issue label (`type:feature` / `type:bug` / `type:refactor` / `type:docs`), check the following in addition to the common aspects above.
 
-ラベル取得（`type:` ラベルを全件、改行区切りで取得する）:
+Getting the labels (get all `type:` labels, one per line):
 
 ```bash
 kaji issue view [issue_id] --json labels --jq '[.labels[].name] | map(select(startswith("type:"))) | .[]'
 ```
 
-**判定の優先順（「未付与」「複数付与」「canonical 外」を区別）**:
+**Order of judgment (distinguish "not set", "set more than once", and "non-canonical")**:
 
-`type:` ラベルは single-select 運用（1 Issue に 1 ラベルのみ）。以下の cardinality チェックを上から順に適用する:
+`type:` labels are single-select (one label per Issue). Apply the following cardinality checks from the top:
 
-1. **出力が 0 件（空）** → type ラベル未付与。**RETRY** として起票者にラベル付与を求める（observation 13 として指摘）。後段の追加観点は適用しない。
-2. **出力が 2 件以上** → type ラベル複数付与。どの type 軸でレビューすべきか確定不能。**RETRY** として起票者にラベル整理（1 つに絞る）を求める。後段の追加観点は適用しない。
-3. **出力が 1 件で canonical（`type:feature` / `type:bug` / `type:refactor` / `type:docs`）** → 対応する追加観点を適用する。
-4. **出力が 1 件で canonical 外（`type:test` / `type:chore` / `type:perf` / `type:security` など）** → `type:feature` と同等の追加観点（feat 列）を適用する（dispatch 方式のフォールバック規則）。
+1. **Output has 0 lines (empty)** → no type label. Return **RETRY** and ask the filer to add a label (point it out as observation 13). Do not apply the additional aspects below.
+2. **Output has 2 or more lines** → more than one type label. Which type axis to review on cannot be fixed. Return **RETRY** and ask the filer to clean up the labels (narrow them to one). Do not apply the additional aspects below.
+3. **Output has 1 line and it is canonical (`type:feature` / `type:bug` / `type:refactor` / `type:docs`)** → apply the matching additional aspects.
+4. **Output has 1 line and it is non-canonical (`type:test` / `type:chore` / `type:perf` / `type:security`, etc.)** → apply the same additional aspects as `type:feature` (the feat column) (fallback rule of the dispatch method).
 
-| # | 観点 | feat | bug | refactor | docs |
-|---|------|:----:|:---:|:--------:|:----:|
-| 8 | **ユースケース / ユーザーストーリー** | ✅ ユースケース or 「[Role] として [Goal] のために [Action] したい」が 1 本以上 | — | — | — |
-| 9 | **スコープ境界の明示** | ✅ feat の範囲内で閉じるか（混在禁止の宣言があるか） | — | ✅ feat / fix の混在禁止が明記 | — |
-| 10 | **OB / EB / 再現手順** | — | ✅ 壊れた挙動（OB）・あるべき挙動（EB）・再現手順が分離して記述 | — | — |
-| 11 | **測定可能な改善指標** | — | — | ✅ 現状の問題が観測値に落ちており、改善指標が定量 or 定性で固定されている | — |
-| 12 | **対象ドキュメントパス** | — | — | — | ✅ 対象ドキュメントのパスまたは領域が明示されている |
-| 13 | **コード変更の非混入宣言** | — | — | — | ✅ docs-only であり、コード変更が混ざらない宣言がある |
+| # | Aspect | feat | bug | refactor | docs |
+|---|--------|:----:|:---:|:--------:|:----:|
+| 8 | **Use case / user story** | ✅ At least one use case or "As a [Role], I want to [Action] so that [Goal]" | — | — | — |
+| 9 | **Explicit scope boundary** | ✅ Whether it is closed within feat (whether there is a no-mixing declaration) | — | ✅ No mixing of feat / fix is stated | — |
+| 10 | **OB / EB / reproduction steps** | — | ✅ Broken behavior (OB), expected behavior (EB), and reproduction steps are written separately | — | — |
+| 11 | **Measurable improvement metrics** | — | — | ✅ The current problem is reduced to observed values, and the improvement metrics are fixed quantitatively or qualitatively | — |
+| 12 | **Target document paths** | — | — | — | ✅ The paths or area of the target documents are named |
+| 13 | **Declaration that no code changes mix in** | — | — | — | ✅ There is a declaration that it is docs-only and no code changes mix in |
 
-> **重み付けの方針**: 上記追加観点は「その type 特有の情報不足」を検出する目的。共通観点 1〜7・14・15 が通っていても、追加観点で不足があれば RETRY とする。
+> **Weighting policy**: the additional aspects above detect "missing information specific to the type". Even if common aspects 1-7, 14, 15 pass, return RETRY if an additional aspect finds a gap.
 
-#### 観点 8（feat）: 許容されるユースケース記述
+#### Aspect 8 (feat): acceptable use case descriptions
 
-- 「[Role] として、[Goal] のために、[Action] したい」のユーザーストーリー形式
-- あるいは「誰が / どの状況で / 何をしたくて / どう嬉しいか」の箇条書き
-- 抽象的な「新機能を追加する」だけでは観点 8 を満たさない
+- The user story form "As a [Role], I want to [Action] so that [Goal]"
+- Or bullets for "who / in what situation / wants to do what / how it helps"
+- An abstract "add a new feature" alone does not meet aspect 8
 
-#### 観点 10（bug）: OB / EB の最低要件
+#### Aspect 10 (bug): minimum requirements for OB / EB
 
-- **OB**: ログ、コマンド出力のいずれかが根拠として含まれていること
-- **EB**: 仕様書パス / 既存テスト名 / Issue / ドキュメントパスなど 1 次情報の根拠があること
-- **再現手順**: 前提条件 + 操作 + 観測結果が番号付きで書かれていること
-- bug の admissibility は以下の 2 区分で判定する:
-  - **(a) 証跡が一切ない**（再現不能と本文に書かれている / OB を示すログ・出力が全くない）→ 本スキルで ABORT（調査 Issue に格下げを推奨）
-  - **(b) 実世界障害ログで証明済み**（本文またはリンク先に OB を直接示す実ログ＝失敗コマンド・エラー文言・exit code・API 応答・関連 Issue/PR の実行ログ等が存在し、かつ **その OB に対応する EB を検証する恒久回帰テストが構築可能**）→ 合成再現テストの Red→Green ログが本文に無くても **admissible**（ABORT しない）。実ログを実装前 Red 証跡の代替として扱ってよい
-- この代替は**実装前 Red ログのみの例外**であり、再現可能性そのもの（OB に対応する EB を検証する回帰テストが書けること）は免除しない。実ログがあっても回帰テストで OB を検証できない genuinely 再現不能な bug は (a) として ABORT する。下流の design（番号付き再現手順）/ implement（OB 対応の回帰テスト）の要求は緩めない。修正後の回帰テスト Green・影響範囲の品質ゲート・同根欠陥確認も免除しない。実ログが OB と対応しない場合、単なる省力化・実行時間短縮・後付け都合を理由とする場合は代替不可
+- **OB**: a log or command output is included as evidence
+- **EB**: there is primary-source evidence such as a specification path / existing test name / Issue / document path
+- **Reproduction steps**: preconditions + operation + observed result are written as a numbered list
+- Judge the admissibility of a bug in two groups:
+  - **(a) No evidence at all** (the body says it cannot be reproduced / there is no log or output showing the OB at all) → ABORT in this skill (recommend downgrading to an investigation Issue)
+  - **(b) Proven by a real-world failure log** (the body or a linked page has a real log that directly shows the OB = failed command, error message, exit code, API response, execution log of a related Issue/PR, etc., **and a permanent regression test that verifies the EB for that OB can be built**) → **admissible** even without a Red→Green log of a synthetic reproduction test in the body (do not ABORT). The real log may stand in for the pre-implementation Red evidence
+- This substitute is **an exception only for the pre-implementation Red log**; it does not waive reproducibility itself (that a regression test verifying the EB for the OB can be written). A genuinely non-reproducible bug whose OB cannot be verified by a regression test even with a real log is ABORT as (a). Do not loosen the downstream requirements of design (numbered reproduction steps) / implement (regression test for the OB). The Green regression test after the fix, the quality gates over the impact area, and the check for defects with the same root cause are not waived either. If the real log does not match the OB, or if the reason is just saving effort, shortening run time, or convenience after the fact, the substitute is not allowed
 
-#### 観点 11（refactor）: 測定可能性の例
+#### Aspect 11 (refactor): examples of measurability
 
-- 観測可能: 循環依存数、重複コード件数、カバレッジ %、実行時間、行数、複雑度
-- 不可: 「汚い」「わかりにくい」「保守性が低い」等の主観表現
+- Observable: number of circular dependencies, number of duplicate code places, coverage %, execution time, line count, complexity
+- Not acceptable: subjective words such as "messy", "hard to understand", "low maintainability"
 
-### 観点5: 許容される根拠
+### Aspect 5: acceptable evidence
 
-以下のいずれかが Issue 本文中またはリンク先に存在すれば、根拠ありと判断する:
+Evidence exists if any of the following is in the Issue body or a linked page:
 
-- Issue 本文中の URL（外部ドキュメント、API 仕様等）
-- 既存 docs パス（`docs/` 配下のファイルパス）
-- 関連 Issue / PR 番号（`#123` 形式）
-- ユーザー提供データ（ログ出力、エラーメッセージ等）
-- CLI 出力の引用
+- A URL in the Issue body (external documentation, API specification, etc.)
+- An existing docs path (a file path under `docs/`)
+- A related Issue / PR number (`#123` form)
+- Data provided by the user (log output, error messages, etc.)
+- A quote of CLI output
 
-### 観点7: 許容される判断材料
+### Aspect 7: acceptable material for judgment
 
-作業スコープが推定可能であれば OK。workflow によって判断材料は異なる:
+OK if the work scope can be inferred. The material differs by workflow:
 
-**dev workflow（コード変更を含む Issue）:**
-- 対象ファイルパスまたはディレクトリの言及
-- 変更対象モジュール名の言及
-- 既存コンポーネント名・モジュール名の言及
+**dev workflow (Issues with code changes):**
+- Mention of target file paths or directories
+- Mention of the names of the modules to change
+- Mention of existing component or module names
 
 **docs-only workflow:**
-- 対象ドキュメントのパスまたは領域の言及（例: `docs/dev/`, `CLAUDE.md`, スキル定義）
-- 変更対象の文書カテゴリ（tutorials, reference, howto, adr 等）の記述
+- Mention of the paths or area of the target documents (e.g. `docs/dev/`, `AGENTS.md`, skill definitions)
+- Description of the document category to change (tutorials, reference, howto, adr, etc.)
 
-## レビュー方針
+## Review policy
 
-- **詳細設計レベルの指摘はしない**（それは `issue-review-design` の役割）
-- **矛盾・記載不足・根拠不明の指摘**に特化する
-- 「こう書くべき」ではなく「ここが不明/矛盾している」と指摘する
+- **Do not point out detailed-design-level issues** (that is the role of `issue-review-design`)
+- **Focus on contradictions, gaps, and unclear evidence**
+- Point out "this is unclear / contradictory", not "it should be written like this"
 
-## 実行手順
+## Steps
 
-### Step 1: Issue 本文・コメントの取得
+### Step 1: Get the Issue body and comments
 
 ```bash
 kaji issue view [issue_id] --json title,body,labels,comments \
   --jq '{title: .title, body: .body, labels: [.labels[].name], comments: [.comments[] | {author: (.author.login? // .author), body: .body}]}'
 ```
 
-取得した本文と人間のコメントを以降のステップで分析する。コメントが AI / bot の出力か
-人間決定かを識別できない場合、そのコメントだけを人間決定の根拠にしない。
+Analyze the body and the human comments in the following steps. If you cannot tell whether a comment is output of an
+AI / bot or a human decision, do not use that comment alone as the basis of a human decision.
 
-### Step 1.5: fix-ready の後の再レビューかの判定
+### Step 1.5: Decide whether this is the re-review after fix-ready
 
-最新の `step=review-ready status=RETRY` の後に `step=fix-ready status=PASS` があり、その後に `step=review-ready`
-marker が無ければ「fix-ready の後の再レビュー」とする。処理済みの `RETRY → fix-ready PASS → review-ready PASS` は
-再レビュー扱いにしない（通常レビュー）。判定は body 1 行目の verdict marker だけを comment 単位で照合し、
-取得に失敗したら `ABORT` する。
+If the latest `step=review-ready status=RETRY` is followed by `step=fix-ready status=PASS`, with no `step=review-ready`
+marker after it, this is "the re-review after fix-ready". An already processed `RETRY → fix-ready PASS → review-ready PASS`
+is not a re-review (normal review). Match only the verdict marker on the first line of the body, per comment, and
+`ABORT` if fetching fails.
 
 ```bash
 # rebuttal: review-ready-rereview
-# body 1 行目全体を CLI の marker 文法（kaji_harness/providers/markers.py）で照合する（後ろに文字が続く行は marker でない）。
-# metadata のキーが重複する行も、CLI の parse_kaji_verdict_marker と同じく marker でない。
-# 取得（kaji issue view）と jq は別々に終了状態を見る。どちらかが失敗したら REREVIEW は空のまま（下で ABORT）
+# Match the whole first line of the body with the CLI marker grammar (kaji_harness/providers/markers.py) (a line followed by more characters is not a marker).
+# A line with duplicate metadata keys is not a marker either, the same as the CLI's parse_kaji_verdict_marker.
+# Check the exit status of the fetch (kaji issue view) and of jq separately. If either fails, REREVIEW stays empty (ABORT below)
 REREVIEW=""
 if COMMENTS_JSON=$(kaji issue view [issue_id] --json comments); then
     REREVIEW=$(printf '%s\n' "$COMMENTS_JSON" | jq -r '
@@ -211,185 +213,189 @@ if [ -z "$REREVIEW" ]; then
 ---VERDICT---
 status: ABORT
 reason: |
-  fix-ready の後の再レビューかを判定できない（kaji issue view / jq の失敗）。
+  Cannot decide whether this is the re-review after fix-ready (kaji issue view / jq failed).
 evidence: |
-  kaji issue view [issue_id] --json comments | jq ... の評価に失敗し REREVIEW が空文字になった。
-  判定不能のまま通常レビューとして扱うと、fix-ready の処置表の判定を落としてしまう。
+  Evaluating kaji issue view [issue_id] --json comments | jq ... failed and REREVIEW is an empty string.
+  Treating it as a normal review without deciding would drop the judgment of the fix-ready Disposition table.
 suggestion: |
-  kaji CLI と GitHub API の接続を確認し、/issue-review-ready [issue_id] を再実行する。
+  Check the connection of the kaji CLI and the GitHub API, then run /issue-review-ready [issue_id] again.
 ---END_VERDICT---
 VERDICT_BLOCK
     exit 1
 fi
-# rereview → fix-ready の後の再レビュー（本文全体の再レビューに加え、処置表の行を判定する）
-# normal   → 通常レビュー
+# rereview → the re-review after fix-ready (in addition to re-reviewing the whole body, judge the rows of the Disposition table)
+# normal   → normal review
 ```
 
-`rereview` の場合は、Step 2 の本文全体の再レビュー（既存手順のまま。新規指摘可。範囲を狭めない）に加えて、
-最新の `step=fix-ready` の報告の **処置表** を、入力にした残件表（最新の `step=review-ready status=RETRY` の
-コメント）の行ごとに [_shared/rebuttal.md](../_shared/rebuttal.md) § 4 の 3 観点（論理・技術・トレードオフ）で判定し、
-結果区分（`修正済み` / `未解消 / 残存` / `反論採用 / 指摘撤回` / `反論不採用 / 残存` / `一部採用`）を報告に記録する。
-処置表・版（変更前の文と変更後の文）が欠けている場合は § 1.4 に従い該当行を `未解消 / 残存` とする。
-fix-ready の本文修正が新しく持ち込んだ矛盾・不足は **修正による退行**（`退行 N`）として元の指摘と区別して記録し、
-**判定に含める**（`RETRY`）。本文全体の再レビューで見つけた指摘は通常の `指摘 N` として扱う。
+For `rereview`, in addition to re-reviewing the whole body in Step 2 (the existing steps as they are; new findings allowed; do not narrow the scope),
+judge the **Disposition table** of the latest `step=fix-ready` report row by row against the Remaining items it took as input
+(the comment of the latest `step=review-ready status=RETRY`) on the three points of [_shared/rebuttal.md](../_shared/rebuttal.md) § 4
+(logic, technical, trade-off), and record the result category in the report
+(`Fixed` / `Unresolved / remains` / `Rebuttal accepted / finding withdrawn` / `Rebuttal rejected / remains` / `Partially accepted`).
+If the Disposition table or the versions (the text before and after the change) are missing, mark the row `Unresolved / remains` following § 1.4.
+Record new contradictions or gaps that the fix-ready body change brought in as **regressions introduced by the fix**
+(`Regression N`), separately from the original findings, and **include them in the verdict** (`RETRY`).
+Treat findings from re-reviewing the whole body as normal `Finding N`.
 
-### Step 2: チェック観点に基づくレビュー
+### Step 2: Review along the check aspects
 
-#### Step 2a: 共通観点 1〜7・14・15 の確認
+#### Step 2a: Check common aspects 1-7, 14, 15
 
-1. **構造の完備**: `## 概要`, `## 目的`, `## 完了条件` の3セクションが存在し、内容が空でないことを確認
-2. **概要の具体性**: 「何を」「どこに」が特定できるか確認
-3. **目的の根拠**: 背景・動機が具体的に記述されているか確認
-4. **完了条件の検証可能性**: 各条件が客観的に判定可能か確認
-5. **1次情報の明示**: 事実として述べている内容に根拠があるか確認（許容される根拠は上記参照）
-6. **記述間の矛盾**: セクション間の整合性を確認
-7. **作業スコープの推定可能性**: 作業対象の判断材料があるか確認（許容される判断材料は上記参照）
-8. **workflow 内判定可能性**: `## 完了条件` の通常項目は workflow を RETRY して環境非依存で同じ結果を得られるか確認する。得られない項目は末尾の `### ワークフロー完了後の確認項目` に分離され、事後確認がない場合はセクションなしまたは `- なし` になっていることを確認する
-9. **重要判断の着手可能性**: 本文・人間コメント・指定された source of truth を突き合わせ、重要判断を 3 分類する。決定済み方針の出典、two-way door として後段検査できる未決、one-way door の真の未決、source of truth の矛盾を区別する
+1. **Complete structure**: check that the three sections `## Summary`, `## Purpose`, and `## Completion criteria` exist and are not empty
+2. **Concrete summary**: check that "what" and "where" can be identified
+3. **Grounded purpose**: check that the background and motivation are written concretely
+4. **Verifiable completion criteria**: check that each condition can be judged objectively
+5. **Explicit primary sources**: check that statements given as facts have evidence (see above for acceptable evidence)
+6. **Contradictions between statements**: check the consistency between sections
+7. **Inferable work scope**: check that there is material to judge what the work targets (see above for acceptable material)
+8. **Judgeable within the workflow**: check that the normal items of `## Completion criteria` give the same result independent of the environment when the workflow is retried (RETRY). Check that items that do not are separated into the final `### Post-workflow checks`, and that if there are no post-workflow checks, there is no such section or it is `- None`
+9. **Key decisions ready to start**: compare the body, human comments, and the designated source of truth, and classify the key decisions into three groups. Distinguish sources of decided policies, open items that can be checked later as two-way doors, truly open one-way doors, and contradictions between sources of truth
 
-#### Step 2b: type 別追加観点の確認
+Read headings by the reading rules of [_shared/output-language.md](../_shared/output-language.md) § 3 (the Japanese headings of existing Issues are the same headings).
 
-Step 1 で取得した labels から type を判定し（上記「ラベル取得」の優先順に従う）、対応する追加観点を確認する:
+#### Step 2b: Check the additional aspects by type
 
-- **0 件（未付与）** → 追加観点は評価せず、RETRY として「type ラベル未付与」を指摘
-- **2 件以上（複数付与）** → 追加観点は評価せず、RETRY として「type ラベル複数付与（1 つに絞る必要あり）」を指摘
-- `type:feature`（1 件） → 観点 8, 9
-- `type:bug`（1 件） → 観点 10
-- `type:refactor`（1 件） → 観点 9, 11
-- `type:docs`（1 件） → 観点 12, 13
-- **canonical 外 1 件**（`type:test` / `type:chore` / `type:perf` / `type:security` 等） → 観点 8, 9（feat と同等）
+Decide the type from the labels obtained in Step 1 (following the order in "Getting the labels" above) and check the matching additional aspects:
 
-### Step 3: Verdict 判定
+- **0 (not set)** → do not evaluate additional aspects; return RETRY pointing out "no type label"
+- **2 or more (set more than once)** → do not evaluate additional aspects; return RETRY pointing out "more than one type label (must be narrowed to one)"
+- `type:feature` (1) → aspects 8, 9
+- `type:bug` (1) → aspect 10
+- `type:refactor` (1) → aspects 9, 11
+- `type:docs` (1) → aspects 12, 13
+- **1 non-canonical** (`type:test` / `type:chore` / `type:perf` / `type:security`, etc.) → aspects 8, 9 (same as feat)
 
-| status | 条件 |
-|--------|------|
-| PASS | 共通観点 1〜7・14・15 と該当 type 追加観点をクリア（再レビューでは、加えて処置表の全行が `修正済み` または `反論採用 / 指摘撤回` で、修正による退行が無い）→ 作業着手に進行可 |
-| RETRY | 人間決定は存在するが記述・参照が不足、またはその他の修正可能な矛盾・不足・根拠不明あり → 具体的指摘を提示、修正後に再レビュー |
-| ABORT | one-way door が人間未決、source of truth 間の優先順位が未決、または Issue 自体が不適切（重複、目的不明で修正不能等） |
+### Step 3: Decide the verdict
 
-### Step 4: Issue コメント投稿
+| status | Condition |
+|--------|-----------|
+| PASS | Common aspects 1-7, 14, 15 and the applicable type-specific aspects are cleared (in a re-review, additionally every row of the Disposition table is `Fixed` or `Rebuttal accepted / finding withdrawn`, and there is no regression introduced by the fix) → the work can start |
+| RETRY | A human decision exists but its statement or reference is missing, or there are other fixable contradictions, gaps, or unclear evidence → give concrete findings; re-review after the fix |
+| ABORT | A one-way door is not decided by a human, the priority between sources of truth is not decided, or the Issue itself is unsuitable (duplicate, unclear purpose that cannot be fixed, etc.) |
 
-Verdict に応じて以下の形式で Issue コメントに投稿する。
+### Step 4: Post the Issue comment
 
-**verdict マーカーの無条件付与（必須）**: 3 つのテンプレートはどれも `--verdict-step review-ready --verdict-status <STATUS>` を持ち、status はテンプレートごとに `PASS` / `RETRY` / `ABORT` に固定している。判定した status のテンプレートをそのまま使い、フラグを消したり別の status に書き換えたりしない。CLI が body 1 行目に `<!-- kaji-verdict: step=review-ready status=<STATUS> -->` を付け、`issue-fix-ready` はこの marker だけで review-ready の判定を取得する（[docs/dev/shared_skill_rules.md § verdict マーカー契約](../../../docs/dev/shared_skill_rules.md#verdict-マーカー契約producer-consumer)）。
+Post an Issue comment in the following format, depending on the verdict.
 
-**PASS の場合:**
+**Always add the verdict marker (required)**: each of the three templates has `--verdict-step review-ready --verdict-status <STATUS>`, with the status fixed per template to `PASS` / `RETRY` / `ABORT`. Use the template for the status you decided as is; do not remove the flags or rewrite them to another status. The CLI adds `<!-- kaji-verdict: step=review-ready status=<STATUS> -->` to the first line of the body, and `issue-fix-ready` gets the review-ready verdict from this marker alone ([docs/dev/shared_skill_rules.md § verdict marker contract](../../../docs/dev/shared_skill_rules.md#verdict-マーカー契約producer-consumer)).
+
+**For PASS:**
 
 ```bash
 kaji issue comment [issue_id] --commit \
   --verdict-step review-ready --verdict-status PASS \
   --body-file - <<'EOF'
-## レディネスレビュー
+## Readiness review
 
-全観点クリア。作業着手に進行可。
+All aspects cleared. The work can start.
 
-<!-- 再レビュー（Step 1.5 で rereview）の場合だけ、次の表を載せる -->
-### 処置表の判定
+<!-- Include the next table only for a re-review (rereview in Step 1.5) -->
+### Judgment of the Disposition table
 
-| 指摘 | 結果 | 理由 |
-|------|------|------|
-| 指摘 1 | `修正済み` / `反論採用 / 指摘撤回` | (判定の根拠) |
+| Finding | Result | Reason |
+|---------|--------|--------|
+| Finding 1 | `Fixed` / `Rebuttal accepted / finding withdrawn` | (basis of the judgment) |
 EOF
 ```
 
-**RETRY の場合:**
+**For RETRY:**
 
 ```bash
 kaji issue comment [issue_id] --commit \
   --verdict-step review-ready --verdict-status RETRY \
   --body-file - <<'EOF'
-## レディネスレビュー
+## Readiness review
 
-### 指摘事項
+### Findings
 
-1. **[観点名]**: 具体的な指摘内容
-2. **[観点名]**: 具体的な指摘内容
+1. **[Aspect name]**: the concrete finding
+2. **[Aspect name]**: the concrete finding
 
-<!-- 再レビュー（Step 1.5 で rereview）の場合だけ、次の表を載せる -->
-### 処置表の判定
+<!-- Include the next table only for a re-review (rereview in Step 1.5) -->
+### Judgment of the Disposition table
 
-| 指摘 | 結果 | 理由 |
-|------|------|------|
-| 指摘 1 | `修正済み` / `未解消 / 残存` / `反論採用 / 指摘撤回` / `反論不採用 / 残存` / `一部採用` | (判定の根拠) |
-| 退行 1 | （判定に含める） | (fix-ready のどの処置表の行の修正が持ち込んだか) |
+| Finding | Result | Reason |
+|---------|--------|--------|
+| Finding 1 | `Fixed` / `Unresolved / remains` / `Rebuttal accepted / finding withdrawn` / `Rebuttal rejected / remains` / `Partially accepted` | (basis of the judgment) |
+| Regression 1 | (included in the verdict) | (which row of the fix-ready Disposition table brought it in with its fix) |
 
-### 残件表
+### Remaining items
 
-| ID | 要旨 | 根拠 | 由来 |
-|----|------|------|------|
-| 指摘 N / 退行 N | (求める最小の修正) | (本文の該当箇所) | `初回` / 結果区分 / `退行` |
+| ID | Summary | Basis | Origin |
+|----|---------|-------|--------|
+| Finding N / Regression N | (the smallest fix required) | (the relevant place in the body) | `Initial` / result category / `Regression` |
 
-### 判定
+### Verdict
 
-RETRY — 上記を修正後、再度 `/issue-review-ready [issue_id]` を実行してください。
+RETRY — Fix the above, then run `/issue-review-ready [issue_id]` again.
 EOF
 ```
 
-**ABORT の場合:**
+**For ABORT:**
 
 ```bash
 kaji issue comment [issue_id] --commit \
   --verdict-step review-ready --verdict-status ABORT \
   --body-file - <<'EOF'
-## レディネスレビュー
+## Readiness review
 
-### 理由
+### Reason
 
-具体的な ABORT 理由（重複先 Issue 番号、修正不能と判断した根拠など）。
+The concrete reason for ABORT (the number of the duplicate Issue, the basis for judging it cannot be fixed, etc.).
 
-### 人間が決める項目
+### Items for a human to decide
 
-- (未決の判断、競合する選択肢・情報源、再開条件を具体的に列挙)
+- (List concretely the open decisions, the competing options and sources, and the conditions to resume)
 
-### 判定
+### Verdict
 
-ABORT — この Issue は作業着手の対象外です。
+ABORT — This Issue is not a target for starting work.
 EOF
 ```
 
-### Step 5: 完了報告
+### Step 5: Completion report
 
-以下の形式で報告してください:
+Report in the following format:
 
 ```
-## レディネスレビュー完了
+## Readiness review complete
 
-| 項目 | 値 |
-|------|-----|
+| Item | Value |
+|------|-------|
 | Issue | [issue_ref] |
-| 判定 | PASS / RETRY / ABORT |
+| Verdict | PASS / RETRY / ABORT |
 
-### 次のステップ
+### Next steps
 
-- PASS: `/issue-start [issue_id]` で worktree をセットアップ
-- RETRY: Issue 本文を修正後、再度 `/issue-review-ready [issue_id]` を実行
-- ABORT: Issue を close するか、内容を根本的に見直し
+- PASS: set up the worktree with `/issue-start [issue_id]`
+- RETRY: fix the Issue body, then run `/issue-review-ready [issue_id]` again
+- ABORT: close the Issue or rethink its content from the ground up
 ```
 
-## Verdict 出力
+## Verdict output
 
-実行完了後、以下の形式で verdict を出力すること:
+When done, output the verdict in the following format:
 
 ```
 ---VERDICT---
 status: PASS
 reason: |
-  全チェック観点をクリア
+  All check aspects cleared
 evidence: |
-  共通観点1〜7・14・15と該当type追加観点について、構造・具体性・根拠・検証可能性・1次情報・整合性・スコープ推定・workflow内判定可能性・重要判断の着手可能性に問題なし
+  For common aspects 1-7, 14, 15 and the applicable type-specific aspects, no problems in structure, concreteness, evidence, verifiability, primary sources, consistency, scope inference, judgeability within the workflow, or readiness of key decisions
 suggestion: |
 ---END_VERDICT---
 ```
 
-**重要**: verdict は **stdout にそのまま出力** すること。Issue コメントや Issue 本文更新とは別に、最終的な verdict ブロックは stdout に残す。
+**Important**: print the verdict **as is to stdout**. Apart from Issue comments and Issue body updates, the final verdict block must remain on stdout.
 
-### status の選択基準
+### Choosing the status
 
-| status | 条件 |
-|--------|------|
-| PASS | 全観点クリア |
-| RETRY | 指摘事項あり |
-| ABORT | one-way door が人間未決、source of truth が未解決に矛盾、または Issue 自体が不適切 |
+| status | Condition |
+|--------|-----------|
+| PASS | All aspects cleared |
+| RETRY | There are findings |
+| ABORT | A one-way door is not decided by a human, the sources of truth contradict each other without resolution, or the Issue itself is unsuitable |
 
-`ABORT` の場合、`suggestion` に人間が決める項目、競合する選択肢・情報源、再開条件を
-具体的に列挙する。one-way door を `RETRY` に流して `/issue-fix-ready` に補完させない。
+For `ABORT`, list concretely in `suggestion` the items for a human to decide, the competing options and sources, and
+the conditions to resume. Do not send a one-way door down `RETRY` for `/issue-fix-ready` to fill in.

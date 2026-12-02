@@ -1,67 +1,77 @@
-# 設計書の恒久保存（昇格）手順
+# Procedure for keeping a design document permanently (promotion)
 
-`i-dev-final-check` から参照される共有手順。
-`draft/design/` に置かれた設計書のうち、アーキテクチャ決定や汎用ガイドラインとして恒久化する価値があるものを `docs/adr/` または `docs/dev/` に昇格する。
+A shared procedure referenced from `i-dev-final-check`.
+Among the design documents in `draft/design/`, those worth keeping permanently as architecture decisions or general
+guidelines are promoted to `docs/adr/` or `docs/dev/`.
 
-## 前提
+Write the promoted document and the note added to the design document in the output language: follow
+[_shared/output-language.md](output-language.md).
 
-- `draft/design/issue-[issue_id]-*.md` が存在すること
-- 設計書の内容が後述「いつ昇格するか」に該当すること
+## Preconditions
 
-## いつ昇格するか
+- `draft/design/issue-[issue_id]-*.md` exists
+- The content of the design document matches "When to promote" below
 
-| 条件 | 昇格先 |
-|------|--------|
-| アーキテクチャに関わる技術選定・方針決定 | `docs/adr/NNNN-title.md` に ADR として |
-| 汎用的な開発ガイドライン / ワークフロー規約 | `docs/dev/xxx.md` にガイドとして |
-| 上記以外 | 昇格不要（Issue 本文へのアーカイブで十分） |
+## When to promote
 
-> 昇格は任意。すべての設計書が昇格対象ではない。該当しなければスキップし、`i-dev-final-check` が行う Issue 本文へのアーカイブのみで終える。
+| Condition | Promote to |
+|-----------|------------|
+| Technology choices and policy decisions about the architecture | As an ADR in `docs/adr/NNNN-title.md` |
+| General development guidelines / workflow conventions | As a guide in `docs/dev/xxx.md` |
+| Anything else | No promotion needed (archiving in the Issue body is enough) |
 
-## 昇格手順
+> Promotion is optional. Not every design document is a promotion target. If it does not apply, skip it and end with
+> only the archiving in the Issue body that `i-dev-final-check` does.
 
-### 1. 昇格対象の判断
+## Promotion procedure
 
-設計書の内容が「いつ昇格するか」の表に該当するか確認する。迷う場合は昇格不要と判断し、Issue 本文アーカイブで留める。
+### 1. Decide whether to promote
 
-### 2. 昇格先ファイルの作成
+Check whether the content of the design document matches the table in "When to promote". If unsure, decide that no
+promotion is needed and stop at archiving in the Issue body.
 
-| 昇格先 | 作成パス | 命名規約 |
-|--------|----------|----------|
-| ADR | `docs/adr/NNNN-title.md` | `NNNN` は既存 ADR の次番号（4 桁ゼロ埋め）、`title` は英小文字 kebab-case |
-| 開発ガイド | `docs/dev/xxx.md` | `xxx` は英小文字 snake_case。既存ファイルと命名慣習を合わせる |
+### 2. Create the target file
 
-### 3. 内容の変換
+| Promote to | Path to create | Naming convention |
+|------------|----------------|-------------------|
+| ADR | `docs/adr/NNNN-title.md` | `NNNN` is the next number after the existing ADRs (4 digits, zero-padded); `title` is lowercase English kebab-case |
+| Development guide | `docs/dev/xxx.md` | `xxx` is lowercase English snake_case. Match the naming habits of existing files |
 
-`draft/design/issue-[issue_id]-*.md` をそのままコピーせず、恒久ドキュメントとして独立した文書に書き直す:
+### 3. Convert the content
 
-- Issue 固有の文脈（Issue 番号への直接参照、worktree パス、`draft/design/` からの相対リンク等）を除去する
-- 「背景」「OB/EB」等、設計時点の一時的な議論は要約し、決定事項のみ残す
-- 参照先は `docs/` 配下からのパスで書き直す（`../../` で始まる相対パスを避ける）
+Do not copy `draft/design/issue-[issue_id]-*.md` as is; rewrite it as an independent, permanent document:
 
-### 4. 設計書からの参照
+- Remove Issue-specific context (direct references to Issue numbers, worktree paths, relative links from
+  `draft/design/`, and so on)
+- Summarize temporary discussion from design time, such as "Background" and "OB/EB", and keep only the decisions
+- Rewrite references as paths under `docs/` (avoid relative paths starting with `../../`)
 
-元の `draft/design/issue-[issue_id]-*.md` の冒頭（概要セクション直後）に、昇格先ドキュメントへのリンクを追記する。これにより `i-dev-final-check` が Issue 本文へアーカイブした際にも、読み手が恒久版の所在を辿れる。
+### 4. Reference from the design document
 
-例:
+At the top of the original `draft/design/issue-[issue_id]-*.md` (right after the Summary section), add a link to the
+promoted document. This lets readers find the permanent version even after `i-dev-final-check` archives the design in
+the Issue body.
+
+Example:
 ```markdown
-> 本設計は `docs/adr/0012-xxx.md` に昇格済み。最新の決定事項はそちらを参照。
+> This design has been promoted to `docs/adr/0012-xxx.md`. See it for the latest decisions.
 ```
 
-### 5. コミット
+### 5. Commit
 
-昇格先ドキュメントと設計書の更新を 1 つのコミットにまとめる:
+Put the promoted document and the update to the design document in one commit:
 
 ```bash
 git add docs/adr/NNNN-title.md draft/design/issue-[issue_id]-*.md
 git commit -m "docs: promote design to docs/adr/NNNN-title for [issue_ref]"
 ```
 
-`docs/dev/` に昇格する場合も同様に `docs: promote design to docs/dev/xxx for [issue_ref]` とする。
+When promoting to `docs/dev/`, likewise use `docs: promote design to docs/dev/xxx for [issue_ref]`.
 
-## 注意事項
+## Notes
 
-- 昇格先ドキュメントは draft 設計書のコピーではなく、**恒久ドキュメントとして独立した内容**にする
-- Issue 番号や worktree パス等の一時的な情報は昇格先に含めない
-- `draft/design/issue-[issue_id]-*.md` はそのまま残す（worktree 削除時に自然消滅する）
-- ADR の番号衝突を避けるため、`ls docs/adr/` で既存の最大番号を確認してから採番する
+- The promoted document is not a copy of the draft design document; make it **independent content as a permanent
+  document**
+- Do not include temporary information such as Issue numbers or worktree paths in the promoted document
+- Leave `draft/design/issue-[issue_id]-*.md` as is (it disappears naturally when the worktree is deleted)
+- To avoid ADR number collisions, check the largest existing number with `ls docs/adr/` before numbering

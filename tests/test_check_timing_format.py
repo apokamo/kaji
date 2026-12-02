@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import re
+from functools import cache
 from pathlib import Path
 
 import pytest
@@ -23,11 +24,13 @@ _ISSUE_CREATE_TEMPLATES = tuple(
     _SKILLS_DIR / f"issue-create/templates/issue-{kind}.md"
     for kind in ("feat", "bug", "refactor", "docs")
 )
+_OUTPUT_LANGUAGE = _SKILLS_DIR / "_shared/output-language.md"
+_ISSUE_BODY_TABLE = "### Issue body (issue-create templates)"
+_FOLLOW_UP_TABLE = "### Follow-up Issue body (issue-close template)"
 
 _CANONICAL_HEADING = "## 確認できる時期の書き方"
 _CANONICAL_NAME = "確認できる時期の書き方"
 _TABLE_HEADER = "| 書き方 | 時期が来た条件 |"
-_TIMING_HEADING_RE = re.compile(r"^#{2,4} 確認できる時期$")
 _INLINE_CODE_RE = re.compile(r"`([^`]+)`")
 
 # 正本表の「書き方」セルに現れるパラメータ部分と、その値に合う正規表現。
@@ -95,6 +98,39 @@ def _section(text: str, heading: str) -> str:
     return "\n".join(lines[begin:])
 
 
+@cache
+def _heading_names(table_heading: str) -> dict[str, str]:
+    """``_shared/output-language.md`` § 5 の見出し対応表を ``ja`` 列 → English 列の dict で返す。
+
+    skill・テンプレートの見出しは翻訳後の English 名で書かれるため、テスト内に English 名を重複して書かず、
+    書き直さない既存の日本語見出し（``ja`` 列）から対応表を引いて得る。
+    """
+    lines = _section(_read(_OUTPUT_LANGUAGE), table_heading).splitlines()
+    header_index = lines.index("| English | ja |")
+    names: dict[str, str] = {}
+    for line in lines[header_index + 2 :]:
+        if not line.startswith("|"):
+            break
+        english, ja = (cell.strip() for cell in line.strip("|").split("|"))
+        names[ja] = english
+    return names
+
+
+def _issue_heading(ja: str) -> str:
+    return _heading_names(_ISSUE_BODY_TABLE)[ja]
+
+
+def _follow_up_heading(ja: str) -> str:
+    return _heading_names(_FOLLOW_UP_TABLE)[ja]
+
+
+@cache
+def _timing_heading_re() -> re.Pattern[str]:
+    """``確認できる時期`` 見出しに一致する正規表現（English 名と、docs の例に残る日本語名の両方）。"""
+    names = (_issue_heading("確認できる時期"), "確認できる時期")
+    return re.compile(r"^#{2,4} (?:" + "|".join(map(re.escape, names)) + r")$")
+
+
 def _canonical_section() -> str:
     return _section(_read(_CRITERIA), _CANONICAL_HEADING)
 
@@ -122,7 +158,7 @@ def _timing_block_lines(text: str) -> list[list[str]]:
     blocks: list[list[str]] = []
     current: list[str] | None = None
     for line in text.splitlines():
-        if _TIMING_HEADING_RE.match(line):
+        if _timing_heading_re().match(line):
             current = []
             blocks.append(current)
             continue
@@ -138,9 +174,10 @@ def _timing_block_lines(text: str) -> list[list[str]]:
 
 def _template_timing_examples(path: Path) -> list[str]:
     """issue-create テンプレートの時期ヒント行に載るインラインコードの例を返す。"""
+    heading = f"#### {_issue_heading('確認できる時期')}"
     examples: list[str] = []
     for line in _read(path).splitlines():
-        if "#### 確認できる時期" not in line:
+        if heading not in line:
             continue
         examples.extend(code for code in _INLINE_CODE_RE.findall(line) if code.startswith("- "))
     return examples
@@ -193,8 +230,9 @@ def test_pattern_rejects_nonstandard_lines(line: str) -> None:
 @pytest.mark.medium
 def test_follow_up_template_has_single_timing_section() -> None:
     lines = _read(_FOLLOW_UP_TEMPLATE).splitlines()
-    assert lines.count("## 確認できる時期") == 1
-    index = lines.index("## 確認できる時期")
+    heading = f"## {_follow_up_heading('確認できる時期')}"
+    assert lines.count(heading) == 1
+    index = lines.index(heading)
     assert lines[index + 1 : index + 3] == ["", "[check_timing]"]
 
 
@@ -202,8 +240,8 @@ def test_follow_up_template_has_single_timing_section() -> None:
 def test_follow_up_template_places_timing_after_unchecked_items() -> None:
     lines = _read(_FOLLOW_UP_TEMPLATE).splitlines()
     headings = [line for line in lines if line.startswith("## ")]
-    unchecked = headings.index("## 未完了の確認項目")
-    assert headings[unchecked + 1] == "## 確認できる時期"
+    unchecked = headings.index(f"## {_follow_up_heading('未完了の確認項目')}")
+    assert headings[unchecked + 1] == f"## {_follow_up_heading('確認できる時期')}"
 
 
 # --- 観点 2: 正本の書式表が人間決定どおり（Medium） ---
@@ -286,8 +324,9 @@ def test_referrers_link_to_canonical_section(path: Path) -> None:
 
 @pytest.mark.medium
 def test_issue_close_transfer_defines_check_timing() -> None:
-    section = _section(_read(_ISSUE_CLOSE_SKILL), "## 共通: ワークフロー完了後の確認項目の移管")
+    transfer = f"## Common: transfer of {_issue_heading('ワークフロー完了後の確認項目')}"
+    section = _section(_read(_ISSUE_CLOSE_SKILL), transfer)
     assert "[check_timing]" in section
-    assert "#### 確認できる時期" in section
+    assert f"#### {_issue_heading('確認できる時期')}" in section
     assert "- その他: 親 Issue [issue_ref] に確認できる時期の記載がない" in section
-    assert "`- 即時` を既定値にしない" in section
+    assert "Never use `- 即時` as the default value" in section

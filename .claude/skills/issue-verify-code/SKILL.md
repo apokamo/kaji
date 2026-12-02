@@ -1,220 +1,222 @@
 ---
-description: コード修正が適切に行われたかを確認する。新規指摘は行わない（修正による退行は記録・報告だけ。レビュー収束のため）。
+description: Confirms that the code fixes were made properly. Makes no new findings (regressions caused by the fix are only recorded and reported, so that the review converges).
 name: issue-verify-code
 ---
 
 # Issue Verify Code
 
-> **重要**: このスキルは実装/修正を行ったセッションとは **別のセッション** で実行することを推奨します。
-> 同一セッションで実行すると、実装時のバイアスが確認判断に影響する可能性があります。
+> **Important**: it is recommended to run this skill in a **different session** from the one that did the implementation/fix.
+> Running it in the same session may let the bias from the implementation affect the confirmation decisions.
 
-コード修正後の確認を行います。
+Confirms the code after the fixes.
 
-**重要**: このコマンドは「指摘事項が適切に修正されたか」のみを判定します。
-**新規の指摘は判定に含めません**。これはレビューサイクルの収束を保証するためです。
+**Important**: this command decides only "whether the findings were fixed properly".
+**New findings are not included in the decision**. This guarantees that the review cycle converges.
 
-反論の判定・結果区分・退行の扱いの正本は [_shared/rebuttal.md](../_shared/rebuttal.md)。本 skill では
-**修正による退行は記録・報告だけ**とし、verdict に含めない（報告の「判定外の観察」に残し、後段の
-`/i-dev-final-check` が前段証跡の走査で読む）。
+The source of truth for judging rebuttals, the result categories, and the handling of regressions is [_shared/rebuttal.md](../_shared/rebuttal.md). In this skill,
+**regressions caused by the fix are only recorded and reported**, and are not included in the verdict (leave them in "Observations outside the verdict" in the report; the later
+`/i-dev-final-check` reads them when it scans the evidence of earlier steps).
 
-## いつ使うか
+Write human-readable output in the output language: follow [_shared/output-language.md](../_shared/output-language.md).
 
-| タイミング | このスキルを使用 |
-|-----------|-----------------|
-| `/issue-fix-code` 後の修正確認 | ✅ 必須 |
-| 新規レビューが必要な場合 | ❌ `/issue-review-code` を使用 |
+## When to use
 
-**ワークフロー内の位置**: implement → review-code → (fix → **verify**) → i-dev-final-check → i-pr → close
+| Timing | Use this skill |
+|--------|----------------|
+| Confirming fixes after `/issue-fix-code` | ✅ Required |
+| When a new review is needed | ❌ Use `/issue-review-code` |
 
-## 入力
+**Position in the workflow**: implement → review-code → (fix → **verify**) → i-dev-final-check → i-pr → close
 
-### ハーネス経由（コンテキスト変数）
+## Input
 
-**常に注入される変数:**
+### Via the harness (context variables)
 
-| 変数 | 型 | 説明 |
-|------|-----|------|
-| `issue_id` | str | 正規化済み Issue ID（GitHub 数値） |
-| `issue_ref` | str | 人間可読の Issue 参照（GitHub では `#<issue_id>`） |
-| `step_id` | str | 現在のステップ ID |
+**Always injected:**
 
-**条件付きで注入される変数:**
+| Variable | Type | Description |
+|----------|------|-------------|
+| `issue_id` | str | Normalized Issue ID (GitHub number) |
+| `issue_ref` | str | Human-readable Issue reference (`#<issue_id>` on GitHub) |
+| `step_id` | str | Current step ID |
 
-| 変数 | 型 | 条件 | 説明 |
-|------|-----|------|------|
-| `cycle_count` | int | サイクル内ステップのみ | 現在のイテレーション番号 |
-| `max_iterations` | int | サイクル内ステップのみ | サイクルの上限回数 |
+**Injected conditionally:**
 
-### 手動実行（スラッシュコマンド）
+| Variable | Type | Condition | Description |
+|----------|------|-----------|-------------|
+| `cycle_count` | int | Steps inside a cycle only | Current iteration number |
+| `max_iterations` | int | Steps inside a cycle only | Upper limit of the cycle |
+
+### Manual run (slash command)
 
 ```
 $ARGUMENTS = <issue_id>
 ```
 
-### 解決ルール
+### Resolution rule
 
-コンテキスト変数 `issue_id` が存在すればそちらを使用。
-なければ `$ARGUMENTS` の第1引数を `issue_id` として使用。
+If the context variable `issue_id` exists, use it.
+Otherwise, use the first argument of `$ARGUMENTS` as `issue_id`.
 
-`issue_ref` はハーネス経由ではプロンプトに自動注入される（`prompt.py` 側で provider 別に整形）。手動実行時は `issue_id` から `#<issue_id>` を導出する。
+Via the harness, `issue_ref` is injected into the prompt automatically (formatted per provider in `prompt.py`). On a manual run, derive `#<issue_id>` from `issue_id`.
 
-## 前提知識の読み込み
+## Loading background knowledge
 
-以下のドキュメントを Read ツールで読み込んでから作業を開始すること。
+Read the following documents with the Read tool before starting work.
 
-1. **開発ワークフロー**: `docs/dev/development_workflow.md`
-2. **テスト規約**: `docs/dev/testing-convention.md`
-3. **Python スタイル**: `docs/reference/python/python-style.md`（必要に応じて他の `docs/reference/python/*.md` も追加読込）
+1. **Development workflow**: `docs/dev/development_workflow.md`
+2. **Testing convention**: `docs/dev/testing-convention.md`
+3. **Python style**: `docs/reference/python/python-style.md` (load other `docs/reference/python/*.md` as needed)
 
-## verify と review の違い
+## Difference between verify and review
 
-| 項目 | review | verify |
+| Item | review | verify |
 |------|--------|--------|
-| 目的 | フルレビュー | 修正確認のみ |
-| 新規指摘 | する | **しない**（修正による退行は記録・報告だけ） |
-| 確認範囲 | コード全体 | 処置表の行と、修正差分 |
-| 使用タイミング | 実装完了後 | fix 後 |
+| Purpose | Full review | Confirming fixes only |
+| New findings | Yes | **No** (regressions caused by the fix are only recorded and reported) |
+| Scope | Whole code | The rows of the Disposition table, and the fix diff |
+| When to use | After implementation completes | After fix |
 
-## 共通ルール
+## Common rules
 
-- [_shared/rebuttal.md](../_shared/rebuttal.md) — 処置表・反論の判定・結果区分・修正による退行の扱い（正本）
-- [_shared/report-unrelated-issues.md](../_shared/report-unrelated-issues.md) — 作業中に発見した無関係な問題の報告ルール（§ 確認側での使い方）
+- [_shared/rebuttal.md](../_shared/rebuttal.md) — Disposition table, judging rebuttals, result categories, handling of regressions caused by the fix (source of truth)
+- [_shared/report-unrelated-issues.md](../_shared/report-unrelated-issues.md) — rules for reporting unrelated issues found during the work (§ Use on the verifying side)
 
-## 実行手順
+## Procedure
 
-### Step 1: コンテキスト取得
+### Step 1: Get the context
 
-1. [_shared/worktree-resolve.md](../_shared/worktree-resolve.md) の手順に従い、Worktree の絶対パスを取得。
+1. Get the absolute path of the worktree following [_shared/worktree-resolve.md](../_shared/worktree-resolve.md).
 
-2. **前回の指摘内容を取得**:
+2. **Get the previous findings**:
    ```bash
    kaji issue view [issue_id] --comments
    ```
-   最新の `step=fix-code` の修正報告（「レビュー指摘への対応報告」）の **処置表** と、その見出しにある入力コメント
-   （最新の `step=review-code` または `step=verify-code` の `RETRY` コメントの残件表）を確認する
-   （[_shared/rebuttal.md](../_shared/rebuttal.md) § 1.2）。処置表・版が欠けている場合は § 1.4 に従い
-   該当行を `未解消 / 残存` とする。
+   Check the **Disposition table** of the latest `step=fix-code` fix report ("Response to review findings"), and the input comment named in its header
+   (the Remaining items of the latest `step=review-code` or `step=verify-code` `RETRY` comment)
+   ([_shared/rebuttal.md](../_shared/rebuttal.md) § 1.2). If the Disposition table or the versions are missing, mark the
+   affected rows `Unresolved / remains` following § 1.4.
 
-3. **Baseline artifact の確認**:
-   [docs/dev/baseline-check.md](../../../docs/dev/baseline-check.md) に従い固定 path の artifact を確認する。
-   regression 判定は `python -m kaji_harness.scripts.baseline_precheck --worktree [worktree_dir] --compare` を使い、
-   `verdict: ok`、regression 0 件を必須とする。Issue コメントは正本として検索しない。
+3. **Check the baseline artifact**:
+   Check the artifact at the fixed path following [docs/dev/baseline-check.md](../../../docs/dev/baseline-check.md).
+   For the regression decision use `python -m kaji_harness.scripts.baseline_precheck --worktree [worktree_dir] --compare`;
+   `verdict: ok` and 0 regressions are required. Do not search Issue comments as the source of truth.
 
-4. **修正差分を確認**: 処置表の版の行（修正前 SHA → 修正後 SHA）を基点にする（直前 1 commit を基点にしない）。
+4. **Check the fix diff**: use the versions line of the Disposition table (pre-fix SHA → post-fix SHA) as the base (not the single preceding commit).
    ```bash
-   cd [worktree_dir] && git diff <修正前 SHA>..<修正後 SHA>
+   cd [worktree_dir] && git diff <pre-fix SHA>..<post-fix SHA>
    ```
-   同じ SHA（全件反論で commit なし）なら差分なし。修正後 SHA が HEAD と異なる場合は「報告と実物の不一致」とし、
-   該当行を `未解消 / 残存` とする。
+   If they are the same SHA (all rebutted, no commit), there is no diff. If the post-fix SHA differs from HEAD, treat it as "a mismatch between the report and the actual state" and
+   mark the affected rows `Unresolved / remains`.
 
-### Step 2: 修正確認
+### Step 2: Confirm the fixes
 
-#### 2.1 処置表の行ごとの判定
+#### 2.1 Decision per row of the Disposition table
 
-残件表の行（ID）ごとに、処置表の行を [_shared/rebuttal.md](../_shared/rebuttal.md) § 4 の 3 観点
-（論理・技術・トレードオフ）で判定し、結果区分（`修正済み` / `未解消 / 残存` / `反論採用 / 指摘撤回` /
-`反論不採用 / 残存` / `一部採用`）で記録する。子 ID（`指摘 N.1` 等）は子ごとに判定する。
+For each row (ID) of the Remaining items, judge the row of the Disposition table from the three viewpoints of [_shared/rebuttal.md](../_shared/rebuttal.md) § 4
+(logic, technology, trade-off), and record it with a result category (`Fixed` / `Unresolved / remains` / `Rebuttal accepted / finding withdrawn` /
+`Rebuttal rejected / remains` / `Partially accepted`). Judge child IDs (`Finding N.1` etc.) one child at a time.
 
-- `同意` の行: 修正が指摘意図を満たしているか
-- `反論` の行: 主張した条件と証跡・代わりの案・残るリスクを確かめる。反論を無視してはならない
+- `Agree` rows: does the fix meet the intent of the finding?
+- `Rebuttal` rows: check the claimed condition and the evidence, alternative, and remaining risk. Do not ignore the rebuttal
 
-#### 2.2 修正による退行（記録・報告だけ）
+#### 2.2 Regressions caused by the fix (record and report only)
 
-修正差分が新しく持ち込んだ `Must Fix` 相当の欠陥は **修正による退行** として `退行 N` の番号で記録するが、
-**記録・報告だけ**にして verdict に含めない（残件表にも載せない）。報告の「判定外の観察」に、どの処置表の行の
-修正が持ち込んだかと path・版を書く。`/i-dev-final-check` がそれを読み、完了条件・品質ゲートに触れるかを判定する。
+Record defects equivalent to `Must Fix` that the fix diff newly brought in as **regressions caused by the fix**, numbered `Regression N`, but
+**only record and report them**, and do not include them in the verdict (do not put them in the Remaining items either). In "Observations outside the verdict" of the report, write which row of the
+Disposition table brought it in, with the path and version. `/i-dev-final-check` reads it and decides whether it touches the Completion criteria or the quality gates.
 
-#### 2.3 無関係な新しい発見
+#### 2.3 Unrelated new discoveries
 
-前回の指摘とも修正とも関係のない発見は **判定に含めず**、
-[_shared/report-unrelated-issues.md](../_shared/report-unrelated-issues.md) § 確認側での使い方 に従って報告だけする。
+Do **not include in the decision** discoveries that relate neither to the previous findings nor to the fixes; only report them following
+[_shared/report-unrelated-issues.md](../_shared/report-unrelated-issues.md) § Use on the verifying side.
 
-### Step 3: 確認結果のコメント
+### Step 3: Comment the confirmation result
 
-**verdict マーカーの無条件付与（必須）**: 判定コメントには **常に** `--verdict-step verify-code --verdict-status <STATUS>` を付ける。`<STATUS>` は本 skill が「Verdict 出力」で返す status（`PASS` / `RETRY` / `ABORT`）に置き換える。CLI が body 1 行目に `<!-- kaji-verdict: step=verify-code status=<STATUS> -->` を付け、`kaji issue resolve-verdict --step verify-code` と runner の comment fallback はこの marker で発行元 step を特定する。PASS でも省略しない（条件付きの付与は禁止。[docs/dev/shared_skill_rules.md § verdict マーカー契約](../../../docs/dev/shared_skill_rules.md#verdict-マーカー契約producer-consumer)）。投稿前に判定を確定してから status を決める。
+**Unconditionally add the verdict marker (required)**: **always** add `--verdict-step verify-code --verdict-status <STATUS>` to the decision comment. Replace `<STATUS>` with the status this skill returns in "Verdict output" (`PASS` / `RETRY` / `ABORT`). The CLI adds `<!-- kaji-verdict: step=verify-code status=<STATUS> -->` to line 1 of the body, and `kaji issue resolve-verdict --step verify-code` and the runner's comment fallback identify the issuing step by this marker. Do not omit it even for PASS (conditional adding is forbidden. [docs/dev/shared_skill_rules.md § verdict marker contract](../../../docs/dev/shared_skill_rules.md#verdict-マーカー契約producer-consumer)). Fix the decision before posting, then decide the status.
 
 ```bash
 kaji issue comment [issue_id] --commit \
   --verdict-step verify-code --verdict-status <STATUS> \
   --body-file - <<'EOF'
-# コード修正確認結果
+# Code fix confirmation result
 
-## 処置表の判定
+## Decision on the Disposition table
 
-- 入力: <修正報告の URL>（入力の残件表: <URL>）
-- 版: 修正前 <SHA> → 修正後 <SHA>
+- Input: <URL of the fix report> (input Remaining items: <URL>)
+- Versions: pre-fix <SHA> → post-fix <SHA>
 
-| 指摘 | 結果 | 理由 |
-|------|------|------|
-| 指摘 1 | `修正済み` | (修正内容が指摘意図を満たしている根拠) |
-| 指摘 2 | `反論採用 / 指摘撤回` | (論理・技術・トレードオフの判定) |
-| 指摘 3 | `未解消 / 残存` | (修正が不十分な具体的理由) |
+| Finding | Result | Reason |
+|---------|--------|--------|
+| Finding 1 | `Fixed` | (basis that the fix meets the intent of the finding) |
+| Finding 2 | `Rebuttal accepted / finding withdrawn` | (judgment on logic, technology, trade-off) |
+| Finding 3 | `Unresolved / remains` | (concrete reason the fix is insufficient) |
 
-## 残件表（Changes Requested の場合）
+## Remaining items (for Changes Requested)
 
-| ID | 要旨 | 根拠 | 由来 |
-|----|------|------|------|
-| 指摘 3 | (求める最小の修正) | (path と版) | `未解消 / 残存` |
+| ID | Summary | Basis | Origin |
+|----|---------|-------|--------|
+| Finding 3 | (minimal fix requested) | (path and version) | `Unresolved / remains` |
 
-## 判定外の観察（参考情報）
+## Observations outside the verdict (for reference)
 
-> **注意**: 以下は今回の判定には影響しません。修正による退行（`退行 N`）と、前回の指摘とも修正とも関係のない発見を記録します。
+> **Note**: the following does not affect this decision. It records regressions caused by the fix (`Regression N`) and discoveries that relate neither to the previous findings nor to the fixes.
 
-| ID / 発見事項 | 種別 | 根拠 | 推奨対応 |
-|---------------|------|------|----------|
-| 退行 1: (欠陥の内容) | 修正による退行 | (処置表の行・path と版) | i-dev-final-check で判定 |
-| (問題の概要) | 無関係な発見 | (path) | 別 Issue 起票 / 将来検討 |
+| ID / discovery | Kind | Basis | Recommended action |
+|----------------|------|-------|--------------------|
+| Regression 1: (the defect) | Regression caused by the fix | (row of the Disposition table, path and version) | Decide in i-dev-final-check |
+| (summary of the issue) | Unrelated discovery | (path) | File a separate Issue / consider in the future |
 
-## 判定
+## Decision
 
-[ ] Approve (i-dev-final-check へ進む)
-[ ] Changes Requested (再修正が必要)
+[ ] Approve (go to i-dev-final-check)
+[ ] Changes Requested (fixes needed again)
 
-## 次のステップ
+## Next step
 
-(Approve の場合)
-`/i-dev-final-check [issue_id]` で最終チェックを実施してください。
+(For Approve)
+Run the final check with `/i-dev-final-check [issue_id]`.
 
-(Changes Requested の場合)
-`/issue-fix-code [issue_id]` で再度修正してください。
+(For Changes Requested)
+Fix again with `/issue-fix-code [issue_id]`.
 EOF
 ```
 
-### Step 4: 完了報告
+### Step 4: Completion report
 
 ```
-## コード修正確認完了
+## Code fix confirmation complete
 
-| 項目 | 値 |
-|------|-----|
+| Item | Value |
+|------|-------|
 | Issue | [issue_ref] |
-| 判定 | Approve / Changes Requested |
+| Decision | Approve / Changes Requested |
 
-### 次のステップ
+### Next step
 
-- Approve: `/i-dev-final-check [issue_id]` で最終チェック
-- Changes Requested: `/issue-fix-code [issue_id]` で再修正
+- Approve: final check with `/i-dev-final-check [issue_id]`
+- Changes Requested: fix again with `/issue-fix-code [issue_id]`
 ```
 
-## Verdict 出力
+## Verdict output
 
-実行完了後、以下の形式で verdict を出力すること:
+After finishing, output the verdict in the following format:
 
 ---VERDICT---
 status: PASS
 reason: |
-  修正が適切に行われている
+  The fixes were made properly
 evidence: |
-  全 Must Fix 項目の修正を確認
+  Confirmed the fixes of all Must Fix items
 suggestion: |
 ---END_VERDICT---
 
-**重要**: verdict は **stdout にそのまま出力** すること。Issue コメントや Issue 本文更新とは別に、最終的な verdict ブロックは stdout に残す。
+**Important**: output the verdict **to stdout as is**. Separately from the Issue comment and Issue body updates, leave the final verdict block on stdout.
 
-### status の選択基準
+### Choosing the status
 
-| status | 条件 |
-|--------|------|
-| PASS | Approve（全行が `修正済み` または `反論採用 / 指摘撤回`。修正による退行は判定に含めない） |
-| RETRY | `未解消 / 残存` / `反論不採用 / 残存` / `一部採用` の残りが 1 件以上 |
-| ABORT | 重大な問題 |
+| status | Condition |
+|--------|-----------|
+| PASS | Approve (every row is `Fixed` or `Rebuttal accepted / finding withdrawn`. Regressions caused by the fix are not included in the decision) |
+| RETRY | One or more remaining `Unresolved / remains` / `Rebuttal rejected / remains` / `Partially accepted` |
+| ABORT | Serious problem |

@@ -1,48 +1,51 @@
 ---
-description: dev workflow 向けの最終チェック。PR 前に品質ゲート、docs 整合、設計書昇格、Issue 更新をまとめて確認する。
+description: Final check for the dev workflow. Before the PR, checks the quality gate, docs consistency, design document promotion, and Issue updates together.
 name: i-dev-final-check
 ---
 
 # I Dev Final Check
 
-dev workflow の PR 前最終ゲート。
-前段で作られた証跡を集約し、必要なら docs 更新や設計書昇格を行ったうえで、PR に進めるか判定する。
+The final gate of the dev workflow before the PR.
+It gathers the evidence produced by earlier steps, updates docs or promotes the design document if needed,
+and decides whether the work can go on to the PR.
 
-## いつ使うか
+Write human-readable output in the output language: follow [_shared/output-language.md](../_shared/output-language.md).
 
-| タイミング | このスキルを使用 |
-|-----------|-----------------|
-| `/issue-review-code` または `/issue-verify-code` で Approve 後 | ✅ 必須 |
-| dev workflow の PR 作成前 | ✅ 必須 |
+## When to use
 
-**ワークフロー内の位置**: implement → review-code → **i-dev-final-check** → i-pr → close
+| Timing | Use this skill |
+|--------|----------------|
+| After Approve in `/issue-review-code` or `/issue-verify-code` | ✅ Required |
+| Before creating the PR in the dev workflow | ✅ Required |
 
-## 入力
+**Position in the workflow**: implement → review-code → **i-dev-final-check** → i-pr → close
 
-### ハーネス経由（コンテキスト変数）
+## Input
 
-**常に注入される変数:**
+### Through the harness (context variables)
 
-| 変数 | 型 | 説明 |
-|------|-----|------|
-| `issue_id` | str | 正規化済み Issue ID（GitHub 数値） |
-| `issue_ref` | str | 人間可読の Issue 参照（GitHub では `#<issue_id>`） |
-| `step_id` | str | 現在のステップ ID |
+**Always injected:**
 
-### 手動実行（スラッシュコマンド）
+| Variable | Type | Description |
+|----------|------|-------------|
+| `issue_id` | str | Normalized Issue ID (GitHub number) |
+| `issue_ref` | str | Human-readable Issue reference (`#<issue_id>` on GitHub) |
+| `step_id` | str | Current step ID |
+
+### Manual run (slash command)
 
 ```
 $ARGUMENTS = <issue_id>
 ```
 
-### 解決ルール
+### Resolution rule
 
-コンテキスト変数 `issue_id` が存在すればそちらを使用。
-なければ `$ARGUMENTS` の第1引数を `issue_id` として使用。
+If the context variable `issue_id` exists, use it.
+Otherwise use the first argument of `$ARGUMENTS` as `issue_id`.
 
-`issue_ref` はハーネス経由ではプロンプトに自動注入される（`prompt.py` 側で provider 別に整形）。手動実行時は `issue_id` から `#<issue_id>` を導出する。
+Through the harness, `issue_ref` is injected into the prompt automatically (formatted per provider in `prompt.py`). In a manual run, derive `#<issue_id>` from `issue_id`.
 
-## 前提知識の読み込み
+## Background to load
 
 1. [docs/dev/development_workflow.md](../../../docs/dev/development_workflow.md)
 2. [docs/dev/workflow_completion_criteria.md](../../../docs/dev/workflow_completion_criteria.md)
@@ -51,34 +54,34 @@ $ARGUMENTS = <issue_id>
 5. `docs/README.md`
 6. [_shared/promote-design.md](../_shared/promote-design.md)
 
-## 共通ルール
+## Common rules
 
-- [_shared/report-unrelated-issues.md](../_shared/report-unrelated-issues.md) — 作業中に発見した無関係な問題の報告ルール
+- [_shared/report-unrelated-issues.md](../_shared/report-unrelated-issues.md) — rules for reporting unrelated problems found during the work
 
-## 実施内容
+## What to do
 
-1. worktree と branch を解決する
-1.5. 前回の差し戻しを確認し、これから返す `BACK` 系が何回目かを数える（後述 Step 1.5 詳細）
-2. 前段の証跡を集約し、事後確認を除く Issue 完了条件との照合を行う
-3. 設計書の「影響ドキュメント」と実差分を確認する
-4. 品質ゲートを実行する（後述 Step 4 詳細）
-5. docs 更新の最終確認を行い、必要なら修正する
-6. 設計書昇格判定 → 必要なら昇格、または既存 docs 更新の有無を確認する
-7. Issue 本文の完了条件を照合し、`### ワークフロー完了後の確認項目` を除く充足状態を更新する
-7.5. 設計書を Issue 本文の NOTE ブロック直下に添付する
-8. Issue に最終チェック結果をコメントする
+1. Resolve the worktree and branch
+1.5. Check the previous send-back and count which `BACK`-family verdict this would be (see Step 1.5 details below)
+2. Gather the evidence of earlier steps and check it against the Issue completion criteria, excluding the post-workflow checks
+3. Check the "Affected documents" of the design document against the actual diff
+4. Run the quality gate (see Step 4 details below)
+5. Do the final check of docs updates and fix them if needed
+6. Decide on design document promotion → promote it if needed, or check whether existing docs were updated
+7. Check the completion criteria in the Issue body and update their state, excluding `### Post-workflow checks`
+7.5. Attach the design document to the Issue body, right below the NOTE block
+8. Comment the final check result on the Issue
 
-## Step 1.5 詳細: 前回の差し戻しの確認
+## Step 1.5 details: check the previous send-back
 
-final-check の差し戻しの決まりは [_shared/rebuttal.md](../_shared/rebuttal.md) § 6 を正本とする。
-判定（後続の Step）に入る前に、この Issue で final-check がすでに返した `BACK` 系の回数を数える。
-数えるのは body 1 行目が `step=final-check` の `BACK` 系 marker のコメントだけで、`RETRY` による再実行は回数に数えない。
+The source of truth for final-check send-backs is [_shared/rebuttal.md](../_shared/rebuttal.md) § 6.
+Before the judgment (the later Steps), count how many `BACK`-family verdicts final-check has already returned on this Issue.
+Count only comments whose body line 1 is a `BACK`-family marker with `step=final-check`. Reruns caused by `RETRY` are not counted.
 
 ```bash
 # rebuttal: final-check-back-count
-# body 1 行目全体を CLI の marker 文法（kaji_harness/providers/markers.py）で照合する（後ろに文字が続く行は marker でない）。
-# metadata のキーが重複する行も、CLI の parse_kaji_verdict_marker と同じく marker でない。
-# 取得（kaji issue view）と jq は別々に終了状態を見る。どちらかが失敗したら PRIOR は空のまま（下で ABORT）
+# Match the whole body line 1 with the CLI marker grammar (kaji_harness/providers/markers.py) (a line with trailing characters is not a marker).
+# A line with duplicated metadata keys is not a marker either, the same as the CLI parse_kaji_verdict_marker.
+# Check the exit status of the fetch (kaji issue view) and of jq separately. If either fails, PRIOR stays empty (ABORT below)
 PRIOR=""
 if COMMENTS_JSON=$(kaji issue view [issue_id] --json comments); then
     PRIOR=$(printf '%s\n' "$COMMENTS_JSON" | jq '
@@ -94,353 +97,361 @@ if [ -z "$PRIOR" ]; then
 ---VERDICT---
 status: ABORT
 reason: |
-  final-check の BACK 回数を数えられない（kaji issue view / jq の失敗）。
+  Cannot count the final-check BACK verdicts (kaji issue view / jq failed).
 evidence: |
-  kaji issue view [issue_id] --json comments | jq ... の評価に失敗し PRIOR が空文字になった。
-  回数不明のまま 1 回目として扱うと、2 回目以降の理由の制限（_shared/rebuttal.md § 6）を外してしまう。
+  Evaluating kaji issue view [issue_id] --json comments | jq ... failed and PRIOR became an empty string.
+  Treating an unknown count as the first time would drop the limit on reasons from the second time on (_shared/rebuttal.md § 6).
 suggestion: |
-  kaji CLI と GitHub API の接続を確認し、final-check を再実行する。
+  Check the kaji CLI and the connection to the GitHub API, then rerun final-check.
 ---END_VERDICT---
 VERDICT_BLOCK
     exit 1
 fi
-# PRIOR == 0 → これから返す BACK 系は 1 回目（理由を制限しない）
-# PRIOR >= 1 → これから返す BACK 系は 2 回目以降（理由を 3 つに限る）
+# PRIOR == 0 → the BACK-family verdict about to be returned is the first (reasons are not limited)
+# PRIOR >= 1 → the BACK-family verdict about to be returned is the second or later (reasons are limited to 3)
 ```
 
-- **`PRIOR == 0`**: これから返す `BACK` 系は 1 回目であり、理由を制限しない（初回実行か `RETRY` による再実行かを問わない）。
-- **`PRIOR >= 1`**: 次を行う。
-  1. 直近の自分の `BACK` 系コメント（前回の差し戻し）の残件表と、その後の差し戻し先 step（`BACK_DESIGN` なら `design`、`BACK_IMPLEMENT` なら `implement`）の
-     `PASS` marker コメント（差し戻しを消費した対応報告）の処置表を読む。
-  2. 処置表の各行を `_shared/rebuttal.md` § 4 の 3 観点で判定し、結果区分を報告の「前回の差し戻しへの判定」に記録する。
-     処置表が無い場合は、差分で判定せず前回の指摘をすべて閉じていないものとして扱う（`_shared/rebuttal.md` § 1.4）。
-     版の照合は `_shared/rebuttal.md` § 1.3 の final-check の規則に従う。差し戻し先 step の後の review・実装・修正の
-     commit で HEAD は進むため、修正後 SHA が HEAD の ancestor であればよく、HEAD との一致は求めない。
-     `git diff <修正後 SHA>..HEAD` で同じ箇所が元に戻っていないことも確かめる。
-  3. これから返す `BACK` 系は 2 回目以降であり、理由を次の 3 つに限る。
-     1. まだ満たしていない完了条件
-     2. 前回の指摘のうち閉じていないもの（`未解消 / 残存`、`反論不採用 / 残存`、`一部採用` の残り）
-     3. 直前の修正による退行
-  4. それ以外の発見は `Should Fix` または判定外の観察として報告に残し、`BACK` 系の理由にしない。
-- **`RETRY` の扱い**: final-check 内で閉じる修正のための `RETRY` は、回数に数えず、理由も制限しない。
-- `BACK` 系を返す報告は、次の修正側が読む残件表（`_shared/rebuttal.md` § 1.2）を必ず持つ。
+- **`PRIOR == 0`**: the `BACK`-family verdict about to be returned is the first, and its reasons are not limited (whether this is the first run or a rerun caused by `RETRY`).
+- **`PRIOR >= 1`**: do the following.
+  1. Read the Remaining items of your latest `BACK`-family comment (the previous send-back), and the Disposition table of the
+     `PASS` marker comment of the send-back target step after it (`design` for `BACK_DESIGN`, `implement` for `BACK_IMPLEMENT`)
+     (the response report that consumed the send-back).
+  2. Judge each row of the Disposition table from the 3 viewpoints of `_shared/rebuttal.md` § 4, and record the result category in the report under "Judgment on the previous send-back".
+     If there is no Disposition table, do not judge from the diff; treat all previous findings as not closed (`_shared/rebuttal.md` § 1.4).
+     Check the versions by the final-check rule of `_shared/rebuttal.md` § 1.3. The review, implementation, and fix commits after
+     the send-back target step move HEAD forward, so it is enough that the post-fix SHA is an ancestor of HEAD; matching HEAD is not required.
+     Also check with `git diff <post-fix SHA>..HEAD` that the same places were not reverted.
+  3. The `BACK`-family verdict about to be returned is the second or later, and its reasons are limited to these 3.
+     1. Completion criteria that are not met yet
+     2. Previous findings that are not closed (`Unresolved / remains`, `Rebuttal rejected / remains`, and the rest of `Partially accepted`)
+     3. Regressions caused by the latest fix
+  4. Report any other finding as `Should Fix` or as an observation outside the verdict, and do not use it as a reason for a `BACK`-family verdict.
+- **Handling `RETRY`**: a `RETRY` for a fix that closes inside final-check is not counted, and its reasons are not limited.
+- A report that returns a `BACK`-family verdict always has Remaining items (`_shared/rebuttal.md` § 1.2) for the next fixing step to read.
 
-## Step 2 詳細: 前段証跡の集約と完了条件照合
+## Step 2 details: gather the evidence of earlier steps and check the completion criteria
 
-### 2-1. 前段コメントの走査
+### 2-1. Scan the comments of earlier steps
 
 ```bash
 kaji issue view [issue_id] --comments
 ```
 
-以下の完了報告コメントが存在するか確認する:
+Check that the following completion report comments exist:
 
-| ステップ | 期待するコメント | 必須の内容 |
-|----------|----------------|-----------|
-| `issue-design` | 「設計書作成完了」 | 設計書パス、テスト戦略、影響ドキュメント |
-| `issue-review-design` | 「設計レビュー結果」 | Approve / Changes Requested 判定 |
-| `issue-fix-design` → `issue-verify-design` | （経由した場合のみ）「修正確認結果」 | Approve 判定 |
-| `issue-implement` | 「実装完了報告」 | pytest 出力（S/M/L 結果）、品質チェック結果 |
-| `issue-review-code` | 「コードレビュー結果」 | Approve / Changes Requested 判定、独立テスト実行結果 |
-| `issue-fix-code` → `issue-verify-code` | （経由した場合のみ）「修正確認結果」 | Approve 判定 |
+| Step | Expected comment | Required content |
+|------|------------------|------------------|
+| `issue-design` | "Design document created" | Design document path, test strategy, affected documents |
+| `issue-review-design` | "Design review result" | Approve / Changes Requested judgment |
+| `issue-fix-design` → `issue-verify-design` | (only if taken) "Fix verification result" | Approve judgment |
+| `issue-implement` | "Implementation completion report" | pytest output (S/M/L results), quality check results |
+| `issue-review-code` | "Code review result" | Approve / Changes Requested judgment, results of the independent test run |
+| `issue-fix-code` → `issue-verify-code` | (only if taken) "Fix verification result" | Approve judgment |
 
-> **fix/verify サイクルの扱い**: 実 workflow では `issue-review-*` が Changes Requested を返した場合、
-> `issue-fix-*` → `issue-verify-*` を経由して再度 Approve を得てから final-check に到達する。
-> コメント履歴に過去の Changes Requested が残るのは正常な状態であり、**最新の判定結果**（verify の Approve）を
-> 権威ある判定として採用する。過去の Changes Requested は「解決済みの指摘」として無視してよい。
+> **Handling the fix/verify cycle**: in a real workflow, when `issue-review-*` returns Changes Requested,
+> the work goes through `issue-fix-*` → `issue-verify-*` and gets Approve again before reaching final-check.
+> It is normal for earlier Changes Requested to remain in the comment history. Use the **latest judgment** (the verify Approve)
+> as the authoritative judgment. Earlier Changes Requested can be ignored as "resolved findings".
 
-> **verify-code の判定外の観察**: `issue-verify-code` は修正による退行を verdict に含めず、報告の
-> 「判定外の観察」に記録する（`_shared/rebuttal.md` § 5）。最新の verify-code 報告にこの欄があれば読み、
-> 記録された退行が完了条件・品質ゲート（Step 4）に触れるかを既存の基準で判定する。触れる場合は差し戻しの理由になる
-> （2 回目以降なら理由 1 または 3 に当たる場合に限る）。
+> **Observations outside the verdict from verify-code**: `issue-verify-code` does not include regressions caused by the fix in its verdict;
+> it records them under "Observations outside the verdict" in its report (`_shared/rebuttal.md` § 5). If the latest verify-code report
+> has this section, read it and judge by the existing criteria whether the recorded regressions affect the completion criteria or the quality gate (Step 4).
+> If they do, that is a reason for a send-back (from the second time on, only when it falls under reason 1 or 3).
 
-### 2-2. 完了条件との照合
+### 2-2. Check against the completion criteria
 
-Issue 本文の `## 完了条件` セクション（チェックボックス形式）を取得し、
-末尾サブセクション `### ワークフロー完了後の確認項目` を判定対象から除外する。
-残った各条件について:
+Get the `## Completion criteria` section (checkbox form) of the Issue body,
+and exclude the last subsection `### Post-workflow checks` from the judgment.
+For each remaining criterion:
 
-1. **どの前段で確認されたか** を特定する
-2. **確認の根拠** を前段コメントから抽出する（最新のコメントを優先）
-3. **未確認の条件** があれば、この final-check で確認するか、前段への差し戻しが必要かを判断する
+1. **Identify which earlier step checked it**
+2. **Extract the basis of the check** from the comments of earlier steps (prefer the latest comment)
+3. **For an unchecked criterion**, decide whether this final-check checks it or a send-back to an earlier step is needed
 
-### 2-3. 前段証跡が不足している場合
+### 2-3. When evidence from earlier steps is missing
 
-差し戻しが必要な場合は **root-cause** に応じて以下を使い分ける。実際にどの status を返せるかは
-workflow YAML の `final-check.on` で決まり、prompt 経由で valid status 一覧が注入される
-（詳細は § Verdict 出力 § workflow YAML 互換ルール）。
+When a send-back is needed, choose by **root cause** as follows. Which statuses can actually be returned is
+decided by `final-check.on` in the workflow YAML, and the list of valid statuses is injected through the prompt
+(details in § Verdict output § Workflow YAML compatibility rules).
 
-| root-cause | 例 | 推奨 status（新 YAML） | 互換 status（旧 YAML） |
-|------------|-----|------------------------|------------------------|
-| **設計起因** | 設計書の影響ドキュメント評価漏れ / テスト戦略未定義 / 要件解釈の食い違い | `BACK_DESIGN` | `BACK`（YAML が `BACK` のみ valid な場合） |
-| **実装起因** | 前段コメント欠落 / 最新判定が Changes Requested のまま / 品質ゲート未通過 / docs 更新漏れ | `BACK_IMPLEMENT` | `BACK`（YAML が `BACK` のみ valid な場合） |
-| **完了条件未充足** | 最新の判定結果は Approve だが Issue 完了条件が未充足 | この final-check で対応可能なら `RETRY`、不可能なら root-cause に応じ `BACK_DESIGN` / `BACK_IMPLEMENT` / `BACK` | 同左 |
+| Root cause | Examples | Recommended status (new YAML) | Compatible status (old YAML) |
+|------------|----------|-------------------------------|------------------------------|
+| **Design** | Affected documents not evaluated in the design document / test strategy not defined / disagreement in reading the requirements | `BACK_DESIGN` | `BACK` (when the YAML allows only `BACK`) |
+| **Implementation** | Missing comment from an earlier step / latest judgment is still Changes Requested / quality gate not passed / missing docs update | `BACK_IMPLEMENT` | `BACK` (when the YAML allows only `BACK`) |
+| **Completion criteria not met** | The latest judgment is Approve, but Issue completion criteria are not met | `RETRY` if this final-check can handle it; otherwise `BACK_DESIGN` / `BACK_IMPLEMENT` / `BACK` by root cause | Same as left |
 
-> **root-cause 不明の場合**: 自動で `BACK_DESIGN` 等を default にせず、`ABORT` を返して運用に escalation する。
+> **When the root cause is unknown**: do not default to `BACK_DESIGN` or similar automatically; return `ABORT` and escalate to operations.
 
-## Step 4 詳細: 品質ゲートの実行
+## Step 4 details: run the quality gate
 
-kaji は Python 単一スタックである。baseline artifact が `clean` の場合は以下の 1 本を実行する。
+kaji is a single Python stack. When the baseline artifact is `clean`, run this one command.
 
 ```bash
 cd [worktree_dir] && source .venv/bin/activate && make check
 ```
 
-`make check` は ruff / format / mypy / pytest を一括で実行する（AGENTS.md の pre-commit 契約と同一）。
+`make check` runs ruff / format / mypy / pytest together (the same as the pre-commit contract in AGENTS.md).
 
-artifact が `known_failures` の場合だけ、同じ対象を次の 2 コマンドへ分離する。
+Only when the artifact is `known_failures`, split the same targets into these 2 commands.
 
 ```bash
 cd [worktree_dir] && source .venv/bin/activate && ruff check kaji_harness/ tests/ experiments/ && ruff format --check kaji_harness/ tests/ experiments/ && mypy kaji_harness/
 cd [worktree_dir] && source .venv/bin/activate && python -m kaji_harness.scripts.baseline_precheck --worktree [worktree_dir] --compare
 ```
 
-特定マーカーや変更タイプ固有の検証が必要な場合は、設計書「テスト戦略」に従い追加実行する:
+When a specific marker or a change-type-specific check is needed, run it in addition, following the design document's "Test strategy":
 
-| 変更タイプ | 追加検証 |
-|-----------|----------|
+| Change type | Additional check |
+|-------------|------------------|
 | docs-only | `make verify-docs` |
 | metadata-only / packaging-only | `make verify-packaging` |
-| 通常 | 追加なし（`make check` で十分） |
+| Normal | None (`make check` is enough) |
 
-> **baseline failure の扱い**: `[worktree]/.kaji-artifacts/baseline/baseline.json` が
-> `known_failures` の場合、上記の分離 gate を使う。
-> `verdict: ok`、regression 0 件だけを許可する。詳細は
-> [docs/dev/baseline-check.md](../../../docs/dev/baseline-check.md) を正本とする。
+> **Handling baseline failures**: when `[worktree]/.kaji-artifacts/baseline/baseline.json` is
+> `known_failures`, use the split gate above.
+> Allow only `verdict: ok` with 0 regressions. The source of truth for details is
+> [docs/dev/baseline-check.md](../../../docs/dev/baseline-check.md).
 
-## Step 6 詳細: 設計書昇格判定
+## Step 6 details: decide on design document promotion
 
-[_shared/promote-design.md](../_shared/promote-design.md) の手順に従い、
-`draft/design/issue-[issue_id]-*.md` を恒久ドキュメントへ昇格するか、既存 docs に統合するかを判定する。
+Following [_shared/promote-design.md](../_shared/promote-design.md),
+decide whether to promote `draft/design/issue-[issue_id]-*.md` to permanent documentation or to merge it into existing docs.
 
-判定軸:
+Criteria:
 
-- 新規機能・新規 ADR 相当の決定 → 恒久 docs（`docs/adr/` ほか）へ昇格
-- 既存 docs の更新で吸収可能 → 既存 docs を更新（昇格しない）
-- 設計の決定が draft 段階のまま留めるべき軽微な変更 → 昇格不要
+- A new feature or a decision on the level of a new ADR → promote to permanent docs (`docs/adr/` and others)
+- Can be absorbed by updating existing docs → update the existing docs (do not promote)
+- A minor change whose design decisions should stay at the draft stage → no promotion needed
 
-## Step 7 詳細: Issue 本文の完了条件更新
+## Step 7 details: update the completion criteria in the Issue body
 
-### PASS の場合
+### On PASS
 
-Issue 本文の workflow 内完了条件のチェックボックスを `[x]` に更新する。
-`### ワークフロー完了後の確認項目` 内のチェックボックスは更新せず、`[ ]` のまま維持する。
+Update the checkboxes of the in-workflow completion criteria in the Issue body to `[x]`.
+Do not update the checkboxes in `### Post-workflow checks`; keep them `[ ]`.
 
-一時ファイルの置き場 `[skill_tmp_dir]` は、本文を取得する前に
-[`_shared/skill-tmp-resolve.md`](../_shared/skill-tmp-resolve.md) で 1 回だけ解決し、Step 7.5 でも使い回す。
-解決に失敗した場合（終了コードが非 0、または出力が空）は本文を編集せず `ABORT` とする。
+Resolve the place for temporary files, `[skill_tmp_dir]`, once with
+[`_shared/skill-tmp-resolve.md`](../_shared/skill-tmp-resolve.md) before getting the body, and reuse it in Step 7.5.
+If the resolution fails (non-zero exit code or empty output), do not edit the body and return `ABORT`.
 
 ```bash
-# 本文を取得
+# Get the body
 kaji issue view [issue_id] --json body -q '.body' > "[skill_tmp_dir]/issue-body.md"
 
-# チェックボックスを更新（事後確認より前にある確認済み条件だけを [x] に変更）
-# 例: sed -i 's/- \[ \] 条件A/- [x] 条件A/' "[skill_tmp_dir]/issue-body.md"
+# Update the checkboxes (change only the checked criteria before the post-workflow checks to [x])
+# Example: sed -i 's/- \[ \] Criterion A/- [x] Criterion A/' "[skill_tmp_dir]/issue-body.md"
 
-# 更新を反映
+# Apply the update
 kaji issue edit [issue_id] --commit --body-file "[skill_tmp_dir]/issue-body.md"
 ```
 
-### BACK の場合
+### On BACK
 
-チェックボックスは `[ ]` のまま残す。コメントで未充足条件と戻し先を明示し、残件表（`_shared/rebuttal.md` § 1.2）を載せる。
+Leave the checkboxes `[ ]`. State the unmet criteria and the send-back target in the comment, and include the Remaining items (`_shared/rebuttal.md` § 1.2).
 
-### RETRY の場合
+### On RETRY
 
-本文更新は行わない（軽微修正後に再実行するため）。
+Do not update the body (the check is rerun after a minor fix).
 
-## Step 7.5 詳細: 設計書の Issue 本文添付
+## Step 7.5 details: attach the design document to the Issue body
 
-Step 7（完了条件更新）の後、Step 8（最終チェックコメント）の前に、設計書を Issue 本文の NOTE ブロック直下に添付する。
+After Step 7 (updating the completion criteria) and before Step 8 (the final check comment), attach the design document to the Issue body, right below the NOTE block.
 
-### 7.5-1. 冪等性チェック
+The attachment is the language-independent marker line `<!-- kaji-design-attachment -->` followed directly by the heading.
+Write the heading in the output language (`## Design document` in English; for other languages use the
+"Design document" row of [_shared/output-language.md](../_shared/output-language.md) § 5).
+
+### 7.5-1. Idempotency check
 
 ```bash
-kaji issue view [issue_id] --json body -q '.body' | grep -q '^## 設計書'
+kaji issue view [issue_id] --json body -q '.body' | grep -qE '^(<!-- kaji-design-attachment -->|## 設計書)'
 ```
 
-既に `## 設計書` セクションが存在する場合はスキップする（位置の移動はしない）。
+If the body already has the marker line, or the old Japanese design document heading of an Issue attached before
+skills were translated (the second alternative of the pattern), skip (do not move it).
 
-### 7.5-2. 添付対象の決定
+### 7.5-2. Decide what to attach
 
-| 条件 | 添付対象 |
-|------|----------|
-| Step 6 で恒久 docs へ昇格を実施した | 昇格後の確定版（`docs/...` 配下） |
-| 昇格対象外 | `draft/design/` 版 |
+| Condition | What to attach |
+|-----------|----------------|
+| Step 6 promoted it to permanent docs | The final promoted version (under `docs/...`) |
+| Not promoted | The `draft/design/` version |
 
-### 7.5-3. 添付位置の判定（NOTE 直下挿入ルール）
+### 7.5-3. Decide the attachment position (rule for inserting right below NOTE)
 
-Issue 本文を行単位で走査し、以下のルールで挿入位置を決定する:
+Scan the Issue body line by line and decide the insertion position by these rules:
 
-| ケース | 挿入位置 |
-|--------|----------|
-| NOTE ブロックが1つ存在する（標準） | NOTE ブロック終端の次の空行の後 |
-| NOTE ブロックが複数存在する | **最初の** NOTE ブロック終端の次の空行の後 |
-| NOTE ブロックが存在しない（古い Issue） | 本文先頭 |
-| 既に `## 設計書` が別位置に存在する | **スキップ**（7.5-1 で検出済み） |
+| Case | Insertion position |
+|------|--------------------|
+| One NOTE block exists (standard) | After the blank line that follows the end of the NOTE block |
+| Several NOTE blocks exist | After the blank line that follows the end of the **first** NOTE block |
+| No NOTE block exists (old Issue) | At the start of the body |
+| A design document attachment already exists at another position | **Skip** (detected in 7.5-1) |
 
-> NOTE ブロックの終端判定: `> [!NOTE]` から始まり、`> ` プレフィックスの連続行が途切れた最初の空行。
+> End of a NOTE block: it starts at `> [!NOTE]`, and ends at the first blank line where the run of lines with the `> ` prefix stops.
 
-### 7.5-4. 添付フォーマット
+### 7.5-4. Attachment format
 
-**昇格済みの場合:**
+**When promoted:**
 ```markdown
-## 設計書
+<!-- kaji-design-attachment -->
+## Design document
 
-恒久ドキュメントとして昇格済み: [`docs/...`](https://github.com/apokamo/kaji/tree/main/docs/...)
+Promoted to permanent documentation: [`docs/...`](https://github.com/apokamo/kaji/tree/main/docs/...)
 ```
 
-**未昇格の場合:**
+**When not promoted:**
 ```markdown
-## 設計書
+<!-- kaji-design-attachment -->
+## Design document
 
 <details>
-<summary>クリックして展開</summary>
+<summary>Click to expand</summary>
 
-(設計書全文)
+(full text of the design document)
 
 </details>
 ```
 
-### 7.5-5. Issue 本文への挿入
+### 7.5-5. Insert into the Issue body
 
 ```bash
-# 本文を取得
+# Get the body
 BODY=$(kaji issue view [issue_id] --json body -q '.body')
 
-# NOTE ブロック終端位置を検出し、その次の空行の後に挿入
-# new_body = body[:insert_at] + 設計書セクション + body[insert_at:]
+# Find the end of the NOTE block and insert after the blank line that follows it
+# new_body = body[:insert_at] + design document section + body[insert_at:]
 kaji issue edit [issue_id] --commit --body-file "[skill_tmp_dir]/issue-body-updated.md"
 ```
 
-### 7.5-6. フォールバック
+### 7.5-6. Fallback
 
-本文サイズ上限超過等で `kaji issue edit` に失敗した場合:
+When `kaji issue edit` fails, for example because the body exceeds the size limit:
 
-1. Issue **コメント**に設計書全文を投稿する
-2. 本文には `## 設計書` セクションとコメントへのリンクのみを追記する
-3. フォールバック発生時も **PASS 扱い**（設計書自体は参照可能であり、添付位置の問題に過ぎないため）
+1. Post the full text of the design document as an Issue **comment**
+2. In the body, add only the marker line, the `## Design document` section, and a link to the comment
+3. Treat the fallback as **PASS** too (the design document itself can be read; only its position is the problem)
 
-## Step 8 詳細: 最終チェックコメントのテンプレート
+## Step 8 details: final check comment template
 
-**verdict マーカーの無条件付与（必須）**: 最終チェック結果コメントには **常に** `--verdict-step final-check --verdict-status <STATUS>` を付与する。`<STATUS>` は本 skill が返す status（`PASS` / `RETRY` / `BACK_DESIGN` / `BACK_IMPLEMENT` / `BACK`。旧 YAML 互換で `BACK` に丸める場合は `BACK`）に置換する。CLI が body 1 行目に `<!-- kaji-verdict: step=final-check status=<STATUS> -->` を決定的に付与し、`issue-design` Step 1.6 の BACK 再入検出は `BACK` / `BACK_DESIGN` マーカーのみを design 再入として数える（契約の正本は CLI コード。ADR 008 決定 3）。「BACK のときだけ付ける」条件付き出力は禁止（決定 3。`PASS` / `RETRY` でも常に付ける）。`--body-file -` は stdin から body を読むため、フラグは以下の順で付与する。
+**Always add the verdict marker (required)**: the final check result comment **always** gets `--verdict-step final-check --verdict-status <STATUS>`. Replace `<STATUS>` with the status this skill returns (`PASS` / `RETRY` / `BACK_DESIGN` / `BACK_IMPLEMENT` / `BACK`; `BACK` when it is rounded to `BACK` for old YAML compatibility). The CLI deterministically adds `<!-- kaji-verdict: step=final-check status=<STATUS> -->` as body line 1, and the BACK re-entry detection of `issue-design` Step 1.6 counts only the `BACK` / `BACK_DESIGN` markers as design re-entry (the source of truth for the contract is the CLI code; ADR 008 decision 3). Output that adds it "only on BACK" is forbidden (decision 3; always add it, also on `PASS` / `RETRY`). `--body-file -` reads the body from stdin, so add the flags in the following order.
 
 ```bash
 kaji issue comment [issue_id] --commit \
   --verdict-step final-check --verdict-status <STATUS> \
   --body-file - <<'EOF'
-## 最終チェック結果
+## Final check result
 
-### 前段証跡の確認
+### Evidence from earlier steps
 
-| ステップ | コメント有無 | 最新判定 |
-|----------|------------|---------|
-| issue-design | ✅ | 設計書作成済み |
+| Step | Comment present | Latest judgment |
+|------|-----------------|-----------------|
+| issue-design | ✅ | Design document created |
 | issue-review-design | ✅ | Approve |
-| (fix-design → verify-design) | (経由した場合) | (Approve) |
-| issue-implement | ✅ | テスト全件 PASSED（または baseline 一致） |
+| (fix-design → verify-design) | (if taken) | (Approve) |
+| issue-implement | ✅ | All tests PASSED (or matches the baseline) |
 | issue-review-code | ✅ | Approve |
-| (fix-code → verify-code) | (経由した場合) | (Approve) |
+| (fix-code → verify-code) | (if taken) | (Approve) |
 
-### 前回の差し戻しへの判定
+### Judgment on the previous send-back
 
-（Step 1.5 で `PRIOR >= 1` の場合のみ。`PRIOR == 0` なら「なし（1 回目）」と書く）
+(Only when `PRIOR >= 1` in Step 1.5. When `PRIOR == 0`, write "None (first time)")
 
-- 前回の差し戻し: <直近の final-check BACK 系コメントの URL>
-- 対応報告: <差し戻し先 step の PASS コメントの URL>
+- Previous send-back: <URL of the latest final-check BACK-family comment>
+- Response report: <URL of the PASS comment of the send-back target step>
 
-| 指摘 | 結果 | 理由 |
-|------|------|------|
-| 指摘 1 | `修正済み` / `未解消 / 残存` / `反論採用 / 指摘撤回` / `反論不採用 / 残存` / `一部採用` | (3 観点の判定) |
+| Finding | Result | Reason |
+|---------|--------|--------|
+| Finding 1 | `Fixed` / `Unresolved / remains` / `Rebuttal accepted / finding withdrawn` / `Rebuttal rejected / remains` / `Partially accepted` | (judgment from the 3 viewpoints) |
 
-### workflow 内完了条件の充足状態
+### State of the in-workflow completion criteria
 
-| 条件 | 充足 | 確認元 |
-|------|------|--------|
-| (条件1) | ✅ / ❌ | (どのステップ/コメントで確認) |
-| (条件2) | ✅ / ❌ | (どのステップ/コメントで確認) |
+| Criterion | Met | Checked by |
+|-----------|-----|------------|
+| (criterion 1) | ✅ / ❌ | (which step/comment checked it) |
+| (criterion 2) | ✅ / ❌ | (which step/comment checked it) |
 
-### 品質ゲート
+### Quality gate
 
-| ゲート | 結果 | 備考 |
-|--------|------|------|
-| `make check` | PASS / FAIL | ruff / format / mypy / pytest 一括 |
-| 変更タイプ固有検証 | PASS / FAIL / N/A | 例: `make verify-docs` / `make verify-packaging` |
+| Gate | Result | Notes |
+|------|--------|-------|
+| `make check` | PASS / FAIL | ruff / format / mypy / pytest together |
+| Change-type-specific check | PASS / FAIL / N/A | e.g. `make verify-docs` / `make verify-packaging` |
 
-### docs 整合
+### Docs consistency
 
-- 設計書昇格: 実施 (`docs/...`) / 不要
-- docs 更新: 実施 / 不要
+- Design document promotion: done (`docs/...`) / not needed
+- Docs update: done / not needed
 
-### Issue 本文更新
+### Issue body update
 
-- チェックボックス更新: 実施 / 不要
-- 設計書添付: 実施 / スキップ（既存） / フォールバック（コメント投稿）
+- Checkbox update: done / not needed
+- Design document attachment: done / skipped (already present) / fallback (posted as a comment)
 
-### 判定
+### Judgment
 
 PASS / RETRY / BACK_DESIGN / BACK_IMPLEMENT / BACK
 
-（BACK 系の場合のみ）この BACK 系は 1 回目 / 2 回目以降（理由: 未充足の完了条件 / 閉じていない前回の指摘 / 直前の修正による退行）
+(Only for the BACK family) This BACK-family verdict is the first / the second or later (reason: unmet completion criteria / previous findings not closed / regression caused by the latest fix)
 
-### 残件表
+### Remaining items
 
-（BACK 系と RETRY の場合。`_shared/rebuttal.md` § 1.2。RETRY は BACK 系の回数に数えない）
+(For the BACK family and RETRY. `_shared/rebuttal.md` § 1.2. RETRY is not counted toward the BACK-family count)
 
-| ID | 要旨 | 根拠 | 由来 |
-|----|------|------|------|
-| 指摘 1 | (求める最小の修正) | (path と版) | 初回 / (結果区分) / 退行 |
+| ID | Summary | Basis | Origin |
+|----|---------|-------|--------|
+| Finding 1 | (the minimum fix required) | (path and version) | Initial / (result category) / Regression |
 
-### 判定外の観察
+### Observations outside the verdict
 
-（2 回目以降の BACK 理由にしない発見、Should Fix。無ければ「なし」）
+(Findings not used as reasons for a second or later BACK, and Should Fix. Write "None" if there are none)
 EOF
 ```
 
-> 後方互換: 旧 workflow YAML が `BACK` のみを valid とする場合は `BACK` を返す。詳細は § Verdict 出力 § workflow YAML 互換ルール。
+> Backward compatibility: when an old workflow YAML allows only `BACK`, return `BACK`. Details in § Verdict output § Workflow YAML compatibility rules.
 
-## Verdict 出力
+## Verdict output
 
 ```text
 ---VERDICT---
 status: PASS
 reason: |
-  dev workflow の最終チェックを完了し、PR に進める状態を確認した
+  Completed the final check of the dev workflow and confirmed the work can go on to the PR
 evidence: |
-  前段証跡を集約し、事後確認を除く workflow 内完了条件の充足を確認した。Issue 本文の対象チェックボックスを更新済み
+  Gathered the evidence of earlier steps and confirmed the in-workflow completion criteria, excluding the post-workflow checks, are met. Updated the target checkboxes of the Issue body
 suggestion: |
 ---END_VERDICT---
 ```
 
-### status の選択基準
+### Status selection criteria
 
-| status | 条件 |
-|--------|------|
-| PASS | 事後確認を除く workflow 内完了条件がすべて充足し、Issue 本文更新済み |
-| RETRY | final-check 文脈で閉じる軽微修正が必要 |
-| BACK_DESIGN | 設計起因の不足（影響ドキュメント評価漏れ / テスト戦略未定義 / 要件解釈の食い違い 等）。`design` に戻す。**`final-check.on` に `BACK_DESIGN` が定義されている YAML でのみ使用** |
-| BACK_IMPLEMENT | 実装起因の不足（前段コメント欠落 / 品質ゲート未通過 / docs 更新漏れ 等）。`implement` に戻す。**`final-check.on` に `BACK_IMPLEMENT` が定義されている YAML でのみ使用** |
-| BACK | 旧 YAML（`BACK` のみ valid）における差し戻し。**後方互換のため残置**。未充足条件と戻し先を `suggestion` に明示 |
-| ABORT | 重大な前提不整合、または Step 1.5 の回数の取得失敗 |
+| status | Condition |
+|--------|-----------|
+| PASS | All in-workflow completion criteria, excluding the post-workflow checks, are met, and the Issue body is updated |
+| RETRY | A minor fix that closes in the final-check context is needed |
+| BACK_DESIGN | A gap caused by the design (affected documents not evaluated / test strategy not defined / disagreement in reading the requirements, etc.). Return to `design`. **Use only with a YAML whose `final-check.on` defines `BACK_DESIGN`** |
+| BACK_IMPLEMENT | A gap caused by the implementation (missing comment from an earlier step / quality gate not passed / missing docs update, etc.). Return to `implement`. **Use only with a YAML whose `final-check.on` defines `BACK_IMPLEMENT`** |
+| BACK | A send-back in an old YAML (only `BACK` is valid). **Kept for backward compatibility**. State the unmet criteria and the send-back target in `suggestion` |
+| ABORT | A serious inconsistency in assumptions, or failure to get the count in Step 1.5 |
 
-> **2 回目以降の BACK 系**: Step 1.5 で `PRIOR >= 1` の場合、`BACK_DESIGN` / `BACK_IMPLEMENT` / `BACK` の理由は
-> `_shared/rebuttal.md` § 6 の 3 つに限る。`RETRY` による再実行は回数に数えず、`RETRY` の理由は制限しない。
+> **The second or later BACK-family verdict**: when `PRIOR >= 1` in Step 1.5, the reasons for `BACK_DESIGN` / `BACK_IMPLEMENT` / `BACK` are limited to
+> the 3 in `_shared/rebuttal.md` § 6. Reruns caused by `RETRY` are not counted, and the reasons for `RETRY` are not limited.
 
-> `BACK_DESIGN` / `BACK_IMPLEMENT` / `BACK` / `ABORT` はいずれも `suggestion` フィールド必須。harness 側の `verdict.py` が空 suggestion を `VerdictParseError` で弾く。
+> `BACK_DESIGN` / `BACK_IMPLEMENT` / `BACK` / `ABORT` all require the `suggestion` field. The harness `verdict.py` rejects an empty suggestion with `VerdictParseError`.
 
-### workflow YAML 互換ルール
+### Workflow YAML compatibility rules
 
-`i-dev-final-check` は複数 workflow から呼ばれるため、skill 側は **prompt 経由で注入される
-valid status 一覧（`prompt.py:75, 92-97` の `valid_statuses = list(step.on.keys())`）を
-権威ある情報源として扱う**。prompt が「使ってよい」と言った status のみ返すことで多 workflow
-互換性が成立する。
+`i-dev-final-check` is called from several workflows, so the skill **treats the list of valid statuses
+injected through the prompt (`valid_statuses = list(step.on.keys())` in `prompt.py:75, 92-97`) as the
+authoritative source**. Returning only the statuses the prompt says may be used keeps it compatible with
+several workflows.
 
-| 呼び出された workflow の `final-check.on` キー | skill が返すべき status |
-|------------------------------------------------|-------------------------|
-| `BACK_DESIGN` と `BACK_IMPLEMENT` の両方が定義（例: `dev.yaml`） | root-cause を判定して `BACK_DESIGN` / `BACK_IMPLEMENT` を使い分け。無印 `BACK` は使わない |
-| `BACK` のみが定義（例: `implement-to-pr.yaml`） | 従来通り `BACK` を返す（root-cause 判定結果に関わらず YAML 制約に従う） |
-| BACK 系が一切未定義（例: BACK 系 transition を持たない custom workflow） | BACK 系を返さない。`RETRY`（軽微修正）または `ABORT`（重大な前提不整合）で表現 |
-| `BACK_DESIGN` のみ / `BACK_IMPLEMENT` のみ定義 | **想定外構成**。`ABORT` を返し、運用に workflow YAML の見直しを促す |
+| `final-check.on` keys of the calling workflow | Status the skill should return |
+|-----------------------------------------------|--------------------------------|
+| Both `BACK_DESIGN` and `BACK_IMPLEMENT` are defined (e.g. `dev.yaml`) | Judge the root cause and choose `BACK_DESIGN` / `BACK_IMPLEMENT`. Do not use plain `BACK` |
+| Only `BACK` is defined (e.g. `implement-to-pr.yaml`) | Return `BACK` as before (follow the YAML constraint whatever the root-cause judgment is) |
+| No BACK family is defined (e.g. a custom workflow without BACK-family transitions) | Do not return the BACK family. Express it as `RETRY` (minor fix) or `ABORT` (serious inconsistency in assumptions) |
+| Only `BACK_DESIGN` / only `BACK_IMPLEMENT` is defined | **Unexpected configuration**. Return `ABORT` and ask operations to review the workflow YAML |
 
-prompt と skill 出力に不整合が生じた場合（valid status に無い status を返した場合）、harness
-の `InvalidVerdictValue` で弾かれる。skill 側はあくまで prompt 内 valid status のみ返す。
+When the prompt and the skill output disagree (a status not in the valid statuses is returned), the harness
+rejects it with `InvalidVerdictValue`. The skill returns only the valid statuses in the prompt.

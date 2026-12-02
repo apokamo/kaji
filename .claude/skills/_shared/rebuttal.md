@@ -1,217 +1,252 @@
-# レビュー指摘への反論の扱い（共通）
+# Handling rebuttals to review findings (shared)
 
-レビュー・確認・最終確認の指摘に対する「反論」の扱いの正本。修正する側（fix 系）、確かめる側（verify 系・
-再レビュー）、最終確認（final-check）と、その差し戻しを受ける側（design / implement / doc-update）が参照する。
-各 skill は本ファイルの定義を写さず、本ファイルを指す。結果区分などの**語**は各 skill の報告雛形と判定条件で使う。
+The source of truth for how a "Rebuttal" to findings from a review, a verification, or a final check is handled.
+It is referenced by the fixing side (fix skills), the verifying side (verify skills and re-reviews), the final check
+(final-check), and the sides that receive its send-backs (design / implement / doc-update).
+Skills do not copy the definitions in this file; they point to it. The **terms** such as the result categories are used
+in each skill's report templates and judgment conditions.
 
-## 1. 処置表
+Write human-readable output in the output language: follow [_shared/output-language.md](output-language.md).
+The table headings and terms below are the English names; write them in the output language as that file says.
 
-修正する側は、入力の残件表（§ 1.2）の行ごとに処置を決め、報告に **処置表** を必ず載せる。
+## 1. Disposition table
 
-### 1.1 処置表の書式
+The fixing side decides a disposition for each row of the input Remaining items (§ 1.2) and always includes a
+**Disposition table** in its report.
 
-見出しに次を必ず書く。
+### 1.1 Disposition table format
 
-- 入力: 入力にした残件表のコメント URL
-- 版（修正前と修正後）:
-  - git で追跡するもの（設計書・コード・docs・PR）: 修正前 SHA = 修正開始時の HEAD、修正後 SHA = 報告時の HEAD。
-    commit を作らなかった（全件反論など）場合は同じ SHA を書く
-  - Issue 本文・ラベル（fix-ready）: 変えた行ごとに変更前の文と変更後の文、変えたラベル
-  - incident artifact（incident-fix）: artifact の path と、修正前・修正後の `sha256sum`、修正前本文の写しの path
-    （`versions/report.<修正前 sha256>.md`。ハッシュだけでは新旧を比べられないため）
+Always write the following in its header.
 
-| 指摘 | 処置 | 理由 | 証跡 |
-|------|------|------|------|
-| 指摘 1: <要旨> | 同意 | <なぜ直すか> | <変えた場所と版> |
-| 指摘 2: <要旨> | 反論 | 条件 N（§ 2） | 証跡: … 代わりの案: … 残るリスク: …（§ 3） |
+- Input: the comment URL of the Remaining items used as input
+- Versions (pre-fix and post-fix):
+  - Things tracked by git (design document, code, docs, PR): pre-fix SHA = HEAD when the fix started, post-fix SHA =
+    HEAD at report time. If no commit was made (for example, every row is a Rebuttal), write the same SHA for both
+  - Issue body and labels (fix-ready): for each changed line, the text before the change and the text after the
+    change, and the labels that were changed
+  - incident artifact (incident-fix): the artifact path, the pre-fix and post-fix `sha256sum`, and the path of the copy
+    of the pre-fix body (`versions/report.<pre-fix sha256>.md`, because hashes alone cannot compare old and new)
 
-- `処置` は `同意` か `反論` の 2 値だけ。
-- `同意` の証跡は変えた場所と版（追跡対象ファイルは path と commit SHA、Issue は本文・ラベルの変えた項目、
-  incident は artifact の path、PR は返信したスレッドのコメント ID）。
-- すべての行が `反論` で差分が無い場合は commit を作らない（Issue 本文が対象なら本文を編集しない）。
-- 処置表に載せられない指摘（人の判断が要る、別 phase の変更が要る、未決の one-way door に当たる）は反論にせず、
-  その skill の `ABORT` の条件で返す（`_shared/critical-decision-checklist.md`）。
+| Finding | Disposition | Reason | Evidence |
+|---------|-------------|--------|----------|
+| Finding 1: <summary> | Agree | <why it is fixed> | <changed place and version> |
+| Finding 2: <summary> | Rebuttal | Condition N (§ 2) | Evidence: … Alternative: … Remaining risk: … (§ 3) |
 
-### 1.2 残件表と受け渡し
+- `Disposition` takes only two values: `Agree` or `Rebuttal`.
+- The evidence for `Agree` is the changed place and version (for tracked files, the path and commit SHA; for an Issue,
+  the changed items of the body and labels; for an incident, the artifact path; for a PR, the comment ID of the thread
+  that was replied to).
+- If every row is `Rebuttal` and there is no diff, do not make a commit (if the target is the Issue body, do not edit
+  the body).
+- A finding that cannot go into the Disposition table (it needs a human decision, it needs a change in another phase,
+  or it is an undecided one-way door) is not turned into a Rebuttal; return it under that skill's `ABORT` conditions
+  (`_shared/critical-decision-checklist.md`).
 
-`RETRY` / `BACK` 系を返す報告（初回レビュー = `issue-review-ready` / `issue-review-design`（一次情報不足の早期 `RETRY` を含む）/
-`issue-review-code` / `i-doc-review` / `incident-review` / `review`（PR）/ `review-change`、確認、final-check）は、次の修正側が読む項目の一覧として
-**残件表** を必ず持つ。残件表に載らない項目は閉じている。閉じた項目は以後の残件表に載せない（閉じた指摘を再び開かない）。
+### 1.2 Remaining items and handoff
 
-| 列 | 書くこと |
-|----|---------|
-| ID | 初回レビューでは `指摘 N`。確認で残った元の指摘は元の ID のまま。修正による退行は `退行 N`（その cycle で通し番号。前回の確認で付いた番号は引き継ぐ）|
-| 要旨 | 指摘の内容。`未解消 / 残存` / `反論不採用 / 残存` / `一部採用` の行は、求める最小の修正 |
-| 根拠 | path と版、または比較元と現在版。退行はどの処置表の行（修正）が持ち込んだか |
-| 由来 | `初回` / 結果区分（`未解消 / 残存` 等）/ `退行` |
+A report that returns `RETRY` / a `BACK` variant (initial reviews = `issue-review-ready` / `issue-review-design`
+(including the early `RETRY` for missing primary sources) / `issue-review-code` / `i-doc-review` / `incident-review` /
+`review` (PR) / `review-change`, verifications, and final-check) always has **Remaining items**: the list of items the
+next fixing side reads. An item not listed in Remaining items is closed. Closed items are not listed in later
+Remaining items (closed findings are not reopened).
 
-残件表の書式:
+| Column | What to write |
+|--------|---------------|
+| ID | `Finding N` in an initial review. An original finding that remains after a verification keeps its original ID. A regression from the fix is `Regression N` (numbered sequentially within that cycle; numbers assigned in the previous verification are carried over) |
+| Summary | The content of the finding. For rows with `Unresolved / remains` / `Rebuttal rejected / remains` / `Partially accepted`, the minimum fix required |
+| Basis | The path and version, or the comparison base and the current version. For a regression, which Disposition table row (fix) introduced it |
+| Origin | `Initial` / a result category (`Unresolved / remains`, etc.) / `Regression` |
 
-| ID | 要旨 | 根拠 | 由来 |
-|----|------|------|------|
-| 指摘 1 | <求める最小の修正> | <path と版> | `未解消 / 残存` |
-| 退行 1 | <持ち込まれた欠陥> | <処置表のどの行の修正か> | `退行` |
+Remaining items format:
 
-受け渡しの規則:
+| ID | Summary | Basis | Origin |
+|----|---------|-------|--------|
+| Finding 1 | <minimum fix required> | <path and version> | `Unresolved / remains` |
+| Regression 1 | <defect introduced> | <which Disposition table row's fix> | `Regression` |
 
-- **修正側の入力**: その cycle の review 系 step または verify 系 step の marker 付き `RETRY` コメントのうち
-  **最新の 1 件** の残件表だけを読む。それより前の報告は読まない（閉じた項目が入り込まない）。
-- **修正側の出力**: 処置表の行 = 入力の残件表の行（ID を保つ）。ID を落とさず、新しい ID を足さない。
-- **子 ID**: 1 件の一部に同意し一部に反論する場合だけ、その行を子 ID（`指摘 N.1`、`指摘 N.2` … /
-  `退行 N.1` …）に分け、子ごとに `同意` か `反論` の 1 行を書く（全 skill 共通）。
-- **子 ID の引き継ぎ**: 確認側は子 ID ごとに結果区分を付ける。閉じていない子 ID は、次の残件表に子 ID のまま載る
-  （親 ID に戻さない）。親 ID は、子 ID がすべて閉じたときに閉じる。子 ID をさらに分ける場合は `指摘 N.1.1` とする。
-- **PR の inline 指摘の ID**: PR の残件表（`review` / `pr-verify`）は、inline comment に結び付く行の根拠にその
-  comment ID（スレッドの根コメント ID）を書く。`pr-verify` は閉じていない行の ID をそのまま引き継ぐ。`pr-fix` の
-  スレッド返信の宛先は、入力（残件表、または外部レビューの対応付け）の行に結び付いた ID だけとし、PR から取得した
-  ほかのコメント（古いレビュー・別のレビュー・返信・閉じた指摘）には返信しない。
-- **確認側の入力**: 最新の修正報告の処置表と、その修正が入力にした残件表（処置表の見出しの URL）。
-- **確認側の出力**: 行ごとの結果区分（§ 4）。`RETRY` なら閉じていない行と、判定に含める退行（§ 5）を残件表にする。
+Handoff rules:
 
-修正側ごとの入力元（最新の 1 件）:
+- **Fixing side input**: read only the Remaining items of **the single latest** marker-tagged `RETRY` comment from that
+  cycle's review step or verify step. Do not read earlier reports (so closed items do not creep in).
+- **Fixing side output**: Disposition table rows = rows of the input Remaining items (keep the IDs). Do not drop IDs
+  and do not add new IDs.
+- **Child IDs**: only when agreeing with part of one item and rebutting another part, split that row into child IDs
+  (`Finding N.1`, `Finding N.2` … / `Regression N.1` …) and write one row of `Agree` or `Rebuttal` per child (common to
+  all skills).
+- **Carrying over child IDs**: the verifying side assigns a result category per child ID. A child ID that is not closed
+  goes into the next Remaining items as the child ID (do not revert to the parent ID).
+  The parent ID closes when all its child IDs are closed. To split a child ID further, use `Finding N.1.1`.
+- **IDs of inline PR findings**: in the Remaining items of a PR (`review` / `pr-verify`), the Basis of a row tied to an
+  inline comment contains that comment ID (the root comment ID of the thread). `pr-verify` carries over the IDs of rows
+  that are not closed unchanged. The targets of `pr-fix` thread replies are only the IDs tied to rows of the input
+  (Remaining items, or the mapping of an external review); do not reply to other comments fetched from the PR (old
+  reviews, other reviews, replies, closed findings).
+- **Verifying side input**: the Disposition table of the latest fix report, and the Remaining items that fix used as
+  input (the URL in the Disposition table header).
+- **Verifying side output**: a result category per row (§ 4). If `RETRY`, make Remaining items from the rows that are
+  not closed and the regressions included in the verdict (§ 5).
 
-| 修正側 | 入力にする marker 付き `RETRY` コメント |
-|--------|----------------------------------------|
+Input source per fixing side (the single latest):
+
+| Fixing side | Marker-tagged `RETRY` comment used as input |
+|-------------|---------------------------------------------|
 | `issue-fix-ready` | `step=review-ready` |
-| `issue-fix-design` | `step=review-design` または `step=verify-design` |
-| `issue-fix-code` | `step=review-code` または `step=verify-code`（verify-code の退行は判定外のため残件表に載らない）|
-| `i-doc-fix` | `step=doc-review` または `step=doc-verify` |
-| `pr-fix` | PR 上の最新の Changes Requested。`pr-verify` の結果コメントが最新なら、その残件表。スレッドに属さない退行は全体サマリーの処置表で答える（スレッド返信はしない）。残件表を持たない外部レビュー（人・外部 bot）は、レビューと inline comment を全ページ取得し（取得に失敗したら `ABORT`）、最新の Changes Requested のレビュー ID を特定し、その本文の指摘と、`pull_request_review_id` がそのレビュー ID と一致する inline comment（スレッドの根コメント）に順に `指摘 N` を振り、その対応付けを処置表に載せて入力とする |
-| `incident-fix` | `step=review` または `step=verify`。残件表の全 ID（`退行 N` を含む）を抽出する |
-| `issue-small-change-execute`（fix-change） | 直近の review 系 `RETRY` 報告 1 件（`review-change` / `verify-change`）|
+| `issue-fix-design` | `step=review-design` or `step=verify-design` |
+| `issue-fix-code` | `step=review-code` or `step=verify-code` (regressions found by verify-code are outside the verdict, so they are not in Remaining items) |
+| `i-doc-fix` | `step=doc-review` or `step=doc-verify` |
+| `pr-fix` | The latest Changes Requested on the PR. If the result comment of `pr-verify` is the latest, its Remaining items. Regressions that do not belong to a thread are answered in the Disposition table of the overall summary (no thread reply). For an external review without Remaining items (a person or an external bot), fetch all pages of the reviews and inline comments (`ABORT` if fetching fails), identify the review ID of the latest Changes Requested, assign `Finding N` in order to the findings in its body and to the inline comments (thread root comments) whose `pull_request_review_id` matches that review ID, include that mapping in the Disposition table, and use it as input |
+| `incident-fix` | `step=review` or `step=verify`. Extract every ID of the Remaining items (including `Regression N`) |
+| `issue-small-change-execute` (fix-change) | The most recent review-type `RETRY` report (`review-change` / `verify-change`) |
 
-### 1.3 確認対象の版
+### 1.3 Versions to verify
 
-確認側は差分の基点に `HEAD~1` を使わず、`git diff <修正前 SHA>..<修正後 SHA>` を見る（同じ SHA なら差分なし）。
-修正後 SHA と HEAD の照合は、確認する位置で分ける。
+The verifying side does not use `HEAD~1` as the diff base; it looks at `git diff <pre-fix SHA>..<post-fix SHA>` (no
+diff if the SHAs are the same).
+How the post-fix SHA is checked against HEAD depends on where the verification happens.
 
-- **修正の直後の確認**（verify 系・再レビュー。修正報告の次に走る step）: 修正後 SHA が HEAD と異なる場合は
-  「報告と実物の不一致」とする。
-- **final-check が前回の差し戻しへの対応を判定する場合**（§ 6）: 差し戻し先 step の `PASS` の後に review・実装・
-  修正の step が commit を足すのが正規の流れのため、HEAD との一致は求めない。修正後 SHA が HEAD の ancestor
-  であること（`git merge-base --is-ancestor <修正後 SHA> HEAD`）を確かめ、ancestor でなければ「報告と実物の不一致」
-  とする。解消は `git diff <修正前 SHA>..<修正後 SHA>` で確かめたうえで、`git diff <修正後 SHA>..HEAD` のうち
-  同じ箇所に触れる変更を見て、HEAD でも解消が保たれているかで判定する（後の変更で元に戻っていれば `未解消 / 残存`）。
+- **Verification right after the fix** (verify skills and re-reviews; the step that runs right after the fix report):
+  if the post-fix SHA differs from HEAD, treat it as "report does not match the actual state".
+- **When final-check judges the response to its previous send-back** (§ 6): after the `PASS` of the send-back target
+  step, review, implementation, and fix steps adding commits is the normal flow, so a match with HEAD is not required.
+  Check that the post-fix SHA is an ancestor of HEAD (`git merge-base --is-ancestor <post-fix SHA> HEAD`); if it is not
+  an ancestor, treat it as "report does not match the actual state". Check the resolution with
+  `git diff <pre-fix SHA>..<post-fix SHA>`, then look at the changes in `git diff <post-fix SHA>..HEAD` that touch the
+  same places and judge whether the resolution still holds at HEAD (if a later change reverted it, `Unresolved / remains`).
 
-Issue 本文は現在の本文に変更後の文があり、
-変更前の文が消えていることを確かめる。incident artifact は現在の `sha256sum` を修正後の値と照合し、修正前本文の写しの `sha256sum` を修正前の値と照合したうえで、
-写しと現在の本文を比べる。
-`issue-small-change-review`（verify-change）の差分の基点は「全体レビュー済み SHA」とし、fix-change の処置表の版は
-報告と実物の照合に使う。
+For the Issue body, check that the current body has the text after the change and that the text before the change is
+gone. For an incident artifact, check the current `sha256sum` against the post-fix value and the `sha256sum` of the
+copy of the pre-fix body against the pre-fix value, then compare the copy with the current body.
+For `issue-small-change-review` (verify-change), the diff base is the "fully reviewed SHA", and the versions in the
+fix-change Disposition table are used to check the report against the actual state.
 
-### 1.4 処置表・版が欠けている場合
+### 1.4 When the Disposition table or versions are missing
 
-旧形式への fallback は持たない（ADR 008 決定 1）。
+There is no fallback to the old format (ADR 008 decision 1).
 
-| 状況 | 扱い |
-|------|------|
-| 修正報告に処置表が無い、または残件表の行が処置表から欠けている | 差分から処置を推測せず、欠けた行を `未解消 / 残存`（理由「処置表に行が無い」）とする。処置表そのものが無ければ全行がこれに当たる |
-| **未記録**: 処置表に修正前・修正後の版、または比較元（Issue 本文の変更前の文、incident artifact の修正前 sha256 と修正前本文の写しの path）が書かれていない | その行を `未解消 / 残存`（理由「版の記録が無い」）とする。差分の基点を `HEAD~1` で補わない |
-| **参照不能**: 版は記録されているが、記録した修正前の版を今は参照できない（rebase・force-push・GC、入力コメントの削除、incident の写しの欠落・sha256 の食い違い）| 比較による退行の判定をしない。指摘は現在版だけで判定し、報告に「修正前の版を参照できない: 退行の確認対象外」と記録する。修正後の版が § 1.3 の照合に合わない場合は、別に「報告と実物の不一致」として `未解消 / 残存` |
+| Situation | Handling |
+|-----------|----------|
+| The fix report has no Disposition table, or rows of the Remaining items are missing from the Disposition table | Do not infer the disposition from the diff; mark the missing rows `Unresolved / remains` (reason "no row in the Disposition table"). If there is no Disposition table at all, every row falls under this |
+| **Not recorded**: the Disposition table does not state the pre-fix and post-fix versions, or the comparison base (the text before the change in the Issue body; for an incident artifact, the pre-fix sha256 and the path of the copy of the pre-fix body) | Mark that row `Unresolved / remains` (reason "no record of versions"). Do not fill in the diff base with `HEAD~1` |
+| **Unreachable**: versions are recorded, but the recorded pre-fix version can no longer be referenced (rebase, force-push, GC, deletion of the input comment, a missing incident copy or a sha256 mismatch) | Do not judge regressions by comparison. Judge the findings on the current version only, and record in the report "pre-fix version cannot be referenced: regression check not applicable". If the post-fix version does not pass the check in § 1.3, mark it `Unresolved / remains` separately as "report does not match the actual state" |
 
-## 2. 反論してよい場合
+## 2. When a rebuttal is allowed
 
-次の 4 条件のどれかに当たるときだけ反論してよい。
+A Rebuttal is allowed only when one of the following four conditions applies.
 
-1. **事実誤認**: 指摘が前提にする事実（コード・文書・挙動）が実物と違う
-2. **正規の契約をすでに満たす**: 指摘が求める状態を、正規の契約に照らしてすでに満たしている
-3. **指摘どおりに直すと正規の契約と衝突する**
-4. **修正のコストや副作用が利益を上回る**
+1. **Factual error**: a fact the finding relies on (code, documents, behavior) differs from the actual state
+2. **Already satisfies the governing contract**: the state the finding asks for is already satisfied, measured against
+   the governing contract
+3. **Fixing as the finding says would conflict with the governing contract**
+4. **The cost or side effects of the fix outweigh the benefit**
 
-正規の契約 = Issue の決定事項と完了条件、承認済みの設計（`draft/design/`）、正本の文書。
-好みや時間不足は反論にならない。
+Governing contract = the Issue's decisions and Completion criteria, the approved design (`draft/design/`), and the
+source-of-truth documents.
+Preference or lack of time is not a rebuttal.
 
-`Must Fix` の定義は各レビュー skill（`issue-review-design` / `issue-review-code` / `i-doc-review` の
-「指摘事項 (Must Fix)」）に従う。
+The definition of `Must Fix` follows each review skill (the "Findings (Must Fix)" of `issue-review-design` /
+`issue-review-code` / `i-doc-review`).
 
-## 3. 反論に書くこと
+## 3. What a rebuttal must contain
 
-`反論` の行には次の 3 つを必ず書く。
+A `Rebuttal` row always contains the following three.
 
-- **証跡**: 再現できる path / command / 結果 / 契約の該当箇所
-- **代わりの案**: 指摘の懸念に別の形で応える案。無ければ「なし」
-- **残るリスク**: 反論が採用された場合に残るリスク。無ければ「なし」
+- **Evidence**: a reproducible path / command / result / the relevant part of the contract
+- **Alternative**: a proposal that answers the concern of the finding in another way. If none, "none"
+- **Remaining risk**: the risk that remains if the Rebuttal is accepted. If none, "none"
 
-## 4. 反論の判定
+## 4. Judging a rebuttal
 
-確かめる側は、処置表の行ごとに次の 3 観点で判定する。
+The verifying side judges each row of the Disposition table from the following three viewpoints.
 
-- **論理**: 主張した条件（§ 2）に当たるか、理由と結論がつながっているか
-- **技術**: 証跡を自分で確かめて再現できるか、契約の該当箇所が実在し主張どおりか
-- **トレードオフ**: 条件 4 の場合、コスト・副作用と利益の比較が妥当か、残るリスクが許容できるか
+- **Logic**: whether the claimed condition (§ 2) applies, and whether the reason leads to the conclusion
+- **Technical**: whether you can check and reproduce the evidence yourself, and whether the relevant part of the
+  contract exists and says what is claimed
+- **Trade-off**: for condition 4, whether the comparison of cost and side effects against benefit is sound, and whether
+  the remaining risk is acceptable
 
-結果区分（行ごとに 1 つ）:
+Result categories (one per row):
 
-| 結果区分 | 使う場面 | 閉じるか |
-|---------|---------|---------|
-| `修正済み` | `同意` の修正が指摘を解消した | 閉じる |
-| `未解消 / 残存` | `同意` したが解消していない、処置表・版が欠けている（§ 1.4）| 残る |
-| `反論採用 / 指摘撤回` | `反論` が 3 観点を満たした | 閉じる |
-| `反論不採用 / 残存` | `反論` が条件外、または 3 観点のどれかを満たさない | 残る |
-| `一部採用` | `反論` の一部だけ採用した（残る最小の修正を残件表に書く）| 残りが残る |
+| Result category | When used | Closed? |
+|-----------------|-----------|---------|
+| `Fixed` | The fix made under `Agree` resolved the finding | Closed |
+| `Unresolved / remains` | `Agree` but not resolved; the Disposition table or versions are missing (§ 1.4) | Remains |
+| `Rebuttal accepted / finding withdrawn` | The `Rebuttal` satisfied all three viewpoints | Closed |
+| `Rebuttal rejected / remains` | The `Rebuttal` is outside the conditions, or fails one of the three viewpoints | Remains |
+| `Partially accepted` | Only part of the `Rebuttal` was accepted (write the minimum remaining fix in Remaining items) | The rest remains |
 
-閉じた指摘を再び開かない。
+Closed findings are not reopened.
 
-## 5. 修正による退行と新しい発見
+## 5. Regressions from the fix and new findings
 
-確認中の新しい発見は次の 2 つに分ける。
+New findings during verification are split into the following two.
 
-- **修正による退行**: 修正箇所が新しく持ち込んだ `Must Fix` 相当の欠陥。元の指摘と区別して `退行 N` の番号を付けて記録する
-- **無関係な新しい発見**: 前回の指摘とも修正とも関係のない発見。判定に含めず、
-  [report-unrelated-issues.md](report-unrelated-issues.md) § 確認側での使い方 に従って報告だけする
+- **Regression from the fix**: a defect equivalent to `Must Fix` newly introduced by the fixed part. Record it,
+  distinct from the original findings, with a `Regression N` number
+- **Unrelated new finding**: a finding unrelated to both the previous findings and the fix. Do not include it in the
+  verdict; only report it, following [report-unrelated-issues.md](report-unrelated-issues.md) § Use on the verifying side
 
-修正で変えた箇所の `Should Fix` 相当は報告に残し、差し戻しの理由にしない。未決の one-way door は
-いつ見つけても `critical-decision-checklist.md` に従い `ABORT`。
+A `Should Fix`-level issue in the parts changed by the fix stays in the report and is not a reason for a send-back.
+An undecided one-way door is `ABORT` whenever it is found, per `critical-decision-checklist.md`.
 
-確認側の退行の扱い（各 skill の本文にも同じ扱いを明記する）:
+How the verifying side handles regressions (each skill also states the same handling in its body):
 
-| skill | 修正による退行 |
-|-------|---------------|
-| `issue-review-ready`（fix-ready の後の再レビュー） | 判定に含める（`RETRY`） |
-| `issue-verify-design` | 判定に含める（`RETRY`） |
-| `issue-verify-code` | 記録・報告だけ（verdict に含めない。報告の「判定外の観察」に残し、`i-dev-final-check` が読む）|
-| `i-doc-verify` | 判定に含める（`RETRY`） |
-| `pr-verify` | 判定に含める（`RETRY`）。退行は既出スレッドに属さないため、スレッド集約の母集団に入れない |
-| `incident-verify` | 判定に含める（`RETRY`） |
-| `issue-small-change-review`（verify-change） | 判定に含める（`RETRY`） |
+| skill | Regression from the fix |
+|-------|-------------------------|
+| `issue-review-ready` (re-review after fix-ready) | Included in the verdict (`RETRY`) |
+| `issue-verify-design` | Included in the verdict (`RETRY`) |
+| `issue-verify-code` | Only recorded and reported (not included in the verdict; kept in "Observations outside the verdict" of the report, which `i-dev-final-check` reads) |
+| `i-doc-verify` | Included in the verdict (`RETRY`) |
+| `pr-verify` | Included in the verdict (`RETRY`). Regressions do not belong to an existing thread, so they are not part of the population for thread aggregation |
+| `incident-verify` | Included in the verdict (`RETRY`) |
+| `issue-small-change-review` (verify-change) | Included in the verdict (`RETRY`) |
 
-次の確認は「無関係な発見は報告だけ」の制限の対象にせず、各 skill の今の範囲のまま残す。
+The following checks are not subject to the "unrelated findings are only reported" limit; they keep each skill's
+current scope.
 
-- `issue-small-change-review`（verify-change）の全体レビュー（全体レビュー済み SHA の記録が無い、または HEAD の
-  ancestor でない場合。新規指摘可）
-- verify-change の HEAD 時点の検査による `RETRY`（HEAD での検証失敗、HEAD で未充足の完了条件、報告と実物の不一致、
-  working tree の dirty）と、「軽量経路で満たせない完了条件」の検査による `ABORT`
-- fix-ready の後の `issue-review-ready` の再レビュー（Issue 本文全体の着手レディネスを改めて判定する）
+- The full review of `issue-small-change-review` (verify-change) (when there is no record of the fully reviewed SHA, or
+  it is not an ancestor of HEAD; new findings allowed)
+- The `RETRY` from verify-change's checks at HEAD (verification failure at HEAD, Completion criteria not met at HEAD,
+  report does not match the actual state, a dirty working tree) and the `ABORT` from the check for "Completion criteria
+  that the lightweight path cannot satisfy"
+- The re-review by `issue-review-ready` after fix-ready (it judges the readiness of the whole Issue body again)
 
-## 6. 最終確認の差し戻し
+## 6. Send-backs from the final check
 
-`i-dev-final-check` / `i-doc-final-check` に適用する。
+Applies to `i-dev-final-check` / `i-doc-final-check`.
 
-- **数える遷移**: 前段の phase へ戻す `BACK` 系（`BACK_DESIGN` / `BACK_IMPLEMENT` / `BACK`）だけを数える。
-  final-check 自身を再実行する `RETRY` は数えない。数えるときは、その Issue にある body 1 行目が
-  `<!-- kaji-verdict: step=final-check status=BACK... -->`（`BACK` / `BACK_DESIGN` / `BACK_IMPLEMENT`）の
-  marker 付きコメントを使う。過去の workflow run の分も数える。取得に失敗したら回数不明のまま 1 回目扱いにせず `ABORT`。
-- **制限がかかる場面**: final-check がまだ `BACK` 系を一度も返していなければ、初回実行か `RETRY` による
-  再実行かを問わず、次の `BACK` 系は 1 回目であり理由を制限しない。すでに 1 回以上返している場合（前段から
-  戻った後の実行と、その後の `RETRY` による再実行を含む）に返す `BACK` 系を 2 回目以降とし、理由を次の 3 つに限る。
-  1. まだ満たしていない完了条件
-  2. 前回の指摘のうち閉じていないもの（`未解消 / 残存`、`反論不採用 / 残存`、`一部採用` の残り）
-  3. 直前の修正による退行
+- **Transitions counted**: count only the `BACK` variants that return to an earlier phase (`BACK_DESIGN` /
+  `BACK_IMPLEMENT` / `BACK`). A `RETRY` that reruns final-check itself is not counted. To count, use the marker-tagged
+  comments on that Issue whose body's first line is `<!-- kaji-verdict: step=final-check status=BACK... -->` (`BACK` /
+  `BACK_DESIGN` / `BACK_IMPLEMENT`). Count those from past workflow runs too. If fetching fails, do not treat it as the
+  first time with an unknown count; `ABORT`.
+- **When the limit applies**: if final-check has never returned a `BACK` variant yet, the next `BACK` variant is the
+  first, whether this is the first run or a rerun after `RETRY`, and its reasons are not limited. If it has already
+  returned one or more (including a run after returning from an earlier phase and a later rerun after `RETRY`), a
+  `BACK` variant it returns is the second or later, and its reasons are limited to the following three.
+  1. Completion criteria not yet met
+  2. Previous findings that are not closed (`Unresolved / remains`, `Rebuttal rejected / remains`, the remainder of
+     `Partially accepted`)
+  3. Regressions from the immediately preceding fix
 
-  それ以外の発見は `Should Fix` または判定外の観察として報告に残し、`BACK` 系の理由にしない。
-- **前回の差し戻しへの判定**: 2 回目以降の実行では、直近の自分の `BACK` 系コメントと、その後の差し戻し先 step の
-  `PASS` marker コメント（差し戻しを消費した対応報告）の処置表を読み、各行を § 4 で判定して報告
-  「前回の差し戻しへの判定」に記録する。処置表が無い場合は、差分で判定せず前回の指摘をすべて閉じていないもの
-  （理由 2）として扱う。
-- **`RETRY` の扱い**: final-check 内で閉じる修正のための `RETRY` は、回数に数えず、理由も制限しない。
-- final-check の `BACK` 系の報告は残件表（§ 1.2）を持つ。番号は `指摘 N`（2 回目以降は、前回から引き継いだ行は前回の番号のまま）。
+  Other findings stay in the report as `Should Fix` or as observations outside the verdict and are not a reason for a
+  `BACK` variant.
+- **Judgment on the previous send-back**: in the second and later runs, read your own most recent `BACK`-variant
+  comment and the Disposition table of the later `PASS` marker comment of the send-back target step (the response
+  report that consumed the send-back), judge each row by § 4, and record it in the report section "Judgment on the
+  previous send-back". If there is no Disposition table, do not judge by diff; treat all previous findings as not
+  closed (reason 2).
+- **Handling of `RETRY`**: a `RETRY` for a fix that closes within final-check is not counted, and its reasons are not
+  limited.
+- A final-check `BACK`-variant report has Remaining items (§ 1.2). Numbers are `Finding N` (from the second run on,
+  rows carried over from the previous run keep their previous numbers).
 
-差し戻しを受ける側（`issue-design` / `issue-implement` / `i-doc-update`）は、final-check 発の `BACK` 系から
-再入したとき、その残件表を入力に処置表（§ 1）を作り、`反論` 行は直さない。開いている差し戻しは
-「最新の差し戻し marker の後に、差し戻し先 step の `PASS` marker が無い」ものとする。
+When the receiving side of a send-back (`issue-design` / `issue-implement` / `i-doc-update`) re-enters from a
+final-check `BACK` variant, it builds a Disposition table (§ 1) using those Remaining items as input, and does not fix
+`Rebuttal` rows. An open send-back is one where "there is no `PASS` marker of the send-back target step after the
+latest send-back marker".
 
-| 差し戻しを受ける側 | 元の差し戻し | 消費（処理済み）の条件 |
-|-------------------|-------------|---------------------|
-| `issue-design` | 最新の `step=final-check status=BACK_DESIGN` | その後の `step=design status=PASS` |
-| `issue-implement` | 最新の `step=final-check status=BACK_IMPLEMENT` | その後の `step=implement status=PASS`（期限前 checkpoint の `RETRY` / `ABORT` は消費に当たらない）|
-| `i-doc-update` | 最新の `step=final-check status=BACK` | その後の `step=doc-update status=PASS` |
+| Receiving side | Original send-back | Condition for consumed (processed) |
+|----------------|--------------------|------------------------------------|
+| `issue-design` | The latest `step=final-check status=BACK_DESIGN` | A later `step=design status=PASS` |
+| `issue-implement` | The latest `step=final-check status=BACK_IMPLEMENT` | A later `step=implement status=PASS` (a `RETRY` / `ABORT` of the Pre-deadline checkpoint does not count as consuming) |
+| `i-doc-update` | The latest `step=final-check status=BACK` | A later `step=doc-update status=PASS` |

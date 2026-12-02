@@ -24,6 +24,35 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
     prints nothing.
   - What to do: add `[output]` and `language = "ja"` (or your language) to
     `.kaji/config.toml`.
+- **The root `CLAUDE.md` is removed; agent instructions live only in
+  `AGENTS.md`** (#582). `AGENTS.md` is now in English and includes the
+  Claude Code rules that used to be in `CLAUDE.md` (no auto-memory, no Serena
+  in Claude Code, the skill table). Skills and subagent definitions are now
+  written in English.
+  - What breaks: a Claude Code that does not read `AGENTS.md` gets no
+    instructions for this repository. Claude Code reads it from v2.1.277
+    (v2.1.281 for some sessions, such as Amazon Bedrock or telemetry
+    disabled), and with the default `claude-md-or-agents-md` setting it does
+    not read `AGENTS.md` when a `CLAUDE.md` (including `CLAUDE.local.md` and
+    `.claude/CLAUDE.md`) exists in the working folder or above.
+  - How to tell if you are affected: `claude --version` is older than
+    2.1.277 (2.1.281 for those sessions), or
+    `ls CLAUDE.md CLAUDE.local.md .claude/CLAUDE.md` (also in parent folders)
+    finds a file while Project instructions in `/config` is
+    `claude-md-or-agents-md`.
+  - What to do: update Claude Code, and remove the extra `CLAUDE.md` or set
+    Project instructions to `claude-md-and-agents-md`. See README §
+    Prerequisites.
+- **The route line of the Pre-Handoff Review comment is now
+  `- **Route**:`** (#582). `issue-implement` and `kaji-code-reviewer` write
+  `- **Route**:` instead of `- **経路**:`, whatever the output language is.
+  `issue-review-code` Step 1.4 still reads the old `- **経路**:` line in
+  existing comments.
+  - What breaks: a tool or script of your own that greps Pre-Handoff Review
+    comments for `- **経路**:` misses new comments.
+  - How to tell if you are affected: search your own scripts for `経路`
+    (for example `grep -rn '経路' <your scripts>`).
+  - What to do: match `^- \*\*(Route|経路)\*\*:` instead.
 
 ## [0.27.0] - 2026-11-29
 

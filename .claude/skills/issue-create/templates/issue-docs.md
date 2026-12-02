@@ -1,71 +1,73 @@
-# Issue 本文テンプレート: docs（ドキュメント変更）
+# Issue body template: docs (documentation change)
 
-`issue-create` が `type=docs`（ラベル `type:docs`）の Issue を起票する際に使う本文テンプレート。
+The body template `issue-create` uses when it files an Issue with `type=docs` (label `type:docs`).
 
-**本 Issue は docs-only workflow で進む**（`/i-doc-update` → `/i-doc-review` → `/i-doc-final-check` → `/i-pr`）。
-コード変更を伴う場合はここでは扱わず、`feat` / `fix` / `refactor` のいずれかで起票すること。
+Write the body in the output language: follow [_shared/output-language.md](../../_shared/output-language.md). The headings below are the English names from its section 5.
 
-## テンプレート本文
+**This Issue proceeds through the docs-only workflow** (`/i-doc-update` → `/i-doc-review` → `/i-doc-final-check` → `/i-pr`).
+If code changes come with it, do not handle it here; file it as `feat` / `fix` / `refactor`.
+
+**Template body**
 
 ```markdown
-## 概要
+## Summary
 
-(対象ドキュメントのパスまたは領域を明示 + 何を変更するかを 1 文)
+(Name the path or area of the target documents + one sentence on what changes)
 
-対象ドキュメント:
+Target documents:
 - `docs/xxx/yyy.md`
-- (領域全体の場合) `docs/dev/` 配下の workflow 関連全ファイル
+- (for a whole area) all workflow-related files under `docs/dev/`
 
-## 目的
+## Purpose
 
-### 現状の問題
+### Current problem
 
-(何が不足・誤り・古くなっているか。
- 根拠: 実装コードとの乖離箇所、運用で混乱した事例、レビュー指摘履歴など)
+(What is missing, wrong, or outdated.
+ Evidence: places that diverge from the implementation, cases that caused confusion in operation, review history, etc.)
 
-### 到達したい状態
+### Target state
 
-(修正後に何が明確になるか、誰がどう助かるか)
+(What becomes clear after the change, and who it helps and how)
 
-## 変更方針
+## Change approach
 
-- 事実整合: 実装・CLI・設定ファイルとドキュメントが一致する
-- 実装整合: サンプルコマンド / コードが実際に動作する
-- 運用整合: 運用手順が最新のスキル・スクリプト構成に準拠
+- Factual consistency: the implementation, CLI, and configuration files match the documents
+- Implementation consistency: sample commands / code actually work
+- Operational consistency: operating procedures follow the current skill and script layout
 
-## 完了条件
+## Completion criteria
 
-- [ ] 対象ドキュメントが現行の実装 / CLI / 運用方針と整合している
-- [ ] リンクチェックで broken link がない
-- [ ] docs-only workflow 内のレビュー（`/i-doc-review`）で PASS を得ている
-- [ ] 関連する他のドキュメントにも波及更新の必要がないか確認済み
+- [ ] The target documents are consistent with the current implementation / CLI / operating policy
+- [ ] The link check finds no broken links
+- [ ] The review in the docs-only workflow (`/i-doc-review`) gives PASS
+- [ ] Checked whether other related documents need follow-on updates
 
-### ワークフロー完了後の確認項目
+### Post-workflow checks
 
-- なし
+- None
 
-## スコープ外
+## Out of scope
 
-- コード変更（コード変更を伴うなら別 Issue を feat / fix / refactor で起票）
-- テスト追加（docs-only はテスト不要）
+- Code changes (if code changes are needed, file a separate Issue as feat / fix / refactor)
+- Adding tests (docs-only needs no tests)
 
-## 参考
+## References
 
-- 関連 Issue/PR: #xxx
-- 参照先ドキュメント: docs/xxx
-- 実装箇所（docs と照合する対象）
+- Related Issue/PR: #xxx
+- Referenced documents: docs/xxx
+- Implementation locations (what the docs are checked against)
 ```
 
-## 本文生成時のチェックポイント
+**Checkpoints when writing the body**
 
-1. **対象ドキュメントのパスが明示されている**: 領域だけではなく具体パスがあると `i-doc-update` で迷わない
-2. **コード変更が混ざらない宣言**: 「スコープ外」に明記する
-3. **整合性の観点**: 事実・実装・運用の 3 整合性に言及
-4. **事後確認の分離**（共通観点 14）: merge・実機適用・外部応答後など、workflow を RETRY しても環境非依存で同じ結果を得られない確認だけを末尾サブセクションへ移す。該当時は `- なし` を具体的な `- [ ]` 項目へ置換する
-   - 事後確認を書くときは、確認項目の後に小見出し `#### 確認できる時期` を添え、その確認がいつできるかを正本 [`workflow_completion_criteria.md` § 確認できる時期の書き方](../../../../docs/dev/workflow_completion_criteria.md#確認できる時期の書き方) の書式で書く。待つ条件がなければ `- 即時` と書く（例: `- release: v0.25.0 の後`、`- close: #123 の close の後`）
+1. **The target document paths are named**: concrete paths, not only an area, keep `i-doc-update` from getting lost
+2. **Declaration that no code changes mix in**: state it in "Out of scope"
+3. **Consistency aspects**: mention the three kinds of consistency: factual, implementation, operational
+4. **Separating post-workflow checks** (common aspect 14): move to the final subsection only the checks after merge, real-environment rollout, or an external response, which do not give the same result independent of the environment when the workflow is retried (RETRY). If there are such checks, replace `- None` with concrete `- [ ]` items
+   - When you write post-workflow checks, add the subheading `#### When it can be checked` after the check items and write when the check can be done in the format of the source of truth [`workflow_completion_criteria.md` § Check timing formats](../../../../docs/dev/workflow_completion_criteria.md#確認できる時期の書き方). If there is nothing to wait for, write `- 即時` (e.g. `- release: v0.25.0 の後`, `- close: #123 の close の後`)
 
-## 埋め方の補強ヒント
+**Hints for filling it in**
 
-- 複数ドキュメントにまたがる横断的更新（スキル定義一括変更等）は、親 Issue + 子 Issue の構造を検討
-- docs の ADR を新規作成する場合、`type=docs` で良い（ADR 番号採番方針は `docs/adr/README.md` 参照）
-- コード変更と docs 更新が不可分な場合は `type=feat` / `type=fix` 側に寄せて docs 更新を完了条件に含める
+- For cross-cutting updates over several documents (such as changing skill definitions all at once), consider a parent Issue + child Issues
+- A new ADR in docs can use `type=docs` (for how ADR numbers are assigned, see `docs/adr/README.md`)
+- If code changes and docs updates cannot be separated, put the work on the `type=feat` / `type=fix` side and include the docs update in the completion criteria

@@ -1,85 +1,87 @@
 ---
-description: PR 上のレビューコメントに基づきコード修正・コミット・レビュー返信を行う。
+description: Fixes code, commits, and replies to reviews based on the review comments on a PR.
 name: pr-fix
 ---
 
 # PR Fix
 
-PR 上のコードレビューコメントに基づき、修正対応を行う。
-指摘を盲目的に受け入れるのではなく、技術的な妥当性を検討し、修正と反論を使い分ける。
+Address the code review comments on a PR.
+Do not accept findings blindly; examine their technical validity and choose between fixing and a rebuttal.
 
-## いつ使うか
+Write human-readable output in the output language: follow [_shared/output-language.md](../_shared/output-language.md).
 
-| タイミング | このスキルを使用 |
+## When to use
+
+| Timing | Use this skill |
 |-----------|-----------------|
-| PR にレビューコメント（Changes Requested 等）が付いた後 | ✅ 必須 |
-| PR 作成前（Issue ワークフロー内のレビュー） | ❌ `/issue-fix-code` を使用 |
-| `provider.type='github'` 配下 | ✅ 受理（gh CLI 経由） |
+| After review comments (Changes Requested, etc.) are posted on the PR | ✅ Required |
+| Before PR creation (review inside the Issue workflow) | ❌ Use `/issue-fix-code` |
+| Under `provider.type='github'` | ✅ Accepted (through the gh CLI) |
 
-**ワークフロー内の位置**: i-pr → [PR review] → (**pr-fix** → pr-verify) → close
+**Position in the workflow**: i-pr → [PR review] → (**pr-fix** → pr-verify) → close
 
-## 引数
+## Arguments
 
 ```
 $ARGUMENTS = <issue_id>
 ```
 
-- Issue 番号を受け付ける（関連 PR を自動解決する）
+- Accepts an Issue number (the related PR is resolved automatically)
 
-### コンテキスト変数
+### Context variables
 
-| 変数 | 型 | 説明 |
+| Variable | Type | Description |
 |------|-----|------|
-| `issue_id` | str | 正規化済み Issue ID（GitHub 数値） |
-| `issue_ref` | str | 人間可読の Issue 参照（GitHub では `#<issue_id>`） |
-| `provider_type` | str | `github`（現行唯一の provider）。Step 0 のガード判定に使用 |
-| `git_remote` | str | git remote 名（`provider.<type>.git_remote` config から解決。未指定時のフォールバックは `kaji_harness/config.py` 定義）。Step 4 の `git push` 引数に使用 |
+| `issue_id` | str | Normalized Issue ID (GitHub number) |
+| `issue_ref` | str | Human-readable Issue reference (`#<issue_id>` on GitHub) |
+| `provider_type` | str | `github` (currently the only provider). Used for the Step 0 guard |
+| `git_remote` | str | git remote name (resolved from the `provider.<type>.git_remote` config; the fallback when unspecified is defined in `kaji_harness/config.py`). Used as the `git push` argument in Step 4 |
 
-### 解決ルール
+### Resolution rules
 
-コンテキスト変数 `issue_id` が存在すればそちらを使用。
-なければ `$ARGUMENTS` の第1引数を `issue_id` として使用。
+If the context variable `issue_id` exists, use it.
+Otherwise use the first argument of `$ARGUMENTS` as `issue_id`.
 
-`issue_ref` はハーネス経由ではプロンプトに自動注入される（`prompt.py` 側で provider 別に整形）。手動実行時は `issue_id` から `#<issue_id>` を導出する。
+Via the harness, `issue_ref` is injected into the prompt automatically (formatted per provider in `prompt.py`). In a manual run, derive `#<issue_id>` from `issue_id`.
 
-`pr_id` / `pr_ref` はハーネス経由ではプロンプトに自動注入される（`runner.py` の `_resolve_pr_context_safe` が `GitHubProvider.resolve_pr_context()` 経由でブランチから PR を逆引きして展開する）。手動実行時、および auto-resolve が失敗した（branch 未 push / PR 未作成）場合は Step 1 で fallback として `kaji pr list --head` から取得する。`pr_ref` は `gh:<pr_id>` 形式で組み立てる（`kaji_harness/providers/models.py` `PRContext` 準拠）。
+Via the harness, `pr_id` / `pr_ref` are injected into the prompt automatically (`_resolve_pr_context_safe` in `runner.py` looks up the PR from the branch through `GitHubProvider.resolve_pr_context()` and expands them). In a manual run, and when auto-resolve fails (branch not pushed / PR not created), get them in Step 1 from `kaji pr list --head` as a fallback. Build `pr_ref` in the form `gh:<pr_id>` (following `PRContext` in `kaji_harness/providers/models.py`).
 
-## 前提知識の読み込み
+## Load prerequisite knowledge
 
-変更対象に応じて、以下のドキュメントを Read ツールで読み込んでから作業を開始すること。
+Depending on what is being changed, read the following documents with the Read tool before starting work.
 
-1. **テスト規約**: `docs/dev/testing-convention.md`
-2. **コーディング規約**: `docs/reference/python/python-style.md`（型ヒント、docstring 等）
-3. **エラーハンドリング**: `docs/reference/python/error-handling.md`
+1. **Testing convention**: `docs/dev/testing-convention.md`
+2. **Coding convention**: `docs/reference/python/python-style.md` (type hints, docstrings, etc.)
+3. **Error handling**: `docs/reference/python/error-handling.md`
 
-## 共通ルール
+## Common rules
 
-- [_shared/report-unrelated-issues.md](../_shared/report-unrelated-issues.md) — 作業中に発見した無関係な問題の報告ルール
-- [_shared/rebuttal.md](../_shared/rebuttal.md) — 処置表・反論の条件・残件表の受け渡し（反論の扱いの正本）
+- [_shared/report-unrelated-issues.md](../_shared/report-unrelated-issues.md) — rules for reporting unrelated problems found during the work
+- [_shared/rebuttal.md](../_shared/rebuttal.md) — Disposition table, conditions for a Rebuttal, handing over Remaining items (the source of truth for handling rebuttals)
 
-## 実行手順
+## Steps
 
 ### Step 0: provider check
 
-本 Skill は forge provider 専用。最初に `provider_type` を解決し、
-`github` 以外なら **以降のステップに進まず ABORT verdict を出力して終了** する。
+This skill is for forge providers only. First resolve `provider_type`;
+if it is not `github`, **do not proceed to the following steps; output an ABORT verdict and end**.
 
-**手順**:
+**Procedure**:
 
-1. **`provider_type` の解決**（ハーネス注入 → 手動 fallback の優先順）:
+1. **Resolve `provider_type`** (priority: harness injection → manual fallback):
 
    ```bash
    PROVIDER_TYPE="${provider_type:-$(kaji config provider-type 2>/dev/null || true)}"
    ```
 
-   `|| true` は手動実行で `[provider]` 不在時に `kaji config provider-type` が
-   exit 2 を返しても shell 全体を落とさないため。空文字に縮退する。
+   `|| true` keeps the whole shell from failing when `kaji config provider-type` returns
+   exit 2 because `[provider]` is missing in a manual run. It degrades to an empty string.
 
-2. **判定と verdict 出力**:
+2. **Decide and output the verdict**:
 
-   - `PROVIDER_TYPE` が `github` → Step 1 に進む
-   - `PROVIDER_TYPE` がそれ以外（空文字 / 不明値）→ 以下の ABORT verdict を
-     出力して終了:
+   - `PROVIDER_TYPE` is `github` → proceed to Step 1
+   - `PROVIDER_TYPE` is anything else (empty string / unknown value) → output the following ABORT verdict
+     and end:
 
      ```text
      ---VERDICT---
@@ -94,14 +96,13 @@ $ARGUMENTS = <issue_id>
      ---END_VERDICT---
      ```
 
-> **重要**: ABORT verdict は **shell の `exit` に任せず agent 自身が stdout に
-> 出力する**こと。workflow runner はその verdict を読み取って `on: ABORT: end`
-> で workflow を終わらせる。
+> **Important**: The agent itself must **output the ABORT verdict to stdout, not rely on the shell's
+> `exit`**. The workflow runner reads that verdict and ends the workflow with `on: ABORT: end`.
 
-### Step 1: コンテキスト取得
+### Step 1: Get the context
 
-1. **PR の特定**:
-   `pr_id` / `pr_ref` はハーネス注入時にプロンプトへ展開済み（`{{pr_id}}` / `{{pr_ref}}`）。手動実行、または auto-resolve が失敗した場合のみ fallback として Issue 本文の `> **Branch**:` 行からブランチ名を取得し:
+1. **Identify the PR**:
+   When injected by the harness, `pr_id` / `pr_ref` are already expanded in the prompt (`{{pr_id}}` / `{{pr_ref}}`). Only in a manual run, or when auto-resolve failed, get the branch name from the `> **Branch**:` line of the Issue body as a fallback, then:
 
    ```bash
    PR_JSON=$(kaji pr list --head "[branch_name]" --json number,title --jq '.[0]')
@@ -109,10 +110,10 @@ $ARGUMENTS = <issue_id>
    pr_ref="gh:${pr_id}"
    ```
 
-2. **Worktree パスの解決**:
-   [_shared/worktree-resolve.md](../_shared/worktree-resolve.md) の手順に従い、Worktree の絶対パスを取得。
+2. **Resolve the worktree path**:
+   Follow the procedure in [_shared/worktree-resolve.md](../_shared/worktree-resolve.md) to get the absolute worktree path.
 
-3. **レビューコメントの取得**:
+3. **Get the review comments**:
 
    ```bash
    kaji pr view [pr_id] --comments
@@ -120,193 +121,197 @@ $ARGUMENTS = <issue_id>
    kaji pr review-comments [pr_id] --jq '.[] | {id: .id, pull_request_review_id: .pull_request_review_id, in_reply_to_id: .in_reply_to_id, path: .path, line: .line, body: .body, user: .user.login}'
    ```
 
-   **注意**: この取得は PR の状況を確かめるためのもので、返信先の一覧ではない（古いレビュー・別のレビュー・
-   返信・閉じた指摘のコメントも含む）。Step 5.1 の返信先は、下の入力（残件表、または外部レビューの対応付け）の
-   行に結び付いた inline comment ID だけとする。
+   **Note**: This fetch is for checking the state of the PR; it is not the list of reply targets (it also includes comments of
+   old reviews, other reviews, replies, and closed findings). The reply targets in Step 5.1 are only the inline comment IDs
+   tied to rows of the input below (Remaining items, or the mapping of an external review).
 
-   `kaji pr reviews` / `kaji pr review-comments` は全ページを取得して 1 つの配列にしてから `--jq` を適用する
-   （GitHub API の既定は 1 ページ 30 件。2 ページ目以降のレビュー・inline comment も漏らさない）。
-   途中のページで取得に失敗した場合は非 0 で終了し、一部の結果を出さない。
+   `kaji pr reviews` / `kaji pr review-comments` fetch all pages and combine them into one array before applying `--jq`
+   (the GitHub API default is 30 items per page; reviews and inline comments on page 2 and later are not missed).
+   If fetching fails on a page partway through, they exit non-zero and output no partial result.
 
-   **入力（残件表）**: [_shared/rebuttal.md](../_shared/rebuttal.md) § 1.2 に従い、PR 上の最新の Changes Requested
-   1 件を入力にする。`pr-verify` の結果コメントが最新なら、その残件表だけを入力にする（それより前の報告は読まない）。
-   スレッドに属さない `退行 N` は残件表の行として本文に載る。修正開始時の HEAD を修正前 SHA として控える。
-   残件表の行の根拠にある inline comment ID（`/review` が書いた ID と、`pr-verify` が閉じていない行に引き継いだ ID）を、
-   その行の返信先として控える。
+   **Input (Remaining items)**: following [_shared/rebuttal.md](../_shared/rebuttal.md) § 1.2, take the single latest
+   Changes Requested on the PR as input. If the result comment of `pr-verify` is the latest, take only its Remaining items as input
+   (do not read earlier reports). A `Regression N` that does not belong to a thread appears in the body as a row of the Remaining
+   items. Note the HEAD at the start of the fix as the pre-fix SHA.
+   Note the inline comment IDs in the basis of the rows of the Remaining items (the IDs written by `/review`, and the IDs that
+   `pr-verify` carried over to rows that are not closed) as the reply targets of those rows.
 
-   **残件表を持たない外部レビューの対応付け**: 最新の Changes Requested が `/review` 以外（人や外部 bot）で残件表を
-   持たない場合は、レビュー ID で対象のレビューと inline comment を結び付けてから番号を振る。レビュアー名や
-   投稿時刻では結び付けない（同じレビュアーが複数回 Changes Requested を出すと、どのレビューの指摘か判別できないため）。
+   **Mapping an external review that has no Remaining items**: if the latest Changes Requested is from something other than
+   `/review` (a person or an external bot) and has no Remaining items, tie the target review and its inline comments together by
+   review ID before numbering. Do not tie them by reviewer name or post time (if the same reviewer posts Changes Requested several
+   times, you cannot tell which review a finding belongs to).
 
-   1. `kaji pr reviews` / `kaji pr review-comments` で PR のレビューと inline comment を全ページ分取得する。
-      取得が失敗した場合（非 0 で終了）は、一部だけで選ばないよう ABORT する。取得に成功した場合は件数にかかわらず
-      対応付けを進める
-   2. `state == "CHANGES_REQUESTED"` のうち `submitted_at`（同時刻なら `id`）が最新のレビューの `id` を `REVIEW_ID` とする
-   3. inline comment のうち `pull_request_review_id == REVIEW_ID` かつ `in_reply_to_id == null`
-      （スレッドの根コメント）のものだけを、そのレビューの inline 指摘とする。別のレビューに属するコメントと
-      返信は番号を振る対象に入れない
-   4. そのレビューの本文の指摘を上から順に、続けて 3. の inline comment を `id` の昇順に、
-      `指摘 1`、`指摘 2` … と番号を振って入力の残件表とする（1 つの指摘が本文と inline の両方にある場合は
-      1 行にまとめ、根拠に両方を書く）
+   1. Fetch all pages of the PR's reviews and inline comments with `kaji pr reviews` / `kaji pr review-comments`.
+      If the fetch fails (exits non-zero), ABORT so as not to choose from a partial result. If the fetch succeeds, proceed with the
+      mapping regardless of the count
+   2. Among those with `state == "CHANGES_REQUESTED"`, take the `id` of the review with the latest `submitted_at` (by `id` if the
+      times are equal) as `REVIEW_ID`
+   3. Among the inline comments, treat only those with `pull_request_review_id == REVIEW_ID` and `in_reply_to_id == null`
+      (thread root comments) as the inline findings of that review. Comments belonging to other reviews and
+      replies are not numbered
+   4. Number the findings in the body of that review from the top, followed by the inline comments from 3. in ascending `id` order,
+      as `Finding 1`, `Finding 2` ..., and use that as the input Remaining items (if one finding appears both in the body and inline,
+      put it in one row and write both in the basis)
 
    ```bash
    # rebuttal: pr-fix-external-review
-   # kaji pr reviews / review-comments は全ページを 1 つの配列にしてから --jq を適用する。
-   # 途中のページで取得に失敗すると非 0 で終了するため、一部だけで選ばず ABORT する
+   # kaji pr reviews / review-comments combine all pages into one array before applying --jq.
+   # If fetching fails on a page partway through they exit non-zero, so ABORT instead of choosing from a partial result
    abort_mapping() {
      printf '%s\n' '---VERDICT---' 'status: ABORT' 'reason: |' \
-       '  対応付ける Changes Requested のレビューと inline comment を特定できない。' \
+       '  Cannot identify the Changes Requested review and inline comments to map.' \
        'evidence: |' \
-       '  kaji pr reviews / review-comments が失敗した、または state が CHANGES_REQUESTED のレビューが無かった' \
+       '  kaji pr reviews / review-comments failed, or there was no review with state CHANGES_REQUESTED' \
        'suggestion: |' \
-       '  PR のレビュー状態と kaji の接続を確認してから /pr-fix [issue_id] を再実行する' \
+       '  Check the review state of the PR and the kaji connection, then rerun /pr-fix [issue_id]' \
        '---END_VERDICT---'
      exit 1
    }
    REVIEW_ID=$(kaji pr reviews [pr_id] --jq '[.[] | select(.state == "CHANGES_REQUESTED")] | if length == 0 then "NONE" else (sort_by(.submitted_at, .id) | last | .id | tostring) end') || REVIEW_ID=""
-   # 空文字（取得失敗）・NONE（Changes Requested が無い）・数字以外なら、別のレビューの指摘を拾わないよう ABORT
+   # Empty (fetch failed), NONE (no Changes Requested), or not a number: ABORT so as not to pick up findings of another review
    case "$REVIEW_ID" in
      ''|NONE|*[!0-9]*) abort_mapping ;;
    esac
    REVIEW_BODY=$(kaji pr reviews [pr_id] --jq ".[] | select(.id == ${REVIEW_ID}) | {id: .id, user: .user.login, submitted_at: .submitted_at, body: .body}") || abort_mapping
    ROOT_COMMENTS=$(kaji pr review-comments [pr_id] --jq "[.[] | select(.pull_request_review_id == ${REVIEW_ID} and .in_reply_to_id == null)] | sort_by(.id) | .[] | {id: .id, path: .path, line: .line, body: .body}") || abort_mapping
-   # 返信先（Step 5.1）は、このレビューに属する根コメントの ID だけ
+   # Reply targets (Step 5.1) are only the IDs of the root comments that belong to this review
    REPLY_IDS=$(printf '%s\n' "$ROOT_COMMENTS" | jq -s -r 'map(.id | tostring) | join(" ")') || abort_mapping
    printf '%s\n' "$REVIEW_BODY"
    [ -z "$ROOT_COMMENTS" ] || printf '%s\n' "$ROOT_COMMENTS"
    printf 'REPLY_IDS=%s\n' "$REPLY_IDS"
    ```
 
-   この対応表（`REVIEW_ID`、`指摘 N` ↔ 本文の項目 / inline comment ID）を処置表の前に「入力の対応付け」として載せ、
-   以後の確認はこの ID で行う。`REPLY_IDS` が Step 5.1 の返信先になる。
+   Put this mapping (`REVIEW_ID`, `Finding N` ↔ body item / inline comment ID) before the Disposition table as the "Input mapping",
+   and do all later checks with these IDs. `REPLY_IDS` are the reply targets in Step 5.1.
 
-4. **現状把握**:
-   指摘されている該当コード周辺を確認する。
+4. **Understand the current state**:
+   Check the code around the place each finding points to.
 
-### Step 2: 対応方針の検討
+### Step 2: Decide how to respond
 
-残件表の行ごとに **1つずつ** `同意` か `反論` を決め、[_shared/rebuttal.md](../_shared/rebuttal.md) に従い処置表を作る。
+For each row of the Remaining items, **one at a time**, decide `Agree` or `Rebuttal`, and build the Disposition table following
+[_shared/rebuttal.md](../_shared/rebuttal.md).
 
-- 処置表の書式・版・子 ID の分割: § 1.1 / § 1.2
-- 反論してよい条件: § 2（条件に当たらない反論はしない）
-- `反論` の行に書くこと: § 3
-- 人の判断が要る指摘（未決の one-way door を含む）は反論にせず `ABORT` で返す
+- Format of the Disposition table, versions, splitting into child IDs: § 1.1 / § 1.2
+- Conditions under which a Rebuttal is allowed: § 2 (do not rebut outside those conditions)
+- What to write in a `Rebuttal` row: § 3
+- Findings that need a human decision (including an undecided one-way door) are not rebutted; return `ABORT`
 
-### Step 3: 修正の実行
+### Step 3: Make the fixes
 
-1. **コード修正**:
-   `同意` の行だけコードを修正する。`反論` の行は修正しない。
+1. **Fix the code**:
+   Fix the code only for `Agree` rows. Do not fix `Rebuttal` rows.
 
-2. **品質チェック（コミット前必須）**:
+2. **Quality check (required before committing)**:
 
    ```bash
    cd [worktree_dir] && source .venv/bin/activate && make check
    ```
 
-   **すべてパスするまでコミットしてはならない**。
+   **Do not commit until everything passes**.
 
-### Step 4: コミット & プッシュ
+### Step 4: Commit & push
 
 ```bash
 cd [worktree_dir] && git add . && git commit -m "fix: address PR review feedback for [issue_ref]"
 cd [worktree_dir] && git push [git_remote]
 ```
 
-すべての行が `反論` で差分が無い場合は commit を作らない（処置表の版は修正前と修正後に同じ SHA を書く）。
+If every row is `Rebuttal` and there is no diff, do not create a commit (write the same SHA as the pre-fix and post-fix versions in the Disposition table).
 
-### Step 5: PR にレビュー返信
+### Step 5: Reply to the review on the PR
 
-#### 5.1 インラインコメントへの thread 返信
+#### 5.1 Thread replies to inline comments
 
-返信先は、処置表の行のうち入力に inline comment ID が結び付いているものの、その ID だけとする
-（[_shared/rebuttal.md](../_shared/rebuttal.md) § 1.2）。
+The reply targets are only the inline comment IDs tied to the input of Disposition table rows
+([_shared/rebuttal.md](../_shared/rebuttal.md) § 1.2).
 
-- 入力が残件表（`/review` の Changes Requested、または `pr-verify` の結果）: その行の根拠にある inline comment ID
-- 入力が外部レビューの対応付け: Step 1.3 の `REPLY_IDS`（最新の Changes Requested に属する根コメント）のうち、
-  その行に対応付けた ID
+- When the input is Remaining items (the Changes Requested of `/review`, or the result of `pr-verify`): the inline comment ID in the basis of that row
+- When the input is the mapping of an external review: among the `REPLY_IDS` of Step 1.3 (root comments belonging to the latest Changes Requested),
+  the ID mapped to that row
 
-Step 1.3 の一般取得（`kaji pr review-comments`）で見えるだけのコメント（古いレビュー・別のレビュー・返信・
-閉じた指摘）には返信しない。処置表に行が無い ID にも返信しない。
+Do not reply to comments that are only visible in the general fetch of Step 1.3 (`kaji pr review-comments`) (old reviews, other reviews, replies,
+closed findings). Do not reply to IDs that have no row in the Disposition table either.
 
 ```bash
-kaji pr reply-to-comment [pr_id] --to [comment_id] --body "(処置表の行の要約)"
+kaji pr reply-to-comment [pr_id] --to [comment_id] --body "(summary of the Disposition table row)"
 ```
 
-返信した comment ID は処置表の証跡に書く。`pr-verify` はこの ID でスレッドを集約し、`RETRY` の場合は閉じていない行の
-根拠に同じ ID を引き継ぐ（次の `pr-fix` の返信先になる）。
+Write the comment IDs you replied to in the evidence of the Disposition table. `pr-verify` groups threads by these IDs, and on `RETRY`
+carries the same IDs over to the basis of rows that are not closed (they become the reply targets of the next `pr-fix`).
 
-- **`同意` の行**: 修正内容を簡潔に説明し、コミットハッシュを添える
-- **`反論` の行**: 処置表の理由と証跡の要約を返信する
-- **スレッドに属さない `退行 N`**: スレッド返信はせず、5.2 の全体サマリーの処置表で答える
+- **`Agree` rows**: briefly explain the fix and add the commit hash
+- **`Rebuttal` rows**: reply with a summary of the reason and evidence from the Disposition table
+- **`Regression N` that does not belong to a thread**: no thread reply; answer it in the Disposition table of the overall summary in 5.2
 
-#### 5.2 全体サマリーの投稿
+#### 5.2 Post the overall summary
 
-top-level PR コメントとして全体サマリーを投稿する:
+Post the overall summary as a top-level PR comment:
 
 ```bash
 kaji pr comment [pr_id] --body-file - <<'EOF'
-## レビュー指摘への対応報告
+## Response to review findings
 
-### 処置表
+### Disposition table
 
-- 入力: <入力にした残件表のコメント URL（Changes Requested または pr-verify の結果コメント）>
-- 入力の対応付け（残件表を持たない外部レビューの場合だけ）: `指摘 1` = 本文の項目 1 / `指摘 2` = inline comment <ID> …
-- 版: 修正前 <SHA> → 修正後 <SHA>
+- Input: <comment URL of the Remaining items used as input (Changes Requested or the pr-verify result comment)>
+- Input mapping (only for an external review without Remaining items): `Finding 1` = body item 1 / `Finding 2` = inline comment <ID> …
+- Versions: pre-fix <SHA> → post-fix <SHA>
 
-| 指摘 | 処置 | 理由 | 証跡 |
+| Finding | Disposition | Reason | Evidence |
 |------|------|------|------|
-| 指摘 1: (要旨) | 同意 | (なぜ直すか) | (path:line、commit SHA、返信したスレッドのコメント ID) |
-| 指摘 2: (要旨) | 反論 | 条件 N | 証跡: … 代わりの案: … 残るリスク: … |
+| Finding 1: (summary) | Agree | (why fix it) | (path:line, commit SHA, comment ID of the thread replied to) |
+| Finding 2: (summary) | Rebuttal | Condition N | Evidence: … Alternative: … Remaining risk: … |
 
-### 品質チェック
+### Quality check
 
 - `make check`: PASS
 
-### 次のステップ
+### Next step
 
-`/pr-verify [issue_id]` で修正確認をお願いします。
+Please confirm the fixes with `/pr-verify [issue_id]`.
 EOF
 ```
 
-### Step 6: 完了報告
+### Step 6: Completion report
 
-以下の形式で報告すること。
+Report in the following format.
 
 ```
-## PR レビュー対応完了
+## PR review response complete
 
-| 項目 | 値 |
+| Item | Value |
 |------|-----|
 | PR | [pr_ref] |
 | Issue | [issue_ref] |
-| 同意 | N 件 |
-| 反論 | M 件 |
+| Agree | N |
+| Rebuttal | M |
 
-### 次のステップ
+### Next step
 
-`/pr-verify [issue_id]` で修正確認を実施してください。
+Confirm the fixes with `/pr-verify [issue_id]`.
 ```
 
-## Verdict 出力
+## Verdict output
 
-実行完了後、以下の形式で verdict を出力すること。
+After finishing, output the verdict in the following format.
 
 ```
 ---VERDICT---
 status: PASS
 reason: |
-  修正完了
+  Fixes complete
 evidence: |
-  残件表の全行を処置表に載せた、make check 通過
+  Put every row of the Remaining items in the Disposition table, make check passed
 suggestion: |
 ---END_VERDICT---
 ```
 
-**重要**: verdict は **stdout にそのまま出力** すること。
+**Important**: Output the verdict **to stdout as is**.
 
-### status の選択基準
+### Status selection criteria
 
-| status | 条件 |
+| status | Condition |
 |--------|------|
-| PASS | 修正完了 |
-| ABORT | 修正不可能 / Step 0 で provider mismatch |
+| PASS | Fixes complete |
+| ABORT | Cannot fix / provider mismatch in Step 0 |

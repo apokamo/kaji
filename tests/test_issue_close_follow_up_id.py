@@ -23,10 +23,10 @@ from pathlib import Path
 import pytest
 
 _SKILL = Path(__file__).resolve().parent.parent / ".claude/skills/issue-close/SKILL.md"
-_SECTION_2 = "### 2. 親マーカーと既存 Issue の確認"
-_SECTION_3 = "### 3. follow-up Issue の作成"
-_SECTION_4 = "### 4. 親本文へのマーカー追記"
-_SECTION_END = "> **結果を記録**: `follow_up_result`"
+_SECTION_2 = "### 2. Check the parent marker and existing Issues"
+_SECTION_3 = "### 3. Create the follow-up Issue"
+_SECTION_4 = "### 4. Append the marker to the parent body"
+_SECTION_END = "> **Record the result**: `follow_up_result`"
 _PLACEHOLDER = "[follow_up_issue_id]"
 _PARENT_ID = "551"
 _MARKER_PREFIX = "<!-- kaji-follow-up-issue:"
@@ -266,9 +266,9 @@ class TestCreateBlock:
     ids=["section_2", "section_3"],
 )
 def test_sections_record_follow_up_issue_id(start: str, end: str) -> None:
-    assert "文脈変数 `follow_up_issue_id`" in _section(start, end)
+    assert "context variable `follow_up_issue_id`" in _section(start, end)
 
 
 @pytest.mark.small
 def test_section_4_keeps_skip_for_existing_valid_marker() -> None:
-    assert "既存の 1 件を維持する" in _section(_SECTION_4, _SECTION_END)
+    assert "keep the existing one" in _section(_SECTION_4, _SECTION_END)

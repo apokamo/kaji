@@ -1,67 +1,67 @@
 ---
 name: update-starter
-description: "公開済み kaji Release に managed starter を追随させ、独立 review 用の未 push candidate を作成する。"
+description: "Makes a managed starter follow a published kaji Release, and creates an unpushed candidate for independent review."
 ---
 
 # Update Starter
 
-kaji 側の starter-sync tracking Issue を正本として、対象 release 間の変更を全件 3 区分し、
-managed starter の local main に review 前の candidate を作る maintainer 専用 skill。
+A maintainer-only skill that uses the starter-sync tracking Issue on the kaji side as the source of truth, sorts every change between the target releases into the 3 categories,
+and creates a pre-review candidate on the local main of the managed starter.
 
-## 入力
+Write human-readable output in the output language: follow [_shared/output-language.md](../_shared/output-language.md).
 
-`/update-starter <tracking_issue_id>`。Issue 本文（v1 schema）から `starter_repo`、
-任意の `starter_path` を読む。今回追随する target は Issue 本文を直接読まず、
-`kaji starter task-plan` の `active_target`（batch 内 target の最大値）から決定的に求める
-（[starter sync runbook](../../../docs/operations/release/starter-sync-runbook.md)）。
-通常 path は kaji main worktree の sibling `../<repo-name>`。remote identity が
-`starter_repo` と一致しなければ ABORT。
+## Input
 
-## 実行順
+`/update-starter <tracking_issue_id>`. Read `starter_repo` and the optional `starter_path` from the Issue body (v1 schema).
+The target to follow this time is not read from the Issue body directly; it is derived deterministically from
+the `active_target` of `kaji starter task-plan` (the largest target in the batch)
+([starter sync runbook](../../../docs/operations/release/starter-sync-runbook.md)).
+The normal path is the sibling `../<repo-name>` of the kaji main worktree. If the remote identity does not match
+`starter_repo`, ABORT.
 
-1. runbook の前提と managed starters 表を確認する。tracking Issue 本文が v1 schema
-   （`<!-- kaji-starter-sync: v1 -->`）であること、対象 starter checkout と remote identity を
-   検証する。
-2. `kaji starter task-plan` を実行し、Issue 番号・状態・本文（`completion` は渡さない）を
-   観測として渡す。`decision: SYNC` の `active_target` を今回の target、`covered_targets` を
-   今回束ねて追随する対象集合とする。
-   - route 2（新しい batch を開始）の場合、`next_body`（対象行を `syncing` + 新 batch id にした
-     本文）を **candidate 作成より前に** Issue 本文へ適用する（本文更新 → candidate 作成 →
-     marker 付き報告、の順序を守る。部分失敗時に同じ batch を安全に再開できるようにするため）。
-   - route 1（既存 batch を継続）の場合、Issue 本文は変更しない（進行中の証跡を保護する）。
-   - `decision: ABORT` は fallback せず停止する（自動選択・自動統合をしない）。
-   最新の公開済み starter GitHub Release tag を開始点にする。開始点の Release 不在、
-   tag / Release / dependency pin の矛盾があれば ABORT。
-3. この時点で初めて [classification guide](references/classification-guide.md) を読み、開始点から
-   `active_target` までの CHANGELOG、commit、changed assets と、starter-fix Issue を全件 3 区分する。
-   starter-fix Issue は `kaji issue list --label starter-fix --state open --limit 1000 --json number,body`
-   で列挙し、本文の `starter_repo: owner/repo` 行が tracking Issue の `starter_repo` と完全一致する
-   ものに限る（title の文字列検索はしない）。dependency / lockfile 更新だけで完了と判定しない。
-4. starter の remote main と同期した local main に区分 (1) だけを直接 commit する。
-   feature branch / worktree / PR / merge は使わず、review 前に push しない。
-5. repository 実体から manifest、lockfile、quality gate を解決して実行する。Python 固有名を
-   前提にしない。`update-starter` / `review-starter-update` / `release-starter` 自身は starter に
-   コピーしない。
-6. 3 区分表、根拠、target（= `active_target`）、base SHA、candidate SHA、quality gate を同じ
-   tracking Issue に報告する。区分 (1) が空なら commit を作らず `base == candidate` と N/A
-   根拠を報告する。
+## Order of execution
+
+1. Check the runbook prerequisites and the managed starters table. Verify that the tracking Issue body is the v1 schema
+   (`<!-- kaji-starter-sync: v1 -->`), and verify the target starter checkout and the remote identity.
+2. Run `kaji starter task-plan`, passing the Issue number, state, and body (do not pass `completion`) as
+   the observation. Use the `active_target` of `decision: SYNC` as this target, and `covered_targets` as
+   the set of targets bundled and followed this time.
+   - On route 2 (start a new batch), apply `next_body` (the body with the target rows set to `syncing` + the new batch id)
+     to the Issue body **before creating the candidate** (keep the order body update → candidate creation →
+     report with marker, so that the same batch can be resumed safely after a partial failure).
+   - On route 1 (continue an existing batch), do not change the Issue body (this protects the evidence of the work in progress).
+   - `decision: ABORT` stops without a fallback (no automatic selection, no automatic merging).
+   Use the latest published starter GitHub Release tag as the starting point. If the starting point Release does not exist,
+   or the tag / Release / dependency pin contradict each other, ABORT.
+3. Only at this point, read the [classification guide](references/classification-guide.md), and sort into the 3 categories every item of the CHANGELOG, commits, and changed assets
+   from the starting point to `active_target`, and the starter-fix Issues.
+   List the starter-fix Issues with `kaji issue list --label starter-fix --state open --limit 1000 --json number,body`,
+   and keep only those whose `starter_repo: owner/repo` line in the body exactly matches the `starter_repo` of the tracking Issue
+   (no string search on the title). Do not decide it is done from dependency / lockfile updates alone.
+4. Commit only category (1) directly to the local main synced with the starter's remote main.
+   Do not use a feature branch / worktree / PR / merge, and do not push before review.
+5. Resolve the manifest, lockfile, and quality gate from the repository itself and run them. Do not assume
+   Python-specific names. Do not copy `update-starter` / `review-starter-update` / `release-starter` themselves into
+   the starter.
+6. Report the 3-category table, the basis, the target (= `active_target`), the base SHA, the candidate SHA, and the quality gate to the same
+   tracking Issue. If category (1) is empty, do not create a commit; report `base == candidate` and the basis for N/A.
 
 ## Guardrails
 
-- starter 内 `AGENTS.md` は consumer payload。品質 gate は読むが maintainer の Git 運用には使わない。
-- local main が remote main へ fast-forward 同期不能なら ABORT。force push、tag、Release 作成は禁止。
-- 全件 3 区分が埋まるまで PASS にしない。review 前 push 禁止。
+- `AGENTS.md` inside the starter is consumer payload. Read its quality gate, but do not use it for the maintainer's Git operation.
+- If local main cannot be fast-forward synced to remote main, ABORT. Force push, tags, and creating a Release are forbidden.
+- Do not PASS until every item has one of the 3 categories. Pushing before review is forbidden.
 
 ## Verdict
 
-`PASS | ABORT`。報告コメント投稿時は status に関係なく次を付ける。
+`PASS | ABORT`. When posting the report comment, add the following regardless of the status.
 
 ```text
 --verdict-step update-starter --verdict-status <STATUS> \
 --verdict-meta target=<tag> --verdict-meta base=<SHA> --verdict-meta candidate=<SHA>
 ```
 
-コメント末尾と stdout に共通 `---VERDICT---` block を出し、`verdict_path` が注入されている場合は
-外部副作用完了後に、最後に prompt の `kaji verdict publish` で同内容を公開する（直接書かない）。ABORT の suggestion は必須。
+Print the common `---VERDICT---` block at the end of the comment and on stdout; when `verdict_path` is injected,
+after the external side effects are done, finally publish the same content with the prompt's `kaji verdict publish` (do not write it directly). ABORT requires a suggestion.
 
-次は update と別 session で `/review-starter-update <tracking_issue_id>` を実行する。
+Next, run `/review-starter-update <tracking_issue_id>` in a session separate from the update.

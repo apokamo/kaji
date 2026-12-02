@@ -1,150 +1,152 @@
 ---
 name: grill-me
-description: Issue 作成後・workflow 起動前に人間が明示起動する要件 interview。one-way door を含みうる重要な Issue で、未決の decision tree を 1 問ずつ推奨案付きで確認し、決定事項と provenance を Issue に固定するときだけ使用する。軽微な Issue や workflow 実行中には自動起動しない。
+description: A requirements interview that a human starts explicitly after an Issue is created and before the workflow starts. Use it only for an important Issue that may contain a one-way door, to confirm the open decision tree one question at a time with a recommended answer and fix the decisions and their provenance in the Issue. Do not start it automatically for minor Issues or while a workflow is running.
 ---
 
 # Grill Me
 
-重要判断を workflow の有人区間で前倒しして確定する。質問数を減らすことではなく、
-shared understanding に達するまで未決分岐を残さないことを優先する。ただし、調査で
-判明する事実や後段で安く直せる詳細を人間へ質問しない。
+Settle key decisions early, in the human-attended part of the workflow. The priority is not to reduce the number of
+questions but to leave no open branch until shared understanding is reached. However, do not ask the human about facts
+that investigation can reveal or about details that can be fixed cheaply later.
 
-## 位置と責務境界
+Write human-readable output in the output language: follow [_shared/output-language.md](../_shared/output-language.md).
+
+## Position and responsibility boundary
 
 ```text
-issue-create → (/grill-me: 任意・明示起動・有人) → issue-review-ready → issue-start → …
+issue-create → (/grill-me: optional, started explicitly, human-attended) → issue-review-ready → issue-start → …
 ```
 
-- `.kaji/wf/**/*.yaml` の step には追加しない。headless workflow に同期対話を持ち込まない。
-- `issue-review-ready` を代替しない。interview 後も独立した readiness gate を通す。
-- 明示起動専用とする。対応 runtime が `agents/openai.yaml` を読む場合は
-  `policy.allow_implicit_invocation: false` に従い、それ以外でもこの使用条件を守る。
-- 判断軸、可逆性、停止条件、provenance の正本は
-  [_shared/critical-decision-checklist.md](../_shared/critical-decision-checklist.md) とする。
+- Do not add it as a step in `.kaji/wf/**/*.yaml`. Do not bring synchronous dialogue into a headless workflow.
+- It does not replace `issue-review-ready`. After the interview, the independent readiness gate still has to pass.
+- Explicit start only. If the runtime reads `agents/openai.yaml`, follow
+  `policy.allow_implicit_invocation: false`; otherwise also keep to this condition of use.
+- The source of truth for decision axes, reversibility, stop conditions, and provenance is
+  [_shared/critical-decision-checklist.md](../_shared/critical-decision-checklist.md).
 
-## 入力
+## Input
 
 ```text
 $ARGUMENTS = <issue_id>
 ```
 
-人間が対話に参加できる状態で `/grill-me <issue_id>` と明示起動する。Issue ID がない、
-Issue を取得できない、または回答者が不在なら、Issue を変更せず停止する。
+Start it explicitly with `/grill-me <issue_id>` while a human can take part in the dialogue. If there is no Issue ID,
+the Issue cannot be fetched, or no one is there to answer, stop without changing the Issue.
 
-## Interview の 5 不変条件
+## The 5 invariants of the interview
 
-1. 全 aspect の未決分岐を shared understanding に達するまで追跡する。
-2. 決定間の依存順に decision tree の branch を 1 つずつ解決する。
-3. 1 回に提示する質問は必ず 1 問とし、回答を受けるまで次を提示しない。
-4. コード、docs、既存 Issue / PR で回答できる事項は先に調査し、人間へ聞かない。
-5. 各質問に推奨回答と短い理由を付ける。
+1. Follow the open branches of every aspect until shared understanding is reached.
+2. Resolve the branches of the decision tree one at a time, in the dependency order between decisions.
+3. Always present exactly one question at a time, and do not present the next until the answer arrives.
+4. Investigate first what code, docs, and existing Issues / PRs can answer, and do not ask the human.
+5. Give each question a recommended answer and a short reason.
 
-加えて、人間の確認なしに決定事項を確定または Issue へ書き戻さない。
+In addition, do not finalize decisions or write them back to the Issue without the human's confirmation.
 
-`relentless` は質問を省略しないという意味であり、攻撃的に問い詰めることではない。
-前置きを短くし、判断コストを下げる協働的な質問にする。
+`relentless` means not skipping questions; it does not mean grilling aggressively.
+Keep the preamble short and ask collaborative questions that lower the cost of deciding.
 
-## 実行手順
+## Steps
 
-### Step 1: Issue と正本を読む
+### Step 1: Read the Issue and the sources of truth
 
-1. Issue 本文と全コメントを読む。
-2. [_shared/critical-decision-checklist.md](../_shared/critical-decision-checklist.md) を読む。
-3. Issue が参照するコード、docs、既存 Issue / PR、外部仕様を調査する。
-4. 事実、人間が既に決定した事項、AI の仮定、真に未決の事項を分離する。
+1. Read the Issue body and all comments.
+2. Read [_shared/critical-decision-checklist.md](../_shared/critical-decision-checklist.md).
+3. Investigate the code, docs, existing Issues / PRs, and external specifications the Issue refers to.
+4. Separate facts, items a human has already decided, AI assumptions, and items that are truly open.
 
-source of truth 同士が矛盾する場合は、都合のよい方を選ばず未決分岐に戻す。
+If sources of truth contradict each other, do not pick the convenient one; put it back among the open branches.
 
-### Step 2: 要否門番を通す
+### Step 2: Pass the need gate
 
-次のいずれかを含みうる場合は interview を続ける。
+Continue the interview if the Issue may contain any of the following.
 
-- ユーザー価値、主要ユースケース、画面・操作構造
-- 公開 CLI / API、永続化形式、migration、rollback
-- source of truth の指定または競合
-- 既存利用者、外部連携、運用、権限、監視への影響
-- 非互換変更、quality gate の省略、曖昧なスコープ境界
+- User value, main use cases, screen or operation structure
+- Public CLI / API, persistence format, migration, rollback
+- The designation of, or a conflict between, sources of truth
+- Impact on existing users, external integrations, operations, permissions, monitoring
+- Incompatible changes, skipping a quality gate, an unclear scope boundary
 
-typo、リンク修正、既存文言の明確化、形式調整など、one-way door がないと調査で
-確認できた軽微な Issue はスキップする。Issue を変更せず、次の 1 行だけを返す。
-
-```text
-軽微な変更で one-way door がないため grill-me は不要です。/issue-review-ready <issue_id> へ進んでください。
-```
-
-迷う場合は interview を続ける。
-
-### Step 3: decision tree を作る
-
-チェックリストの判断軸を使い、調査後も残る未決事項を依存順に並べる。
-
-- one-way door を先に解決する。
-- two-way door は、人間の選好が必要な場合だけ質問する。その他は AI の仮定、根拠、
-  後段の検査先として記録候補にする。
-- 既に出典付きで決定済みの事項を聞き直さない。ただし、新しい情報との矛盾は質問する。
-- 固定質問リストを機械的に読み上げず、回答によって後続 branch を更新する。
-
-### Step 4: 1 問ずつ interview する
-
-各 turn では次の形で、1 つの決定だけを問う。1 問の選択肢を示すことはよいが、別の
-決定を同じ質問へ混ぜない。
+Skip a minor Issue for which investigation confirmed there is no one-way door, such as a typo, a link fix, clarifying
+existing wording, or formatting. Do not change the Issue, and return only the following line.
 
 ```text
-質問: <人間にしか決められない 1 つの判断>
-推奨: <推奨回答>
-理由: <短い根拠と主な trade-off>
+This is a minor change with no one-way door, so grill-me is not needed. Go on to /issue-review-ready <issue_id>.
 ```
 
-- 回答が曖昧なら、その判断だけを明確にする follow-up を 1 問出す。
-- 回答を受けたら decision tree を更新し、次に依存する 1 問だけを出す。
-- 新しい選択肢や影響が判明したら、調査できる事実を先に調べてから質問へ戻る。
-- shared understanding は、全 one-way door が出典付きで確定し、残る two-way door の
-  仮定と検査先を双方が説明できる状態とする。
+If in doubt, continue the interview.
 
-### Step 5: 書き戻し前の確認を 1 問する
+### Step 3: Build the decision tree
 
-確定した人間判断、残す AI 仮定、source of truth、スコープ外を短く要約する。その要約を
-Issue へ固定してよいか、最後の 1 問として確認する。修正を求められたら該当 branch に
-戻り、確認なしに書き込まない。
+Using the decision axes of the checklist, order the items still open after investigation by dependency.
 
-### Step 6: Issue 本文と provenance に固定する
+- Resolve one-way doors first.
+- Ask about a two-way door only if a human preference is needed. Otherwise make it a candidate to record as an AI
+  assumption, with its basis and where it is checked later.
+- Do not ask again about items already decided with a source. However, ask about contradictions with new information.
+- Do not read out a fixed list of questions mechanically; update the following branches according to the answers.
 
-1. 現在の Issue 本文を再取得する。
-2. 既存本文を保持し、`## 決定事項` を追加する。既に同見出しがある場合は重複追加せず、
-   確認済み内容へ更新する。
-3. 人間決定は `判断 / 方針 / 出典`、two-way door は
-   `仮定 / 根拠 / 後段の検査先` が分かる形にする。
-4. `kaji issue edit <issue_id> --commit --body-file <file>` で本文を更新する。
-5. 別の `## grill-me provenance` コメントに、調査した一次情報、質問ごとの決定理由、
-   変更された選択肢、残した仮定を記録する。
-6. 本文とコメントを再取得し、決定事項と provenance が永続化されたことを確認する。
+### Step 4: Interview one question at a time
 
-一時ファイルが必要なら tracked path を使わず、`mktemp "${TMPDIR:-/tmp}/kaji-grill-me.XXXXXX"`
-のような portable template で `$TMPDIR` または `/tmp` に作成し、使用後に削除する。GNU 固有の
-`mktemp --tmpdir` は BSD/macOS で失敗するため使わない。秘密情報や不要な逐語 transcript は
-永続化しない。
+In each turn, ask about only one decision, in the following form. Showing options for one question is fine, but do not
+mix another decision into the same question.
 
-### Step 7: handoff する
+```text
+Question: <one decision that only a human can make>
+Recommendation: <recommended answer>
+Reason: <short basis and the main trade-off>
+```
 
-更新した決定事項と provenance の要点を報告し、次を案内する。
+- If an answer is ambiguous, ask one follow-up question that clarifies only that decision.
+- After an answer, update the decision tree and ask only the next dependent question.
+- If new options or impacts come up, investigate the facts that can be investigated first, then return to the question.
+- Shared understanding is the state where every one-way door is settled with a source, and both sides can explain the
+  assumptions of the remaining two-way doors and where they are checked.
+
+### Step 5: Ask one confirmation question before writing back
+
+Summarize briefly the settled human decisions, the AI assumptions that remain, the source of truth, and what is out of
+scope. As the last question, confirm whether that summary may be fixed in the Issue. If a correction is requested, go
+back to the relevant branch, and do not write without confirmation.
+
+### Step 6: Fix them in the Issue body and the provenance
+
+1. Fetch the current Issue body again.
+2. Keep the existing body and add `## Decisions`. If the same heading already exists, do not add a duplicate; update it
+   with the confirmed content. (Read headings by the reading rules of
+   [_shared/output-language.md](../_shared/output-language.md) § 3.)
+3. Write human decisions so that `Decision / Policy / Source` can be read, and two-way doors so that
+   `Assumption / Basis / Where it is checked later` can be read.
+4. Update the body with `kaji issue edit <issue_id> --commit --body-file <file>`.
+5. In a separate `## grill-me provenance` comment, record the primary sources investigated, the reason for each
+   decision per question, the options that changed, and the assumptions kept.
+6. Fetch the body and the comment again, and confirm that the decisions and the provenance were persisted.
+
+If a temporary file is needed, do not use a tracked path; create it in `$TMPDIR` or `/tmp` with a portable template such
+as `mktemp "${TMPDIR:-/tmp}/kaji-grill-me.XXXXXX"`, and delete it after use. Do not use the GNU-specific
+`mktemp --tmpdir`, which fails on BSD/macOS. Do not persist secrets or unnecessary verbatim transcripts.
+
+### Step 7: Hand off
+
+Report the key points of the updated decisions and provenance, and point to the following.
 
 ```text
 /issue-review-ready <issue_id>
 ```
 
-## 非目標
+## Non-goals
 
-- 全 Issue での強制実行
-- 複数質問の同時提示
-- workflow YAML への step 追加
-- workflow 開始後の人間判断の代行
-- Issue 作成後の workflow 自動起動
-- 再利用需要がない段階での interview engine 分割
+- Forcing it on every Issue
+- Presenting several questions at once
+- Adding a step to the workflow YAML
+- Making human decisions on the human's behalf after the workflow starts
+- Starting the workflow automatically after the Issue is created
+- Splitting out an interview engine before there is a need to reuse it
 
-## 出典
+## Sources
 
-interview の 5 不変条件は Matt Pocock の
-[skills](https://github.com/mattpocock/skills) にある `grill-me` / `grilling` の考え方と、
+The 5 invariants of the interview draw on the ideas of `grill-me` / `grilling` in Matt Pocock's
+[skills](https://github.com/mattpocock/skills), and on how they were applied in
 [kamo2 Issue 1404](https://github.com/apokamo/kamo2/issues/1404) /
-[PR 1408](https://github.com/apokamo/kamo2/pull/1408) における適用例を参考にし、kaji の重要判断正本と
-Issue provenance 運用へ合わせて再構成した。
+[PR 1408](https://github.com/apokamo/kamo2/pull/1408), reorganized to fit kaji's key-decision source of truth and
+its Issue provenance practice.

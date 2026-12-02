@@ -18,9 +18,9 @@ import pytest
 pytestmark = pytest.mark.medium
 
 _SKILL = Path(__file__).resolve().parent.parent / ".claude/skills/issue-close/SKILL.md"
-_REPORT_ROW = "| watch ラベル | [watch_labels_result] |"
+_REPORT_ROW = "| watch labels | [watch_labels_result] |"
 _RERUN = "python -m kaji_harness.scripts.watch_labels mark-done [issue_id]"
-_FAILED = "watch_labels_result: 失敗（要再実行）"
+_FAILED = "watch_labels_result: failed (rerun needed)"
 _CODE_BLOCK_RE = re.compile(r"^```[^\n]*\n(.*?)\n```", re.DOTALL | re.MULTILINE)
 
 
@@ -36,7 +36,7 @@ def _between(text: str, start: str, end: str) -> str:
 
 
 def _verdict_blocks(text: str, status: str) -> list[str]:
-    section = _between(text, "## Verdict 出力", "### status の選択基準")
+    section = _between(text, "## Verdict output", "### Status criteria")
     return [
         block
         for block in _CODE_BLOCK_RE.findall(section)
@@ -52,8 +52,8 @@ def _field(block: str, name: str, next_marker: str) -> str:
 @pytest.mark.parametrize(
     ("start", "end"),
     [
-        ("#### 6a. Issue コメント投稿", "#### 6b. stdout 報告"),
-        ("#### 6b. stdout 報告", "## Verdict 出力"),
+        ("#### 6a. Post the Issue comment", "#### 6b. stdout report"),
+        ("#### 6b. stdout report", "## Verdict output"),
     ],
 )
 def test_report_tables_include_watch_labels_result(text: str, start: str, end: str) -> None:
@@ -61,9 +61,9 @@ def test_report_tables_include_watch_labels_result(text: str, start: str, end: s
 
 
 def test_watch_labels_result_is_used_outside_step_5_5_1(text: str) -> None:
-    after_step_6 = text[text.index("### Step 6: 完了報告") :]
-    assert "watch_labels_result" in _between(after_step_6, "### Step 6:", "## Verdict 出力")
-    assert "watch_labels_result" in after_step_6[after_step_6.index("## Verdict 出力") :]
+    after_step_6 = text[text.index("### Step 6: Completion report") :]
+    assert "watch_labels_result" in _between(after_step_6, "### Step 6:", "## Verdict output")
+    assert "watch_labels_result" in after_step_6[after_step_6.index("## Verdict output") :]
 
 
 def test_abort_verdict_records_watch_labels_failure(text: str) -> None:
@@ -81,12 +81,12 @@ def test_pass_verdict_evidence_includes_watch_labels_result(text: str) -> None:
     blocks = _verdict_blocks(text, "PASS")
     assert len(blocks) == 1, blocks
     evidence = _field(blocks[0], "evidence", "suggestion: |")
-    assert "watch ラベル: [watch_labels_result]" in evidence
+    assert "watch labels: [watch_labels_result]" in evidence
 
 
 def test_step_5_5_1_states_abort_recording_without_issue_comment(text: str) -> None:
     step = _between(text, "### Step 5.5.1:", "### Step 5.6:")
-    assert "Issue コメントは投稿せず" in step
+    assert "do not post an Issue comment" in step
     assert _FAILED in step
     assert "`evidence`" in step
     assert "`suggestion`" in step

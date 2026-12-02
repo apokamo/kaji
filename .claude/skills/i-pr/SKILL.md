@@ -1,96 +1,98 @@
 ---
-description: workflow 共通の PR 作成スキル。worktree 解決、未コミット確認、push、kaji pr create のみを担当する。
+description: PR creation skill shared by all workflows. Handles only worktree resolution, the uncommitted-changes check, push, and kaji pr create.
 name: i-pr
 ---
 
 # I PR
 
-workflow 共通の PR 作成スキル。
-workflow 固有の完了判定は持たず、PR 作成そのものに責務を限定する。
+PR creation skill shared by all workflows.
+It has no workflow-specific completion judgment and limits its responsibility to creating the PR itself.
 
-## いつ使うか
+Write human-readable output in the output language: follow [_shared/output-language.md](../_shared/output-language.md).
 
-| タイミング | このスキルを使用 |
-|-----------|-----------------|
-| `i-dev-final-check` 完了後 | ✅ 必須 |
-| `i-doc-final-check` 完了後 | ✅ 必須 |
-| `issue-small-change-review` PASS 後（custom `dev-small`） | ✅ 必須 |
-| `provider.type='github'` 配下 | ✅ 受理（gh CLI 経由） |
+## When to use
 
-## このスキルがやらないこと
+| Timing | Use this skill |
+|--------|----------------|
+| After `i-dev-final-check` completes | ✅ Required |
+| After `i-doc-final-check` completes | ✅ Required |
+| After `issue-small-change-review` PASS (custom `dev-small`) | ✅ Required |
+| Under `provider.type='github'` | ✅ Accepted (via the gh CLI) |
 
-- 品質チェック（`make check`）の実行 → `i-dev-final-check` / `i-doc-final-check` / `issue-small-change-review`（dev-small）の責務
-- 設計書アーカイブ → `i-dev-final-check` の責務（dev-small は設計書を持たない）
-- エビデンス集約 → `i-dev-final-check` / `i-doc-final-check` / `issue-small-change-review`（dev-small）の責務
-- PR マージ・ブランチ削除 → `issue-close` の責務
+## What this skill does not do
 
-## 入力
+- Running the quality checks (`make check`) → responsibility of `i-dev-final-check` / `i-doc-final-check` / `issue-small-change-review` (dev-small)
+- Archiving the design document → responsibility of `i-dev-final-check` (dev-small has no design document)
+- Collecting evidence → responsibility of `i-dev-final-check` / `i-doc-final-check` / `issue-small-change-review` (dev-small)
+- Merging the PR and deleting the branch → responsibility of `issue-close`
 
-### ハーネス経由（コンテキスト変数）
+## Input
 
-**常に注入される変数:**
+### Via the harness (context variables)
 
-| 変数 | 型 | 説明 |
-|------|-----|------|
-| `issue_id` | str | 正規化済み Issue ID（GitHub 数値） |
-| `issue_ref` | str | 人間可読の Issue 参照（GitHub では `#<issue_id>`） |
-| `step_id` | str | 現在のステップ ID |
-| `provider_type` | str | `github`（現行唯一の provider）。Step 0 のガード判定に使用 |
-| `git_remote` | str | git remote 名（`provider.<type>.git_remote` config から解決。未指定時のフォールバックは `kaji_harness/config.py` 定義）。Step 4 の `git push -u` 引数に使用 |
+**Variables that are always injected:**
 
-### 手動実行（スラッシュコマンド）
+| Variable | Type | Description |
+|----------|------|-------------|
+| `issue_id` | str | Normalized Issue ID (GitHub number) |
+| `issue_ref` | str | Human-readable Issue reference (`#<issue_id>` on GitHub) |
+| `step_id` | str | Current step ID |
+| `provider_type` | str | `github` (currently the only provider). Used for the guard in Step 0 |
+| `git_remote` | str | git remote name (resolved from the `provider.<type>.git_remote` config. The fallback when unset is defined in `kaji_harness/config.py`). Used as the argument of `git push -u` in Step 4 |
+
+### Manual run (slash command)
 
 ```
 $ARGUMENTS = <issue_id>
 ```
 
-### 解決ルール
+### Resolution rule
 
-コンテキスト変数 `issue_id` が存在すればそちらを使用。
-なければ `$ARGUMENTS` の第1引数を `issue_id` として使用。
+If the context variable `issue_id` exists, use it.
+Otherwise, use the first argument of `$ARGUMENTS` as `issue_id`.
 
-`issue_ref` はハーネス経由ではプロンプトに自動注入される（`prompt.py` 側で provider 別に整形）。手動実行時は `issue_id` から `#<issue_id>` を導出する。
+Via the harness, `issue_ref` is injected into the prompt automatically (formatted per provider in `prompt.py`). In a manual run, derive `#<issue_id>` from `issue_id`.
 
-`pr_id` / `pr_ref` / `pr_url` は本 Skill の Step 4 で `kaji pr create` の出力から確定する。プロンプトへの自動注入は現時点では行わない。
+`pr_id` / `pr_ref` / `pr_url` are determined in Step 4 of this skill from the output of `kaji pr create`. They are not injected into the prompt automatically at present.
 
-## 前提知識の読み込み
+## Background reading
 
 1. [docs/dev/workflow_overview.md](../../../docs/dev/workflow_overview.md)
 2. [docs/dev/shared_skill_rules.md](../../../docs/dev/shared_skill_rules.md)
-3. `docs/guides/git-commit-flow.md`（kaji の Conventional Commits 運用、`--no-ff` merge 規約）
+3. `docs/guides/git-commit-flow.md` (kaji's Conventional Commits practice and the `--no-ff` merge rule)
 
-## 前提条件
+## Prerequisites
 
-- `/issue-start` が実行済みであること
-- `git absorb` がインストール済みであること（任意）
+- `/issue-start` has been run
+- `git absorb` is installed (optional)
 
-## 共通ルール
+## Shared rules
 
-- [_shared/report-unrelated-issues.md](../_shared/report-unrelated-issues.md) — 作業中に発見した無関係な問題の報告ルール
+- [_shared/report-unrelated-issues.md](../_shared/report-unrelated-issues.md) — rules for reporting unrelated problems found during the work
 
-## 実行手順
+## Procedure
 
 ### Step 0: provider check
 
-本 Skill は forge provider 専用。最初に `provider_type` を解決し、
-`github` 以外なら **以降のステップに進まず ABORT verdict を出力して終了** する。
+This skill is for forge providers only. First resolve `provider_type`, and
+if it is not `github`, **do not go on to the following steps; output an ABORT verdict and stop**.
 
-**手順**:
+**Steps**:
 
-1. **`provider_type` の解決**（ハーネス注入 → 手動 fallback の優先順）:
+1. **Resolve `provider_type`** (priority: harness injection → manual fallback):
 
    ```bash
    PROVIDER_TYPE="${provider_type:-$(kaji config provider-type 2>/dev/null || true)}"
    ```
 
-   `|| true` は手動実行で `[provider]` 不在時に `kaji config provider-type` が
-   exit 2 を返しても shell 全体を落とさないため。空文字に縮退する。
+   `|| true` keeps the whole shell from failing when, in a manual run without `[provider]`,
+   `kaji config provider-type` returns exit 2. The value falls back to an empty string.
 
-2. **判定と verdict 出力**:
+2. **Decide and output the verdict**:
 
-   - `PROVIDER_TYPE` が `github` → Step 1 に進む
-   - `PROVIDER_TYPE` がそれ以外（空文字 / 不明値）→ 以下の ABORT verdict を
-     出力して終了:
+   - `PROVIDER_TYPE` is `github` → go to Step 1
+   - `PROVIDER_TYPE` is anything else (empty string / unknown value) → output the following ABORT verdict
+     and stop:
 
      ```text
      ---VERDICT---
@@ -105,76 +107,76 @@ $ARGUMENTS = <issue_id>
      ---END_VERDICT---
      ```
 
-> **重要**: ABORT verdict は **shell の `exit` に任せず agent 自身が stdout に
-> 出力する**こと。workflow runner はその verdict を読み取って `on: ABORT: end`
-> で workflow を終わらせる。
+> **Important**: **Do not leave the ABORT verdict to the shell's `exit`; the agent itself must
+> print it to stdout**. The workflow runner reads that verdict and ends the workflow with
+> `on: ABORT: end`.
 
-### Step 1: Worktree 情報の取得
+### Step 1: Get the worktree information
 
-[_shared/worktree-resolve.md](../_shared/worktree-resolve.md) の手順に従い、
-Worktree の絶対パスを取得すること。以降のステップではこのパスを使用する。
+Follow [_shared/worktree-resolve.md](../_shared/worktree-resolve.md) to get the absolute path of the worktree.
+Use this path in the following steps.
 
-また、Issue 本文から `> **Branch**: \`[prefix]/[issue_id]\`` を抽出して prefix を取得する。
+Also extract `> **Branch**: \`[prefix]/[issue_id]\`` from the Issue body to get the prefix.
 
-### Step 2: 未コミットの変更確認
+### Step 2: Check for uncommitted changes
 
 ```bash
 cd [worktree_dir] && git status
 ```
 
-未コミットの変更がある場合は先にコミットしてください。
-workflow 固有の docs 同梱判定は `i-dev-final-check` / `i-doc-final-check` / `issue-small-change-review`（dev-small）側の責務とする。
+If there are uncommitted changes, commit them first.
+The workflow-specific decision about which docs to include belongs to `i-dev-final-check` / `i-doc-final-check` / `issue-small-change-review` (dev-small).
 
-### Step 3: コミット履歴の整理
+### Step 3: Tidy the commit history
 
 ```bash
 cd [worktree_dir] && git absorb --and-rebase
 ```
 
-fixup対象がない場合は何も起きません（正常）。
-`git absorb` がインストールされていない場合はスキップ。
+If there is nothing to fix up, nothing happens (this is normal).
+If `git absorb` is not installed, skip this step.
 
-### Step 4: プッシュとPR作成
+### Step 4: Push and create the PR
 
 ```bash
 cd [worktree_dir] && git push -u [git_remote] HEAD
 ```
 
 ```bash
-# stderr は捨てず stdout と分離して取得する（失敗を握りつぶさないため）。
-# ``2>&1 | tail -1`` 形式は pipeline exit status が tail 側で 0 になるため使わない。
-pr_output=$(cd [worktree_dir] && kaji pr create --base main --title "[prefix]: タイトル ([issue_ref])" --body "$(cat <<'EOF'
+# Capture stderr separately from stdout instead of discarding it (so failures are not swallowed).
+# Do not use the ``2>&1 | tail -1`` form: the pipeline exit status becomes tail's 0.
+pr_output=$(cd [worktree_dir] && kaji pr create --base main --title "[prefix]: Title ([issue_ref])" --body "$(cat <<'EOF'
 ## Summary
 
-(Issueの概要を1-2文で)
+(Summary of the Issue in 1-2 sentences)
 
 Closes [issue_ref]
 
 ## Changes
 
-- (主な変更点)
+- (main changes)
 
 ## Documentation
 
-- (ドキュメントの更新内容。設計書昇格 / 既存 docs 更新 / なし)
+- (documentation updates: design document promotion / existing docs updated / none)
 
 ## Test Plan
 
-- [x] 既存テストがパス
-- [ ] 新規テストを追加（該当する場合）
-- [ ] 手動検証: (必要な場合)
+- [x] Existing tests pass
+- [ ] New tests added (if applicable)
+- [ ] Manual verification: (if needed)
 EOF
 )")
 pr_create_rc=$?
 
-# 成功時のみ最終行を取り出す（失敗時の stdout を URL として誤認しないため）。
+# Take the last line only on success (so the stdout of a failure is not mistaken for a URL).
 pr_url=""
 if [ "$pr_create_rc" -eq 0 ]; then
     pr_url=$(printf '%s\n' "$pr_output" | tail -n1)
 fi
 
-# 失敗 / 形式不一致のいずれかなら abort_reason に診断を入れて分岐する。
-# pr_id / pr_ref は abort_reason が空のときだけ確定する（壊れた値を作らない）。
+# On a failure or a format mismatch, put the diagnosis in abort_reason and branch.
+# pr_id / pr_ref are determined only when abort_reason is empty (never create broken values).
 abort_reason=""
 if [ "$pr_create_rc" -ne 0 ]; then
     abort_reason="kaji pr create exited with rc=$pr_create_rc"
@@ -183,25 +185,25 @@ elif ! printf '%s' "$pr_url" | grep -Eq '^https://github\.com/[^/]+/[^/]+/pull/[
 fi
 
 if [ -n "$abort_reason" ]; then
-    # 失敗時: 診断を stderr に出し、Step 5 / Step 6 には進まない。
-    # 後述「失敗時の処理」の ABORT verdict をそのまま stdout に出力して終了する。
+    # On failure: print the diagnosis to stderr and do not go to Step 5 / Step 6.
+    # Print the ABORT verdict from "Handling a failure" below to stdout as is and stop.
     printf 'ERROR: %s\n' "$abort_reason" >&2
     printf '%s\n' "$pr_output" >&2
-    # ここから先（pr_id 確定 / Step 5 / Step 6）には進まないこと。
+    # Do not go any further (determining pr_id / Step 5 / Step 6).
 else
-    # 成功時のみ pr_id / pr_ref を確定する。
+    # Determine pr_id / pr_ref only on success.
     pr_id="${pr_url##*/}"   # "42"
     pr_ref="gh:${pr_id}"
 fi
 ```
 
-> **失敗時の処理**: `abort_reason` が非空（= `pr_create_rc` 非 0、または
-> `pr_url` が `https://github.com/.../pull/<N>` 形式に一致しない）の場合、
-> **以降のステップ（Step 5: Issue 本文への PR 番号追記、Step 6: 完了報告）には
-> 進まない**こと。`pr_id` / `pr_ref` は確定しておらず、未確定値で Issue 本文を
-> 上書きすると壊れた `**PR**:` 行を残す事故になる。
+> **Handling a failure**: if `abort_reason` is non-empty (= `pr_create_rc` is non-zero, or
+> `pr_url` does not match the `https://github.com/.../pull/<N>` format),
+> **do not go on to the following steps (Step 5: add the PR number to the Issue body, Step 6: completion report)**.
+> `pr_id` / `pr_ref` are not determined, and overwriting the Issue body with undetermined values
+> would leave a broken `**PR**:` line.
 >
-> その場合は以下の ABORT verdict を **そのまま stdout に出力して** 終了する:
+> In that case, **print the following ABORT verdict to stdout as is** and stop:
 >
 > ```text
 > ---VERDICT---
@@ -219,78 +221,78 @@ fi
 > ---END_VERDICT---
 > ```
 
-> **重要**: PR body に `Closes [issue_ref]` を必ず含めること。これにより GitHub の Development sidebar に正式リンクが作成される。既存 PR を Issue に手動リンクする public API は存在せず、closing keyword が紐付けを自動化できる唯一の手段である。
+> **Important**: Always include `Closes [issue_ref]` in the PR body. This creates the official link in GitHub's Development sidebar. There is no public API to link an existing PR to an Issue manually; a closing keyword is the only way to automate the link.
 >
-> **前提条件（repo 設定への依存）**: この live closing keyword は、リポジトリ設定
-> **Auto-close issues with merged linked pull requests**（Settings → General →
-> Features → Issues）が **無効化されている** ことを前提とする。本リポジトリ
-> （apokamo/kaji）では無効化済みのため、PR を merge しても Issue は自動 close されず、
-> close は `/issue-close` の明示操作で行われる。この設定値は REST / GraphQL から
-> 参照できず **API では検証不能** なため、設定を有効化しないこと。skill を他リポジトリ
-> で流用する場合も同設定の無効化が前提となる。
-> 規約の正本: [`docs/dev/shared_skill_rules.md`](../../../docs/dev/shared_skill_rules.md) § auto close keyword 回避
+> **Prerequisite (depends on a repository setting)**: this live closing keyword assumes that the repository setting
+> **Auto-close issues with merged linked pull requests** (Settings → General →
+> Features → Issues) is **disabled**. In this repository
+> (apokamo/kaji) it is disabled, so merging a PR does not close the Issue automatically;
+> the Issue is closed explicitly by `/issue-close`. This setting cannot be read
+> through REST / GraphQL and **cannot be verified by API**, so do not enable it. When reusing the skill in another repository,
+> the same setting must also be disabled.
+> Source of truth for the rule: [`docs/dev/shared_skill_rules.md`](../../../docs/dev/shared_skill_rules.md) § avoiding auto close keywords
 >
-> なお当該設定が抑止するのは **linked PR 経由の auto-close のみ**。commit message
-> 経由（commit が default branch に到達した時点で close される別経路）はカバー対象
-> と保証されないため、**commit body / merge commit message 側の closing keyword
-> 回避規約は維持** される。`Closes` + `#` + 番号を書いてよいのは PR description の
-> この 1 行のみ。
+> Note that the setting suppresses **only auto-close through linked PRs**. Closing through a commit
+> message (a separate path that closes when the commit reaches the default branch) is not guaranteed
+> to be covered, so **the rule to avoid closing keywords in commit bodies / merge commit messages
+> stays in force**. `Closes` + `#` + number may be written only in this one line of the
+> PR description.
 
-> **マージ規約**: kaji の merge 規約は `--no-ff` only（squash merge 禁止）。マージ自体は `/issue-close` の責務だが、PR タイトルとコミットは Conventional Commits に従うこと（`docs/guides/git-commit-flow.md` 参照）。
+> **Merge rule**: kaji's merge rule is `--no-ff` only (squash merge prohibited). Merging itself is the responsibility of `/issue-close`, but the PR title and commits must follow Conventional Commits (see `docs/guides/git-commit-flow.md`).
 
-### Step 5: Issue 本文に PR 番号を追記
+### Step 5: Add the PR number to the Issue body
 
-PR 作成後、Issue 本文のメタ情報（NOTE ブロック）に PR 番号を追加:
+After creating the PR, add the PR number to the metadata (NOTE block) of the Issue body:
 
 ```bash
 CURRENT_BODY=$(kaji issue view [issue_id] --json body -q '.body')
-# **Branch** 行の後に **PR**: [pr_ref] を追加した本文を作成して更新
+# Build a body with **PR**: [pr_ref] added after the **Branch** line, then update it
 kaji issue edit [issue_id] --commit --body "..."
 ```
 
-### Step 6: 完了報告
+### Step 6: Completion report
 
-以下の形式で報告してください:
+Report in the following format:
 
 ```
-## PR作成完了
+## PR created
 
-| 項目 | 値 |
-|------|-----|
+| Item | Value |
+|------|-------|
 | Issue | [issue_ref] |
 | PR | [pr_ref] |
 | URL | [pr_url] |
-| コミット整理 | git absorb 実行済み / スキップ |
+| Commit tidy-up | git absorb run / skipped |
 
-### 次のステップ
+### Next step
 
-PRのマージ準備ができたら `/issue-close [issue_id]` を実行してください。
+When the PR is ready to merge, run `/issue-close [issue_id]`.
 ```
 
-## 非責務
+## Out of scope
 
-- dev / docs-only の個別ルール判定
-- docs 昇格や docs 同梱の妥当性判定
-- final-check 実行済みかどうかの代行判断
-- マージ実行（`/issue-close` の責務）
+- Judging rules specific to dev / docs-only
+- Judging docs promotion or whether including docs is appropriate
+- Deciding on behalf of others whether final-check has been run
+- Running the merge (responsibility of `/issue-close`)
 
-## Verdict 出力
+## Verdict output
 
 ```text
 ---VERDICT---
 status: PASS
 reason: |
-  PR 作成を完了した
+  Completed creating the PR
 evidence: |
-  push と kaji pr create が成功した
+  push and kaji pr create succeeded
 suggestion: |
 ---END_VERDICT---
 ```
 
-### status の選択基準
+### Status selection criteria
 
-| status | 条件 |
-|--------|------|
-| PASS | PR 作成成功 |
-| RETRY | 再試行で解決可能な失敗 |
-| ABORT | 継続不能な失敗 / Step 0 で provider mismatch |
+| status | Condition |
+|--------|-----------|
+| PASS | PR created successfully |
+| RETRY | A failure that a retry can resolve |
+| ABORT | A failure that prevents continuing / provider mismatch in Step 0 |

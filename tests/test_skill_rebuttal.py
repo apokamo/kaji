@@ -38,14 +38,14 @@ FINAL_CHECK_SKILLS = ("i-dev-final-check", "i-doc-final-check")
 REENTRY_SKILLS = ("issue-design", "issue-implement", "i-doc-update")
 
 RESULT_WORDS = (
-    "修正済み",
-    "未解消 / 残存",
-    "反論採用 / 指摘撤回",
-    "反論不採用 / 残存",
-    "一部採用",
+    "Fixed",
+    "Unresolved / remains",
+    "Rebuttal accepted / finding withdrawn",
+    "Rebuttal rejected / remains",
+    "Partially accepted",
 )
 OLD_WORDS = ("再反論する", "一部受け入れ", "反論受理", "要再修正", "反論の論理的妥当性")
-DEFINITION_HEADINGS = ("反論してよい場合", "反論に書くこと")
+DEFINITION_HEADINGS = ("When a rebuttal is allowed", "What a rebuttal must contain")
 
 # 方針 2a の表: 修正側が入力にする marker の step id
 FIX_INPUT_STEPS: dict[str, tuple[str, ...]] = {
@@ -95,63 +95,65 @@ def rebuttal() -> str:
 @pytest.mark.medium
 def test_rebuttal_has_six_sections(rebuttal: str) -> None:
     for heading in (
-        "## 1. 処置表",
-        "## 2. 反論してよい場合",
-        "## 3. 反論に書くこと",
-        "## 4. 反論の判定",
-        "## 5. 修正による退行と新しい発見",
-        "## 6. 最終確認の差し戻し",
+        "## 1. Disposition table",
+        "## 2. When a rebuttal is allowed",
+        "## 3. What a rebuttal must contain",
+        "## 4. Judging a rebuttal",
+        "## 5. Regressions from the fix and new findings",
+        "## 6. Send-backs from the final check",
     ):
         assert heading in rebuttal, heading
 
 
 @pytest.mark.medium
 def test_rebuttal_defines_terms(rebuttal: str) -> None:
-    assert "| 指摘 | 処置 | 理由 | 証跡 |" in rebuttal
+    assert "| Finding | Disposition | Reason | Evidence |" in rebuttal
     for word in RESULT_WORDS:
         assert f"`{word}`" in rebuttal, word
     for condition in (
-        "事実誤認",
-        "正規の契約をすでに満たす",
-        "指摘どおりに直すと正規の契約と衝突する",
-        "修正のコストや副作用が利益を上回る",
+        "Factual error",
+        "Already satisfies the governing contract",
+        "Fixing as the finding says would conflict with the governing contract",
+        "The cost or side effects of the fix outweigh the benefit",
     ):
         assert condition in rebuttal, condition
-    for viewpoint in ("**論理**", "**技術**", "**トレードオフ**"):
+    for viewpoint in ("**Logic**", "**Technical**", "**Trade-off**"):
         assert viewpoint in rebuttal, viewpoint
-    for item in ("**証跡**", "**代わりの案**", "**残るリスク**"):
+    for item in ("**Evidence**", "**Alternative**", "**Remaining risk**"):
         assert item in rebuttal, item
-    assert "好みや時間不足は反論にならない" in rebuttal
+    assert "Preference or lack of time is not a rebuttal" in rebuttal
 
 
 @pytest.mark.medium
 def test_rebuttal_defines_remaining_table_and_versions(rebuttal: str) -> None:
-    assert "| ID | 要旨 | 根拠 | 由来 |" in rebuttal
-    assert "最新の 1 件" in rebuttal
+    assert "| ID | Summary | Basis | Origin |" in rebuttal
+    assert "the single latest" in rebuttal
     for item in (
-        "修正前 SHA",
-        "修正後 SHA",
-        "変更前の文",
+        "pre-fix SHA",
+        "post-fix SHA",
+        "the text before the change",
         "sha256sum",
-        "入力にした残件表のコメント URL",
+        "the comment URL of the Remaining items used as input",
     ):
         assert item in rebuttal, item
-    assert "HEAD~1` で補わない" in rebuttal
+    assert "Do not fill in the diff base with `HEAD~1`" in rebuttal
 
 
 @pytest.mark.medium
 def test_rebuttal_defines_child_ids_and_missing_cases(rebuttal: str) -> None:
-    assert "`指摘 N.1`" in rebuttal
-    assert "親 ID に戻さない" in rebuttal
-    assert "子 ID がすべて閉じたときに閉じる" in rebuttal
-    assert "**未記録**" in rebuttal
-    assert "**参照不能**" in rebuttal
-    assert "退行の確認対象外" in rebuttal
+    assert "`Finding N.1`" in rebuttal
+    assert "do not revert to the parent ID" in rebuttal
+    assert "The parent ID closes when all its child IDs are closed" in rebuttal
+    assert "**Not recorded**" in rebuttal
+    assert "**Unreachable**" in rebuttal
+    assert "regression check not applicable" in rebuttal
 
 
 @pytest.mark.medium
 def test_rebuttal_regression_table_covers_verify_skills(rebuttal: str) -> None:
-    table = _section(rebuttal, "確認側の退行の扱い", "\n\n次の確認は")
+    table = _section(
+        rebuttal, "How the verifying side handles regressions", "\n\nThe following checks"
+    )
     rows = {
         line.split("|")[1].strip(): line for line in table.splitlines() if line.startswith("| `")
     }
@@ -159,32 +161,32 @@ def test_rebuttal_regression_table_covers_verify_skills(rebuttal: str) -> None:
         matches = [row for key, row in rows.items() if f"`{skill}`" in key]
         assert len(matches) == 1, skill
         if skill == "issue-verify-code":
-            assert "記録・報告だけ" in matches[0]
+            assert "Only recorded and reported" in matches[0]
         else:
-            assert "判定に含める（`RETRY`）" in matches[0], skill
+            assert "Included in the verdict (`RETRY`)" in matches[0], skill
 
 
 @pytest.mark.medium
 def test_rebuttal_final_check_rules(rebuttal: str) -> None:
-    section = _section(rebuttal, "## 6. 最終確認の差し戻し", "\n## ")
+    section = _section(rebuttal, "## 6. Send-backs from the final check", "\n## ")
     for reason in (
-        "まだ満たしていない完了条件",
-        "前回の指摘のうち閉じていないもの",
-        "直前の修正による退行",
+        "Completion criteria not yet met",
+        "Previous findings that are not closed",
+        "Regressions from the immediately preceding fix",
     ):
         assert reason in section, reason
-    assert "`RETRY` は数えない" in section
+    assert "reruns final-check itself is not counted" in section
     assert "step=final-check status=BACK" in section
 
 
 @pytest.mark.medium
 def test_rebuttal_head_match_is_scoped_to_immediate_verify(rebuttal: str) -> None:
     """HEAD との一致は修正直後の確認だけに求め、final-check は ancestor と後続変更で判定する。"""
-    section = _section(rebuttal, "### 1.3 確認対象の版", "\n### ")
-    assert "修正の直後の確認" in section
-    assert "HEAD との一致は求めない" in section
-    assert "git merge-base --is-ancestor <修正後 SHA> HEAD" in section
-    assert "git diff <修正後 SHA>..HEAD" in section
+    section = _section(rebuttal, "### 1.3 Versions to verify", "\n### ")
+    assert "Verification right after the fix" in section
+    assert "a match with HEAD is not required" in section
+    assert "git merge-base --is-ancestor <post-fix SHA> HEAD" in section
+    assert "git diff <post-fix SHA>..HEAD" in section
 
 
 # ============================================================
@@ -202,14 +204,14 @@ def test_skill_references_rebuttal(name: str) -> None:
 @pytest.mark.parametrize("name", FIX_SKILLS)
 def test_fix_skill_has_disposition_table_and_input(name: str) -> None:
     text = _skill(name)
-    assert "| 指摘 | 処置 | 理由 | 証跡 |" in text
-    assert "処置表" in text
-    assert "入力:" in text
+    assert "| Finding | Disposition | Reason | Evidence |" in text
+    assert "Disposition table" in text
+    assert "Input:" in text
     if name == "issue-fix-ready":
         # Issue 本文が対象のため、版は変更前の文と変更後の文で書く
-        assert "変更前の文" in text and "変更後の文" in text
+        assert "text before the change" in text and "text after the change" in text
     else:
-        assert "修正前" in text and "修正後" in text
+        assert "pre-fix" in text and "post-fix" in text
     for step in FIX_INPUT_STEPS[name]:
         assert step in text, (name, step)
 
@@ -217,8 +219,9 @@ def test_fix_skill_has_disposition_table_and_input(name: str) -> None:
 @pytest.mark.medium
 def test_incident_fix_uses_child_ids() -> None:
     text = _skill("incident-fix")
-    assert "指摘 N.1" in text
+    assert "Finding N.1" in text
     assert "一部対応" not in text
+    assert "Partially addressed" not in text
 
 
 INITIAL_REVIEW_SKILLS = (
@@ -237,35 +240,46 @@ INITIAL_REVIEW_SKILLS = (
 def test_initial_review_skill_outputs_remaining_table(name: str) -> None:
     """初回レビューの RETRY 報告も残件表を持ち、修正側の入力と揃う（rebuttal.md § 1.2）。"""
     text = _skill(name)
-    assert "残件表" in text
-    assert "| ID | 要旨 | 根拠 | 由来 |" in text or "`| ID | 要旨 | 根拠 | 由来 |`" in text
+    assert "Remaining items" in text
+    assert (
+        "| ID | Summary | Basis | Origin |" in text or "`| ID | Summary | Basis | Origin |`" in text
+    )
 
 
 @pytest.mark.medium
 def test_review_design_early_return_has_remaining_table() -> None:
     text = _skill("issue-review-design")
-    start = text.index("#### 一次情報または provenance の記載不備")
-    end = text.index("**この時点でレビュー終了。", start)
+    start = text.index("#### Primary sources or provenance not listed properly")
+    end = text.index("**The review ends here.", start)
     section = text[start:end]
-    assert "## 残件表" in section
-    assert "| 指摘 1 |" in section
+    assert "## Remaining items" in section
+    assert "| Finding 1 |" in section
 
 
 @pytest.mark.medium
 def test_pr_fix_maps_external_review_to_finding_ids() -> None:
     text = _skill("pr-fix")
-    assert "残件表を持たない外部レビューの対応付け" in text
+    assert "Mapping an external review that has no Remaining items" in text
     assert "inline comment" in text
-    assert "入力の対応付け" in text
+    assert "Input mapping" in text
     # レビュー ID で inline comment の所属を結び付ける（同じレビュアーの複数レビューを区別する）
     assert "pull_request_review_id: .pull_request_review_id" in text
     assert "kaji pr reviews [pr_id] --jq '.[] | {id: .id," in text
     assert "# rebuttal: pr-fix-external-review" in text
     # kaji pr reviews / review-comments は全ページを 1 つの配列にして返す（Issue #597）。
     # 件数による ABORT（1 ページ目が埋まったら止める暫定扱い）は外し、取得失敗（非 0）だけで ABORT する
-    assert "全ページを取得して 1 つの配列にしてから `--jq` を適用する" in text
-    assert "取得に成功した場合は件数にかかわらず" in text
-    for removed in ("最初の 1 ページ", "length >= 30", "FULL_PAGE", "abort_full_page", "30 件以上"):
+    assert "fetch all pages and combine them into one array before applying `--jq`" in text
+    assert "If the fetch succeeds, proceed with the" in text
+    assert "mapping regardless of the count" in text
+    for removed in (
+        "最初の 1 ページ",
+        "first page",
+        "length >= 30",
+        "FULL_PAGE",
+        "abort_full_page",
+        "30 件以上",
+        "30 or more",
+    ):
         assert removed not in text, removed
     assert "sort_by(.submitted_at, .id) | last" in text
 
@@ -275,8 +289,8 @@ def test_rebuttal_pr_fix_row_requires_all_pages_without_count_abort() -> None:
     """共有ルール § 1.2 の pr-fix 行も、全ページ取得・取得失敗で ABORT・件数では止めないで pr-fix と一致する。"""
     text = _REBUTTAL.read_text(encoding="utf-8")
     row = next(line for line in text.splitlines() if line.startswith("| `pr-fix` |"))
-    assert "全ページ取得し（取得に失敗したら `ABORT`）" in row
-    for removed in ("1 ページ", "30 件"):
+    assert "fetch all pages of the reviews and inline comments (`ABORT` if fetching fails)" in row
+    for removed in ("1 ページ", "30 件", "first page", "30 items"):
         assert removed not in row, removed
 
 
@@ -284,20 +298,20 @@ def test_rebuttal_pr_fix_row_requires_all_pages_without_count_abort() -> None:
 def test_pr_fix_replies_only_to_input_inline_ids() -> None:
     """返信先は入力（残件表・外部レビューの対応付け）に結び付いた inline comment ID だけ（一般取得の全件ではない）。"""
     text = _skill("pr-fix")
-    begin = text.index("#### 5.1 インラインコメントへの thread 返信")
+    begin = text.index("#### 5.1 Thread replies to inline comments")
     step = text[begin : text.index("#### 5.2", begin)]
-    assert "Step 1 で取得した各" not in step
+    assert "fetched in Step 1" not in step
     assert "REPLY_IDS" in step
-    assert "根拠にある inline comment ID" in step
-    assert "返信しない" in step
+    assert "the inline comment ID in the basis" in step
+    assert "Do not reply" in step
     # pr-verify の RETRY 後も、閉じていない行の ID が次の返信先になる
-    assert "引き継ぐ" in step
+    assert "carries the same IDs over" in step
     assert "REPLY_IDS=$(" in text
-    assert "返信先の一覧ではない" in text
+    assert "it is not the list of reply targets" in text
     rebuttal = _REBUTTAL.read_text(encoding="utf-8")
-    assert "**PR の inline 指摘の ID**" in rebuttal
+    assert "**IDs of inline PR findings**" in rebuttal
     verify = _skill("pr-verify")
-    assert "inline comment ID を引き継ぐ" in verify
+    assert "carry over the inline comment ID" in verify
 
 
 @pytest.mark.medium
@@ -305,22 +319,25 @@ def test_pr_fix_replies_only_to_input_inline_ids() -> None:
 def test_final_check_retry_report_has_residual_table(skill: str) -> None:
     """final-check の RETRY 報告にも残件表を載せる（RETRY は BACK 系の回数に数えない）。"""
     text = _skill(skill)
-    section = text[text.index("### 残件表") :]
+    section = text[text.index("### Remaining items") :]
     note = section.splitlines()[2]
-    assert "RETRY の場合" in note and "回数に数えない" in note
-    assert "場合のみ" not in note
+    assert "and RETRY" in note and "is not counted" in note
+    assert "Only" not in note
 
 
 @pytest.mark.medium
 def test_design_fail_safe_does_not_suggest_reposting_consumed_back() -> None:
     text = _skill("issue-design")
-    start = text.index("**fail-safe ABORT（設計書あり + 設計後コミットあり + マーカーなし）**")
-    section = text[start : text.index("> **マーカー単一情報源と誤検出防止**", start)]
-    assert "直近の `design PASS` より後に差し戻しコメントが無い" in section
-    assert "どの判定コメントも再投稿しない" in section
-    assert "処理済みの差し戻しなので再投稿しない" in section
-    assert "marker の無い差し戻しコメントがある場合のみ" in section
-    assert "直近の BACK 判定コメントを" not in section
+    start = text.index(
+        "**fail-safe ABORT (design document present + post-design commits present + no marker)**"
+    )
+    end = text.index("> **Single source for the marker and preventing false detection**", start)
+    section = text[start:end]
+    assert "No send-back comment after the latest `design PASS`" in section
+    assert "Do not repost any verdict comment" in section
+    assert "it is an already handled send-back, so do not repost it" in section
+    assert "Only if there is a send-back comment without a marker" in section
+    assert "the latest BACK verdict comment" not in section
 
 
 @pytest.mark.medium
@@ -328,10 +345,10 @@ def test_incident_fix_keeps_pre_fix_copy_and_verify_compares() -> None:
     fix = _skill("incident-fix")
     verify = _skill("incident-verify")
     assert "versions/report.$PRE_SHA.md" in fix
-    assert "修正前本文の写し" in fix
-    assert "修正前本文の写し" in verify
+    assert "Copy of the pre-fix text" in fix
+    assert "Copy of the pre-fix text" in verify
     assert "diff -u" in verify
-    assert "**参照不能**" in verify and "**未記録**" in verify
+    assert "**Unreachable**" in verify and "**Not recorded**" in verify
 
 
 @pytest.mark.medium
@@ -340,9 +357,11 @@ def test_verify_skill_uses_result_words_and_regression_rule(name: str) -> None:
     text = _skill(name)
     for word in RESULT_WORDS:
         assert word in text, (name, word)
-    assert "修正による退行" in text
-    expected = "記録・報告だけ" if name == "issue-verify-code" else "判定に含める"
-    assert expected in text, name
+    assert re.search(r"regressions? (?:caused by|introduced by|from) the fix", text, re.IGNORECASE)
+    expected = (
+        "only recorded and reported" if name == "issue-verify-code" else "included in the verdict"
+    )
+    assert expected in text.lower(), name
     assert "report-unrelated-issues.md" in text
 
 
@@ -351,23 +370,23 @@ def test_verify_skill_uses_result_words_and_regression_rule(name: str) -> None:
 def test_verify_skill_does_not_diff_against_head_parent(name: str) -> None:
     text = _skill(name)
     assert "git diff HEAD~1" not in text
-    assert "修正前 SHA" in text
+    assert "pre-fix SHA" in text
 
 
 @pytest.mark.medium
 @pytest.mark.parametrize("name", FINAL_CHECK_SKILLS)
 def test_final_check_limits_second_back(name: str) -> None:
     text = _skill(name)
-    assert "前回の差し戻しへの判定" in text
+    assert "Judgment on the previous send-back" in text
     for reason in (
-        "まだ満たしていない完了条件",
-        "前回の指摘のうち閉じていないもの",
-        "直前の修正による退行",
+        "Completion criteria that are not met yet",
+        "Previous findings that are not closed",
+        "Regressions caused by the latest fix",
     ):
         assert reason in text, (name, reason)
-    assert "回数に数えない" in text
+    assert "are not counted" in text
     assert "# rebuttal: final-check-back-count" in text
-    assert "HEAD の ancestor" in text, name
+    assert "an ancestor of HEAD" in text, name
 
 
 @pytest.mark.medium
@@ -375,7 +394,7 @@ def test_final_check_limits_second_back(name: str) -> None:
 def test_reentry_skill_builds_disposition_table(name: str) -> None:
     text = _skill(name)
     assert "final-check" in text
-    assert "処置表" in text
+    assert "Disposition table" in text
 
 
 # ============================================================
@@ -421,8 +440,8 @@ def test_shared_skill_rules_lists_rebuttal_in_reference_table() -> None:
 @pytest.mark.medium
 def test_report_unrelated_issues_has_verify_usage() -> None:
     text = (_SKILLS / "_shared" / "report-unrelated-issues.md").read_text(encoding="utf-8")
-    section = _section(text, "## 確認側での使い方", "\n## ")
-    assert "判定外の観察" in section
+    section = _section(text, "## Use on the verifying side", "\n## ")
+    assert "Observations outside the verdict" in section
     assert "git diff [git_remote]/[default_branch]...HEAD" in section
 
 
@@ -435,15 +454,15 @@ def test_report_unrelated_issues_has_verify_usage() -> None:
 def test_small_change_review_keeps_full_review_and_head_checks() -> None:
     text = _skill("issue-small-change-review")
     assert "ancestor" in text
-    assert "新規指摘可" in text or "新規指摘を" in text
+    assert "new findings allowed" in text
     for condition in (
-        "HEAD での検証失敗",
-        "HEAD で未充足の完了条件",
-        "報告と実物の不一致",
+        "verification failure on HEAD",
+        "completion criteria unmet on HEAD",
+        "mismatch between the report and reality",
         "dirty",
     ):
         assert condition in text, condition
-    assert "軽量経路で満たせない完了条件" in text
+    assert "completion criteria that cannot be met on the lightweight route" in text
     assert "修正差分起因の問題" not in text
 
 
@@ -451,9 +470,9 @@ def test_small_change_review_keeps_full_review_and_head_checks() -> None:
 def test_small_change_review_judges_disposition_table_in_full_review_path() -> None:
     """全体レビューへ分岐しても処置表の行ごとの判定を行う（指摘を元の ID で返す）。"""
     text = _skill("issue-small-change-review")
-    assert "**処置表の判定（どちらの経路でも必須）**" in text
-    assert "全体レビューへ進む場合も" in text
-    assert "元の ID" in text
+    assert "**Judging the Disposition table (required on both paths)**" in text
+    assert "Even when you go on to the full review" in text
+    assert "original ID" in text
 
 
 # ============================================================
@@ -464,19 +483,21 @@ def test_small_change_review_judges_disposition_table_in_full_review_path() -> N
 @pytest.mark.medium
 def test_pr_verify_thread_aggregation_uses_result_words() -> None:
     text = _skill("pr-verify")
-    begin = text.index("### Step 3.5: 確認済みスレッドの解決")
+    begin = text.index("### Step 3.5: Resolve confirmed threads")
     step = text[begin : text.index("### Step 4:", begin)]
-    assert "根コメント ID" in step
+    assert "root comment ID" in step
     assert "in_reply_to_id" in step
     items = _numbered_items(step)
-    resolve_item = next(item for item in items if "解決対象とする" in item)
-    assert "修正済み" in resolve_item and "反論採用 / 指摘撤回" in resolve_item
-    keep_open = next(item for item in items if "開いたまま" in item and "残る" in item)
-    for word in ("未解消 / 残存", "反論不採用 / 残存", "一部採用"):
+    resolve_item = next(item for item in items if "is a resolve target" in item)
+    assert RESULT_WORDS[0] in resolve_item and RESULT_WORDS[2] in resolve_item
+    keep_open = next(
+        item for item in items if "leave it open" in item and "remains in the group" in item
+    )
+    for word in (RESULT_WORDS[1], RESULT_WORDS[3], RESULT_WORDS[4]):
         assert word in keep_open, word
-    regression = [ln for ln in step.splitlines() if "修正による退行" in ln]
-    assert any("母集団" in ln for ln in regression)
+    regression = [ln for ln in step.splitlines() if "regression from the fix" in ln]
+    assert any("population" in ln for ln in regression)
     examples = [ln for ln in step.splitlines() if ln.startswith("| ")]
     for word in RESULT_WORDS[1:]:
         assert any(word in ln for ln in examples), word
-    assert "1 回だけ" in step
+    assert "once only" in step

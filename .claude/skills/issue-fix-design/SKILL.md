@@ -1,86 +1,88 @@
 ---
-description: 設計レビューの指摘事項に基づき、設計ドキュメントを修正または議論する。
+description: Revises the design document, or argues against the findings, based on the findings of the design review.
 name: issue-fix-design
 ---
 
 # Issue Fix Design
 
-設計レビューで指摘された内容に対し、論理的な妥当性を検討した上で、設計ドキュメントを更新します。
+Considers whether each finding of the design review is logically valid, then updates the design document.
 
-## いつ使うか
+Write human-readable output in the output language: follow [_shared/output-language.md](../_shared/output-language.md).
 
-| タイミング | このスキルを使用 |
-|-----------|-----------------|
-| `/issue-review-design` で Changes Requested 後 | ✅ 必須 |
-| 一次情報の記載を求められた後 | ✅ 必須 |
+## When to use
 
-**ワークフロー内の位置**: design → review-design → (**fix** → verify) → implement
+| Timing | Use this skill |
+|--------|----------------|
+| After Changes Requested in `/issue-review-design` | ✅ Required |
+| After being asked to add primary sources | ✅ Required |
 
-## 入力
+**Position in the workflow**: design → review-design → (**fix** → verify) → implement
 
-### ハーネス経由（コンテキスト変数）
+## Input
 
-**常に注入される変数:**
+### Through the harness (context variables)
 
-| 変数 | 型 | 説明 |
-|------|-----|------|
-| `issue_id` | str | 正規化済み Issue ID（GitHub 数値） |
-| `issue_ref` | str | 人間可読の Issue 参照（GitHub では `#<issue_id>`） |
-| `step_id` | str | 現在のステップ ID |
+**Always injected:**
 
-**条件付きで注入される変数:**
+| Variable | Type | Description |
+|----------|------|-------------|
+| `issue_id` | str | Normalized Issue ID (GitHub number) |
+| `issue_ref` | str | Human-readable Issue reference (`#<issue_id>` on GitHub) |
+| `step_id` | str | Current step ID |
 
-| 変数 | 型 | 条件 | 説明 |
-|------|-----|------|------|
-| `previous_verdict` | str | `resume` 指定ステップ | 前ステップの verdict |
-| `cycle_count` | int | サイクル内ステップのみ | 現在のイテレーション番号 |
-| `max_iterations` | int | サイクル内ステップのみ | サイクルの上限回数 |
+**Injected under conditions:**
 
-### 手動実行（スラッシュコマンド）
+| Variable | Type | Condition | Description |
+|----------|------|-----------|-------------|
+| `previous_verdict` | str | Steps with `resume` | The verdict of the previous step |
+| `cycle_count` | int | Steps inside a cycle only | Current iteration number |
+| `max_iterations` | int | Steps inside a cycle only | Upper limit of the cycle |
+
+### Manual run (slash command)
 
 ```
 $ARGUMENTS = <issue_id>
 ```
 
-### 解決ルール
+### Resolution rule
 
-コンテキスト変数 `issue_id` が存在すればそちらを使用。
-なければ `$ARGUMENTS` の第1引数を `issue_id` として使用。
+If the context variable `issue_id` exists, use it.
+Otherwise use the first argument of `$ARGUMENTS` as `issue_id`.
 
-`issue_ref` はハーネス経由ではプロンプトに自動注入される（`prompt.py` 側で provider 別に整形）。手動実行時は `issue_id` から `#<issue_id>` を導出する。
+Through the harness, `issue_ref` is injected into the prompt automatically (formatted per provider in `prompt.py`). In a manual run, derive `#<issue_id>` from `issue_id`.
 
-## 前提知識の読み込み
+## Background to load
 
-以下のドキュメントを Read ツールで読み込んでから作業を開始すること。
+Read the following documents with the Read tool before starting the work.
 
-1. **テスト規約**: `docs/dev/testing-convention.md`
-2. **コーディング規約**: `docs/reference/python/python-style.md`
-   - 必要に応じて `docs/reference/python/naming-conventions.md` /
+1. **Testing convention**: `docs/dev/testing-convention.md`
+2. **Coding conventions**: `docs/reference/python/python-style.md`
+   - Load `docs/reference/python/naming-conventions.md` /
      `type-hints.md` / `docstring-style.md` / `error-handling.md` /
-     `logging.md` を追加読込
-3. **開発ワークフロー**: `docs/dev/development_workflow.md`
+     `logging.md` as needed
+3. **Development workflow**: `docs/dev/development_workflow.md`
 
-## 共通ルール
+## Common rules
 
-- [_shared/report-unrelated-issues.md](../_shared/report-unrelated-issues.md) — 作業中に発見した無関係な問題の報告ルール
-- [_shared/rebuttal.md](../_shared/rebuttal.md) — 処置表・反論の条件・残件表の受け渡し（反論の扱いの正本）
+- [_shared/report-unrelated-issues.md](../_shared/report-unrelated-issues.md) — rules for reporting unrelated problems found during the work
+- [_shared/rebuttal.md](../_shared/rebuttal.md) — Disposition table, conditions for a Rebuttal, and handing over Remaining items (the source of truth for handling Rebuttals)
 
-## 実行手順
+## Procedure
 
-### Step 1: コンテキスト取得
+### Step 1: Get the context
 
-1. [_shared/worktree-resolve.md](../_shared/worktree-resolve.md) の手順に従い、Worktree の絶対パスを取得。
+1. Get the absolute path of the worktree by following [_shared/worktree-resolve.md](../_shared/worktree-resolve.md).
 
-2. **入力（残件表）の取得**: [_shared/rebuttal.md](../_shared/rebuttal.md) § 1.2 に従い、body 1 行目が
-   `step=review-design` または `step=verify-design` の marker 付き `RETRY` コメントのうち **最新の 1 件** の
-   残件表だけを入力にする（それより前の報告は読まない）。`previous_verdict`（ハーネス経由）は参考にとどめ、
-   入力の正本はこのコメントとする。
+2. **Get the input (Remaining items)**: following [_shared/rebuttal.md](../_shared/rebuttal.md) § 1.2, use as input only the
+   Remaining items of **the latest one** of the marker-bearing `RETRY` comments whose body line 1 is
+   `step=review-design` or `step=verify-design` (do not read earlier reports). Use `previous_verdict` (through the harness) only as a reference;
+   the source of truth for the input is this comment.
 
 ```bash
 # rebuttal: fix-input
-# body 1 行目全体を CLI の marker 文法（kaji_harness/providers/markers.py）で照合する（後ろに文字が続く行は marker でない）。
-# metadata のキーが重複する行も、CLI の parse_kaji_verdict_marker と同じく marker でない。
-# 取得（kaji issue view）と jq は別々に終了状態を見る。どちらかが失敗したら INPUT は空のまま（下で ABORT）
+# Match the whole body line 1 with the CLI marker grammar (kaji_harness/providers/markers.py) (a line with trailing characters is not a marker).
+# A line with duplicated metadata keys is not a marker either, the same as the CLI parse_kaji_verdict_marker.
+# Check the exit status of the fetch (kaji issue view) and of jq separately. If either fails, INPUT stays empty (ABORT below)
 INPUT=""
 if COMMENTS_JSON=$(kaji issue view [issue_id] --json comments); then
     INPUT=$(printf '%s\n' "$COMMENTS_JSON" | jq -r '
@@ -96,147 +98,147 @@ if [ -z "$INPUT" ] || [ "$INPUT" = "NONE" ]; then
 ---VERDICT---
 status: ABORT
 reason: |
-  修正の入力（review-design / verify-design の RETRY コメント）を特定できない。
+  Cannot identify the input of the fix (the RETRY comment of review-design / verify-design).
 evidence: |
-  kaji issue view [issue_id] --json comments | jq ... が失敗した、または該当する marker 付き RETRY コメントが無い。
+  kaji issue view [issue_id] --json comments | jq ... failed, or there is no matching marker-bearing RETRY comment.
 suggestion: |
-  kaji CLI と GitHub API の接続、および review-design / verify-design の RETRY コメントの有無を確認し、再実行する。
+  Check the kaji CLI, the connection to the GitHub API, and whether a RETRY comment of review-design / verify-design exists, then rerun.
 ---END_VERDICT---
 VERDICT_BLOCK
     exit 1
 fi
 ```
 
-   修正開始時の HEAD を修正前 SHA として控える（処置表の版。§ 1.1）。
+   Record the HEAD at the start of the fix as the pre-fix SHA (the version in the Disposition table; § 1.1).
 
-3. **設計書の現状確認**:
+3. **Check the current design document**:
    ```bash
    cat [worktree_dir]/draft/design/issue-[issue_id]-*.md
    ```
 
-### Step 2: 対応方針の検討
+### Step 2: Decide how to respond
 
-各指摘事項について検討します。
+Consider each finding.
 
-#### 一次情報の追記を求められた場合
+#### When asked to add primary sources
 
-設計書に「参照情報（Primary Sources）」セクションを追加：
+Add a "References (primary sources)" section to the design document:
 
 ```markdown
-## 参照情報（Primary Sources）
+## References (primary sources)
 
-| 情報源 | URL/パス | 根拠（引用/要約） |
-|--------|----------|-------------------|
-| (公式ドキュメント名) | (URL) | (設計判断の裏付けとなる引用または要約) |
+| Source | URL/path | Basis (quote/summary) |
+|--------|----------|-----------------------|
+| (name of the official document) | (URL) | (quote or summary that supports the design decision) |
 ```
 
-**一次情報の例:**
-- 公式ドキュメント（Python、Pydantic、typer 等）
-- RFC、仕様書
-- ライブラリのソースコード（GitHub URL）
-- API仕様書（OpenAPI等）
+**Examples of primary sources:**
+- Official documentation (Python, Pydantic, typer, etc.)
+- RFCs, specifications
+- Library source code (GitHub URL)
+- API specifications (OpenAPI, etc.)
 
-**根拠の書き方:**
-- 引用: 「〜である」（原文ママ）
-- 要約: 〜が推奨されている（要約）
+**How to write the basis:**
+- Quote: "..." (verbatim)
+- Summary: ... is recommended (summary)
 
-**アクセス可能性ルール:**
+**Accessibility rule:**
 
-> レビュワー（agent）がアクセスできない一次情報は使用できません。
+> Primary sources the reviewer (agent) cannot access cannot be used.
 
-| 情報の種類 | 対応方法 |
-|------------|----------|
-| 公開URL | そのまま記載（推奨） |
-| ログイン必須/有償 | ローカルにダウンロードしてリポジトリに配置、または該当箇所を引用 |
-| 社内限定/NDA | 使用不可。公開版ドキュメントを探すか、該当箇所のスクリーンショット・引用で代替 |
+| Kind of information | How to handle it |
+|---------------------|------------------|
+| Public URL | Cite it as is (recommended) |
+| Requires login / paid | Download it locally and place it in the repository, or quote the relevant part |
+| Internal only / NDA | Cannot be used. Look for a public version of the document, or substitute a screenshot or quote of the relevant part |
 
-#### 処置表を作る
+#### Build the Disposition table
 
-残件表の行ごとに `同意` か `反論` を決め、[_shared/rebuttal.md](../_shared/rebuttal.md) に従い処置表を作る。
+For each row of the Remaining items, decide `Agree` or `Rebuttal`, and build the Disposition table following [_shared/rebuttal.md](../_shared/rebuttal.md).
 
-- 処置表の書式・版・子 ID の分割: § 1.1 / § 1.2
-- 反論してよい条件: § 2（条件に当たらない反論はしない）
-- `反論` の行に書くこと: § 3
-- 人の判断が要る指摘（未決の one-way door を含む）は反論にせず `ABORT` で返す
+- Format of the Disposition table, versions, and splitting into child IDs: § 1.1 / § 1.2
+- Conditions under which a Rebuttal is allowed: § 2 (do not rebut when no condition applies)
+- What to write in a `Rebuttal` row: § 3
+- A finding that needs a human decision (including an undecided one-way door) is not rebutted; return it as `ABORT`
 
-### Step 3: 設計書の更新
+### Step 3: Update the design document
 
-`同意` の行だけ設計書を修正する。`反論` の行は修正しない。
+Change the design document only for `Agree` rows. Do not change anything for `Rebuttal` rows.
 
-### Step 4: コミット
+### Step 4: Commit
 
 ```bash
 cd [worktree_dir] && git add draft/design/ && git commit -m "docs: update design for [issue_ref]"
 ```
 
-すべての行が `反論` で差分が無い場合は commit を作らない（処置表の版は修正前と修正後に同じ SHA を書く）。
+When every row is `Rebuttal` and there is no diff, do not create a commit (write the same SHA as pre-fix and post-fix in the version of the Disposition table).
 
-### Step 5: 結果報告
+### Step 5: Report the result
 
-Issueにコメントします:
+Comment on the Issue:
 
-**verdict マーカーの無条件付与（必須）**: 判定コメントには **常に** `--verdict-step fix-design --verdict-status <STATUS>` を付ける。`<STATUS>` は本 skill が「Verdict 出力」で返す status（`PASS` / `ABORT`）に置き換える。CLI が body 1 行目に `<!-- kaji-verdict: step=fix-design status=<STATUS> -->` を付け、`kaji issue resolve-verdict --step fix-design` と runner の comment fallback はこの marker で発行元 step を特定する。PASS でも省略しない（条件付きの付与は禁止。[docs/dev/shared_skill_rules.md § verdict マーカー契約](../../../docs/dev/shared_skill_rules.md#verdict-マーカー契約producer-consumer)）。投稿前に判定を確定してから status を決める。
+**Always add the verdict marker (required)**: the judgment comment **always** gets `--verdict-step fix-design --verdict-status <STATUS>`. Replace `<STATUS>` with the status this skill returns in "Verdict output" (`PASS` / `ABORT`). The CLI adds `<!-- kaji-verdict: step=fix-design status=<STATUS> -->` as body line 1, and `kaji issue resolve-verdict --step fix-design` and the runner's comment fallback identify the issuing step by this marker. Do not omit it on PASS either (adding it only under conditions is forbidden; [docs/dev/shared_skill_rules.md § verdict marker contract](../../../docs/dev/shared_skill_rules.md#verdict-マーカー契約producer-consumer)). Settle the judgment before posting, then decide the status.
 
 ```bash
 kaji issue comment [issue_id] --commit \
   --verdict-step fix-design --verdict-status <STATUS> \
   --body-file - <<'EOF'
-# 設計修正報告
+# Design fix report
 
-### 処置表
+### Disposition table
 
-- 入力: <入力にした残件表のコメント URL>
-- 版: 修正前 <SHA> → 修正後 <SHA>
+- Input: <URL of the comment with the Remaining items used as input>
+- Versions: pre-fix <SHA> → post-fix <SHA>
 
-| 指摘 | 処置 | 理由 | 証跡 |
-|------|------|------|------|
-| 指摘 1: (要旨) | 同意 | (なぜ直すか) | (設計書の変えた節、commit SHA) |
-| 指摘 2: (要旨) | 反論 | 条件 N | 証跡: … 代わりの案: … 残るリスク: … |
+| Finding | Disposition | Reason | Evidence |
+|---------|-------------|--------|----------|
+| Finding 1: (summary) | Agree | (why it is fixed) | (changed section of the design document, commit SHA) |
+| Finding 2: (summary) | Rebuttal | Condition N | Evidence: … Alternative: … Remaining risk: … |
 
-## 次のステップ
+## Next step
 
-`/issue-verify-design [issue_id]` で修正確認をお願いします。
+Please verify the fix with `/issue-verify-design [issue_id]`.
 EOF
 ```
 
-### Step 6: 完了報告
+### Step 6: Completion report
 
-以下の形式で報告してください:
+Report in the following format:
 
 ```
-## 設計修正完了
+## Design fix complete
 
-| 項目 | 値 |
-|------|-----|
+| Item | Value |
+|------|-------|
 | Issue | [issue_ref] |
-| 同意 | N 件 |
-| 反論 | M 件 |
+| Agree | N items |
+| Rebuttal | M items |
 
-### 次のステップ
+### Next step
 
-`/issue-verify-design [issue_id]` で修正確認を実施してください。
+Run `/issue-verify-design [issue_id]` to verify the fix.
 ```
 
-## Verdict 出力
+## Verdict output
 
-実行完了後、以下の形式で verdict を出力すること:
+After the run, output the verdict in the following format:
 
 ```
 ---VERDICT---
 status: PASS
 reason: |
-  修正完了
+  Fix complete
 evidence: |
-  残件表の全行を処置表に載せた（同意は修正、反論は _shared/rebuttal.md に従う）
+  Put every row of the Remaining items in the Disposition table (Agree rows were fixed; Rebuttal rows follow _shared/rebuttal.md)
 suggestion: |
 ---END_VERDICT---
 ```
 
-**重要**: verdict は **stdout にそのまま出力** すること。Issue コメントや Issue 本文更新とは別に、最終的な verdict ブロックは stdout に残す。
+**Important**: output the verdict **to stdout as is**. Apart from the Issue comment and the Issue body update, leave the final verdict block on stdout.
 
-### status の選択基準
+### Status selection criteria
 
-| status | 条件 |
-|--------|------|
-| PASS | 修正完了 |
-| ABORT | 修正不可能 |
+| status | Condition |
+|--------|-----------|
+| PASS | Fix complete |
+| ABORT | Cannot be fixed |

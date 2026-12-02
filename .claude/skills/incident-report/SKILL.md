@@ -1,102 +1,108 @@
 ---
-description: 第2層。収束した調査 artifact を正本に、インシデントイシューへ最終提案コメント（可読サマリ・調査結論・対応策・意味的類似の指摘・統合提案・処遇メニュー・モデルメタデータ）を投稿する。ラベル操作・クローズ・起票は行わない（実行は人間）。
+description: Layer 2. Using the converged investigation artifact as the source of truth, posts the final proposal comment on the incident issue (readable summary, investigation conclusion, countermeasures, semantically similar incidents, consolidation proposal, disposition menu, model metadata). Does not change labels, close, or file issues (people carry those out).
 name: incident-report
 ---
 
-# Incident Report（最終提案）
+# Incident Report (final proposal)
 
-収束した調査 artifact を正本として、インシデントイシューへ**最終提案コメント**を投稿する。
-review PASS（初回受理）と verify PASS（修正後受理）の 2 経路がここに合流する。
+Using the converged investigation artifact as the source of truth, post the **final proposal comment** on the incident
+issue. The two paths review PASS (accepted first time) and verify PASS (accepted after a fix) join here.
 
-**全終端は「提案」**（#303 決定 D）: ラベル付与・除去、クローズ / reopen、バグイシュー化、統合の実行は
-**一切行わない**。それらは人間の処遇判断。
+Write human-readable output in the output language: follow [_shared/output-language.md](../_shared/output-language.md).
 
-**ワークフロー内の位置**: review/verify（PASS）→ **report** → end
+**Every terminal state is a "proposal"** (#303 decision D): **never** add or remove labels, close / reopen, file a bug
+issue, or carry out a consolidation. Those are a person's disposition decisions.
 
-## 入力
+**Position in the workflow**: review/verify (PASS) → **report** → end
 
-| 変数 | 型 | 説明 |
-|------|-----|------|
-| `issue_id` | str | 対象インシデントイシュー ID |
-| `issue_ref` | str | 人間可読の Issue 参照 |
-| `step_id` | str | 現在のステップ ID |
+## Input
 
-手動実行時は `$ARGUMENTS` 第 1 トークンを `issue_id` とする。
+| Variable | Type | Description |
+|----------|------|-------------|
+| `issue_id` | str | ID of the target incident issue |
+| `issue_ref` | str | Human-readable Issue reference |
+| `step_id` | str | Current step ID |
 
-## 共通ルール
+In a manual run, use the first token of `$ARGUMENTS` as `issue_id`.
 
-`.claude/skills/incident-investigate/SKILL.md` § 全 incident-* skill 共通ルールに従う。
+## Common rules
 
-## 実行手順
+Follow `.claude/skills/incident-investigate/SKILL.md` § Common rules for all incident-* skills.
 
-### Step 1: 調査 artifact の読み込み
+## Steps
 
-artifact root を解決する（共通ルール参照）:
+### Step 1: Read the investigation artifact
+
+Resolve the artifact root (see the common rules):
 
 ```bash
 ART="$(kaji config artifacts-dir)"
 ```
 
-`$ART/[issue_id]/investigation/report.md`（収束済み）を正本として読み込む。
+Read `$ART/[issue_id]/investigation/report.md` (converged) as the source of truth.
 
-### Step 2: 最終提案コメントの構成
+### Step 2: Compose the final proposal comment
 
-以下を含む最終提案コメントを構成する（Issue 完了条件の「可読サマリ・意味的類似の指摘・統合提案」に対応）。
+Compose a final proposal comment that contains the following (they correspond to "readable summary, semantically
+similar incidents, consolidation proposal" in the Issue's Completion criteria).
 
-1. **可読サマリ**: 障害の 2〜3 文の平易な要約（テンプレート生成の起票本文より高い可読性）。
-2. **調査結論**: conclusion（6 値）＋確度＋根拠 citation の要約。
-3. **対応策の提案**: 緩和策・恒久対策（バグイシュー化する場合の本文ドラフトを含む。実行は人間）。
-4. **意味的類似インシデントの指摘**: 第1層のあいまい照合候補を意味レベルで再評価し、文字列類似では
-   拾えない類似も指摘する（#303 決定 F）。
-5. **統合提案**: conclusion が `duplicate` の場合、統合先イシューと根拠（実行は人間）。
-6. **処遇メニュー**: conclusion → 推奨ラベル・後続アクションの対応表（チェックボックス形式。人間が
-   そのまま実行判断できる形。`docs/dev/incident-labels.md` の対応表と整合させる）。
-7. **モデルメタデータ**: 提案役 / 査読役モデル・査読経路・縮退の有無。
+1. **Readable summary**: a plain 2 to 3 sentence summary of the failure (more readable than the template-generated
+   filing body).
+2. **Investigation conclusion**: the conclusion (6 values), the confidence, and a summary of the evidence citations.
+3. **Proposed countermeasures**: mitigation and permanent fix (including the body draft if a bug issue is filed;
+   people carry it out).
+4. **Semantically similar incidents**: re-assess Layer 1's fuzzy match candidates at the level of meaning, and also
+   point out similar incidents that string similarity cannot catch (#303 decision F).
+5. **Consolidation proposal**: when the conclusion is `duplicate`, the issue to consolidate into and the reason (people
+   carry it out).
+6. **Disposition menu**: a table from conclusion → recommended labels and follow-up actions (checkbox form, so that a
+   person can decide on it as is; keep it consistent with the table in `docs/dev/incident-labels.md`).
+7. **Model metadata**: proposer / reviewer model, review route, and whether there was a degradation.
 
-処遇メニューの対応表（conclusion → 推奨ラベル・後続アクション。実行は人間）:
+Table for the disposition menu (conclusion → recommended labels and follow-up actions; people carry them out):
 
-| conclusion | 推奨 status ラベル | 推奨 classification ラベル | 後続アクション（人間が実行） |
-|------------|--------------------|----------------------------|------------------------------|
-| `internal-bug` | `kaji:incident:mitigated` 等 | `kaji:incident:cause:internal` | バグイシュー化ドラフトを起票、緩和/恒久対策の判断 |
-| `upstream` | `kaji:incident:mitigated` 等 | `kaji:incident:cause:upstream` | 上流 issue への報告 / watch、回避策の適用 |
-| `environment` | `kaji:incident:mitigated` 等 | `kaji:incident:cause:environment` | 環境修正、運用手順の更新 |
-| `transient` | （第1層が自動付与済みの場合あり） | `kaji:incident:cause:transient` | 頻度を監視。頻発なら昇格判断 |
-| `duplicate` | （統合先に集約） | 統合先に準ずる | 統合先への集約（実行は人間） |
-| `INCONCLUSIVE` | `kaji:incident:investigating` 維持 | 付与しない | 不足証拠の収集後に再調査 |
+| conclusion | Recommended status label | Recommended classification label | Follow-up action (carried out by a person) |
+|------------|--------------------------|----------------------------------|--------------------------------------------|
+| `internal-bug` | `kaji:incident:mitigated` etc. | `kaji:incident:cause:internal` | File the bug-issue draft; decide on mitigation / permanent fix |
+| `upstream` | `kaji:incident:mitigated` etc. | `kaji:incident:cause:upstream` | Report to / watch the upstream issue; apply a workaround |
+| `environment` | `kaji:incident:mitigated` etc. | `kaji:incident:cause:environment` | Fix the environment; update the operating procedure |
+| `transient` | (Layer 1 may have added it automatically) | `kaji:incident:cause:transient` | Monitor the frequency. If it recurs often, decide on promotion |
+| `duplicate` | (consolidated into the target) | Same as the target | Consolidate into the target (carried out by a person) |
+| `INCONCLUSIVE` | Keep `kaji:incident:investigating` | Do not add | Re-investigate after collecting the missing evidence |
 
-> 表のラベル名は既定名（推奨名）である。`[incident]` でラベル名を変えている場合は設定名を、設定 key のない
-> ラベルはリポジトリで採用している名前を使う（`docs/dev/incident-labels.md` 参照）。
+> The label names in the table are the default (recommended) names. If `[incident]` changes a label name, use the
+> configured name; for labels without a config key, use the name the repository adopted (see `docs/dev/incident-labels.md`).
 
-> `risk-accepted` は人間専用語彙であり、本コメントの出力語彙に含めない。
+> `risk-accepted` is a human-only term and is not part of this comment's output vocabulary.
 
-### Step 3: 最終提案コメントの投稿
+### Step 3: Post the final proposal comment
 
-verdict マーカーを無条件付与する。auto-close hazard 回避規約に従う（提案文面で「バグイシュー化」等の
-名詞表現を使い、ハザードパターンと issue 番号の連接を避ける）。
+Always add the verdict marker. Follow the auto-close hazard avoidance rule (in the proposal text, use noun phrases such
+as "bug-issue drafting" and avoid a hazard pattern directly followed by an issue number).
 
 ```bash
 kaji issue comment [issue_id] --commit \
   --verdict-step report --verdict-status <STATUS> \
-  --body-file <最終提案 markdown>
+  --body-file <final proposal markdown>
 ```
 
-**ラベル操作・クローズ・イシュー起票は一切行わない。** PASS: end。
+**Never change labels, close, or file issues.** PASS: end.
 
-## Verdict 出力
+## Verdict output
 
 ---VERDICT---
 status: PASS
 reason: |
-  最終提案コメントを投稿した（可読サマリ・調査結論・対応策・類似・統合提案・処遇メニュー）
+  Posted the final proposal comment (readable summary, investigation conclusion, countermeasures, similar incidents, consolidation proposal, disposition menu)
 evidence: |
-  conclusion=<値>、処遇メニュー・モデルメタデータを含む最終提案を投稿
+  conclusion=<value>; posted the final proposal including the disposition menu and model metadata
 suggestion: |
-  人間がラベル遷移・クローズ・バグイシュー化・統合の実行を判断する
+  A person decides on carrying out the label transition, close, bug-issue drafting, and consolidation
 ---END_VERDICT---
 
-### status の選択基準
+### How to choose the status
 
-| status | 条件 |
-|--------|------|
-| PASS | 最終提案コメントを投稿した |
-| ABORT | 前提崩壊（対象が非インシデント / artifact 不在等） |
+| status | Condition |
+|--------|-----------|
+| PASS | Posted the final proposal comment |
+| ABORT | Broken prerequisite (the target is not an incident / the artifact does not exist, etc.) |

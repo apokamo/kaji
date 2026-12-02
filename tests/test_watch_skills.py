@@ -51,8 +51,11 @@ def test_triage_answers_only_class_1_and_2_questions() -> None:
     """#545 A4: 絶対規則 1 は分類 1・2 だけ答え、分類 3 と迷ったものは保守者に回す。"""
     text = TRIAGE.read_text(encoding="utf-8")
     assert "agent の質問には答えない" not in text
-    assert "分類 1・2 だけ答える" in text
-    assert "分類 3 と、分類に迷ったものは答えずに報告して保守者に回す" in text
+    assert "only for categories 1 and 2" in text
+    assert (
+        "Do not answer category 3 or anything whose category is unclear; report it and hand it to the"
+        " maintainer" in text
+    )
     assert "<!-- kaji-watch-triage: answer key=<event key> -->" in text
     assert "--retry-failed-step" in text
     assert "kaji watch record" in text
@@ -109,19 +112,19 @@ def test_triage_retry_child_table_matches_classifier() -> None:
     from kaji_harness.watch.recovery import RETRY_CHILD_STATES
 
     text = TRIAGE.read_text(encoding="utf-8")
-    rows = _table_after(text, "#### やり直しと起動の確認")
+    rows = _table_after(text, "#### Retry and start confirmation")
     assert len(rows) == 5
-    found = [re.search(r"（`([a-z_]+)`", row) for row in rows]
+    found = [re.search(r"\(`([a-z_]+)`", row) for row in rows]
     assert tuple(m.group(1) for m in found if m is not None) == RETRY_CHILD_STATES
     assert "latest_run.recovery.parent_run_id" in text
 
 
 def test_triage_usage_limit_table() -> None:
     text = TRIAGE.read_text(encoding="utf-8")
-    rows = _table_after(text, "#### usage limit の予定時刻の前後")
+    rows = _table_after(text, "#### Before and after the scheduled usage-limit reset time")
     assert len(rows) == 9
-    assert "**古い予定時刻を `wait` に渡さない**" in text
-    assert "**`retry` より先に** `record --outcome wait --until <予定時刻>`" in text
+    assert "**Do not pass an old scheduled time to `wait`**" in text
+    assert "**Before `retry`**, `record --outcome wait --until <scheduled time>`" in text
 
 
 def test_issue_close_calls_watch_labels() -> None:
@@ -135,8 +138,8 @@ RUN_WATCHED = ROOT / ".claude" / "skills" / "run-watched" / "SKILL.md"
 
 def test_run_watched_forbids_hand_written_yaml_and_direct_launch() -> None:
     text = RUN_WATCHED.read_text(encoding="utf-8")
-    assert "series YAML と draft を手で書かない" in text
-    assert "`kaji run` / `kaji run-series` を直接起動しない" in text
+    assert "Do not write the series YAML or the draft by hand" in text
+    assert "Do not start `kaji run` / `kaji run-series` directly" in text
     assert "python -m kaji_harness.scripts.run_watched plan" in text
     assert "python -m kaji_harness.scripts.run_watched execute --draft" in text
     link = ROOT / ".agents" / "skills" / "run-watched"

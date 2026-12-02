@@ -1,157 +1,159 @@
 ---
-description: docs-only の変更をレビューし、事実整合性・実装整合性・運用整合性の観点から判定する。
+description: Reviews docs-only changes and decides from the viewpoints of factual consistency, implementation consistency, and operational consistency.
 name: i-doc-review
 ---
 
 # I Doc Review
 
-> **重要**: このスキルは更新を行ったセッションとは別のセッションで実行することを推奨します。
+> **Important**: We recommend running this skill in a session separate from the one that made the update.
 
-> **CRITICAL**: このレビューの目的は文章を整えることではない。現行実装との差異、古い手順、誤誘導となる記述を発見すること。
+> **CRITICAL**: The purpose of this review is not to polish the writing. It is to find differences from the current implementation, outdated procedures, and statements that mislead readers.
 
-docs-only の変更をレビューする。新規指摘を行ってよい。
+Reviews docs-only changes. New findings are allowed.
 
-## いつ使うか
+Write human-readable output in the output language: follow [_shared/output-language.md](../_shared/output-language.md).
 
-| タイミング | このスキルを使用 |
-|-----------|-----------------|
-| `i-doc-update` 完了後 | ✅ 必須 |
+## When to use
 
-**ワークフロー内の位置**: update-doc → **review-doc** → (fix-doc → verify-doc) → i-doc-final-check → i-pr
+| Timing | Use this skill |
+|--------|----------------|
+| After `i-doc-update` completes | ✅ Required |
 
-## 入力
+**Position in the workflow**: update-doc → **review-doc** → (fix-doc → verify-doc) → i-doc-final-check → i-pr
 
-### ハーネス経由（コンテキスト変数）
+## Input
 
-| 変数 | 型 | 説明 |
-|------|-----|------|
-| `issue_id` | str | 正規化済み Issue ID（GitHub 数値） |
-| `issue_ref` | str | 人間可読の Issue 参照（GitHub では `#<issue_id>`） |
-| `step_id` | str | 現在のステップ ID |
-| `git_remote` | str | git remote 名（`provider.<type>.git_remote` config から解決）。差分範囲の基点 `[git_remote]/[default_branch]` に使用 |
-| `default_branch` | str | default branch 名（`provider.<type>.default_branch` config から解決）。差分範囲の基点に使用 |
-| `cycle_count` | int | 現在のイテレーション |
-| `max_iterations` | int | サイクルの上限回数 |
+### Via the harness (context variables)
 
-### 手動実行（スラッシュコマンド）
+| Variable | Type | Description |
+|----------|------|-------------|
+| `issue_id` | str | Normalized Issue ID (GitHub number) |
+| `issue_ref` | str | Human-readable Issue reference (`#<issue_id>` on GitHub) |
+| `step_id` | str | Current step ID |
+| `git_remote` | str | git remote name (resolved from the `provider.<type>.git_remote` config). Used for the diff base `[git_remote]/[default_branch]` |
+| `default_branch` | str | Default branch name (resolved from the `provider.<type>.default_branch` config). Used for the diff base |
+| `cycle_count` | int | Current iteration |
+| `max_iterations` | int | Maximum number of cycles |
+
+### Manual run (slash command)
 
 ```
 $ARGUMENTS = <issue_id>
 ```
 
-### 解決ルール
+### Resolution rule
 
-コンテキスト変数 `issue_id` が存在すればそちらを使用。
-なければ `$ARGUMENTS` の第1引数を `issue_id` として使用。
+If the context variable `issue_id` exists, use it.
+Otherwise, use the first argument of `$ARGUMENTS` as `issue_id`.
 
-`issue_ref` はハーネス経由ではプロンプトに自動注入される（`prompt.py` 側で provider 別に整形）。手動実行時は `issue_id` から `#<issue_id>` を導出する。
+Via the harness, `issue_ref` is injected into the prompt automatically (formatted per provider in `prompt.py`). In a manual run, derive `#<issue_id>` from `issue_id`.
 
-## 前提知識の読み込み
+## Background reading
 
 1. [docs/dev/documentation_update_criteria.md](../../../docs/dev/documentation_update_criteria.md)
 2. [docs/dev/shared_skill_rules.md](../../../docs/dev/shared_skill_rules.md)
 
-## 実行手順
+## Procedure
 
-### Step 1: コンテキストの取得
+### Step 1: Get the context
 
-1. [_shared/worktree-resolve.md](../_shared/worktree-resolve.md) の手順に従い、Worktree の絶対パスを取得
-2. Issue コメントから直近の docs-only 更新報告を確認
-3. 設計書を確認:
+1. Follow [_shared/worktree-resolve.md](../_shared/worktree-resolve.md) to get the absolute path of the worktree
+2. Read the latest docs-only update report in the Issue comments
+3. Check the design document:
    ```bash
    cat [worktree_dir]/draft/design/issue-[issue_id]-*.md
    ```
-4. 差分を確認:
+4. Check the diff:
    ```bash
    cd [worktree_dir] && git diff [git_remote]/[default_branch]...HEAD
    ```
 
-### Step 2: レビュー
+### Step 2: Review
 
-[docs/dev/documentation_update_criteria.md](../../../docs/dev/documentation_update_criteria.md)
-の 3 観点（事実整合性・実装整合性・運用整合性）で厳格にレビューする。
+Review strictly from the three viewpoints (factual consistency, implementation consistency, operational consistency) of
+[docs/dev/documentation_update_criteria.md](../../../docs/dev/documentation_update_criteria.md).
 
-1. 現行実装と一致しているか
-2. CLI コマンド例が現行仕様と一致するか
-3. `AGENTS.md` / `CLAUDE.md` の運用方針と矛盾しないか
-4. workflow / skill / docs 間で記述が矛盾しないか
-5. リンク切れ、古いパス、読者導線の破綻がないか
+1. Does it match the current implementation?
+2. Do the CLI command examples match the current specification?
+3. Does it contradict the operating policy in `AGENTS.md`?
+4. Are workflows / skills / docs free of contradictions with each other?
+5. Are there broken links, outdated paths, or broken reader navigation?
 
-### Step 3: 変更ファイル限定リンクチェック
+### Step 3: Link check limited to changed files
 
-変更された Markdown ファイルに絞って以下を実行する。
+Run the following only on the changed Markdown files.
 
 ```bash
 cd [worktree_dir] && python3 scripts/check_doc_links.py [changed-markdown-files...]
 ```
 
-### Step 4: 結果を Issue にコメント
+### Step 4: Comment the result on the Issue
 
-Must Fix / Should Fix を整理して Issue にコメントする。`RETRY` の場合は Must Fix を `指摘 N` の行にした残件表
-（[_shared/rebuttal.md](../_shared/rebuttal.md) § 1.2）を必ず載せる。次の `i-doc-fix` はこの表だけを入力にする。
+Organize Must Fix / Should Fix and comment on the Issue. For `RETRY`, always include Remaining items
+([_shared/rebuttal.md](../_shared/rebuttal.md) § 1.2) with one `Finding N` row per Must Fix. The next `i-doc-fix` takes only this table as input.
 
-**verdict マーカーの無条件付与（必須）**: 判定コメントには **常に** `--verdict-step doc-review --verdict-status <STATUS>` を付ける。`<STATUS>` は本 skill が「Verdict 出力」で返す status（`PASS` / `RETRY` / `ABORT`）に置き換える。CLI が body 1 行目に `<!-- kaji-verdict: step=doc-review status=<STATUS> -->` を付け、`kaji issue resolve-verdict --step doc-review` と runner の comment fallback はこの marker で発行元 step を特定する。PASS でも省略しない（条件付きの付与は禁止。[docs/dev/shared_skill_rules.md § verdict マーカー契約](../../../docs/dev/shared_skill_rules.md#verdict-マーカー契約producer-consumer)）。投稿前に判定を確定してから status を決める。末尾の `---VERDICT---` ブロックの status も `<STATUS>` と同じ値にする。
+**Always add the verdict marker (required)**: **always** add `--verdict-step doc-review --verdict-status <STATUS>` to the verdict comment. Replace `<STATUS>` with the status this skill returns in "Verdict output" (`PASS` / `RETRY` / `ABORT`). The CLI adds `<!-- kaji-verdict: step=doc-review status=<STATUS> -->` as the first line of the body, and `kaji issue resolve-verdict --step doc-review` and the runner's comment fallback use this marker to identify the step that posted it. Do not omit it even on PASS (adding it conditionally is prohibited. [docs/dev/shared_skill_rules.md § verdict marker contract](../../../docs/dev/shared_skill_rules.md#verdict-マーカー契約producer-consumer)). Decide the verdict before posting, then choose the status. Use the same value as `<STATUS>` for the status of the `---VERDICT---` block at the end.
 
 ```bash
 kaji issue comment [issue_id] --commit \
   --verdict-step doc-review --verdict-status <STATUS> \
   --body-file - <<'EOF'
-# docs レビュー結果
+# Docs review result
 
-## 概要
+## Summary
 
-(一言で言うとどうだったか)
+(What was the result, in one sentence)
 
-## 指摘事項 (Must Fix)
+## Findings (Must Fix)
 
-- [ ] **指摘 1 — [対象ファイル:行]**: (指摘内容と根拠)
+- [ ] **Finding 1 — [target file:line]**: (the finding and its basis)
 
-## 残件表
+## Remaining items
 
-<!-- Changes Requested（RETRY）の場合は必ず載せる。Must Fix の各項目を `指摘 N` の 1 行にし、次の修正側はこの表だけを入力にする（_shared/rebuttal.md § 1.2） -->
+<!-- Always include for Changes Requested (RETRY). Make each Must Fix item one `Finding N` row; the next fixing side takes only this table as input (_shared/rebuttal.md § 1.2) -->
 
-| ID | 要旨 | 根拠 | 由来 |
-|----|------|------|------|
-| 指摘 1 | (求める修正) | (path:行 と commit SHA) | `初回` |
+| ID | Summary | Basis | Origin |
+|----|---------|-------|--------|
+| Finding 1 | (the fix requested) | (path:line and commit SHA) | `Initial` |
 
-## 改善提案 (Should Fix)
+## Suggestions (Should Fix)
 
-- (任意の改善提案。なければ「なし」)
+- (Optional suggestions. Write "None" if there are none)
 
-## リンクチェック結果
+## Link check result
 
-(Step 3 の `check_doc_links.py` の出力)
+(Output of `check_doc_links.py` from Step 3)
 
 ---VERDICT---
 status: <STATUS>
 reason: |
-  (判定理由)
+  (reason for the verdict)
 evidence: |
-  (具体的根拠)
+  (concrete basis)
 suggestion: |
-  (次のアクション)
+  (next action)
 ---END_VERDICT---
 EOF
 ```
 
-## Verdict 出力
+## Verdict output
 
 ```text
 ---VERDICT---
 status: RETRY
 reason: |
-  docs の整合性レビューで修正事項が見つかった
+  The docs consistency review found items to fix
 evidence: |
-  実装との差異、運用方針との不一致、または読者を誤誘導する記述を確認した
+  Found differences from the implementation, mismatches with the operating policy, or statements that mislead readers
 suggestion: |
-  Issue コメントの指摘に従って `i-doc-fix` で修正すること
+  Fix them with `i-doc-fix` following the findings in the Issue comment
 ---END_VERDICT---
 ```
 
-### status の選択基準
+### Status selection criteria
 
-| status | 条件 |
-|--------|------|
-| PASS | 修正不要で `i-doc-final-check` へ進める |
-| RETRY | docs 修正で解決可能 |
-| ABORT | docs-only の範囲を超える重大な問題 |
+| status | Condition |
+|--------|-----------|
+| PASS | No fix needed; can go on to `i-doc-final-check` |
+| RETRY | Can be resolved by fixing the docs |
+| ABORT | A serious problem beyond the docs-only scope |

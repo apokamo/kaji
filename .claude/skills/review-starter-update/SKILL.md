@@ -1,49 +1,51 @@
 ---
 name: review-starter-update
-description: "starter 追随 candidate を別 session で独立検証し、過不足と検証証跡を判定する。"
+description: "In a separate session, independently verifies a starter follow-up candidate and judges what is missing or excess and the verification evidence."
 ---
 
 # Review Starter Update
 
-`update-starter` と別 session で、updater の結論を正解とせず starter candidate を独立 review する。
+In a session separate from `update-starter`, review the starter candidate independently without taking the updater's conclusions as correct.
 
-## 入力
+Write human-readable output in the output language: follow [_shared/output-language.md](../_shared/output-language.md).
 
-`/review-starter-update <tracking_issue_id>`。tracking Issue、対象 kaji tag、starter remote main の
-base SHA、starter local main の candidate SHA を固定する。target は tracking Issue 本文（v1 schema）
-の現在の `syncing` batch から決定的に求まる `active_target`（batch 内 target の最大値）と一致する
-ことを要求する。`update-starter` の verdict marker `meta.target` は当該 batch の `active_target` と
-完全一致で報告されているため、marker meta と本文由来の `active_target` の不一致は fail-closed で
-ABORT する。
+## Input
 
-## 実行順
+`/review-starter-update <tracking_issue_id>`. Fix the tracking Issue, the target kaji tag, the base SHA of the starter remote main,
+and the candidate SHA of the starter local main. The target must match the `active_target` (the largest target in the batch)
+derived deterministically from the current `syncing` batch of the tracking Issue body (v1 schema).
+The `meta.target` of the `update-starter` verdict marker is reported as exactly matching the `active_target` of that batch,
+so a mismatch between the marker meta and the `active_target` derived from the body fails closed with
+ABORT.
 
-1. tracking Issue と [starter sync runbook](../../../docs/operations/release/starter-sync-runbook.md) を読み、
-   target（= 本文の `active_target`） / base / candidate と checkout identity を確認する。
-2. updater の分類表を見ずに、target tag、CHANGELOG、upstream diff から調査集合を独立に再構成する。
-   starter-fix Issue も同じ発見手順で独立に再構成する:
-   `kaji issue list --label starter-fix --state open --limit 1000 --json number,body` のうち、
-   本文の `starter_repo: owner/repo` 行が tracking Issue の `starter_repo` と完全一致するもの
-   （title の文字列検索はしない）。
-3. この時点で初めて [review rubric](references/review-rubric.md) を読み、全件 3 区分、移植の完全性、
-   過剰コピー、dependency / lock / docs、template cleanliness、quality gate evidence を照合する。
-4. review 中に starter のファイルを修正しない。candidate SHA が変わったら review を中止して ABORT。
-5. target tag、base SHA、candidate SHA を evidence に含むレビュー報告を tracking Issue に投稿する。
+## Order of execution
 
-## 判定
+1. Read the tracking Issue and the [starter sync runbook](../../../docs/operations/release/starter-sync-runbook.md), and
+   check the target (= the `active_target` of the body) / base / candidate and the checkout identity.
+2. Without looking at the updater's classification table, rebuild what to examine independently from the target tag, CHANGELOG, and upstream diff.
+   Rebuild the starter-fix Issues independently with the same discovery procedure:
+   among `kaji issue list --label starter-fix --state open --limit 1000 --json number,body`,
+   those whose `starter_repo: owner/repo` line in the body exactly matches the `starter_repo` of the tracking Issue
+   (no string search on the title).
+3. Only at this point, read the [review rubric](references/review-rubric.md), and check the 3 categories for every item, completeness of the port,
+   excess copying, dependency / lock / docs, template cleanliness, and quality gate evidence.
+4. Do not modify starter files during the review. If the candidate SHA changes, stop the review and ABORT.
+5. Post a review report that includes the target tag, base SHA, and candidate SHA in the evidence to the tracking Issue.
 
-- `PASS`: 全 rubric を満たし、candidate が固定されている。
-- `RETRY`: 修正または分類の再検討で収束できる。`/update-starter` 再実行後は candidate が変わるため再 review。
-- `ABORT`: 一次情報・identity・固定 SHA を安全に確定できない。
+## Judgment
+
+- `PASS`: every rubric item is met, and the candidate is fixed.
+- `RETRY`: it can converge with a fix or a reconsidered classification. After `/update-starter` is rerun, the candidate changes, so review again.
+- `ABORT`: the primary sources, the identity, or the fixed SHAs cannot be established safely.
 
 ## Verdict
 
-`PASS | RETRY | ABORT`。status に関係なくコメントコマンドへ以下を付ける。
+`PASS | RETRY | ABORT`. Regardless of the status, add the following to the comment command.
 
 ```text
 --verdict-step review-starter-update --verdict-status <STATUS> \
 --verdict-meta target=<tag> --verdict-meta base=<SHA> --verdict-meta candidate=<SHA>
 ```
 
-共通 schema は変更せず、target / base / candidate は marker meta と人間可読 evidence の両方へ残す。
-コメント末尾、stdout に同じ verdict を残し、注入時は最後に prompt の `kaji verdict publish` で `verdict_path` へ公開する（`verdict_path` を直接書かない）。
+Do not change the common schema; leave target / base / candidate both in the marker meta and in the human-readable evidence.
+Leave the same verdict at the end of the comment and on stdout, and when injected, finally publish it to `verdict_path` with the prompt's `kaji verdict publish` (do not write `verdict_path` directly).

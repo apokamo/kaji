@@ -1,62 +1,64 @@
 ---
-description: kaji の release 作業（version bump / CHANGELOG / tag / GitHub Release ページ）を進め、PyPI publish workflow へ引き継ぐ。
+description: Runs the kaji release work (version bump / CHANGELOG / tag / GitHub Release page) and hands off to the PyPI publish workflow.
 name: release
 ---
 
 # Release
 
-kaji の release を maintainer の手元で進める skill。
-各 step で user 承認を挟みながら version bump → CHANGELOG → tag → GitHub Release ページ作成まで進める。
-PyPI publish は GitHub Release 公開後に `.github/workflows/publish-pypi.yml` が
-GitHub Actions + PyPI Trusted Publisher で実行する。
+A skill that runs a kaji release on the maintainer's machine.
+It goes through version bump → CHANGELOG → tag → GitHub Release page creation, with user approval at each step.
+PyPI publish runs after the GitHub Release is published: `.github/workflows/publish-pypi.yml` runs it with
+GitHub Actions + PyPI Trusted Publisher.
 
-## いつ使うか
+Write human-readable output in the output language: follow [_shared/output-language.md](../_shared/output-language.md).
 
-| タイミング | このスキル |
-|-----------|-----------|
-| kaji の release（version bump + tag + Release ページ）を切る | ✅ 必須 |
-| dry-run（push / Release ページ作成手前まで確認したい） | ✅ `--dry-run` 経路 |
-| PyPI publish | ✅ GitHub Release 公開後、`publish-pypi.yml` へ引き継ぐ |
-| `.github/workflows/release-please.yml` の再有効化 | ❌ 対象外（本 skill は maintainer 手元実行前提） |
+## When to use
 
-## 入力
+| Timing | This skill |
+|--------|-----------|
+| Cutting a kaji release (version bump + tag + Release page) | ✅ Required |
+| Dry run (check everything up to just before push / Release page creation) | ✅ `--dry-run` path |
+| PyPI publish | ✅ After the GitHub Release is published, hand off to `publish-pypi.yml` |
+| Re-enabling `.github/workflows/release-please.yml` | ❌ Out of scope (this skill assumes it is run on the maintainer's machine) |
+
+## Input
 
 ```
-/release            # 通常実行（push と Release ページ作成まで進める）
-/release --dry-run  # ローカル状態のみ更新（push / gh release create はスキップ）
+/release            # Normal run (goes through push and Release page creation)
+/release --dry-run  # Updates only the local state (skips push / gh release create)
 ```
 
-引数なしで起動し、skill 側で git / pyproject の状態を読んで判定する。
+Start it without arguments; the skill reads the git / pyproject state and decides.
 
-## 前提
+## Prerequisites
 
-- 実行場所: kaji 本体の **main worktree** で実行する（release branch は切らない、main 直接 update する運用）
-- **`gh`** CLI を使う（GitHub 運用）
-- GitHub を指す git remote が 1 つ存在すること。Step 1 で `git remote -v` の URL から動的に抽出する。`.kaji/config.toml` の `provider.github.git_remote` 値と整合する remote 名であることが前提
-- 解決した GitHub remote に対して `git push` できる権限を maintainer が持っていること
-- `uv` / `make check` が走る環境（kaji 開発環境セットアップ済み）
-- PyPI publish を行う場合、GitHub environment `pypi` が作成済みで approval rule が設定されていること
-- PyPI 側で project `kaji` の Trusted Publisher（初回は Pending Trusted Publisher）が設定済みであること
+- Where to run: run it in the **main worktree** of kaji itself (no release branch; the practice is to update main directly)
+- Use the **`gh`** CLI (GitHub operation)
+- There is one git remote that points to GitHub. Step 1 extracts it dynamically from the URLs in `git remote -v`. It is assumed to be a remote name consistent with the `provider.github.git_remote` value in `.kaji/config.toml`
+- The maintainer has permission to `git push` to the resolved GitHub remote
+- An environment where `uv` / `make check` run (kaji development environment set up)
+- For PyPI publish, the GitHub environment `pypi` exists and has an approval rule
+- On PyPI, the Trusted Publisher for project `kaji` (the Pending Trusted Publisher the first time) is set up
   - owner: `apokamo`
   - repository: `kaji`
   - workflow filename: `publish-pypi.yml`
   - environment: `pypi`
 
-> **Note**: 現状 skill は `git remote -v` の URL grep でのみ remote を解決し、`.kaji/config.toml` の `provider.github.git_remote` は直接読まない。config 値を変えただけでは動作は変わらない点に注意。将来 `kaji config git-remote` 相当の CLI を追加する余地あり。
+> **Note**: For now the skill resolves the remote only by grepping the URLs in `git remote -v`, and does not read `provider.github.git_remote` in `.kaji/config.toml` directly. Changing only the config value does not change the behavior. A CLI such as `kaji config git-remote` could be added in the future.
 
-## 実行手順
+## Procedure
 
 ### Step 1: Pre-flight check
 
-以下を順に確認する。1 つでも失敗した時点で停止し、user に復旧手順を提示する。
+Check the following in order. Stop as soon as one fails, and show the user how to recover.
 
 ```bash
-# 1-0. GitHub remote 名を解決
-#      `git remote -v` から URL に github.com を含む push remote を動的抽出する。
-#      `.kaji/config.toml` の `provider.github.git_remote` 値と整合する
-#      remote 名であることが前提（skill は config を直接読まない）。
+# 1-0. Resolve the GitHub remote name
+#      Dynamically extract from `git remote -v` the push remote whose URL contains github.com.
+#      It is assumed to be a remote name consistent with the `provider.github.git_remote`
+#      value in `.kaji/config.toml` (the skill does not read the config directly).
 GITHUB_REMOTE=$(git remote -v | grep -m 1 'github\.com.*(push)' | cut -f1)
-# 上記で見つからない場合、`origin` が GitHub を指していれば fallback
+# If none is found above, fall back to `origin` when it points to GitHub
 if [ -z "$GITHUB_REMOTE" ]; then
     if git remote get-url origin 2>/dev/null | grep -q github; then
         GITHUB_REMOTE=origin
@@ -67,70 +69,70 @@ if [ -z "$GITHUB_REMOTE" ]; then
 fi
 echo "Resolved GitHub remote: $GITHUB_REMOTE"
 
-# 1-1. main checkout 状態
-git rev-parse --abbrev-ref HEAD   # → "main" であること
+# 1-1. main checkout state
+git rev-parse --abbrev-ref HEAD   # → must be "main"
 
 # 1-2. working tree clean
-git status --porcelain            # → 空であること
+git status --porcelain            # → must be empty
 
-# 1-3. 上流 sync
+# 1-3. in sync with upstream
 git fetch "$GITHUB_REMOTE"
 git rev-list --left-right --count "$GITHUB_REMOTE/main"...HEAD
-# → "0\t0"（ahead/behind ともに 0）であること
+# → must be "0\t0" (both ahead and behind are 0)
 
-# 1-4. 解決した remote が GitHub を指していることを再確認
-git remote get-url "$GITHUB_REMOTE"   # → github.* を含むこと
+# 1-4. Check again that the resolved remote points to GitHub
+git remote get-url "$GITHUB_REMOTE"   # → must contain github.*
 
-# 1-5. gh CLI 認証済み
-gh auth status                        # → "Logged in" 表示
+# 1-5. gh CLI is authenticated
+gh auth status                        # → shows "Logged in"
 ```
 
-**失敗時のガイド例**:
+**Examples of guidance on failure**:
 
-- GitHub remote 未発見 → `.kaji/config.toml` の `provider.github.git_remote` および `git remote -v` 出力を user に提示し、追加方法を相談（`git remote add origin <github-url>`）
-- main 以外 → `git checkout main && git pull --ff-only "$GITHUB_REMOTE" main`
-- dirty tree → user に commit / stash を促す（skill 側では一切触らない）
+- No GitHub remote found → show the user `provider.github.git_remote` in `.kaji/config.toml` and the `git remote -v` output, and discuss how to add one (`git remote add origin <github-url>`)
+- Not on main → `git checkout main && git pull --ff-only "$GITHUB_REMOTE" main`
+- Dirty tree → ask the user to commit / stash (the skill touches nothing)
 - behind → `git pull --ff-only "$GITHUB_REMOTE" main`
-- ahead → 未 push commit がある旨を user に伝え、release に含めるべきか確認
-- remote 不一致 → 別 remote (`upstream` 等) を見るべきか user に確認
+- ahead → tell the user there are unpushed commits, and confirm whether they should be in the release
+- Remote mismatch → ask the user whether another remote (`upstream` etc.) should be used
 
-### Step 2: Next version の提案
+### Step 2: Propose the next version
 
 ```bash
-# 直近 tag を取得
+# Get the latest tag
 LAST_TAG=$(git describe --tags --abbrev=0)
 
-# tag 以降の commit を取得（マージ commit 含む / メッセージ全文）
+# Get the commits since the tag (including merge commits / full messages)
 git log "${LAST_TAG}..HEAD" --pretty=format:'%H%n%B%n---END---'
 ```
 
-取得した commit list を Conventional Commits で分類し、以下のルールで bump 種別を判定する。
+Classify the commit list by Conventional Commits and decide the bump type with the rules below.
 
-| 検出 | bump |
-|------|------|
-| commit message body に `BREAKING CHANGE:` 行 / footer / `<type>!:` 形式 | major |
-| `feat:` / `feat(...)` が 1 件以上 | minor |
-| `fix:` / `fix(...)` / その他 (`docs:` / `chore:` / `refactor:` / `test:`) のみ | patch |
-| commit が 0 件（tag 以降変更なし） | **ABORT** — release する変更が無い |
+| Detected | bump |
+|----------|------|
+| A `BREAKING CHANGE:` line in the commit message body / footer / the `<type>!:` form | major |
+| One or more `feat:` / `feat(...)` | minor |
+| Only `fix:` / `fix(...)` / others (`docs:` / `chore:` / `refactor:` / `test:`) | patch |
+| 0 commits (no changes since the tag) | **ABORT** — there are no changes to release |
 
-判定根拠（どの commit が major / minor の決定打になったか）を必ず user に提示する。
+Always show the user the basis of the decision (which commits decided major / minor).
 
-**user 承認待ち**: 提案 version (例: `v0.9.1 → v0.10.0`) と判定根拠を出力し、user の承認を待つ。
-user が異なる version を希望する場合はそちらを採用する（初期運用では Conventional Commits 解釈ミスを警戒し、必ず承認を挟む）。
+**Wait for user approval**: print the proposed version (for example `v0.9.1 → v0.10.0`) and the basis, and wait for user approval.
+If the user wants a different version, use it (in early operation, approval is always required to guard against misreading Conventional Commits).
 
-**release 必要性の追加確認**: 候補 commit が `docs:` / `test:` / `chore:` のみで `feat:` / `fix:` / BREAKING CHANGE を一切含まない場合、patch bump 候補となるが consumer 側 lockfile を無用に更新させるため SemVer 的には冗長になりがち。Step 2 の user 承認時に「今回の bump 候補は docs/test/chore のみ。本当に release するか」と明示的に問いかけ、user 判断で release skip / continue を決める。
+**Extra check that a release is needed**: when the candidate commits are only `docs:` / `test:` / `chore:` and contain no `feat:` / `fix:` / BREAKING CHANGE at all, they are a patch bump candidate, but such a release makes consumers update their lockfiles for nothing and tends to be redundant in SemVer terms. At the Step 2 user approval, ask explicitly "This bump candidate is docs/test/chore only. Do you really want to release?", and let the user decide to skip or continue the release.
 
-### Step 3: CHANGELOG 生成
+### Step 3: Generate the CHANGELOG
 
-`CHANGELOG.md` の `## [Unreleased]` セクションを基に、新 version のエントリを作成する。
+Create the entry for the new version based on the `## [Unreleased]` section of `CHANGELOG.md`.
 
 ```markdown
 ## [X.Y.Z] - YYYY-MM-DD
 
 ### BREAKING CHANGE
-- **壊れる契約**: 何を前提にしていた何が動かなくなるか
-  - **影響の判定方法**: 下流 repo が影響を受けるかを確認する手段（grep 等の 1 コマンドが理想）
-  - **適用指針**: 未カスタマイズなら再コピーで可の旨。カスタマイズ済み repo 向けには契約変更点の説明と上流 commit / PR への参照
+- **Broken contract**: what stops working, and what it relied on
+  - **How to check whether you are affected**: a way for a downstream repo to check whether it is affected (ideally one command such as grep)
+  - **How to migrate**: say that re-copying is enough if not customized. For customized repos, explain the contract change and refer to the upstream commit / PR
 
 ### Added
 - feat: ... entries
@@ -139,141 +141,141 @@ user が異なる version を希望する場合はそちらを採用する（初
 - fix: ... entries
 
 ### Changed / Docs / Internal
-- その他 (docs / refactor / chore / test) entries
+- Other (docs / refactor / chore / test) entries
 ```
 
-**BREAKING エントリの 3 要素（ADR 008 決定 2・必須）**: `### BREAKING CHANGE` に記載する
-各項目は、**壊れる契約 / 影響の判定方法 / 適用指針** の 3 要素を必ず含める。kaji は
-後方互換レイヤを提供しない（ADR 008）ため、破壊的変更の伝達は release notes 側の責務で
-あり、この 3 要素が下流 repo の唯一の移行ガイドになる。3 要素が揃わない BREAKING
-エントリのまま release を進めてはならない（参照:
+**The 3 elements of a BREAKING entry (ADR 008 decision 2, required)**: every item written under `### BREAKING CHANGE`
+must contain the 3 elements **broken contract / how to check whether you are affected / how to migrate**. kaji
+provides no backward compatibility layer (ADR 008), so communicating breaking changes is the job of the release notes,
+and these 3 elements are the only migration guide for downstream repos. Do not go on with the release while a BREAKING
+entry lacks any of the 3 elements (see:
 [`docs/adr/008-no-backward-compat-layer.md`](../../../docs/adr/008-no-backward-compat-layer.md) /
-[`docs/dev/shared_skill_rules.md`](../../../docs/dev/shared_skill_rules.md) § 後方互換（共通））。
+[`docs/dev/shared_skill_rules.md` § Backward compatibility (shared)](../../../docs/dev/shared_skill_rules.md#後方互換共通)).
 
-進め方:
+How to proceed:
 
-1. `## [Unreleased]` 配下の既存記述を新 version セクションへ移動
-2. 不足分（Unreleased に未記載の commit）があれば commit message から要約を追記
-3. `### BREAKING CHANGE` に項目がある場合、各項目が 3 要素（壊れる契約 / 影響の判定方法 / 適用指針）を満たすか確認し、欠けていれば補う
-4. 末尾の比較リンク（存在する場合）を更新
-5. `CHANGELOG.md` の **diff を user に提示** して承認待ち
+1. Move the existing text under `## [Unreleased]` into the new version section
+2. If anything is missing (commits not written under Unreleased), add summaries from the commit messages
+3. If `### BREAKING CHANGE` has items, check that each item has the 3 elements (broken contract / how to check whether you are affected / how to migrate), and fill in what is missing
+4. Update the comparison links at the end (if they exist)
+5. **Show the user the diff** of `CHANGELOG.md` and wait for approval
 
-**user 承認待ち**: user が文面修正を希望する場合は再 edit → 再提示。
+**Wait for user approval**: if the user wants the wording changed, edit again → show again.
 
 ### Step 4: Version bump
 
 ```bash
-# 4-1. pyproject.toml の version を編集（Edit tool 経由で 1 箇所のみ書き換え）
+# 4-1. Edit the version in pyproject.toml (rewrite only one place, with the Edit tool)
 #      version = "X.Y.Z"
 
-# 4-2. lockfile 同期
+# 4-2. Sync the lockfile
 uv lock
 
-# 4-3. 品質チェック
+# 4-3. Quality check
 source .venv/bin/activate && make check
 ```
 
-`make check` が失敗した場合は **Step 5 に進まず停止**。原因を user に提示し、修正方針を相談する。
+If `make check` fails, **stop without going on to Step 5**. Show the cause to the user and discuss how to fix it.
 
-### Step 5: Commit と tag
+### Step 5: Commit and tag
 
 ```bash
-# 5-1. ステージング
+# 5-1. Staging
 git add pyproject.toml uv.lock CHANGELOG.md
 
-# 5-2. release commit
+# 5-2. Release commit
 git commit -m "chore(release): vX.Y.Z"
 
-# 5-3. tag 付与（annotated tag を推奨）
+# 5-3. Tag (annotated tag recommended)
 git tag -a vX.Y.Z -m "Release vX.Y.Z"
 ```
 
-`--dry-run` 経路の場合、ここまでで停止し、後述の **dry-run 終了処理** を案内する。
+On the `--dry-run` path, stop here and give the **dry-run wrap-up** described later.
 
 ### Step 6: Push
 
-Step 1 で解決した `$GITHUB_REMOTE` に対して、main と tag を **atomic push** する。
+**Atomic push** main and the tag to the `$GITHUB_REMOTE` resolved in Step 1.
 
 ```bash
-# main と tag を 1 トランザクションで push（どちらか失敗すれば両方拒否される）
+# Push main and the tag in one transaction (if either fails, both are rejected)
 git push --atomic "$GITHUB_REMOTE" main vX.Y.Z
 ```
 
-`--atomic` を使うことで、main は push 成功 / tag push 失敗のような **片方だけ remote に反映された中途半端な状態** を防ぐ。
+`--atomic` prevents a **half-done state where only one of them reaches the remote**, such as main pushed / tag push failed.
 
-push 失敗時:
+When the push fails:
 
-- `non-fast-forward` → main が他者 push で進んでいる。`--atomic` のため tag も remote には残らない。**force push は禁止**。一旦 stop し、user に状況を共有 → 必要なら Step 1 から再実行（commit と tag を一度ローカルで rollback、後述）
-- tag 関連で reject（同名 tag が既に存在する等）→ atomic のため main も remote 反映されていない。`git tag -d vX.Y.Z` で local tag を消し、原因確認後に再試行
+- `non-fast-forward` → someone else pushed and main has moved on. Because of `--atomic`, the tag is not left on the remote either. **Force push is forbidden**. Stop, share the situation with the user → if needed, rerun from Step 1 (roll back the commit and tag locally first, see below)
+- Rejected for a tag reason (a tag with the same name already exists, etc.) → because the push is atomic, main has not reached the remote either. Delete the local tag with `git tag -d vX.Y.Z`, find the cause, then retry
 
-### Step 7: GitHub Release ページ作成
+### Step 7: Create the GitHub Release page
 
-公開 notes には [starter sync runbook](../../../docs/operations/release/starter-sync-runbook.md) の
-managed starters 表から repository 別状態表を作り、全行を `PENDING` で初期化する。各行は
-独立に `PASS` または `N/A` へ遷移し、単一の集約 status は置かない。
+In the published notes, build a per-repository state table from the managed starters table of the
+[starter sync runbook](../../../docs/operations/release/starter-sync-runbook.md), and initialize every row to `PENDING`. Each row
+moves to `PASS` or `N/A` on its own; there is no single aggregated status.
 
 ```markdown
 ## Starter repositories
 
-| repository | status | tracking Issue | starter Release / N/A 理由 |
+| repository | status | tracking Issue | starter Release / N/A reason |
 |---|---|---|---|
 | apokamo/kaji-starter-python | PENDING | - | - |
 | apokamo/kaji-starter-typescript | PENDING | - | - |
 ```
 
 ```bash
-# CHANGELOG の該当 section を抜粋し、--notes に渡す
+# Extract the matching CHANGELOG section and pass it to --notes
 gh release create vX.Y.Z \
   --title "vX.Y.Z" \
-  --notes "<CHANGELOG.md の [X.Y.Z] section 本文>"
+  --notes "<body of the [X.Y.Z] section of CHANGELOG.md>"
 ```
 
-完了後、`gh release view vX.Y.Z` で URL を取得し user に提示する。
+When done, get the URL with `gh release view vX.Y.Z` and show it to the user.
 
-GitHub Release の `published` event により `.github/workflows/publish-pypi.yml` が起動する。
-workflow は GitHub environment `pypi` の approval 後、Trusted Publisher で `uv publish` を実行する。
-通常運用では PyPI API token を local 端末、`.pypirc`、GitHub Secrets に保存しない。
+The GitHub Release `published` event starts `.github/workflows/publish-pypi.yml`.
+After approval in the GitHub environment `pypi`, the workflow runs `uv publish` with Trusted Publisher.
+In normal operation, do not store a PyPI API token on the local machine, in `.pypirc`, or in GitHub Secrets.
 
-### Step 7.5: PyPI publish workflow 確認
+### Step 7.5: Check the PyPI publish workflow
 
-`--dry-run` では本 step を実行しない。
+Do not run this step with `--dry-run`.
 
 ```bash
 gh run list --workflow publish-pypi.yml --limit 3
 ```
 
-確認すること:
+What to check:
 
-- workflow が対象 release / tag に対して起動している
-- `pypi` environment approval 待ち、または approval 後に実行中である
-- `Build distributions` / `Check package metadata` / `Smoke test wheel entry point` / `Publish to PyPI` が失敗していない
+- The workflow started for the target release / tag
+- It is waiting for `pypi` environment approval, or running after approval
+- `Build distributions` / `Check package metadata` / `Smoke test wheel entry point` / `Publish to PyPI` have not failed
 
-失敗時は PyPI project / Pending Trusted Publisher / GitHub environment `pypi` の設定値が
-workflow と一致しているか確認する。特に workflow filename は `publish-pypi.yml` であること。
+On failure, check that the settings of the PyPI project / Pending Trusted Publisher / GitHub environment `pypi` match
+the workflow. In particular, the workflow filename must be `publish-pypi.yml`.
 
-### Step 8: 完了報告
+### Step 8: Completion report
 
-user に以下を提示して終了:
+Show the user the following and finish:
 
-- 採番した version と tag URL
-- GitHub Release ページ URL
-- PyPI publish workflow の状態または URL
-- PyPI 公開後の install 確認: `uvx kaji@X.Y.Z --version` を実行し、出力が `kaji X.Y.Z` であること
-  （既存の kaji のインストールに左右されない。公開直後に index のキャッシュで版が見つからない場合は
-  `uvx --refresh kaji@X.Y.Z --version` で再確認する。`uv tool install kaji` はインストール済みの環境では
-  古い版のまま成功するため、確認に使わない）
-- consumer 側に `uv lock --upgrade-package kaji` を案内する一文（kamo2 等の dependency consumer 向け）
+- The assigned version and the tag URL
+- The GitHub Release page URL
+- The state or URL of the PyPI publish workflow
+- Install check after PyPI publication: run `uvx kaji@X.Y.Z --version` and confirm the output is `kaji X.Y.Z`
+  (this does not depend on an existing kaji install. If the version is not found right after publication because of the index cache,
+  check again with `uvx --refresh kaji@X.Y.Z --version`. Do not use `uv tool install kaji` for the check: in an environment where kaji is already installed
+  it succeeds while keeping the old version)
+- One sentence telling consumers to run `uv lock --upgrade-package kaji` (for dependency consumers such as kamo2)
 
-managed starter ごとに、公開した version を追随タスクとして tracking Issue へ反映する。
-未完了期間ごとに 1 件へ集約するため、starter 側で新規 Issue を作る前に必ず
-`kaji starter tracking-plan` の判定を経由する
-（[starter sync runbook](../../../docs/operations/release/starter-sync-runbook.md)）:
+For each managed starter, reflect the published version as a follow-up task in the tracking Issue.
+To keep it to one Issue per open period, always go through the decision of `kaji starter tracking-plan`
+before creating a new Issue on the starter side
+([starter sync runbook](../../../docs/operations/release/starter-sync-runbook.md)):
 
-観測はファイルを経由せずシェル変数で渡す（共有の一時ファイルは同時に流れる別の作業と衝突しうるため）。
-変数は Bash 呼び出しをまたいで残らないので、次のブロックは 1 回の Bash 呼び出しで実行する:
+Pass the observation in a shell variable, not through a file (a shared temporary file can collide with other work running at the same time).
+Variables do not survive across Bash calls, so run the next block in a single Bash call:
 
 ```bash
-# starter-sync label の open Issue 全件（他 starter 分も含む）を観測として渡す
+# Pass all open Issues with the starter-sync label (including those for other starters) as the observation
 OPEN_TRACKING_JSON=$(kaji issue list --label starter-sync --state open --json number,body \
   | jq '[.[] | {issue_id: .number, body: .body}]')
 
@@ -287,161 +289,161 @@ kaji starter tracking-plan <<EOF
 EOF
 ```
 
-managed starter の checkout が
-[Tracking Issue の表](../../../docs/operations/release/starter-sync-runbook.md#managed-starters)の
-default local path と異なる場合は、`starter_path` にその絶対パスを渡す
-（新規作成される tracking Issue 本文へそのまま反映される。省略時は本文に出力しない = 既定パス）。
+If the managed starter checkout differs from the default local path in
+[the Tracking Issue table](../../../docs/operations/release/starter-sync-runbook.md#managed-starters),
+pass its absolute path as `starter_path`
+(it goes as is into the body of a newly created tracking Issue. When omitted, it is not written to the body = the default path).
 
-`decision` ごとの対応:
+What to do for each `decision`:
 
-| decision | 対応 |
+| decision | Action |
 |---|---|
-| `CREATE` | `required_labels`（`starter-sync`）を付けて `next_body` で新規 Issue を作成し、Issue URL を GitHub Release の状態表 `tracking Issue` 列へ反映する |
-| `APPEND` | 既存 Issue（`issue_id`）の本文を `next_body` へ更新する（新規 Issue は作らない）。状態表の `tracking Issue` 列は既存 Issue の URL のまま |
-| `IDEMPOTENT` | 本文を変更しない（同一 version への release-plan 再実行や retry で発生し得る） |
-| `ABORT` | 停止し `reason` を user に提示する。複数の未完了 Issue が見つかった場合は、どちらを使うか人間が `selected_issue_id` を指定してから再実行する。状態表は `PENDING` のまま維持し、kaji 本体の release は rollback しない |
+| `CREATE` | Create a new Issue with `next_body`, adding `required_labels` (`starter-sync`), and put the Issue URL in the `tracking Issue` column of the GitHub Release state table |
+| `APPEND` | Update the body of the existing Issue (`issue_id`) to `next_body` (do not create a new Issue). The `tracking Issue` column of the state table keeps the existing Issue URL |
+| `IDEMPOTENT` | Do not change the body (this can happen when release-plan is rerun for the same version, or on retry) |
+| `ABORT` | Stop and show `reason` to the user. If several open Issues were found, a person specifies which one to use as `selected_issue_id` and reruns. Keep the state table at `PENDING`, and do not roll back the kaji release itself |
 
-tracking Issue の作成・更新後、`/update-starter <tracking_issue_id>` を案内する。
+After creating or updating the tracking Issue, point the user to `/update-starter <tracking_issue_id>`.
 
-starter の追随・review・公開は kaji 本体 release とは独立したトランザクションとする。
-starter が `PENDING` または失敗しても、公開済み kaji tag / GitHub Release / PyPI を rollback しない。
+Updating, reviewing, and publishing a starter are a transaction separate from the kaji release itself.
+Even if a starter is `PENDING` or fails, do not roll back the published kaji tag / GitHub Release / PyPI.
 
-## Dry-run 経路（`--dry-run`）
+## Dry-run path (`--dry-run`)
 
-Step 1 → 5 まで実行し、Step 6 (push)、Step 7 (Release ページ)、Step 7.5 (PyPI publish workflow 確認) を **スキップ**。
-dry-run では tag push / GitHub Release 作成を行わないため、PyPI publish workflow も起動しない。
+Run Step 1 → 5, and **skip** Step 6 (push), Step 7 (Release page), and Step 7.5 (PyPI publish workflow check).
+A dry run does not push the tag or create the GitHub Release, so the PyPI publish workflow does not start either.
 
-dry-run 終了時に skill が必ず提示する内容:
+At the end of a dry run, the skill must always show:
 
-1. **作成された commit と tag**: `git show vX.Y.Z --stat` の要点
-2. **rollback 手順**（dry-run のみ。本番経路では使わない）:
+1. **The commit and tag created**: the key points of `git show vX.Y.Z --stat`
+2. **Rollback steps** (dry run only. Not used on the real path):
 
-   > ⚠️ 以下は `git reset --hard` を含む破壊操作。skill が自動実行してはならない（ガードレール § も参照）。
-   > **必ず user の明示承認を取ってから実行する**。コピペで一度に流す前提のブロックではない。
+   > ⚠️ The following includes `git reset --hard`, a destructive operation. The skill must not run it automatically (see also § Guardrails).
+   > **Always get the user's explicit approval before running it**. The block is not meant to be pasted and run all at once.
 
    ```bash
    git tag -d vX.Y.Z
-   git reset --hard HEAD~1   # release commit を破棄（破壊操作: user 承認後のみ）
-   # CHANGELOG.md / pyproject.toml / uv.lock の変更を確認後、必要なら git restore で戻す
+   git reset --hard HEAD~1   # discard the release commit (destructive: only after user approval)
+   # After checking the changes to CHANGELOG.md / pyproject.toml / uv.lock, restore them with git restore if needed
    ```
-3. **本番実行への進み方**:
-   - dry-run の結果に問題がなければ `git push --atomic "$GITHUB_REMOTE" main vX.Y.Z` を手で実行 → Step 7 を手で実行、
-   - または rollback してから `/release`（dry-run なし）で再実行
+3. **How to go on to the real run**:
+   - If the dry-run result has no problems, run `git push --atomic "$GITHUB_REMOTE" main vX.Y.Z` by hand → run Step 7 by hand,
+   - or roll back and rerun with `/release` (without dry run)
 
-## 失敗時の rollback 手順（共通）
+## Rollback steps on failure (shared)
 
-各 step ごとに、失敗 → 復旧の流れを以下に集約する。
+The failure → recovery flow for each step is gathered below.
 
-### Step 5 (commit/tag) の途中で失敗
+### Failure in the middle of Step 5 (commit/tag)
 
 ```bash
-# tag を作る前に commit が失敗した場合
+# When the commit failed before the tag was created
 git restore --staged pyproject.toml uv.lock CHANGELOG.md
 git restore pyproject.toml uv.lock CHANGELOG.md
 
-# commit はできたが tag 付与で失敗した場合
-git tag -d vX.Y.Z   # 失敗していれば存在しない
+# When the commit succeeded but tagging failed
+git tag -d vX.Y.Z   # does not exist if it failed
 git reset --hard HEAD~1
 ```
 
-### Step 6 (push) で remote 拒否
+### The remote rejects the push in Step 6
 
-`git push --atomic` を使うため、reject 時は **main と tag のどちらも remote には反映されていない**。ローカル side だけ巻き戻せばよい。
+Because `git push --atomic` is used, on reject **neither main nor the tag has reached the remote**. Only the local side needs to be rolled back.
 
 ```bash
-# 状況確認
+# Check the situation
 git fetch "$GITHUB_REMOTE"
-git log --oneline "$GITHUB_REMOTE/main"..HEAD       # 自分のローカル commits を確認
-git log --oneline HEAD.."$GITHUB_REMOTE/main"       # 他者の commits を確認
+git log --oneline "$GITHUB_REMOTE/main"..HEAD       # check your local commits
+git log --oneline HEAD.."$GITHUB_REMOTE/main"       # check other people's commits
 
-# 他者 commits を取り込む必要がある場合（force push 禁止）:
-# 1. tag を一旦削除
+# When other people's commits need to be taken in (force push is forbidden):
+# 1. Delete the tag for now
 git tag -d vX.Y.Z
-# 2. release commit を一旦巻き戻す
+# 2. Roll back the release commit for now
 git reset --hard "$GITHUB_REMOTE/main"
-# 3. main を最新化してから /release を再実行
+# 3. Bring main up to date, then rerun /release
 git pull --ff-only "$GITHUB_REMOTE" main
 ```
 
-> **絶対禁止**: `git push --force "$GITHUB_REMOTE" main` / `git push --force "$GITHUB_REMOTE" vX.Y.Z`。
-> tag を上書き push (`--force`) すると consumer 側の lockfile / cache 整合が壊れる。tag は不変前提で運用する。
+> **Never do this**: `git push --force "$GITHUB_REMOTE" main` / `git push --force "$GITHUB_REMOTE" vX.Y.Z`.
+> Overwriting a tag with a push (`--force`) breaks the consistency of consumers' lockfiles / caches. Tags are treated as immutable.
 
-### Step 6 まで成功し Step 7 (Release ページ) で失敗
+### Steps up to 6 succeeded and Step 7 (Release page) failed
 
-tag と main commit は既に push 済み。**rollback ではなく Release ページのみ再試行**する:
+The tag and the main commit are already pushed. **Do not roll back; retry only the Release page**:
 
 ```bash
 gh release view vX.Y.Z 2>/dev/null || \
-  gh release create vX.Y.Z --title "vX.Y.Z" --notes "<本文>"
+  gh release create vX.Y.Z --title "vX.Y.Z" --notes "<body>"
 ```
 
-それでも作成できない場合、GitHub UI から手動で Release ページを作る選択肢を user に提示する。
+If it still cannot be created, offer the user the option of creating the Release page by hand in the GitHub UI.
 
-### Step 7.5 で PyPI publish workflow が失敗
+### The PyPI publish workflow fails in Step 7.5
 
-main commit / tag / GitHub Release は作成済みなので、release commit を rollback しない。
-以下を確認してから、失敗した workflow を GitHub UI で rerun する:
+The main commit / tag / GitHub Release already exist, so do not roll back the release commit.
+Check the following, then rerun the failed workflow in the GitHub UI:
 
-- PyPI Pending Trusted Publisher または project Trusted Publisher の workflow filename が `publish-pypi.yml`
-- PyPI Trusted Publisher の owner / repository / environment が `apokamo` / `kaji` / `pypi`
-- GitHub environment `pypi` が存在し、approval rule が意図どおり
-- workflow job に `permissions.id-token: write` がある
-- `uvx twine check --strict dist/*` の失敗なら README / metadata を修正し、次の patch release で再 publish する
+- The workflow filename of the PyPI Pending Trusted Publisher or the project Trusted Publisher is `publish-pypi.yml`
+- The owner / repository / environment of the PyPI Trusted Publisher are `apokamo` / `kaji` / `pypi`
+- The GitHub environment `pypi` exists and its approval rule is as intended
+- The workflow job has `permissions.id-token: write`
+- If `uvx twine check --strict dist/*` fails, fix the README / metadata and publish again in the next patch release
 
-PyPI API token による local `uv publish` は emergency fallback のみ。使用する場合も token を
-`.pypirc`、shell history、Issue コメント、docs、repo 内ファイルに残さない。
+A local `uv publish` with a PyPI API token is an emergency fallback only. Even then, do not leave the token
+in `.pypirc`, shell history, Issue comments, docs, or files in the repo.
 
-### Starter post-release handoff が失敗
+### The starter post-release handoff fails
 
-kaji 本体 tag / GitHub Release / PyPI は公開済みのため rollback しない。GitHub Release の対象行を
-`PENDING` のまま維持し、`kaji starter tracking-plan` を同じ観測で再実行する（`CREATE` / `APPEND` は
-入力から決定的に再計算されるため再試行は冪等）。状態表リンク更新だけが失敗した場合も、その反映
-だけを再試行する。starter の具体的な復旧は
-[starter sync runbook](../../../docs/operations/release/starter-sync-runbook.md) に従う。
+The kaji tag / GitHub Release / PyPI are already published, so do not roll back. Keep the target row of the GitHub Release
+at `PENDING`, and rerun `kaji starter tracking-plan` with the same observation (`CREATE` / `APPEND` are
+recomputed deterministically from the input, so retrying is idempotent). If only the state table link update failed, retry only
+that update. Specific recovery for a starter follows the
+[starter sync runbook](../../../docs/operations/release/starter-sync-runbook.md).
 
-### 既に push 済みの release を撤回したい（緊急）
+### Withdrawing a release that is already pushed (emergency)
 
-原則として撤回しない。撤回する場合は別 issue で意思決定を残し、以下を user の明示同意付きで行う:
+As a rule, do not withdraw. To withdraw, record the decision in a separate issue, and do the following with the user's explicit consent:
 
 ```bash
-# tag をリモートから削除
+# Delete the tag from the remote
 git push "$GITHUB_REMOTE" --delete vX.Y.Z
-# Release ページを削除
+# Delete the Release page
 gh release delete vX.Y.Z
-# 必要なら revert commit を main に乗せる（force push はしない）
+# If needed, put a revert commit on main (no force push)
 git revert <release-commit-sha>
 git push "$GITHUB_REMOTE" main
 ```
 
-## ガードレール
+## Guardrails
 
-- main 以外の branch では起動しない（Step 1 で reject）
-- working tree が dirty な状態で commit を作らない
-- `git push --force` / tag の force push を skill 側からは絶対に実行しない
-- `make check` を pass しないまま Step 5 以降に進まない
-- user 承認ポイント（Step 2 version / Step 3 CHANGELOG）を勝手にスキップしない
-- 失敗時は停止して user にガイドする（自動 retry / 自動 rollback はしない、commit/tag の rollback は user 承認後に skill が実行可）
+- Do not start on any branch other than main (rejected in Step 1)
+- Do not create a commit while the working tree is dirty
+- Never run `git push --force` / a force push of a tag from the skill
+- Do not go on to Step 5 or later without `make check` passing
+- Do not skip the user approval points (Step 2 version / Step 3 CHANGELOG) on your own
+- On failure, stop and guide the user (no automatic retry / automatic rollback; the skill may run the commit/tag rollback after user approval)
 
-## 出力（verdict）
+## Output (verdict)
 
 ```text
 ---VERDICT---
 status: PASS | ABORT
 reason: |
-  release を完了した（または dry-run を完了した）
+  The release was completed (or the dry run was completed)
 evidence: |
-  - 採番 version: vX.Y.Z
+  - Assigned version: vX.Y.Z
   - commit sha: ...
-  - tag URL / Release ページ URL（本番経路のみ）
-  - dry-run の場合: 作成済み commit/tag と rollback 手順を提示済み
+  - tag URL / Release page URL (real path only)
+  - For a dry run: the created commit/tag and the rollback steps were shown
 suggestion: |
-  consumer 側で `uv lock --upgrade-package kaji` を実行するよう案内（本番経路のみ）
+  Tell consumers to run `uv lock --upgrade-package kaji` (real path only)
 ---END_VERDICT---
 ```
 
-`ABORT` を返すケース:
+Cases that return `ABORT`:
 
-- Step 1 の pre-flight check が修復困難（remote 不一致 / 認証不能 等）
-- Step 2 で release 対象 commit が 0 件
-- Step 4 で `make check` が失敗し、user が修正を保留した
-- Step 6 で push が継続的に拒否され、原因究明が release skill の責務を超える
+- The Step 1 pre-flight check is hard to repair (remote mismatch / cannot authenticate, etc.)
+- In Step 2, there are 0 commits to release
+- In Step 4, `make check` fails and the user puts the fix on hold
+- In Step 6, the push keeps being rejected and finding the cause goes beyond the release skill's job

@@ -1,79 +1,81 @@
 ---
-description: 第2層。インシデントイシューとローカル run artifact を読み、#301 の調査手順①〜⑥に沿って原因調査 artifact を作成し、全文をインシデントイシューへコメント投稿する。結論を断定できない場合は INCONCLUSIVE で PASS 可。
+description: Layer 2. Reads the incident issue and the local run artifacts, writes a root-cause investigation artifact following investigation steps ① to ⑥ of #301, and posts its full text as a comment on the incident issue. When no conclusion can be asserted, PASS with INCONCLUSIVE is allowed.
 name: incident-investigate
 ---
 
-# Incident Investigate（調査・提案役）
+# Incident Investigate (investigator / proposer)
 
-第1層（#304）が起票したインシデントイシューを入力に、原因を調査し、調査 artifact
-（`<artifact_root>/<incident_issue_id>/investigation/report.md`）を作成して全文をコメント投稿する。
+Takes an incident issue filed by Layer 1 (#304) as input, investigates the cause, writes the investigation artifact
+(`<artifact_root>/<incident_issue_id>/investigation/report.md`), and posts its full text as a comment.
 
-> **結論を断定できないことは失敗ではない。** 証拠が不足するときは無理に断定せず、`INCONCLUSIVE`
-> を選び、棄却済み仮説・不足証拠・再現の記録を充足させること。**調査結論（conclusion）と
-> レビュー verdict（PASS/RETRY/ABORT）は別軸**であり、記述が十分なら結論が `INCONCLUSIVE` でも
-> verdict は PASS になり得る（EPIC #303 決定 D）。
+Write human-readable output in the output language: follow [_shared/output-language.md](../_shared/output-language.md).
 
-**ワークフロー内の位置**: **investigate** → review →（fix → verify）→ report
+> **Not being able to assert a conclusion is not a failure.** When evidence is missing, do not force a conclusion;
+> choose `INCONCLUSIVE` and fill in the rejected hypotheses, the missing evidence, and the reproduction record.
+> **The investigation conclusion (conclusion) and the review verdict (PASS/RETRY/ABORT) are separate axes**: if the
+> write-up is sufficient, the verdict can be PASS even when the conclusion is `INCONCLUSIVE` (EPIC #303 decision D).
 
-## 入力
+**Position in the workflow**: **investigate** → review → (fix → verify) → report
 
-### ハーネス経由（コンテキスト変数）
+## Input
 
-| 変数 | 型 | 説明 |
-|------|-----|------|
-| `issue_id` | str | 調査対象のインシデントイシュー ID |
-| `issue_ref` | str | 人間可読の Issue 参照（GitHub では `#<issue_id>`） |
-| `step_id` | str | 現在のステップ ID |
+### Through the harness (context variables)
 
-### 手動実行（スラッシュコマンド）
+| Variable | Type | Description |
+|----------|------|-------------|
+| `issue_id` | str | ID of the incident issue under investigation |
+| `issue_ref` | str | Human-readable Issue reference (`#<issue_id>` on GitHub) |
+| `step_id` | str | Current step ID |
+
+### Manual run (slash command)
 
 ```
 $ARGUMENTS = <incident_issue_id>
 ```
 
-### 解決ルール
+### Resolution rule
 
-コンテキスト変数 `issue_id` が存在すればそちらを使用。なければ `$ARGUMENTS` の第 1 トークンを
-`issue_id` として使用する。
+If the context variable `issue_id` exists, use it. Otherwise use the first token of `$ARGUMENTS` as
+`issue_id`.
 
-## 全 incident-* skill 共通ルール
+## Common rules for all incident-* skills
 
-- **`worktree_dir` を参照しない**: インシデントイシューには `type:*` ラベルも worktree も無く、
-  注入される `worktree_dir` は実在しないパスを指す。作業場所は main repo（読み取り）＋調査 artifact
-  ディレクトリ（書き込み）＋使い捨て検証環境に限定する。
-- **artifact root は main worktree 基準で一意に解決する**（Issue #305）: `kaji run` は
-  `resolve_artifacts_dir()` により run/state artifact を **main worktree の `.kaji-artifacts`** へ
-  集約する。skill が feature worktree（例 `kaji-feat-305`）の cwd から起動されると、そこには
-  `.kaji-artifacts` が存在しない。したがって **cwd 相対の `.kaji-artifacts` を参照してはならない**。
-  各 skill は最初に絶対 root を解決し、source run・台帳・investigation report の全読み書きに同じ
-  root を用いる:
+- **Do not refer to `worktree_dir`**: an incident issue has no `type:*` label and no worktree, so the injected
+  `worktree_dir` points to a path that does not exist. Work only in the main repo (read), the investigation artifact
+  directory (write), and a disposable verification environment.
+- **Resolve the artifact root uniquely from the main worktree** (Issue #305): `kaji run` collects the run/state
+  artifacts into **the main worktree's `.kaji-artifacts`** through `resolve_artifacts_dir()`. When a skill is started
+  from the cwd of a feature worktree (for example `kaji-feat-305`), there is no `.kaji-artifacts` there. Therefore
+  **never refer to a cwd-relative `.kaji-artifacts`**. Each skill first resolves the absolute root and uses that same
+  root for every read and write of the source run, the ledger, and the investigation report:
   ```bash
-  ART="$(kaji config artifacts-dir)"   # main worktree 基準の絶対パス（副作用なし）
+  ART="$(kaji config artifacts-dir)"   # absolute path based on the main worktree (no side effects)
   ```
-  以降、本ドキュメントの `<artifact_root>` は `$ART` を指す。
-- **verdict 3 経路**: 作業報告コメント末尾 → stdout → artifact `verdict.yaml`（prompt の
-  `kaji verdict publish` で公開し、直接書かない）。コメントには
-  `kaji issue comment <id> --verdict-step <step> --verdict-status <STATUS>` を無条件付与する。
-- **長時間コマンドは foreground ＋明示 timeout** で待ち切る。background 実行・wake 系 tool に依存しない
-  （#301 の上流不具合 [anthropics/claude-code#59864](https://github.com/anthropics/claude-code/issues/59864) を踏まないため）。
-- **副作用の禁止**（全終端は「提案」。#303 決定 D）: ラベル付与・除去、イシューのクローズ / reopen、
-  バグイシューの起票、統合の実行、コード変更・commit・push・PR 作成を**行わない**。
-- **ログの sanitize**: `<artifact_root>/<issue>/runs/<run_id>/run.log` は生ログである。コメント /
-  artifact に引用する際はトークン・資格情報・秘匿 URL を既存 `sanitize_evidence` と同方針でマスクする。
-- **auto-close hazard 回避**: `docs/dev/shared_skill_rules.md` § auto close keyword 回避規約に従う。
+  From here on, `<artifact_root>` in this document means `$ART`.
+- **Three verdict paths**: end of the work report comment → stdout → artifact `verdict.yaml` (publish it with
+  `kaji verdict publish` from the prompt; do not write it directly). Always add
+  `kaji issue comment <id> --verdict-step <step> --verdict-status <STATUS>` to the comment.
+- **Wait for long-running commands in the foreground with an explicit timeout**. Do not rely on background runs or
+  wake-style tools (to avoid the upstream bug of #301,
+  [anthropics/claude-code#59864](https://github.com/anthropics/claude-code/issues/59864)).
+- **No side effects** (every terminal state is a "proposal"; #303 decision D): **do not** add or remove labels,
+  close / reopen issues, file bug issues, carry out a consolidation, or change code / commit / push / create PRs.
+- **Sanitize logs**: `<artifact_root>/<issue>/runs/<run_id>/run.log` is a raw log. When quoting it in a comment /
+  artifact, mask tokens, credentials, and secret URLs in the same way as the existing `sanitize_evidence`.
+- **Avoid the auto-close hazard**: follow the auto close keyword avoidance rule in `docs/dev/shared_skill_rules.md`.
 
-### `kind_label` の解決
+### Resolving `kind_label`
 
-incident ラベルの名前は固定せず、`.kaji/config.toml` の `[incident] kind_label`（省略時の既定値は
-`kaji:incident`）を基準にする。前提ガードを持つ skill は、判定の前に次のブロックで解決する。
-ブロックは**解決処理だけ**を行い、成功時は `KIND_LABEL` にラベル値だけが入って終了コード 0 になる。
-失敗時（`.kaji/config.toml` が見つからない / 不正な TOML / `[incident]` が table でない /
-`kind_label` が空または文字列でない / `python3`（3.11 以上）がない）は理由を stderr に出して
-**非ゼロで終了**する。その場合はラベル照合へ進まず ABORT し、suggestion に stderr の原因を記載する
-（既定値へ黙って倒さない）。`[incident]` または `kind_label` キーがないときだけ既定値を使う。
+The incident label name is not fixed; it follows `[incident] kind_label` in `.kaji/config.toml` (default
+`kaji:incident` when omitted). A skill that has a prerequisite guard resolves it with the following block before the
+check. The block **only resolves the value**: on success, `KIND_LABEL` holds only the label value and the exit code is 0.
+On failure (`.kaji/config.toml` not found / invalid TOML / `[incident]` is not a table /
+`kind_label` is empty or not a string / no `python3` (3.11 or later)), it prints the reason to stderr and
+**exits non-zero**. In that case, do not go on to the label check; ABORT and put the stderr cause in the suggestion
+(do not silently fall back to the default). Use the default only when `[incident]` or the `kind_label` key is absent.
 
 ```bash
-# kind_label の解決（cwd から親方向に .kaji/config.toml を探す。KajiConfig.discover と同じ探索規則）
+# Resolve kind_label (search .kaji/config.toml from the cwd towards the parents; same search rule as KajiConfig.discover)
 if ! KIND_LABEL="$(python3 - <<'PY'
 import pathlib, sys, tomllib
 cwd = pathlib.Path.cwd().resolve()
@@ -83,7 +85,7 @@ for d in (cwd, *cwd.parents):
         break
 else:
     sys.exit("kaji config not found: .kaji/config.toml")
-data = tomllib.loads(cfg.read_text(encoding="utf-8"))  # 不正 TOML は例外 → 非ゼロ終了
+data = tomllib.loads(cfg.read_text(encoding="utf-8"))  # invalid TOML raises → non-zero exit
 section = data.get('incident', {})
 if not isinstance(section, dict):
     sys.exit(f"{cfg}: [incident] must be a table")
@@ -93,83 +95,88 @@ if not isinstance(label, str) or not label.strip():
 print(label)
 PY
 )"; then
-    echo "ABORT: kind_label を解決できない（理由は上の stderr）" >&2
+    echo "ABORT: cannot resolve kind_label (see the stderr above for the reason)" >&2
     exit 1
 fi
 ```
 
-`[incident]` は tracked な `.kaji/config.toml` だけから読む（overlay の `config.local.toml` は
-無視する）。値の検証は `kaji run` 起動時に行われるため、この手順は値を読むだけである。
-ラベルの照合は `labels[].name` と `KIND_LABEL` を大文字小文字を区別せずに比較する。
+`[incident]` is read only from the tracked `.kaji/config.toml` (the overlay `config.local.toml` is
+ignored). The value is validated when `kaji run` starts, so this procedure only reads it.
+The label check compares `labels[].name` with `KIND_LABEL` case-insensitively.
 
-## 実行手順
+## Steps
 
-### Step 0: 前提ガード（violate → ABORT）
+### Step 0: Prerequisite guard (violated → ABORT)
 
-共通ルールの「`kind_label` の解決」で `KIND_LABEL` を解決する。解決に失敗したら ABORT する。
-成功したら次を確認する。
+Resolve `KIND_LABEL` as in "Resolving `kind_label`" of the common rules. If it cannot be resolved, ABORT.
+On success, check the following.
 
 ```bash
 kaji issue view [issue_id] --json labels,body
 ```
 
-- 対象イシューの `labels[].name` に `KIND_LABEL` と一致するもの（大文字小文字を区別しない）があること
-- 本文 1 行目に identity marker（`<!-- kaji-incident: ... -->`）が存在すること
+- The issue's `labels[].name` has an entry that matches `KIND_LABEL` (case-insensitive)
+- The first line of the body has the identity marker (`<!-- kaji-incident: ... -->`)
 
-いずれかを欠く場合は調査に入らず ABORT（suggestion に「対象がインシデントイシューか確認する手順」を記載）。
+If either is missing, do not start the investigation; ABORT (put "steps to check whether the target is an incident
+issue" in the suggestion).
 
-### Step 1: 入力の読み込み
+### Step 1: Read the input
 
-0. artifact root を解決する（共通ルール参照。以降のパスはこの絶対 root 基準）:
+0. Resolve the artifact root (see the common rules; every path below is based on this absolute root):
    ```bash
    ART="$(kaji config artifacts-dir)"
    ```
-1. インシデントイシュー本文・全コメント（occurrence marker 群）を読む:
+1. Read the incident issue body and all comments (the occurrence markers):
    ```bash
    kaji issue view [issue_id] --comments
    ```
-2. occurrence marker から調査対象 run_id 一覧と再発回数 N（ユニーク `run_id` 件数）を導出する。
-3. ローカル run artifact（`$ART/<source_issue>/runs/<run_id>/` の
-   `run.log` / `result.json` / `steps/`）と台帳 `$ART/incidents/occurrences.jsonl` を読む。
+2. From the occurrence markers, derive the list of run_ids to investigate and the recurrence count N (the number of
+   unique `run_id`s).
+3. Read the local run artifacts (`run.log` / `result.json` / `steps/` in `$ART/<source_issue>/runs/<run_id>/`)
+   and the ledger `$ART/incidents/occurrences.jsonl`.
 
-### Step 2: 調査手順①〜⑥の実施（#301 の実施記録が素材）
+### Step 2: Carry out investigation steps ① to ⑥ (the record of #301 is the material)
 
-| 手順 | 内容 | 主な入力 |
-|------|------|----------|
-| ① 一時的か判定 | 再発回数 N・auto-resume 自己回復の有無・発生間隔から transient 可能性を評価 | occurrence marker 群、`occurrences.jsonl` |
-| ② 識別署名の確認 | identity marker / fingerprint block を読み、署名が障害実体と整合するか検証（過剰統合の検出を含む） | Issue 本文、`kaji_harness/recovery/signature.py` の正規化仕様 |
-| ③ バージョンの時系列 | 発生 run 前後の CLI / 依存バージョン変化と発生時期の相関を整理 | `run.log`、CHANGELOG、`git log` |
-| ④ 上流既知不具合と照合 | `WebSearch` / `WebFetch` で上流 issue tracker・release note を独立検索 | 上流リポジトリ（例: anthropics/claude-code） |
-| ⑤ 再現実験 | 使い捨て環境（`git worktree add --detach` の一時 worktree ＋隔離 venv、または scratch dir）で最小再現を試行。結果（成功 / 失敗 / 実施不能の理由）を必ず記録 | run artifact、再現コマンド |
-| ⑥ 内部／外部要因の切り分け | ①〜⑤の結果から conclusion 6 値のいずれかに到達、または `INCONCLUSIVE` として棄却済み仮説＋不足証拠を列挙 | ①〜⑤の記録 |
+| Step | Content | Main input |
+|------|---------|------------|
+| ① Is it transient? | Assess the transient possibility from the recurrence count N, whether auto-resume recovered by itself, and the interval between occurrences | Occurrence markers, `occurrences.jsonl` |
+| ② Check the identity signature | Read the identity marker / fingerprint block and check that the signature matches the actual failure (including detecting over-consolidation) | Issue body, the normalization spec in `kaji_harness/recovery/signature.py` |
+| ③ Version timeline | Lay out the CLI / dependency version changes around the failing runs and their correlation with when the failure occurred | `run.log`, CHANGELOG, `git log` |
+| ④ Match against known upstream bugs | Search the upstream issue tracker and release notes independently with `WebSearch` / `WebFetch` | Upstream repository (e.g. anthropics/claude-code) |
+| ⑤ Reproduction experiment | Try a minimal reproduction in a disposable environment (a temporary worktree from `git worktree add --detach` plus an isolated venv, or a scratch dir). Always record the result (succeeded / failed / reason it could not be done) | Run artifacts, reproduction commands |
+| ⑥ Separate internal / external causes | From the results of ① to ⑤, reach one of the 6 conclusion values, or, as `INCONCLUSIVE`, list the rejected hypotheses and the missing evidence | Records of ① to ⑤ |
 
-- ⑤ の使い捨て環境は調査完了後に破棄する（`git worktree remove` / scratch 削除）。
-- 再現できなかった場合も「実施不能の理由」を必ず記録する（空欄にしない）。
+- Discard the disposable environment of ⑤ after the investigation (`git worktree remove` / delete the scratch dir).
+- Even when reproduction was not possible, always record "the reason it could not be done" (never leave it blank).
 
-### Step 3: 調査 artifact の作成
+### Step 3: Write the investigation artifact
 
-`.claude/skills/incident-investigate/artifact-template.md` をテンプレートとして、
-`$ART/[issue_id]/investigation/report.md` を作成する（親ディレクトリは `mkdir -p` で用意）。必須セクション:
+Using `.claude/skills/incident-investigate/artifact-template.md` as the template,
+write `$ART/[issue_id]/investigation/report.md` (create the parent directory with `mkdir -p`). Required sections:
 
-- メタデータ（対象 / run_id 一覧 / N / 提案役モデル / モデル値の情報源）
-- 可読サマリ / 結論（conclusion 6 値） / 根拠（citation） / 調査手順の実施記録①〜⑥ /
-  棄却済み仮説 / 意味的類似インシデント / 対応策の提案 / 不足証拠
+- Metadata (target / run_id list / N / proposer model / model value source)
+- Readable summary / Conclusion (the 6 conclusion values) / Evidence (citations) / Investigation steps record ① to ⑥ /
+  Rejected hypotheses / Semantically similar incidents / Proposed countermeasures / Missing evidence
 
-**モデルメタデータの記録**（#303 決定 B）: メタデータの `提案役モデル` に本セッションの実行中モデル ID を
-記録する。取得元は **主: セッションの自己申告値**（system prompt が提示する実行中モデル ID。`--model`
-override 後の実選択モデルを反映）、**従: 設定値**（workflow YAML の `model`）。`モデル値の情報源` に
-`self-reported` / `configured` を明記する。`査読役モデル` 以降は review step が追記する（本 step は空欄可）。
+**Record the model metadata** (#303 decision B): record the model ID running this session in `Proposer model` of the
+metadata. The source is **primary: the session's self-reported value** (the running model ID given by the system
+prompt; it reflects the model actually selected after a `--model` override), **secondary: the configured value**
+(`model` in the workflow YAML). State `self-reported` / `configured` in `Model value source`. `Reviewer model` and the
+fields after it are added by the review step (they may be blank in this step).
 
-**受理基準を満たす**（#303 決定 A / D）:
+**Meet the acceptance criteria** (#303 decisions A / D):
 
-- conclusion が `INCONCLUSIVE` 以外: **実再現、または実障害ログの引用（`<run_id>:<ファイル>` 付き
-  citation）を必須**とする。欠けば査読で RETRY になる。
-- conclusion が `INCONCLUSIVE`: 棄却済み仮説（反証根拠つき）・不足証拠の列挙・再現の記録を必須とする。
+- When the conclusion is anything other than `INCONCLUSIVE`: **an actual reproduction, or a quote from the actual
+  failure log (a citation with `<run_id>:<file>`), is required**. Without it, the review returns RETRY.
+- When the conclusion is `INCONCLUSIVE`: the rejected hypotheses (with refuting evidence), the list of missing
+  evidence, and the reproduction record are required.
 
-### Step 4: コメント投稿（正本の永続化）
+### Step 4: Post the comment (persist the source of truth)
 
-調査 artifact 全文をインシデントイシューへコメント投稿する。artifact は gitignore 済み領域の作業コピー
-であり、**正本はコメント**（worktree 削除の影響を受けない長期記憶）。verdict マーカーを無条件付与する。
+Post the full text of the investigation artifact as a comment on the incident issue. The artifact is a working copy in
+a gitignored area; **the comment is the source of truth** (long-term memory that is not affected by worktree removal).
+Always add the verdict marker.
 
 ```bash
 kaji issue comment [issue_id] --commit \
@@ -177,26 +184,26 @@ kaji issue comment [issue_id] --commit \
   --body-file "$ART/[issue_id]/investigation/report.md"
 ```
 
-## Verdict 出力
+## Verdict output
 
-作業報告コメント末尾 → stdout → artifact `verdict.yaml` の 3 経路に残す。artifact は最後に prompt の
-`kaji verdict publish` で公開する（`verdict.yaml` を直接書かない）。
+Leave it on the three paths: end of the work report comment → stdout → artifact `verdict.yaml`. Publish the artifact
+last with `kaji verdict publish` from the prompt (do not write `verdict.yaml` directly).
 
 ---VERDICT---
 status: PASS
 reason: |
-  調査 artifact を作成し、受理基準を満たす記述を投稿した
+  Wrote the investigation artifact and posted a write-up that meets the acceptance criteria
 evidence: |
-  conclusion=<値>、citation <run_id>:<path>、①〜⑥ の実施記録あり
+  conclusion=<value>, citation <run_id>:<path>, records of ① to ⑥ present
 suggestion: |
 ---END_VERDICT---
 
-### status の選択基準
+### How to choose the status
 
-| status | 条件 |
-|--------|------|
-| PASS | 調査 artifact を作成し、受理基準（実証 or INCONCLUSIVE の記述充足）を満たす |
-| ABORT | 対象が非インシデント（`KIND_LABEL` のラベルなし / identity marker なし）、または `kind_label` を解決できない等の前提崩壊 |
+| status | Condition |
+|--------|-----------|
+| PASS | Wrote the investigation artifact and it meets the acceptance criteria (proof, or a sufficient INCONCLUSIVE write-up) |
+| ABORT | A broken prerequisite, such as the target not being an incident (no `KIND_LABEL` label / no identity marker) or `kind_label` cannot be resolved |
 
-> `RETRY` は investigate では返さない（`incident.yaml` の `investigate.on` は `{PASS, ABORT}` のみ）。
-> 調査の不足は後段 review が RETRY を発行して fix へ回す。
+> investigate never returns `RETRY` (`investigate.on` in `incident.yaml` has only `{PASS, ABORT}`).
+> Gaps in the investigation are sent to fix by the later review issuing RETRY.

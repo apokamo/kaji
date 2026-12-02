@@ -70,7 +70,7 @@ def find_cross_block_references(blocks: list[str], variable: str) -> list[int]:
 
 
 def _merge_with_head_block() -> str:
-    step_3 = _between(_skill_text(), "### Step 3: PRのマージ", "### Step 4:")
+    step_3 = _between(_skill_text(), "### Step 3: Merge the PR", "### Step 4:")
     blocks = [block for block in extract_shell_blocks(step_3) if "--match-head-commit" in block]
     assert len(blocks) == 1, blocks
     return blocks[0]
@@ -147,19 +147,19 @@ def test_merge_with_head_block_uses_context_variable_and_validates() -> None:
 
 @pytest.mark.medium
 def test_step_3_routes_by_review_poll_mode() -> None:
-    step_3 = _between(_skill_text(), "### Step 3: PRのマージ", "### Step 4:")
+    step_3 = _between(_skill_text(), "### Step 3: Merge the PR", "### Step 4:")
     assert "[review_poll_mode]" in step_3
     for mode in ("`verify`", "`skip`", "`manual`"):
         assert mode in step_3, mode
-    assert "未記録" in step_3
+    assert "Not recorded" in step_3
     assert "ABORT" in step_3
-    assert "`$REVIEWED_SHA` が設定されている場合" not in step_3
+    assert "if `$REVIEWED_SHA` is set" not in step_3
 
 
 @pytest.mark.medium
 def test_step_2_5_records_context_variables() -> None:
     text = _skill_text()
-    step_2_5_1 = _between(text, "#### 2.5.1 適用判定", "#### 2.5.2")
+    step_2_5_1 = _between(text, "#### 2.5.1 Decide whether it applies", "#### 2.5.2")
     assert "[review_poll_mode]" in step_2_5_1
     assert 'echo "MODE=$MODE"' in step_2_5_1
     assert "`manual`" in step_2_5_1
@@ -170,20 +170,20 @@ def test_step_2_5_records_context_variables() -> None:
     assert "^[0-9a-f]{40}$" in step_2_5_4
 
     step_2_5_5 = _between(text, "#### 2.5.5", "### Step 4:")
-    assert "`$REVIEWED_SHA` が設定された場合だけ" not in step_2_5_5
+    assert "only if `$REVIEWED_SHA` is set" not in step_2_5_5
 
 
 @pytest.mark.medium
 def test_missing_or_invalid_reviewed_sha_aborts_instead_of_unverified_merge() -> None:
     text = _skill_text()
     step_2_5_5 = _between(text, "#### 2.5.5", "### Step 4:")
-    assert "40 桁の 16 進数でない" in step_2_5_5
-    assert "照合なしの merge に進まず" in step_2_5_5
+    assert "not 40 hexadecimal characters" in step_2_5_5
+    assert "do not go on to a merge without the check" in step_2_5_5
     assert "**ABORT**" in step_2_5_5
 
     abort_rows = [line for line in text.splitlines() if line.startswith("| ABORT |")]
     assert len(abort_rows) == 1, abort_rows
-    assert "照合した SHA の欠落・不正" in abort_rows[0]
+    assert "a missing or invalid verified SHA" in abort_rows[0]
 
 
 def _write_kaji_stub(bin_dir: Path, argv_file: Path) -> None:

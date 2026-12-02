@@ -1,69 +1,71 @@
 ---
-description: review-ready の RETRY 指摘に基づき Issue 本文を修正する。
+description: Fixes the Issue body based on the RETRY findings of review-ready.
 name: issue-fix-ready
 ---
 
 # Issue Fix Ready
 
-`issue-review-ready` が RETRY を返した指摘事項に基づき、Issue 本文を修正する。
-指摘を盲目的に受け入れるのではなく、妥当性を検討し、修正と反論を使い分ける。
+Fix the Issue body based on the findings for which `issue-review-ready` returned RETRY.
+Do not accept the findings blindly: consider whether each is valid, and choose between fixing and rebuttal.
 
-## いつ使うか
+Write human-readable output in the output language: follow [_shared/output-language.md](../_shared/output-language.md).
 
-| タイミング | このスキルを使用 |
-|-----------|-----------------|
-| `/issue-review-ready` で RETRY 後 | ✅ 必須 |
-| PASS 済みの Issue | ❌ 不要 |
+## When to use
 
-**ワークフロー内の位置**: create → review-ready → (**fix-ready** → review-ready) → start → ...
+| Timing | Use this skill |
+|--------|----------------|
+| After RETRY from `/issue-review-ready` | ✅ Required |
+| An Issue that already passed (PASS) | ❌ Not needed |
 
-worktree 不要（メインリポジトリから実行可能）。
+**Position in the workflow**: create → review-ready → (**fix-ready** → review-ready) → start → ...
 
-## 引数
+No worktree needed (can run from the main repository).
+
+## Arguments
 
 ```
 $ARGUMENTS = <issue_id>
 ```
 
-### 解決ルール
+### Resolution rule
 
-コンテキスト変数 `issue_id` が存在すればそちらを使用。
-なければ `$ARGUMENTS` の第1引数を `issue_id` として使用。
+If the context variable `issue_id` exists, use it.
+Otherwise use the first argument of `$ARGUMENTS` as `issue_id`.
 
-`issue_ref` はハーネス経由ではプロンプトに自動注入される（`prompt.py` 側で provider 別に整形）。手動実行時は `issue_id` から `#<issue_id>` を導出する。
+Through the harness, `issue_ref` is injected into the prompt automatically (formatted per provider in `prompt.py`). In a manual run, derive `#<issue_id>` from `issue_id`.
 
-## 共通ルール
+## Common rules
 
-- [_shared/report-unrelated-issues.md](../_shared/report-unrelated-issues.md) — 作業中に発見した無関係な問題の報告ルール
-- [_shared/rebuttal.md](../_shared/rebuttal.md) — 処置表・反論の条件・残件表の受け渡し（反論の扱いの正本）
+- [_shared/report-unrelated-issues.md](../_shared/report-unrelated-issues.md) — rules for reporting unrelated problems found during the work
+- [_shared/rebuttal.md](../_shared/rebuttal.md) — Disposition table, conditions for a rebuttal, handing over the Remaining items (source of truth for handling rebuttals)
 
-## 実行手順
+## Steps
 
-### Step 1: コンテキスト取得
+### Step 1: Get the context
 
-1. **Issue 本文の取得**:
+1. **Get the Issue body**:
    ```bash
    kaji issue view [issue_id] --json title,body,labels --jq '{title: .title, body: .body, labels: [.labels[].name]}'
    ```
 
-2. **レビュー指摘の取得（`step=review-ready` marker で特定する）**:
+2. **Get the review findings (identify them by the `step=review-ready` marker)**:
 
-   review-ready の判定コメントは、1 行目の `<!-- kaji-verdict: step=review-ready status=<STATUS> -->`
-   marker だけで特定する。見出しの文字列では探さない（見出しは PASS / RETRY / ABORT で共通であり、
-   本文に引用されたコメントとも区別できないため）。手順は `kaji issue resolve-verdict` の
-   `resolve_latest_verdict` と同じ停止契約にそろえる。
+   Identify the review-ready verdict comment only by the `<!-- kaji-verdict: step=review-ready status=<STATUS> -->`
+   marker on its first line. Do not search by the heading text (the heading is the same for PASS / RETRY / ABORT,
+   and it cannot be told apart from a comment quoted in a body). Align the steps with the same stop contract as
+   `resolve_latest_verdict` of `kaji issue resolve-verdict`.
 
-   - **候補**: 1 行目が `<!-- kaji-verdict: step=review-ready `（末尾の空白を含む）で始まるコメント。
-     1 行目だけに合わせ（`split("\n")[0]`）、2 行目以降に引用された marker は拾わない。
-     status の欠落・閉じの ` -->` の欠落・不正な meta があっても候補から外さない
-   - **選択**: 候補のうち最新の 1 件だけを見る（最新の RETRY を探すのではない。後から出た PASS や
-     不正な marker より前の古い RETRY を拾わないため）
-   - **検証**: 最新候補の 1 行目全体を `kaji_harness/providers/markers.py` の `_VERDICT_MARKER_RE` と
-     同じ文法で検証し、`parse_kaji_verdict_marker` と同じく meta キーの重複も不正とする。不正なら
-     `malformed` とし、それより古い正常な marker には遡らない（fail-closed）
+   - **Candidates**: comments whose first line starts with `<!-- kaji-verdict: step=review-ready ` (including the trailing space).
+     Match only the first line (`split("\n")[0]`); do not pick up markers quoted in the second line or later.
+     Do not drop a candidate even if the status is missing, the closing ` -->` is missing, or the meta is invalid
+   - **Selection**: look only at the single latest candidate (do not search for the latest RETRY; this avoids picking
+     an old RETRY that comes before a later PASS or an invalid marker)
+   - **Validation**: validate the whole first line of the latest candidate with the same grammar as `_VERDICT_MARKER_RE`
+     in `kaji_harness/providers/markers.py`, and also treat duplicate meta keys as invalid, the same as
+     `parse_kaji_verdict_marker`. If it is invalid, it is `malformed`; do not go back to an older valid marker (fail-closed)
 
-   取得・選択・検証・本文抽出は、1 回の `kaji issue view` の結果の中で行う（CLI を 2 回呼ぶと、
-   その間に投稿されたコメントで検証対象と本文が食い違いうるため）。
+   Do the fetch, selection, validation, and body extraction within the result of a single `kaji issue view` (calling the
+   CLI twice could make the validated comment and the body disagree because of comments posted in between).
 
    ```bash
    REVIEW_READY_JSON=$(set -o pipefail; kaji issue view [issue_id] --json comments | jq -c '
@@ -90,130 +92,132 @@ $ARGUMENTS = <issue_id>
    echo "$REVIEW_READY_JSON"
    ```
 
-   取得・解析の成否は出力の有無ではなく終了コードで判定する。`set -o pipefail` により `kaji` と
-   `jq` のどちらかが非 0 で終われば `REVIEW_READY_RC` が非 0 になる。そのときは、途中まで出力された
-   JSON（例: `kaji` が正常な JSON を出したあと exit 1、jq が 1 件目を処理したあと 2 件目の不正入力で
-   exit 5）が残っていても破棄し、`state: "fetch_failed"` に置き換える。出力が空、または 1 行の
-   JSON でない場合も同じく `fetch_failed` とする。この判定ブロックを省略・改変して実行しない。
+   Judge whether the fetch and parse succeeded by the exit code, not by whether there is output. With `set -o pipefail`,
+   `REVIEW_READY_RC` is non-zero if either `kaji` or `jq` ends with non-zero. In that case, discard any partly printed
+   JSON (e.g. `kaji` printed valid JSON and then exited 1, or jq processed the first item and then exited 5 on invalid
+   input in the second), and replace it with `state: "fetch_failed"`. If the output is empty or is not one line of
+   JSON, it is also `fetch_failed`. Do not skip or change this decision block when running it.
 
-   結果に応じて次のように扱う。ABORT の場合は Issue 本文の修正・コメント投稿に進まず、理由を書いた
-   `status: ABORT` の verdict ブロックを stdout に出して終了する（fail-loud）。
+   Handle the result as follows. For ABORT, do not go on to fix the Issue body or post a comment; print a verdict block
+   with `status: ABORT` and the reason to stdout and stop (fail-loud).
 
-   | 結果 | 扱い |
-   |------|------|
-   | `state: "fetch_failed"` | ABORT。`kaji` / `jq` が非 0 で終了した、または出力が 1 行の JSON でない。コメント一覧を取得・解析できない。`exit_code` を理由に記載する（途中まで出力された内容は使わない） |
-   | `state: "not_found"` | ABORT。`step=review-ready` marker 付きの判定コメントが無い（marker の無い旧形式の「## レディネスレビュー」コメントは入力にしない）。`/issue-review-ready [issue_id]` の再実行を案内する |
-   | `state: "malformed"` | ABORT。最新の review-ready marker が不正。古い RETRY は使わない。`first_line` を理由に記載し、review-ready の再実行を案内する |
-   | `state: "ok"` かつ `status` が `RETRY` 以外 | ABORT。直すべき RETRY が無い（最新の判定が PASS / ABORT 等） |
-   | `state: "ok"` かつ `status` が `RETRY` | `body` の 2 行目以降の残件表を入力として抽出し、Step 2 へ進む |
+   | Result | Handling |
+   |--------|----------|
+   | `state: "fetch_failed"` | ABORT. `kaji` / `jq` ended with non-zero, or the output is not one line of JSON. The comment list cannot be fetched or parsed. Put `exit_code` in the reason (do not use partly printed content) |
+   | `state: "not_found"` | ABORT. There is no verdict comment with the `step=review-ready` marker (old-format readiness review comments without a marker are not used as input). Point to running `/issue-review-ready [issue_id]` again |
+   | `state: "malformed"` | ABORT. The latest review-ready marker is invalid. Do not use an older RETRY. Put `first_line` in the reason and point to running review-ready again |
+   | `state: "ok"` and `status` is not `RETRY` | ABORT. There is no RETRY to fix (the latest verdict is PASS / ABORT, etc.) |
+   | `state: "ok"` and `status` is `RETRY` | Extract the Remaining items from the second and later lines of `body` as input, and go to Step 2 |
 
-   入力は [_shared/rebuttal.md](../_shared/rebuttal.md) § 1.2 のとおり、`step=review-ready` の marker 付き
-   `RETRY` コメントのうち最新の 1 件の残件表だけとする（それより前の報告は読まない）。
+   As in [_shared/rebuttal.md](../_shared/rebuttal.md) § 1.2, the input is only the Remaining items of the single latest
+   `RETRY` comment with the `step=review-ready` marker (do not read earlier reports).
 
-### Step 2: 対応方針の検討
+### Step 2: Decide how to respond
 
-残件表の行ごとに **1つずつ** `同意` か `反論` を決め、[_shared/rebuttal.md](../_shared/rebuttal.md) に従い処置表を作る。
+For each row of the Remaining items, decide **one at a time** between `Agree` and `Rebuttal`, and build the Disposition table following [_shared/rebuttal.md](../_shared/rebuttal.md).
 
-- 処置表の書式・版・子 ID の分割: § 1.1 / § 1.2。版は変えた行ごとの変更前の文と変更後の文、変えたラベルで書く
-- 反論してよい条件: § 2（条件に当たらない反論はしない）
-- `反論` の行に書くこと: § 3
-- `同意` の修正では、不足している 1 次情報（対象ファイルパス、`docs/` パス、関連 Issue/PR 番号、CLI 出力、ログ等）を
-  補い、主観的表現を客観的・検証可能な記述に置き換える
-- 人の判断が要る指摘（未決の one-way door を含む）は反論にせず `ABORT` で返す
+- Format of the Disposition table, versions, splitting into child IDs: § 1.1 / § 1.2. Write the versions as the text before and after the change for each changed line, and the changed labels
+- Conditions under which a rebuttal is allowed: § 2 (do not rebut outside those conditions)
+- What to write in a `Rebuttal` row: § 3
+- In an `Agree` fix, add the missing primary sources (target file paths, `docs/` paths, related Issue/PR numbers, CLI
+  output, logs, etc.) and replace subjective wording with objective, verifiable statements
+- A finding that needs a human decision (including an open one-way door) is not rebutted; return `ABORT`
 
-### Step 3: Issue 本文の修正
+### Step 3: Fix the Issue body
 
-`kaji issue edit` で Issue 本文を更新する。
+Update the Issue body with `kaji issue edit`.
 
 ```bash
 kaji issue edit [issue_id] --commit --body "[updated-body]"
 ```
 
-**注意事項**:
-- 既存の本文構造（概要・目的・完了条件）を維持する
-- `同意` の行に対応する箇所のみ修正する。`反論` の行と無関係なセクションは変更しない
-- すべての行が `反論` の場合は Issue 本文を編集しない
-- 1 次情報の追加では、推測で埋めず事実確認してから記載する
+**Notes**:
+- Keep the existing body structure (Summary, Purpose, Completion criteria)
+- Fix only the places that match `Agree` rows. Do not change `Rebuttal` rows or unrelated sections
+- If every row is `Rebuttal`, do not edit the Issue body
+- When adding primary sources, do not fill in guesses; confirm the facts before writing them
 
-#### workflow 内判定可能性（観点 14）の修正
+#### Fixing judgeability within the workflow (aspect 14)
 
-通常完了条件に workflow 外の確認が混在しているという指摘は、次の手順で修正する。
+Fix a finding that the normal completion criteria mix in checks outside the workflow with the following steps.
 
-1. `docs/dev/workflow_completion_criteria.md` § workflow 内完了条件と事後確認の分離を読む
-2. 各項目について、workflow を RETRY して環境非依存で同じ結果を得られるか判定する
-3. No の項目だけを `## 完了条件` の末尾サブセクション
-   `### ワークフロー完了後の確認項目` へ移す
-4. Yes の項目が事後確認欄に誤って置かれていれば通常完了条件へ戻す
-5. 事後確認がなければサブセクションを削除するか、チェックボックスではない `- なし` にする
+1. Read [`docs/dev/workflow_completion_criteria.md` § Separating in-workflow completion criteria from post-workflow checks](../../../docs/dev/workflow_completion_criteria.md#workflow-内完了条件と事後確認の分離)
+2. For each item, judge whether it gives the same result independent of the environment when the workflow is retried (RETRY)
+3. Move only the No items to the final subsection of `## Completion criteria`,
+   `### Post-workflow checks`
+4. If a Yes item was put in the post-workflow checks by mistake, move it back to the normal completion criteria
+5. If there are no post-workflow checks, delete the subsection or make it `- None`, which is not a checkbox
 
-項目の文言とチェック状態は移動時に維持する。通常完了条件と事後確認の両方へ複製しない。
+Keep the wording and the check state of the items when moving them. Do not duplicate an item in both the normal completion criteria and the post-workflow checks.
 
-### Step 4: Issue コメント投稿
+Read headings by the reading rules of [_shared/output-language.md](../_shared/output-language.md) § 3: in an existing Issue, the Japanese headings are the same headings.
 
-処置表を Issue コメントに記録する。
+### Step 4: Post the Issue comment
 
-**verdict マーカーの無条件付与（必須）**: 判定コメントには **常に** `--verdict-step fix-ready --verdict-status <STATUS>` を付ける。`<STATUS>` は本 skill が「Verdict 出力」で返す status（`PASS` / `ABORT`）に置き換える。CLI が body 1 行目に `<!-- kaji-verdict: step=fix-ready status=<STATUS> -->` を付け、`kaji issue resolve-verdict --step fix-ready` と runner の comment fallback はこの marker で発行元 step を特定する。PASS でも省略しない（条件付きの付与は禁止。[docs/dev/shared_skill_rules.md § verdict マーカー契約](../../../docs/dev/shared_skill_rules.md#verdict-マーカー契約producer-consumer)）。投稿前に判定を確定してから status を決める。
+Record the Disposition table in an Issue comment.
+
+**Always add the verdict marker (required)**: **always** add `--verdict-step fix-ready --verdict-status <STATUS>` to the verdict comment. Replace `<STATUS>` with the status this skill returns in "Verdict output" (`PASS` / `ABORT`). The CLI adds `<!-- kaji-verdict: step=fix-ready status=<STATUS> -->` to the first line of the body, and `kaji issue resolve-verdict --step fix-ready` and the runner's comment fallback identify the issuing step by this marker. Do not omit it even for PASS (adding it conditionally is forbidden; [docs/dev/shared_skill_rules.md § verdict marker contract](../../../docs/dev/shared_skill_rules.md#verdict-マーカー契約producer-consumer)). Decide the verdict before posting, then choose the status.
 
 ```bash
 kaji issue comment [issue_id] --commit \
   --verdict-step fix-ready --verdict-status <STATUS> \
   --body-file - <<'EOF'
-## レディネス指摘への対応報告
+## Response to the readiness findings
 
-### 処置表
+### Disposition table
 
-- 入力: <入力にした残件表のコメント URL>
-- 版: 変えた行ごとの変更前の文 → 変更後の文、変えたラベル（本文を編集しなかった場合は「変更なし」）
+- Input: <URL of the comment with the Remaining items used as input>
+- Versions: for each changed line, the text before the change → the text after the change, and the changed labels ("no change" if the body was not edited)
 
-| 指摘 | 処置 | 理由 | 証跡 |
-|------|------|------|------|
-| 指摘 1: [観点名] (要旨) | 同意 | (なぜ直すか) | (変えた本文の項目・ラベル) |
-| 指摘 2: [観点名] (要旨) | 反論 | 条件 N | 証跡: … 代わりの案: … 残るリスク: … |
+| Finding | Disposition | Reason | Evidence |
+|---------|-------------|--------|----------|
+| Finding 1: [Aspect name] (summary) | Agree | (why it is fixed) | (the changed body items / labels) |
+| Finding 2: [Aspect name] (summary) | Rebuttal | Condition N | Evidence: … Alternative: … Remaining risk: … |
 
-### 次のステップ
+### Next steps
 
-`/issue-review-ready [issue_id]` で再レビューを実施してください。
+Run `/issue-review-ready [issue_id]` for a re-review.
 EOF
 ```
 
-### Step 5: 完了報告
+### Step 5: Completion report
 
-以下の形式で報告すること。
+Report in the following format.
 
 ```
-## レディネス指摘対応完了
+## Readiness findings handled
 
-| 項目 | 値 |
-|------|-----|
+| Item | Value |
+|------|-------|
 | Issue | [issue_ref] |
-| 同意 | N 件 |
-| 反論 | M 件 |
+| Agree | N |
+| Rebuttal | M |
 
-### 次のステップ
+### Next steps
 
-`/issue-review-ready [issue_id]` で再レビューを実施してください。
+Run `/issue-review-ready [issue_id]` for a re-review.
 ```
 
-## Verdict 出力
+## Verdict output
 
-実行完了後、以下の形式で verdict を出力すること。
+When done, output the verdict in the following format.
 
 ```
 ---VERDICT---
 status: PASS
 reason: |
-  指摘対応完了
+  Findings handled
 evidence: |
-  残件表の全行を処置表に載せた（同意は修正、反論は _shared/rebuttal.md に従う）
+  Put every row of the Remaining items into the Disposition table (Agree rows are fixed; Rebuttal rows follow _shared/rebuttal.md)
 suggestion: |
 ---END_VERDICT---
 ```
 
-**重要**: verdict は **stdout にそのまま出力** すること。Issue コメントや Issue 本文更新とは別に、最終的な verdict ブロックは stdout に残す。
+**Important**: print the verdict **as is to stdout**. Apart from Issue comments and Issue body updates, the final verdict block must remain on stdout.
 
-### status の選択基準
+### Choosing the status
 
-| status | 条件 |
-|--------|------|
-| PASS | 修正完了 |
-| ABORT | Issue 自体が不適切で修正不可能 |
+| status | Condition |
+|--------|-----------|
+| PASS | The fix is done |
+| ABORT | The Issue itself is unsuitable and cannot be fixed |

@@ -1,79 +1,80 @@
-# インシデント調査報告: #<incident_issue_id>
+# Incident investigation report: #<incident_issue_id>
 
 <!--
-調査 artifact テンプレート（kaji 第2層。Issue #305 / EPIC #303 決定 A・B・D）。
-- 必須セクション見出し（メタデータ / 可読サマリ / 結論 / 根拠 / 棄却済み仮説 / 不足証拠）と
-  conclusion 6 値の語彙はテストで固定される（tests/workflows/test_incident_workflow.py）。
-- conclusion（調査結論）とレビュー verdict（PASS/RETRY/ABORT）は別軸（#303 決定 D）。
-  結論が INCONCLUSIVE でも記述が充足していればレビュー verdict は PASS になり得る。
-- `risk-accepted` は人間専用語彙。本 artifact の出力語彙に含めない。
-- ログ引用は sanitize 済み（トークン・資格情報・秘匿 URL をマスク）であること。
+Investigation artifact template (kaji Layer 2. Issue #305 / EPIC #303 decisions A, B, D).
+- Write the report in the output language (.claude/skills/_shared/output-language.md); the headings below are the English names.
+- The required section headings (Metadata / Readable summary / Conclusion / Evidence / Rejected hypotheses / Missing evidence) and
+  the vocabulary of the 6 conclusion values are fixed by tests (tests/workflows/test_incident_workflow.py).
+- The conclusion (investigation result) and the review verdict (PASS/RETRY/ABORT) are separate axes (#303 decision D).
+  Even when the conclusion is INCONCLUSIVE, the review verdict can be PASS if the write-up is sufficient.
+- `risk-accepted` is a human-only term. It is not part of this artifact's output vocabulary.
+- Log quotes must be sanitized (tokens, credentials, and secret URLs masked).
 -->
 
-## メタデータ
+## Metadata
 
-- 対象インシデントイシュー: #<incident_issue_id>
-- 調査対象 run_id 一覧: <run_id, ...>
-- 再発回数 N: <occurrence marker のユニーク run_id 件数>
-- 提案役モデル: <investigate step の実行中モデル ID>
-- 査読役モデル: <incident-review が追記>
-- 査読経路: <subagent | main-session（incident-review が追記）>
-- モデル縮退: <あり / なし>（理由: <縮退の経緯。提案役と査読役が同一モデルなら「あり」>）
-- モデル値の情報源: <self-reported | configured>
+- Target incident issue: #<incident_issue_id>
+- run_ids investigated: <run_id, ...>
+- Recurrence count N: <number of unique run_ids in the occurrence markers>
+- Proposer model: <model ID running the investigate step>
+- Reviewer model: <added by incident-review>
+- Review route: <subagent | main-session (added by incident-review)>
+- Model degradation: <yes / no> (reason: <how it degraded. "yes" when the proposer and the reviewer are the same model>)
+- Model value source: <self-reported | configured>
 
-## 可読サマリ
+## Readable summary
 
-（2〜3 文。人間向けの平易な要約。テンプレート生成の起票本文より高い可読性を提供する）
+(2 to 3 sentences. A plain summary for people; more readable than the template-generated filing body)
 
-## 結論
+## Conclusion
 
 - conclusion: `internal-bug` | `upstream` | `environment` | `transient` | `duplicate` | `INCONCLUSIVE`
-- 確度: <高 / 中 / 低>
-- 断定に用いた実証（再現 or 実障害ログ引用）への参照: <§ 根拠（citation）の該当項目 / § 調査手順の実施記録⑤>
+- Confidence: <high / medium / low>
+- Reference to the proof used to assert it (reproduction or actual failure log quote): <the item in § Evidence (citations) / § Investigation steps record ⑤>
 
-> **結論を断定できないことは失敗ではない。** 証拠が不足する場合は `INCONCLUSIVE` を選び、
-> § 棄却済み仮説と § 不足証拠を充足させること（記述が十分ならレビュー verdict は PASS になり得る）。
+> **Not being able to assert a conclusion is not a failure.** When evidence is missing, choose `INCONCLUSIVE` and
+> fill in § Rejected hypotheses and § Missing evidence (if the write-up is sufficient, the review verdict can be PASS).
 
-## 根拠（citation）
+## Evidence (citations)
 
-（実障害ログの引用。各引用に出典 `<run_id>:<ファイル>` を付す。sanitize 済みであること）
+(Quotes from the actual failure logs. Give each quote its source `<run_id>:<file>`. They must be sanitized)
 
-- 引用 1（出典 `<run_id>:<path>`）: ...
-- 引用 2（出典 `<run_id>:<path>`）: ...
+- Quote 1 (source `<run_id>:<path>`): ...
+- Quote 2 (source `<run_id>:<path>`): ...
 
-## 調査手順の実施記録
+## Investigation steps record
 
-（#301 の手順①〜⑥。⑤ 再現実験は「実施不能」の場合も理由を記録する）
+(Steps ① to ⑥ of #301. For ⑤ reproduction experiment, record the reason even when it "could not be done")
 
-- ① 一時的か判定: <再発回数 N・auto-resume 自己回復の有無・発生間隔からの transient 評価>
-- ② 識別署名の確認: <identity marker / fingerprint block が障害実体と整合するか。過剰統合の検出を含む>
-- ③ バージョンの時系列: <発生 run 前後の CLI / 依存バージョン変化と発生時期の相関>
-- ④ 上流既知不具合と照合: <WebSearch / WebFetch による独立検索の結果と出典 URL>
-- ⑤ 再現実験: <使い捨て環境での最小再現の結果（成功 / 失敗 / 実施不能の理由）>
-- ⑥ 内部／外部要因の切り分け: <①〜⑤から conclusion への到達過程、または INCONCLUSIVE 判断>
+- ① Is it transient?: <transient assessment from the recurrence count N, whether auto-resume recovered by itself, and the interval between occurrences>
+- ② Check the identity signature: <whether the identity marker / fingerprint block matches the actual failure, including detecting over-consolidation>
+- ③ Version timeline: <CLI / dependency version changes around the failing runs and their correlation with when the failure occurred>
+- ④ Match against known upstream bugs: <results of the independent WebSearch / WebFetch search and the source URLs>
+- ⑤ Reproduction experiment: <result of the minimal reproduction in a disposable environment (succeeded / failed / reason it could not be done)>
+- ⑥ Separate internal / external causes: <how ① to ⑤ led to the conclusion, or the INCONCLUSIVE judgment>
 
-## 棄却済み仮説
+## Rejected hypotheses
 
-| 仮説 | 反証根拠（citation） |
-|------|---------------------|
-| <仮説 1> | <反証根拠と出典 `<run_id>:<path>`> |
+| Hypothesis | Refuting evidence (citation) |
+|------------|------------------------------|
+| <hypothesis 1> | <refuting evidence and source `<run_id>:<path>`> |
 
-## 意味的類似インシデント
+## Semantically similar incidents
 
-（第1層のあいまい候補の再評価＋独自に発見した類似。`duplicate` 統合提案の根拠。実行は人間）
+(Re-assessment of Layer 1's fuzzy candidates plus similar incidents found independently. The basis of a `duplicate` consolidation proposal. People carry it out)
 
-- 候補 1（#<id>）: <署名一致でないが意味的に類似する根拠 / 非類似の根拠>
+- Candidate 1 (#<id>): <why it is semantically similar although the signature does not match / why it is not similar>
 
-## 対応策の提案
+## Proposed countermeasures
 
-（緩和策 / 恒久対策 / バグイシュー化ドラフト。すべて提案であり実行は人間）
+(Mitigation / permanent fix / bug-issue draft. All are proposals; people carry them out)
 
-- 緩和策: ...
-- 恒久対策: ...
-- バグイシュー化ドラフト（起票する場合の本文案。auto-close hazard を含めない）: ...
+- Mitigation: ...
+- Permanent fix: ...
+- Bug-issue draft (the body to use if one is filed; must not contain the auto-close hazard): ...
 
-## 不足証拠（INCONCLUSIVE 時は必須）
+## Missing evidence (required when INCONCLUSIVE)
 
-（何が得られれば断定できるかの列挙。conclusion が INCONCLUSIVE 以外なら「該当なし」と明記可）
+(List what would make it possible to assert a conclusion. When the conclusion is not INCONCLUSIVE, "none" may be stated)
 
-- 不足 1: ...
+- Missing 1: ...

@@ -1,89 +1,96 @@
-# Design by Type: refactor（リファクタリング）
+# Design by Type: refactor (refactoring)
 
-`type:refactor` ラベルが付いた Issue の設計書を書く際の構成指針。
+Structure guidelines for writing the design document of an Issue labeled `type:refactor`.
 
-## refactor 設計の性格
+Write the design document in the output language: follow [_shared/output-language.md](../output-language.md).
+The section names below are English names; write them in the output language as that file says.
 
-- **外部から観測可能な振る舞いを変えない**ことが絶対要件。
-- 「何を良くするか」を**測定可能な指標**で固定しないと、作業が美学の押し付けになる。
-- テストは既存のものを流用する前提。新規テストは原則「振る舞い非変更」を保証する bridging test のみ。
+## Nature of a refactor design
 
-## 必須セクション
+- **Not changing externally observable behavior** is an absolute requirement.
+- Unless "what gets better" is pinned down with **measurable metrics**, the work turns into imposing aesthetics.
+- Tests assume reuse of existing ones. As a rule, new tests are only bridging tests that guarantee "no behavior change".
 
-### 1. 概要（1〜2 文）
+## Required sections
 
-- 対象モジュール + リファクタの目的（何を良くするか）を 1 文。
-- 例: 「`kaji_harness.runner` を単一モジュールから責務分離した 3 モジュール構成に再編。循環依存を解消する」
+### 1. Summary (1–2 sentences)
 
-### 2. 背景・目的（改善指標必須）
+- One sentence: the target module + the purpose of the refactoring (what gets better).
+- Example: "Reorganize `kaji_harness.runner` from a single module into three modules with separated responsibilities,
+  removing a circular dependency"
 
-- **現状の問題**: 何が辛いか。「可読性が低い」等の主観は不可。以下のような**観測可能な形**に落とす:
-  - 循環依存の存在（静的解析ツール出力）
-  - 同一ロジックの重複箇所数（grep 結果）
-  - テスト不可能性（mock 注入点が取れない具体例）
-  - 実行時間 / メモリ消費（ベンチマーク結果）
-- **改善指標**: 上記に対応する定量 or 定性のゴール:
-  - 循環依存 0 件（検出ツールのレポート）
-  - 重複箇所統合で N 行削減
-  - 対象関数の単体テストが書ける（現状不可）
-  - 実行時間 X% 削減
+### 2. Background and purpose (improvement metrics required)
 
-### 3. ベースライン計測
+- **Current problem**: what hurts. Subjective statements such as "low readability" are not allowed. Turn it into an
+  **observable form** such as:
+  - The existence of circular dependencies (output of a static analysis tool)
+  - The number of places with duplicated logic (grep results)
+  - Untestability (a concrete example where no mock injection point is available)
+  - Run time / memory use (benchmark results)
+- **Improvement metrics**: quantitative or qualitative goals that correspond to the above:
+  - 0 circular dependencies (report of the detection tool)
+  - N lines removed by merging duplicates
+  - Unit tests can be written for the target function (impossible today)
+  - X% reduction in run time
 
-改修前の状態を記録する。実装フェーズの冒頭で再計測し、改修後と比較するための基準:
+### 3. Baseline measurement
 
-- コード行数 / 循環的複雑度
-- テストカバレッジ（変更対象モジュール）
-- ベンチマーク結果（パフォーマンス refactor の場合）
-- 静的解析ツール（ruff / mypy）の警告数
+Record the state before the change. This is the baseline that is measured again at the start of the implementation
+phase and compared with the state after the change:
 
-計測コマンドは設計書に明記し、誰が実行しても同じ値が出る形にする。
+- Lines of code / cyclomatic complexity
+- Test coverage (the modules being changed)
+- Benchmark results (for performance refactoring)
+- Number of warnings from static analysis tools (ruff / mypy)
 
-### 4. インターフェース
+State the measurement commands in the design document so that anyone who runs them gets the same values.
 
-- **公開 IF は原則不変**を宣言
-- 不可避に変更が出る場合は、変更箇所と移行パスを列挙（deprecation 期間など）
-- 内部 IF（モジュール間の呼び出し）の新構造を簡潔に提示
+### 4. Interface
 
-### 5. 変更スコープ
+- Declare that **the public interface is unchanged as a rule**
+- If changes are unavoidable, list the changed places and the migration path (such as a deprecation period)
+- Briefly present the new structure of internal interfaces (calls between modules)
 
-- 影響するファイル群を明示
-- scope が広がりそうなら段階分割を検討（「最初の PR は抽出のみ、第 2 PR で置換」等）
-- kaji は Python 単一スタック。Scope 分岐は扱わない
+### 5. Change scope
 
-### 6. 方針
+- State the affected files explicitly
+- If the scope looks likely to grow, consider splitting into stages ("the first PR only extracts, the second PR
+  replaces", and so on)
+- kaji is a single Python stack. Scope branching is not handled
 
-- Before / After の構造を図 or 擬似コードで併記
-- 移行ステップ（「A → B の順で置換」等の順序）
+### 6. Approach
 
-### 7. テスト戦略（振る舞い非変更の保証）
+- Show the Before / After structure side by side as a diagram or pseudocode
+- Migration steps (an order such as "replace A, then B")
 
-**refactor 固有ルール**: 振る舞いが変わっていないことを既存テストで担保できるか事前に評価する。
-詳細は [docs/dev/testing-convention.md](../../../../docs/dev/testing-convention.md) を参照。
+### 7. Test strategy (guaranteeing no behavior change)
 
-- **既存テストのカバレッジ評価**:
-  - 変更対象モジュールのテストカバレッジを計測
-  - カバレッジが低い箇所は **先にテストを足してから refactor に入る**（safety net）
+**refactor-specific rule**: assess in advance whether existing tests can guarantee that behavior has not changed.
+For details, see [docs/dev/testing-convention.md](../../../../docs/dev/testing-convention.md).
+
+- **Assess the coverage of existing tests**:
+  - Measure the test coverage of the modules being changed
+  - Where coverage is low, **add tests first, then start the refactoring** (safety net)
 - **bridging test**:
-  - リファクタ前後で同じ入力 → 同じ出力を保証するテストを 1 本以上
-  - 既存テストで十分な場合は新規不要（エビデンスを書く）
-- **性能 refactor の場合**: ベースライン vs 改修後のベンチを Large テストに含める
+  - At least one test that guarantees the same input → the same output before and after the refactoring
+  - If existing tests are enough, none is needed (write the evidence)
+- **For performance refactoring**: include a baseline vs. after benchmark in the Large tests
 
-### 8. 影響ドキュメント
+### 8. Affected documents
 
-- `docs/adr/`: 内部構造の意思決定がある場合は ADR を新設
-- `docs/dev/`: 開発ワークフローやテスト規約に影響する場合
-- `docs/reference/python/`: コーディング規約に影響する場合
-- 外部向けドキュメント: IF 不変なら更新不要、変更があれば必須
+- `docs/adr/`: create an ADR if there are decisions about internal structure
+- `docs/dev/`: if it affects the development workflow or test conventions
+- `docs/reference/python/`: if it affects coding conventions
+- External documents: no update needed if the interface is unchanged; required if it changes
 
-### 9. 参照情報
+### 9. References
 
-- リファクタ手法の根拠（Fowler の Refactoring 書、内部 RFC 等があれば）
-- 既存コードの該当箇所（ファイルパス:行）
+- Grounds for the refactoring technique (Fowler's Refactoring book, internal RFCs if any)
+- The relevant places in existing code (file path:line)
 
-## よくある指摘
+## Common findings
 
-- 「可読性向上」等の主観目標だけで測定指標がない → CR
-- ベースライン計測がなく、改善の実証ができない → CR
-- 振る舞い変更が混入（ついでに仕様変更をしている） → CR + Scope 分離要求
-- 既存テストのカバレッジ不足を放置して refactor 着手 → safety net 構築を先行
+- Only subjective goals such as "better readability" and no measurable metrics → CR
+- No baseline measurement, so the improvement cannot be shown → CR
+- Behavior changes mixed in (changing the specification along the way) → CR + request to separate the scope
+- Starting the refactoring while leaving gaps in existing test coverage → build the safety net first

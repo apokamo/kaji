@@ -1,56 +1,59 @@
 ---
-description: dev.yaml を --from review-poll --before close で起動し、終了後に /issue-close 案内を含む verdict を出力する slash command wrapper。
+description: Slash command wrapper that starts dev.yaml with --from review-poll --before close and, when it ends, prints a verdict that includes guidance to run /issue-close.
 name: review-cycle
 ---
 
 # Review Cycle
 
-`kaji run .kaji/wf/official/dev.yaml <issue_id> --from review-poll --before close` を Bash 経由で
-起動し、終了後に `/issue-close` 実行案内を含む verdict を出力する slash command wrapper skill。
+A slash command wrapper skill that starts `kaji run .kaji/wf/official/dev.yaml <issue_id> --from review-poll --before close`
+through Bash and, when it ends, prints a verdict that includes guidance to run `/issue-close`.
 
-`--before close` で close step の手前で停止するため、本 skill 経由で workflow を回した後は
-PASS なら `/issue-close <issue_id>` を **手動で** 実行する運用となる（close まで全自動にしたい
-場合は `--before close` を外し `--from review-poll` のみで起動する）。
+`--before close` stops just before the close step, so after running the workflow through this skill,
+on PASS you run `/issue-close <issue_id>` **by hand** (to run everything through close automatically,
+drop `--before close` and start with `--from review-poll` only).
 
-## いつ使うか
+Write human-readable output in the output language: follow [_shared/output-language.md](../_shared/output-language.md).
+The messages and verdict text in the script below are fixed strings written by the script.
 
-| タイミング | このスキル |
-|-----------|-----------|
-| PR レビューループを 1 コマンドで自動化したい（close は手動で確認） | ✅ 必須 |
-| close まで全自動で進めたい | ❌ 代わりに `kaji run .kaji/wf/official/dev.yaml <id> --from review-poll`（`--before close` を付けない） |
-| `provider.type='github'` で codex auto-review が走っている環境 | ✅ 前提（`review-poll` step が auto-review シグナルを監視） |
+## When to use
 
-**ワークフロー内の位置**: i-pr → [PR 作成] → **/review-cycle** → (PASS なら手動 /issue-close)
+| Timing | This skill |
+|--------|-----------|
+| You want to automate the PR review loop with one command (close is checked by hand) | ✅ Required |
+| You want to run everything through close automatically | ❌ Use `kaji run .kaji/wf/official/dev.yaml <id> --from review-poll` instead (without `--before close`) |
+| An environment with `provider.type='github'` where codex auto-review runs | ✅ Prerequisite (the `review-poll` step watches the auto-review signals) |
 
-## 入力
+**Position in the workflow**: i-pr → [PR created] → **/review-cycle** → (on PASS, /issue-close by hand)
+
+## Input
 
 ```
 /review-cycle <issue_id>
 ```
 
-- `$ARGUMENTS = <issue_id>`（Issue 番号のみ。PR ID は workflow 内の `review` skill が逆引きする）
-- `docs/dev/skill-authoring.md` § 手動実行 の規約に従い、slash command の引数は
-  `$ARGUMENTS` から取得する（shell の positional parameter は使わない）
-- 未指定（`$ARGUMENTS` が空）の場合は skill 側で `usage: /review-cycle <issue_id>` を
-  stderr に出し、`kaji run` を実行せずに ABORT verdict を stdout に出力する
+- `$ARGUMENTS = <issue_id>` (the Issue number only. The `review` skill inside the workflow looks up the PR ID from it)
+- Following the rules in [skill-authoring.md § Manual execution](../../../docs/dev/skill-authoring.md#手動実行スラッシュコマンド),
+  take the slash command arguments from `$ARGUMENTS` (do not use shell positional parameters)
+- If it is not given (`$ARGUMENTS` is empty), the skill prints `usage: /review-cycle <issue_id>` to
+  stderr and prints an ABORT verdict to stdout without running `kaji run`
 
-## 実行手順
+## Procedure
 
-### Step 1: 引数の解析
+### Step 1: Parse the arguments
 
-`$ARGUMENTS` から第 1 トークンを `issue_id` として取得する。`$ARGUMENTS` が空、または
-第 1 トークンが空文字の場合は **`kaji run` を実行せず**、stderr に usage を出して
-ABORT verdict を返すこと（後述の「未指定時の ABORT 経路」を参照）。
+Take the first token of `$ARGUMENTS` as `issue_id`. If `$ARGUMENTS` is empty, or the
+first token is an empty string, **do not run `kaji run`**; print the usage to stderr and
+return an ABORT verdict (see the "ABORT path when the argument is missing" below).
 
-以下の擬似コードは Claude（agent）が実際に Bash 経由で実行する想定。`$ARGUMENTS` は
-slash command の引数文字列（例: `23`）を agent が直接展開する。
+The pseudocode below is meant to be run by Claude (the agent) through Bash. The agent expands `$ARGUMENTS`,
+the slash command argument string (for example `23`), directly.
 
 ```bash
-set -u  # set -e は外す（exit code を明示的に拾う）
+set -u  # no set -e (pick up the exit code explicitly)
 
-# Step 1: 引数チェック
-#   $ARGUMENTS は slash command 引数文字列。第 1 トークンを issue_id として取り出す。
-#   `read -r` で空白区切りの先頭を拾うことで、誤って後続引数を含めないようにする。
+# Step 1: check the argument
+#   $ARGUMENTS is the slash command argument string. Take its first token as issue_id.
+#   Reading the first whitespace-separated field with `read -r` avoids including later arguments by mistake.
 read -r ISSUE_ID _REST <<<"${ARGUMENTS:-}"
 if [ -z "${ISSUE_ID:-}" ]; then
     echo "usage: /review-cycle <issue_id>" >&2
@@ -68,9 +71,9 @@ VERDICT_EOF
     exit 2
 fi
 
-# Step 2: kaji run 起動
-#   stdout はそのまま流し、stderr のみ tee で capture して
-#   ^Workflow aborted: シグナル（kaji_harness/cli_main.py:395-401）を後で grep する。
+# Step 2: start kaji run
+#   Let stdout pass through as is, and capture only stderr with tee so that
+#   the ^Workflow aborted: signal (kaji_harness/cli_main.py:395-401) can be grepped later.
 STDERR_LOG=$(mktemp)
 trap 'rm -f "$STDERR_LOG"' EXIT
 
@@ -83,31 +86,31 @@ if grep -q '^Workflow aborted:' "$STDERR_LOG"; then
     HAS_ABORT_MARKER=1
 fi
 
-# Step 3: 人間向けの先出しメッセージ（verdict ブロック前に出す）
+# Step 3: message for people, printed before the verdict block
 case "$EXIT" in
     0)
         echo
-        echo "review-cycle 完了（workflow PASS）。次に /issue-close $ISSUE_ID を実行してください。"
+        echo "review-cycle finished (workflow PASS). Next, run /issue-close $ISSUE_ID."
         ;;
     1)
         if [ "$HAS_ABORT_MARKER" -eq 1 ]; then
-            echo "review-cycle が ABORT verdict で終了しました。Issue を確認してください。" >&2
+            echo "review-cycle ended with an ABORT verdict. Check the Issue." >&2
         else
-            echo "review-cycle が exit 1 で終了しましたが、'Workflow aborted:' マーカーが見当たりません。予期しないエラーの可能性があります。stderr を確認してください。" >&2
+            echo "review-cycle ended with exit 1, but the 'Workflow aborted:' marker was not found. This may be an unexpected error. Check stderr." >&2
         fi
         ;;
     2)
-        echo "review-cycle が定義エラー / 設定エラーで終了しました（exit 2）。kaji validate および .kaji/config.toml を確認してください。" >&2
+        echo "review-cycle ended with a definition error / configuration error (exit 2). Check kaji validate and .kaji/config.toml." >&2
         ;;
     3)
-        echo "review-cycle が runtime error で終了しました（exit 3）。stderr の traceback を確認してください。" >&2
+        echo "review-cycle ended with a runtime error (exit 3). Check the traceback in stderr." >&2
         ;;
     *)
-        echo "review-cycle が未知の exit code $EXIT で終了しました。" >&2
+        echo "review-cycle ended with an unknown exit code $EXIT." >&2
         ;;
 esac
 
-# Step 4: verdict ブロック出力（必須 / docs/dev/skill-authoring.md § verdict 出力規約）
+# Step 4: print the verdict block (required / docs/dev/skill-authoring.md, verdict output rules)
 if [ "$EXIT" -eq 0 ]; then
     cat <<VERDICT_EOF
 ---VERDICT---
@@ -121,7 +124,7 @@ suggestion: |
 ---END_VERDICT---
 VERDICT_EOF
 else
-    # exit != 0 はすべて ABORT に倒す。reason / suggestion で原因と次の手を書き分ける。
+    # Every exit != 0 becomes ABORT. reason / suggestion tell the cause and the next action apart.
     case "$EXIT" in
         1)
             if [ "$HAS_ABORT_MARKER" -eq 1 ]; then
@@ -142,7 +145,7 @@ else
             ;;
         *)
             REASON="unknown exit code $EXIT"
-            SUGG="Inspect kaji run stdout/stderr. This exit code is not defined in docs/dev/workflow-authoring.md § 終了コード."
+            SUGG="Inspect kaji run stdout/stderr. This exit code is not defined in the exit code section of docs/dev/workflow-authoring.md."
             ;;
     esac
     cat <<VERDICT_EOF
@@ -160,33 +163,33 @@ VERDICT_EOF
 fi
 ```
 
-### exit code の意味（一次情報）
+### What the exit codes mean (primary sources)
 
-`docs/dev/workflow-authoring.md` § 終了コード および `kaji_harness/cli_main.py:50-56` の
-定数定義に従う:
+Follow [workflow-authoring.md § Exit codes](../../../docs/dev/workflow-authoring.md#終了コード) and the constant
+definitions in `kaji_harness/cli_main.py:50-56`:
 
-| exit code | 意味 | 本 skill の verdict |
-|-----------|------|-------------------|
+| exit code | Meaning | This skill's verdict |
+|-----------|---------|----------------------|
 | 0 (`EXIT_OK`) | workflow PASS | `PASS` |
-| 1 (`EXIT_ABORT`) + stderr に `^Workflow aborted:` | 正規 ABORT verdict | `ABORT`（reason に「workflow ABORT verdict」） |
-| 1 (`EXIT_ABORT`) + marker なし | `cli_main.py` の `except Exception` 経路（予期しない例外） | `ABORT`（reason に「予期しないエラー」、suggestion: stderr 確認） |
-| 2 (`EXIT_DEFINITION_ERROR` / `EXIT_CONFIG_NOT_FOUND` / `EXIT_INVALID_INPUT`) | 定義 / 設定エラー | `ABORT`（suggestion: `kaji validate` / `.kaji/config.toml` 確認） |
-| 3 (`EXIT_RUNTIME_ERROR`) | runtime error | `ABORT`（suggestion: traceback 確認） |
-| その他 | 未知の exit code | `ABORT`（reason: unknown） |
+| 1 (`EXIT_ABORT`) + `^Workflow aborted:` in stderr | A regular ABORT verdict | `ABORT` (reason says "workflow ABORT verdict") |
+| 1 (`EXIT_ABORT`) + no marker | The `except Exception` path in `cli_main.py` (an unexpected exception) | `ABORT` (reason says "unexpected error"; suggestion: check stderr) |
+| 2 (`EXIT_DEFINITION_ERROR` / `EXIT_CONFIG_NOT_FOUND` / `EXIT_INVALID_INPUT`) | Definition / configuration error | `ABORT` (suggestion: check `kaji validate` / `.kaji/config.toml`) |
+| 3 (`EXIT_RUNTIME_ERROR`) | runtime error | `ABORT` (suggestion: check the traceback) |
+| Other | Unknown exit code | `ABORT` (reason: unknown) |
 
-> **exit 1 の曖昧性**: `cli_main.py` の実装では「正規 ABORT」と「予期しない例外」が
-> 両方 `EXIT_ABORT (=1)` に集約される。ただし正規 ABORT のときは
-> `print(f"Workflow aborted: ...", file=sys.stderr)` （`cli_main.py:398`）が確実に走る
-> ため、stderr の `^Workflow aborted:` を grep して書き分ける。
+> **Ambiguity of exit 1**: in the `cli_main.py` implementation, both a "regular ABORT" and an "unexpected exception"
+> end up as `EXIT_ABORT (=1)`. On a regular ABORT, however,
+> `print(f"Workflow aborted: ...", file=sys.stderr)` (`cli_main.py:398`) always runs,
+> so grep stderr for `^Workflow aborted:` to tell them apart.
 
-### PASS / ABORT に縮約する根拠
+### Why the result is reduced to PASS / ABORT
 
-本 skill は workflow runner の cycle に組み込まれない top-level slash command として
-動作する。`docs/dev/skill-authoring.md` § verdict の選択基準にある `RETRY` / `BACK` は
-本 skill では意味を持たないため、`PASS` / `ABORT` の 2 値に縮約する。
+This skill runs as a top-level slash command that is not part of a workflow runner cycle.
+`RETRY` / `BACK` in [skill-authoring.md § Choosing a verdict](../../../docs/dev/skill-authoring.md#verdict-の選択基準)
+have no meaning for this skill, so the result is reduced to the two values `PASS` / `ABORT`.
 
-## Verdict 出力
+## Verdict output
 
-上記疑似コードの Step 4 で生成される verdict ブロックを **stdout にそのまま出力** すること。
-人間向けの `/issue-close` 案内は verdict ブロック前（Step 3）の通常出力と、verdict の
-`reason` / `suggestion` 両方に埋め込む。
+Print the verdict block produced in Step 4 of the pseudocode above **to stdout as is**.
+Put the `/issue-close` guidance for people both in the normal output before the verdict block (Step 3) and in
+the verdict's `reason` / `suggestion`.

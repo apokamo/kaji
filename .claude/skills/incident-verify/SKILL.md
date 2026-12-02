@@ -1,115 +1,125 @@
 ---
-description: 第2層。査読で挙がった既出指摘が解消されたかと、修正による退行だけを確認する。それ以外の新規指摘は行わない（レビュー収束のため）。全指摘が閉じ退行が無ければ PASS（report へ）、残りがあれば RETRY（fix へ）。
+description: Layer 2. Checks only whether the findings raised in the review were resolved and whether the fix introduced regressions. Raises no other new findings (to make the review converge). PASS (to report) when every finding is closed and there is no regression; RETRY (to fix) when anything remains.
 name: incident-verify
 ---
 
-# Incident Verify（確認）
+# Incident Verify (check)
 
-修正後の調査 artifact について、**既出指摘（残件表）が閉じたかと、修正による退行**だけを確認する。
+For the investigation artifact after the fix, check only **whether the earlier findings (Remaining items) were closed
+and whether the fix introduced regressions**.
 
-> **重要**: 前回の指摘とも修正とも関係のない新規指摘は判定に含めない。これはレビューサイクルの収束を保証するため。
-> 反論の判定・結果区分・退行の扱いの正本は [_shared/rebuttal.md](../_shared/rebuttal.md)。本 skill では
-> **修正による退行を判定に含める**（`RETRY`）。
+Write human-readable output in the output language: follow [_shared/output-language.md](../_shared/output-language.md).
 
-**ワークフロー内の位置**: fix → **verify** →（PASS: report / RETRY: fix）
+> **Important**: new findings unrelated to both the earlier findings and the fix are not part of the verdict. This
+> guarantees that the review cycle converges.
+> The source of truth for judging rebuttals, the result categories, and the handling of regressions is
+> [_shared/rebuttal.md](../_shared/rebuttal.md). In this skill, **regressions caused by the fix are included in the verdict**
+> (`RETRY`).
 
-## 入力
+**Position in the workflow**: fix → **verify** → (PASS: report / RETRY: fix)
 
-| 変数 | 型 | 説明 |
-|------|-----|------|
-| `issue_id` | str | 対象インシデントイシュー ID |
-| `issue_ref` | str | 人間可読の Issue 参照 |
-| `step_id` | str | 現在のステップ ID |
-| `cycle_count` / `max_iterations` | int | サイクル内ステップのため注入される |
+## Input
 
-手動実行時は `$ARGUMENTS` 第 1 トークンを `issue_id` とする。
+| Variable | Type | Description |
+|----------|------|-------------|
+| `issue_id` | str | ID of the target incident issue |
+| `issue_ref` | str | Human-readable Issue reference |
+| `step_id` | str | Current step ID |
+| `cycle_count` / `max_iterations` | int | Injected because this is a step inside a cycle |
 
-## 共通ルール
+In a manual run, use the first token of `$ARGUMENTS` as `issue_id`.
 
-`.claude/skills/incident-investigate/SKILL.md` § 全 incident-* skill 共通ルールに従う。
+## Common rules
 
-## verify と review の違い
+Follow `.claude/skills/incident-investigate/SKILL.md` § Common rules for all incident-* skills.
 
-| 項目 | review | verify |
+## How verify differs from review
+
+| Item | review | verify |
 |------|--------|--------|
-| 目的 | 反証・独立検証を伴うフル査読 | 既出指摘の確認と修正による退行の確認 |
-| 新規指摘 | する | **修正による退行のみ**（判定に含める） |
-| 確認範囲 | 調査 artifact 全体 | 処置表の行と、修正で変わった箇所 |
+| Purpose | Full review with refutation and independent verification | Check the earlier findings and regressions caused by the fix |
+| New findings | Yes | **Only regressions caused by the fix** (included in the verdict) |
+| Scope | The whole investigation artifact | The rows of the Disposition table and the places the fix changed |
 
-## 実行手順
+## Steps
 
-### Step 1: 指摘と対応の取得
+### Step 1: Get the findings and the responses
 
-artifact root を解決する（共通ルール参照。以降のパスはこの絶対 root 基準）:
+Resolve the artifact root (see the common rules; every path below is based on this absolute root):
 
 ```bash
 ART="$(kaji config artifacts-dir)"
 kaji issue view [issue_id] --comments
 ```
 
-直近の `step=fix` の修正報告の **処置表** と、その見出しにある入力コメント（最新の `step=review` または
-`step=verify` の `RETRY` コメントの残件表。`指摘 N` / `退行 N` / 子 ID を含む全 ID）を突き合わせる
-（[_shared/rebuttal.md](../_shared/rebuttal.md) § 1.2）。処置表の版の行にある artifact の修正後 `sha256sum` を、
-現在の `sha256sum "$ART/[issue_id]/investigation/report.md"` と照合し、食い違えば「報告と実物の不一致」とする。
-続けて、処置表の「修正前本文の写し」（`$ART/[issue_id]/investigation/versions/report.<修正前 sha256>.md`）の
-`sha256sum` を修正前の値と照合し、一致すれば写しと現在の本文を比べる（修正で変わった箇所の特定と、
-修正による退行の判定に使う）:
+Match the **Disposition table** of the latest `step=fix` fix report against the input comment named in its header
+(the Remaining items table of the latest `RETRY` comment of `step=review` or `step=verify`; every ID including
+`Finding N` / `Regression N` / child IDs) ([_shared/rebuttal.md](../_shared/rebuttal.md) § 1.2). Compare the
+artifact's post-fix `sha256sum` in the version line of the Disposition table with the current
+`sha256sum "$ART/[issue_id]/investigation/report.md"`; if they differ, treat it as "report does not match the
+actual state". Next, compare the `sha256sum` of the "Copy of the pre-fix text" in the Disposition table
+(`$ART/[issue_id]/investigation/versions/report.<pre-fix sha256>.md`) with the pre-fix value; if they match, compare
+the copy with the current text (used to identify the places the fix changed and to judge regressions caused by the fix):
 
 ```bash
-diff -u "$ART/[issue_id]/investigation/versions/report.<修正前 sha256>.md" "$ART/[issue_id]/investigation/report.md"
+diff -u "$ART/[issue_id]/investigation/versions/report.<pre-fix sha256>.md" "$ART/[issue_id]/investigation/report.md"
 ```
 
-写しの記録が処置表に無い場合は § 1.4 の **未記録** として該当行を `未解消 / 残存` とする。記録はあるが写しが無い、
-または写しの sha256 が修正前の値と食い違う場合は § 1.4 の **参照不能** として扱う（比較による退行の判定をせず、
-報告に「修正前の版を参照できない: 退行の確認対象外」と記録する）。
-処置表・版が欠けている場合は § 1.4 に従い該当行を `未解消 / 残存` とする。
+If the Disposition table has no record of the copy, treat it as **Not recorded** of § 1.4 and mark the row
+`Unresolved / remains`. If the record exists but the copy does not, or the copy's sha256 differs from the pre-fix value,
+treat it as **Unreachable** of § 1.4 (do not judge regressions by comparison; record "the pre-fix version cannot be
+referenced: regression check not applicable" in the report).
+If the Disposition table or the version is missing, mark the row `Unresolved / remains` following § 1.4.
 
-**さらに、調査 artifact 本体（`$ART/[issue_id]/investigation/report.md`）を必ず再読込する**。
-fix コメントの主張だけで解消判定してはならない。fix が「citation を追加した / conclusion を
-見直した」と報告していても、artifact 本体に実際に反映されているかを本文で確認する
-（未反映のまま report へ進むと stale な報告が最終提案として publish される）。
+**In addition, always re-read the investigation artifact itself (`$ART/[issue_id]/investigation/report.md`).**
+Do not judge a finding resolved from the fix comment's claim alone. Even if fix reports "added a citation / revisited
+the conclusion", check in the text that the change is actually in the artifact itself (if it goes on to report without
+being applied, a stale report is published as the final proposal).
 
-### Step 2: 処置表の行ごとの判定
+### Step 2: Judge each row of the Disposition table
 
-処置表の行（ID。子 ID は子ごと）ごとに [_shared/rebuttal.md](../_shared/rebuttal.md) § 4 の 3 観点
-（論理・技術・トレードオフ）で判定し、結果区分（`修正済み` / `未解消 / 残存` / `反論採用 / 指摘撤回` /
-`反論不採用 / 残存` / `一部採用`）で記録する。
+For each row of the Disposition table (each ID; each child for child IDs), judge from the three viewpoints of
+[_shared/rebuttal.md](../_shared/rebuttal.md) § 4 (logic, technical, trade-off), and record it with a result category
+(`Fixed` / `Unresolved / remains` / `Rebuttal accepted / finding withdrawn` / `Rebuttal rejected / remains` /
+`Partially accepted`).
 
-- `同意` の行を `修正済み` にするのは、修正内容が指摘意図を満たし（追加 citation・再現結果が受理基準を満たす等）、
-  **かつ** artifact 本体（`report.md`）に該当修正が実在する場合だけ。fix コメントの主張と artifact 本文が
-  食い違う場合は `未解消 / 残存` とする。
-- `反論` の行は、主張した条件と証跡・代わりの案・残るリスクを確かめる。
+- Mark an `Agree` row `Fixed` only when the fix meets the intent of the finding (the added citation or reproduction
+  result meets the acceptance criteria, etc.) **and** the fix actually exists in the artifact itself (`report.md`).
+  When the fix comment's claim and the artifact text differ, mark it `Unresolved / remains`.
+- For a `Rebuttal` row, check the claimed condition, the evidence, the alternative, and the remaining risk.
 
-修正で変わった箇所が新しく持ち込んだ `Must Fix` 相当の欠陥は **修正による退行**（`退行 N`）として元の指摘と
-区別して記録し、**判定に含める**。前回の指摘とも修正とも関係のない発見は判定に含めず、
-[_shared/report-unrelated-issues.md](../_shared/report-unrelated-issues.md) § 確認側での使い方 に従って報告だけする。
+Record a defect at the `Must Fix` level newly introduced in the places the fix changed as a **regression caused by the
+fix** (`Regression N`), separately from the original findings, and **include it in the verdict**. Discoveries unrelated
+to both the earlier findings and the fix are not part of the verdict; only report them following
+[_shared/report-unrelated-issues.md](../_shared/report-unrelated-issues.md) § Use on the verifying side.
 
-### Step 3: 確認結果のコメント投稿
+### Step 3: Post the check result as a comment
 
-処置表の行ごとの結果区分の表と、`RETRY` の場合は残件表（`| ID | 要旨 | 根拠 | 由来 |`。閉じていない行と
-修正による退行）を載せてコメント投稿する。verdict マーカーを無条件付与する。
+Post a comment with the table of result categories per row of the Disposition table and, for `RETRY`, the Remaining
+items table (`| ID | Summary | Basis | Origin |`; the rows not closed and the regressions caused by the fix). Always add
+the verdict marker.
 
 ```bash
 kaji issue comment [issue_id] --commit \
   --verdict-step verify --verdict-status <STATUS> \
-  --body-file <確認結果 markdown>
+  --body-file <check result markdown>
 ```
 
-## Verdict 出力
+## Verdict output
 
 ---VERDICT---
 status: PASS
 reason: |
-  全指摘が 修正済み または 反論採用 / 指摘撤回 で、修正による退行は無い
+  Every finding is Fixed or Rebuttal accepted / finding withdrawn, and there is no regression caused by the fix
 evidence: |
-  指摘 1..N を処置表の行ごとに判定。残存 0 件、退行 0 件
+  Judged Finding 1..N per row of the Disposition table. 0 remaining, 0 regressions
 suggestion: |
 ---END_VERDICT---
 
-### status の選択基準
+### How to choose the status
 
-| status | 条件 |
-|--------|------|
-| PASS | 全行が `修正済み` または `反論採用 / 指摘撤回` で、修正による退行が無い（report へ） |
-| RETRY | `未解消 / 残存` / `反論不採用 / 残存` / `一部採用` の残りが 1 件以上、または修正による退行が 1 件以上（fix へ戻す） |
-| ABORT | 前提崩壊（対象が非インシデント等） |
+| status | Condition |
+|--------|-----------|
+| PASS | Every row is `Fixed` or `Rebuttal accepted / finding withdrawn`, and there is no regression caused by the fix (to report) |
+| RETRY | One or more rows remain as `Unresolved / remains` / `Rebuttal rejected / remains` / `Partially accepted`, or one or more regressions caused by the fix (back to fix) |
+| ABORT | Broken prerequisite (the target is not an incident, etc.) |

@@ -150,7 +150,7 @@ class TestProducerSkillsAttachVerdictMarker:
 
     def test_fix_ready_uses_marker_instead_of_heading_search(self) -> None:
         text = _read_skill("issue-fix-ready")
-        assert "最新の「レディネスレビュー」コメントから" not in text
+        assert 'from the latest "Readiness review" comment' not in text
         assert "step=review-ready" in text
 
 
@@ -355,5 +355,5 @@ class TestFixReadyShellFailure:
 
     def test_fetch_failed_row_aborts(self) -> None:
         text = _read_skill("issue-fix-ready")
-        assert re.search(r'^[ \t]*\| `state: "fetch_failed"` \| ABORT。', text, re.MULTILINE)
-        assert "空文字（`kaji` / `jq` の失敗）" not in text
+        assert re.search(r'^[ \t]*\| `state: "fetch_failed"` \| ABORT\. ', text, re.MULTILINE)
+        assert "empty string (`kaji` / `jq` failure)" not in text

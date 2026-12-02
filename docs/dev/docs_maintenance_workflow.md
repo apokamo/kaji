@@ -5,7 +5,7 @@ docs-only Issue 向けのワークフロー。
 
 ## 対象
 
-- `docs/`, `README.md`, `AGENTS.md`, `CLAUDE.md`, `.kaji/wf/`, `.claude/skills/` の整理が主目的
+- `docs/`, `README.md`, `AGENTS.md`, `.kaji/wf/`, `.claude/skills/` の整理が主目的
 - 実装変更なしで整合性を回復できる Issue
 
 コード変更が必要になった場合は docs-only のまま進めず、dev workflow に切り替える。
@@ -68,7 +68,7 @@ flowchart TB
 |------|----------|
 | 事実整合性 | 現行コード・CLI・コマンド出力との一致 |
 | 実装整合性 | コード差分との対応関係（実装に対して docs が遅れていないか） |
-| 運用整合性 | AGENTS.md / CLAUDE.md / workflow / skill 構成との一致、リンク切れ・古いコマンド例の有無 |
+| 運用整合性 | AGENTS.md / workflow / skill 構成との一致、リンク切れ・古いコマンド例の有無 |
 
 ## docs-only final-check の責務
 

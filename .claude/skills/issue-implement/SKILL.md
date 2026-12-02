@@ -1,187 +1,191 @@
 ---
-description: 設計書（draft/design/）に基づき、TDD（テスト駆動開発）アプローチを用いて機能を実装する。
+description: Implements a feature with a TDD (test-driven development) approach, based on the design document (draft/design/).
 name: issue-implement
 ---
 
 # Issue Implement
 
-承認された設計書を契約として、Red → Green → Refactor で実装する。
+Implements with Red → Green → Refactor, treating the approved design document as the contract.
 
-## いつ使うか
+Write human-readable output in the output language: follow [_shared/output-language.md](../_shared/output-language.md).
 
-| タイミング | このスキルを使用 |
-|-----------|-----------------|
-| 設計レビュー完了・承認後 | ✅ 必須 |
-| 設計レビュー未完了 | ❌ 待機 |
+## When to use
 
-**ワークフロー内の位置**: design → review-design → **implement** → review-code → i-dev-final-check → i-pr → close
+| Timing | Use this skill |
+|--------|----------------|
+| After the design review is complete and approved | ✅ Required |
+| Design review not yet complete | ❌ Wait |
 
-## 入力
+**Position in the workflow**: design → review-design → **implement** → review-code → i-dev-final-check → i-pr → close
 
-### ハーネス経由（コンテキスト変数）
+## Input
 
-| 変数 | 型 | 説明 |
-|------|-----|------|
-| `issue_id` | str | 正規化済み Issue ID（GitHub 数値） |
-| `issue_ref` | str | 人間可読の Issue 参照（GitHub では `#<issue_id>`） |
-| `step_id` | str | 現在のステップ ID |
+### Via the harness (context variables)
 
-### 手動実行（スラッシュコマンド）
+| Variable | Type | Description |
+|----------|------|-------------|
+| `issue_id` | str | Normalized Issue ID (GitHub number) |
+| `issue_ref` | str | Human-readable Issue reference (`#<issue_id>` on GitHub) |
+| `step_id` | str | Current step ID |
+
+### Manual run (slash command)
 
 ```
 $ARGUMENTS = <issue_id>
 ```
 
-### 解決ルール
+### Resolution rule
 
-コンテキスト変数 `issue_id` が存在すればそちらを使用し、なければ `$ARGUMENTS` の第1引数を使う。
-手動実行時の `issue_ref` は `#<issue_id>` とする。
+If the context variable `issue_id` exists, use it; otherwise use the first argument of `$ARGUMENTS`.
+On a manual run, `issue_ref` is `#<issue_id>`.
 
-## 読み込み方針（段階的開示）
+## Loading policy (progressive disclosure)
 
-開始時に [implement-quickref.md](../../../docs/dev/implement-quickref.md) **だけ**を Read する。
-正本 docs・reference・template は quickref の対応表と各 Step の指示に従い、必要になった時点で読む。
+At the start, Read **only** [implement-quickref.md](../../../docs/dev/implement-quickref.md).
+Read the source-of-truth docs, references, and templates when they become necessary, following the quickref's mapping table and the instructions of each Step.
 
-- 既読ファイルの全文再 Read はしない。必要箇所を `rg -n '^##? '` 等で特定し、対象セクションだけを読む。
-- 全文再 Read を許すのは、(a) 現セッションに本文がない、(b) 前回 Read 後にファイルが変更された、(c) 対象範囲だけでは判断不能、のいずれかに限る。理由を作業メモに残す。
-- 同じ内容を shell の `cat` と Read ツールの両方で取得しない。
-- 規則本文は正本 docs を優先する。quickref と本 skill は規則の要約・読込タイミング・手順だけを持つ。
+- Do not re-Read the whole of a file you have already read. Locate the needed part with `rg -n '^##? '` or similar, and read only the target section.
+- Re-Reading a whole file is allowed only when (a) its content is not in the current session, (b) the file has changed since the last Read, or (c) the target range alone is not enough to decide. Record the reason in your working notes.
+- Do not get the same content through both shell `cat` and the Read tool.
+- For rule text, the source-of-truth docs take precedence. The quickref and this skill hold only rule summaries, loading timing, and procedures.
 
-## 前提条件
+## Prerequisites
 
-- `/issue-start` 実行済み
-- `/issue-design` で設計書作成済み
-- 設計レビュー承認済み
+- `/issue-start` has been run
+- The design document has been created with `/issue-design`
+- The design review has approved it
 
-## 共通ルール
+## Common rules
 
-- [_shared/report-unrelated-issues.md](../_shared/report-unrelated-issues.md) — 無関係な問題の報告ルール
+- [_shared/report-unrelated-issues.md](../_shared/report-unrelated-issues.md) — rules for reporting unrelated issues
 
-## 実行手順
+## Procedure
 
-### Step 1: Worktree 情報の取得
+### Step 1: Get the worktree information
 
-[_shared/worktree-resolve.md](../_shared/worktree-resolve.md) に従って絶対パスを解決し、以降はそのパスを使う。
+Resolve the absolute path following [_shared/worktree-resolve.md](../_shared/worktree-resolve.md), and use that path from here on.
 
-### Step 1.5: 実行期限の確認
+### Step 1.5: Check the execution deadline
 
-agent step の hard deadline は延長されず、到達時点で `verdict_path` が未公開なら harness が session を
-強制終了する（正本: [workflow-authoring.md](../../../docs/dev/workflow-authoring.md) § timeout と attempt deadline）。
-正常に前進していても期限切れで進捗が失われないよう、次の規則で残時間を管理する。
+The hard deadline of an agent step is not extended; if `verdict_path` has not been published when it is reached, the harness
+force-terminates the session (source of truth: [workflow-authoring.md § timeout and attempt deadline](../../../docs/dev/workflow-authoring.md#timeout-と-attempt-deadline)).
+So that progress is not lost to a deadline even while work moves forward normally, manage the remaining time with the following rules.
 
-1. **開始時**: コンテキスト変数 `attempt_deadline_utc` / `step_timeout_seconds` を記録する。
-   変数がない（手動実行等）場合は本 Step の規則を適用しない。
-2. **前 attempt の checkpoint の引継ぎ**: 次の条件をすべて満たす直近コメントを checkpoint コメントとして扱い、
-   その「残作業」から再開する（implement の self-RETRY は `resume:` を持たず fresh session のため、引継ぎ情報は
-   Issue コメントと worktree が唯一の経路）。
-   - body 1 行目が `<!-- kaji-verdict: step=implement status=(RETRY|ABORT) -->`
-   - 2 行目以降に見出し `## 期限前 checkpoint（implement）` を持つ（手順 7 で付与。期限と無関係な ABORT
-     コメントを引継ぎ元と誤認しないための識別子）
-   - それより後に `step=implement` の `PASS` / `BACK` marker コメントがない
+1. **At the start**: record the context variables `attempt_deadline_utc` / `step_timeout_seconds`.
+   If the variables are absent (manual run, etc.), do not apply the rules of this Step.
+2. **Taking over the checkpoint of the previous attempt**: treat the most recent comment that meets all of the following conditions
+   as the checkpoint comment, and resume from its "remaining work" (implement's self-RETRY has no `resume:` and is a fresh session,
+   so the Issue comments and the worktree are the only path for handing over information).
+   - Line 1 of the body is `<!-- kaji-verdict: step=implement status=(RETRY|ABORT) -->`
+   - Line 2 or later has the heading `## Pre-deadline checkpoint (implement)` (added in item 7. It is the identifier that prevents
+     mistaking an ABORT comment unrelated to the deadline for a takeover source). Match this heading by meaning, following the reading
+     rules of [_shared/output-language.md](../_shared/output-language.md) § 3 (existing comments use the Japanese heading of the
+     `ja` column of the heading table)
+   - There is no later `PASS` / `BACK` marker comment of `step=implement`
 
-   ABORT で終わった checkpoint を人間が `kaji run … --from implement` で再開した場合も、同じ規則で引き継がれる。
-3. **予備時間 R**（commit・Issue コメント・verdict 保存に充てる）:
-   `R = min(max(300 秒, 0.1 × T), 0.25 × T)`（T = `step_timeout_seconds`）。R は常に T の 25% 以下で、
-   短い timeout でも作業時間が残る。例: T=120 → R=30 秒、T=300 → R=75 秒、T=1800 → R=300 秒、
-   T=3600 → R=360 秒、T=6000 → R=600 秒。
-4. **確認点**: (i) 全 pytest / `make check` / nested workflow / 外部 agent 呼出しなど長時間処理の開始前、
-   (ii) Step 3〜8.5 の各境界。`date -u +%Y-%m-%dT%H:%M:%SZ` で残時間（`attempt_deadline_utc` − 現在時刻）を
-   算出し、「見積所要時間 + R > 残時間」なら新たな長時間処理を開始せず手順 7 の checkpoint へ移る。
-   見積は同 session / Issue コメント上の実測を優先し、なければ保守的に見積もる。境界で既に残時間 < R の場合は、
-   新たな commit・検証を行わず直ちに最小内容の checkpoint へ移る。表示 deadline は開始時の wall clock
-   基準の推定値で、実行中に wall clock が monotonic より速く進むと実残時間より短く見え（保守側）、
-   遅く進むと長く見える。遅れ側の誤差は R で吸収する想定だが、任意の時計補正までは保証しない。
-   そのため R を食い込む前に切り上げる。
-5. **完了不能・無進捗の停止**（同じ checkpoint の繰り返しで cycle を消費しない）:
-   - 必須処理 1 件の見積 + R が **T 全体** を超える（どの attempt でも収まらない）場合、checkpoint を繰り返さず、
-     手順 6 の status 決定で RETRY を選ばない。設計起因なら BACK、そうでなければ ABORT とし、suggestion に
-     「step timeout の見直し、または acceptance の分離」を人間判断事項として記載する。
-   - 引継いだ checkpoint（手順 2）から本 attempt で進捗（新規 commit、完了した検証、残作業の減少のいずれか）が
-     ないまま再び checkpoint に至る場合も、RETRY を選ばず ABORT とする（同上の suggestion）。
-   - 設計書が長時間 acceptance を implement に置きながら bounded 根拠を持たない場合は設計起因として BACK。
-6. **status の決定（コメント投稿前）**: 状況から希望 status を決め、prompt の status 候補（`step.on` のキー）に
-   含まれるかを確認して **実際の status S** を確定する。
-   - 期限前 checkpoint（進捗あり）: RETRY が候補にあれば `S = RETRY`、なければ `S = ABORT`
-   - 手順 5 の完了不能・無進捗: `S = ABORT`
-   - 設計起因: BACK が候補にあれば `S = BACK`、なければ `S = ABORT`
-   - ABORT も候補にない場合は checkpoint を行わず作業を継続する（存在しない status は出力しない）
-7. **checkpoint 手順**（verdict-last を維持する。S を marker・コメント末尾 block・stdout・`verdict_path` の
-   4 箇所で一致させる）:
-   - `make check` が通る単位の変更は通常どおり commit する。通らない WIP は commit せず worktree に残す
-     （AGENTS.md の「コード変更 commit 前に `make check` 必須」を破らない）。
-   - checkpoint コメントを `kaji issue comment [issue_id] --commit --verdict-step implement --verdict-status S`
-     で投稿する。本文は見出し `## 期限前 checkpoint（implement）` で始め、完了済み作業（commit SHA）、
-     未 commit 差分の概要、実行中だった検証と結果、残作業と次 attempt の開始手順、確認時の残時間を記載し、
-     末尾に `status: S` の `---VERDICT---` block を付ける。
-   - その後に同じ `status: S` の verdict を stdout に出し、最後に prompt の `kaji verdict publish` で
-     `verdict_path` へ公開する（`verdict_path` を直接書かない。artifact 公開前に停止して comment fallback が
-     読まれても許可 status S が解決される）。
-   - `S = ABORT` の場合、suggestion に `kaji run <workflow> [issue_id] --from implement` での再開（必要なら
-     `--reset-cycle`）と手順 5 の人間判断事項を記載する。
-8. **cycle 上限**: checkpoint の `RETRY` も `implementation` cycle のカウント対象であり、上限到達時は runner が
-   `on_exhaust: ABORT` で停止する。上限回避のために `PASS` 等へ status を偽らない。`cycle_count` ==
-   `max_iterations` の attempt でも同手順で `RETRY` を返す（再開は人間が `--reset-cycle` で判断する）。
+   When a human resumes a checkpoint that ended with ABORT via `kaji run … --from implement`, it is taken over by the same rule.
+3. **Reserve time R** (spent on commit, Issue comment, and saving the verdict):
+   `R = min(max(300 seconds, 0.1 × T), 0.25 × T)` (T = `step_timeout_seconds`). R is always at most 25% of T, so
+   working time remains even with a short timeout. Examples: T=120 → R=30 seconds, T=300 → R=75 seconds, T=1800 → R=300 seconds,
+   T=3600 → R=360 seconds, T=6000 → R=600 seconds.
+4. **Check points**: (i) before starting a long-running task such as the full pytest / `make check` / a nested workflow / calling an external agent,
+   (ii) each boundary of Steps 3–8.5. Compute the remaining time (`attempt_deadline_utc` − current time) with `date -u +%Y-%m-%dT%H:%M:%SZ`,
+   and if "estimated duration + R > remaining time", do not start a new long-running task; move to the checkpoint of item 7.
+   For the estimate, prefer measurements from the same session / Issue comments; otherwise estimate conservatively. If the remaining time is
+   already < R at a boundary, do no new commit or verification and move immediately to a minimal checkpoint. The displayed deadline is an
+   estimate based on the wall clock at the start; if the wall clock runs faster than the monotonic clock during the run, it looks shorter than
+   the real remaining time (the safe side), and if it runs slower, it looks longer. The error on the late side is meant to be absorbed by R,
+   but arbitrary clock corrections are not guaranteed. So wrap up before eating into R.
+5. **Stopping when completion is impossible or there is no progress** (do not spend cycles repeating the same checkpoint):
+   - If the estimate of one required task + R exceeds **the whole of T** (it fits in no attempt), do not repeat the checkpoint, and
+     do not choose RETRY in the status decision of item 6. If it is caused by the design, use BACK; otherwise use ABORT, and in the
+     suggestion write "review the step timeout, or separate the acceptance" as a matter for human judgment.
+   - If this attempt reaches a checkpoint again without progress (any of: a new commit, a completed verification, a reduction of the
+     remaining work) since the taken-over checkpoint (item 2), do not choose RETRY; use ABORT (same suggestion as above).
+   - If the design document places a long-running acceptance in implement without a bounded rationale, treat it as caused by the design: BACK.
+6. **Deciding the status (before posting the comment)**: decide the desired status from the situation, check whether it is among the
+   prompt's status candidates (the keys of `step.on`), and fix **the actual status S**.
+   - Pre-deadline checkpoint (with progress): if RETRY is a candidate, `S = RETRY`; otherwise `S = ABORT`
+   - Completion impossible / no progress in item 5: `S = ABORT`
+   - Caused by the design: if BACK is a candidate, `S = BACK`; otherwise `S = ABORT`
+   - If ABORT is not a candidate either, do not checkpoint and keep working (do not output a status that does not exist)
+7. **Checkpoint procedure** (keep verdict-last. Make S match in four places: the marker, the block at the end of the comment, stdout,
+   and `verdict_path`):
+   - Commit changes that pass `make check` as usual. Do not commit WIP that does not pass; leave it in the worktree
+     (do not break AGENTS.md's "`make check` is required before committing code changes").
+   - Post the checkpoint comment with `kaji issue comment [issue_id] --commit --verdict-step implement --verdict-status S`.
+     Start the body with the heading `## Pre-deadline checkpoint (implement)`, and write the completed work (commit SHAs),
+     a summary of the uncommitted diff, the verification that was running and its result, the remaining work and how the next attempt
+     should start, and the remaining time at the check; at the end, add a `---VERDICT---` block with `status: S`.
+   - Then output the verdict with the same `status: S` to stdout, and finally publish it to `verdict_path` with the prompt's
+     `kaji verdict publish` (do not write `verdict_path` directly. Even if the session stops before the artifact is published and the
+     comment fallback is read, the allowed status S is resolved).
+   - If `S = ABORT`, write in the suggestion how to resume with `kaji run <workflow> [issue_id] --from implement` (with
+     `--reset-cycle` if needed) and the matters for human judgment from item 5.
+8. **Cycle limit**: the checkpoint's `RETRY` also counts toward the `implementation` cycle, and when the limit is reached the runner
+   stops with `on_exhaust: ABORT`. Do not fake the status as `PASS` or similar to avoid the limit. Even on the attempt where
+   `cycle_count` == `max_iterations`, return `RETRY` with the same procedure (a human decides whether to resume with `--reset-cycle`).
 
-### Step 2: 設計書を解決して1回だけ読む
+### Step 2: Resolve the design document and read it only once
 
-1. コンテキストに `design_path` があれば `[worktree_dir]/[design_path]` を採用する。
-2. なければ `draft/design/issue-[issue_id]-*.md` をファイル名だけ列挙し、候補を解決する。本文を `cat` しない。
-3. 候補が0件または複数で一意に決められなければ、実装を開始せず設計フェーズへ戻す。
-4. 解決した設計書を Read で **1回だけ**読み、「インターフェース」「テスト戦略」「影響ドキュメント」を作業契約とする。
+1. If the context has `design_path`, use `[worktree_dir]/[design_path]`.
+2. Otherwise, list only the file names of `draft/design/issue-[issue_id]-*.md` and resolve the candidate. Do not `cat` the content.
+3. If there are 0 candidates or several and one cannot be determined uniquely, do not start implementing; send it back to the design phase.
+4. Read the resolved design document **only once** with Read, and take "Interface", "Test strategy", and "Affected documents" as the working contract.
 
-BACK 等で再入し、設計書が前回 Read 後に変わっている場合は、まず diff と変更セクションだけを読む。全文再 Read は変更範囲から判断できない場合だけ行う。
+When re-entering through BACK or similar and the design document has changed since the last Read, first read only the diff and the changed sections. Re-Read the whole only when the changed range is not enough to decide.
 
 ### Step 2.5: Baseline Check
 
-この時点で初めて [docs/dev/baseline-check.md](../../../docs/dev/baseline-check.md) の
-「implement 開始時」と artifact schema を Read し、
-`[worktree_dir]/.kaji-artifacts/baseline/baseline.json` を確認する。コメントを正本として検索しない。
+Only at this point, Read [docs/dev/baseline-check.md § At the start of implement](../../../docs/dev/baseline-check.md#implement-開始時) and
+[§ artifact schema](../../../docs/dev/baseline-check.md#artifact-schema),
+and check `[worktree_dir]/.kaji-artifacts/baseline/baseline.json`. Do not search comments as the source of truth.
 
-- artifact 不在・Pydantic 検証失敗・`measured_commit` が HEAD の ancestor でない場合は停止し、
-  baseline step の再実行を案内する
-- `clean`: 継続
-- `known_failures`: 設計書「変更スコープ」の path を `--evaluate --scope <path>` へ渡す。
-  `stop: true` または意味的に同一機能へ影響する場合は停止する
-- `blocked` / `invalid`: implement へ到達してはならない前提違反として停止する
+- If the artifact is missing, fails Pydantic validation, or `measured_commit` is not an ancestor of HEAD, stop and
+  advise re-running the baseline step
+- `clean`: continue
+- `known_failures`: pass the paths of "Change scope" in the design document to `--evaluate --scope <path>`.
+  Stop if `stop: true`, or if it affects the semantically same feature
+- `blocked` / `invalid`: stop, as a broken precondition that must never reach implement
 
-### Step 2.6: type 判定と type 別ガイド
+### Step 2.6: Type decision and type-specific guide
 
 ```bash
 kaji issue view [issue_id] --json labels --jq '[.labels[].name] | map(select(startswith("type:")))'
 ```
 
-| 判定 | 処理 |
-|------|------|
-| type ラベルが0件または複数 | 実装せず `/issue-review-ready` へ差し戻して `ABORT` |
-| `type:docs` | `/i-doc-update` へ誘導して `ABORT` |
-| `type:feature` | `_shared/implement-by-type/feat.md` をこの時点で Read |
-| `type:bug` | `_shared/implement-by-type/bug.md` をこの時点で Read |
-| `type:refactor` | `_shared/implement-by-type/refactor.md` をこの時点で Read |
-| その他の `type:*` | feat のガイドをフォールバックとして Read |
+| Decision | Action |
+|----------|--------|
+| 0 or several type labels | Do not implement; send back to `/issue-review-ready` and return `ABORT` |
+| `type:docs` | Direct to `/i-doc-update` and return `ABORT` |
+| `type:feature` | Read `_shared/implement-by-type/feat.md` at this point |
+| `type:bug` | Read `_shared/implement-by-type/bug.md` at this point |
+| `type:refactor` | Read `_shared/implement-by-type/refactor.md` at this point |
+| Any other `type:*` | Read the feat guide as the fallback |
 
-type 別ガイドが Step 3〜5 の具体化を担い、本 skill の記述は共通の枠組みとする。
+The type-specific guide makes Steps 3–5 concrete; the text of this skill is the common framework.
 
-### Step 2.7: 実装直前に必要な正本を読む
+### Step 2.7: Read the source of truth needed just before implementing
 
-quickref の「状況 → 正本」表に従い、まず必要なセクションを特定して部分 Read する。
+Following the quickref's "situation → source of truth" table, first locate the needed sections and Read them partially.
 
-- テスト実装前: `docs/dev/testing-convention.md` の「テストサイズ定義」「テスト戦略の原則」と設計で該当する節
-- **Python コードを書く前**: AGENTS.md の契約に従い、`docs/reference/python/*.md` をすべてロードする。既に同一内容を読んだファイルは再 Read しない
-- docs 更新判断時: `docs/dev/documentation_update_criteria.md` の該当節
-- 完了条件確認時: `docs/dev/workflow_completion_criteria.md` の該当節
-- workflow 全体や戻り先が不明な場合だけ: `docs/dev/development_workflow.md` の該当節
+- Before implementing tests: [§ Test size definitions](../../../docs/dev/testing-convention.md#テストサイズ定義) and [§ Principles of test strategy](../../../docs/dev/testing-convention.md#テスト戦略の原則) in `docs/dev/testing-convention.md`, and the sections that apply to the design
+- **Before writing Python code**: following the AGENTS.md contract, load all of `docs/reference/python/*.md`. Do not re-Read files whose identical content you have already read
+- When deciding on docs updates: the relevant section of `docs/dev/documentation_update_criteria.md`
+- When checking the Completion criteria: the relevant section of `docs/dev/workflow_completion_criteria.md`
+- Only when the whole workflow or the return destination is unclear: the relevant section of `docs/dev/development_workflow.md`
 
-### Step 2.8: final-check の差し戻しからの再入
+### Step 2.8: Re-entry from a final-check send-back
 
-`i-dev-final-check` の `BACK_IMPLEMENT` から再入した場合は、差し戻しの指摘に処置表で答える
-（正本: [_shared/rebuttal.md](../_shared/rebuttal.md) § 1・§ 6）。差し戻しが開いているか
-（最新の `step=final-check status=BACK_IMPLEMENT` marker の後に `step=implement status=PASS` marker が無いか）を判定する。
+When re-entering from `i-dev-final-check`'s `BACK_IMPLEMENT`, answer the send-back's findings with a Disposition table
+(source of truth: [_shared/rebuttal.md](../_shared/rebuttal.md) § 1 and § 6). Decide whether the send-back is open
+(whether there is no `step=implement status=PASS` marker after the latest `step=final-check status=BACK_IMPLEMENT` marker).
 
 ```bash
 # rebuttal: implement-reentry
-# body 1 行目全体を CLI の marker 文法（kaji_harness/providers/markers.py）で照合する（後ろに文字が続く行は marker でない）。
-# metadata のキーが重複する行も、CLI の parse_kaji_verdict_marker と同じく marker でない。
-# 取得（kaji issue view）と jq は別々に終了状態を見る。どちらかが失敗したら REENTRY は空のまま（下で ABORT）
+# Match the whole of body line 1 against the CLI's marker grammar (kaji_harness/providers/markers.py) (a line followed by more characters is not a marker).
+# A line with a duplicated metadata key is not a marker either, the same as the CLI's parse_kaji_verdict_marker.
+# Check the exit status of the fetch (kaji issue view) and of jq separately. If either fails, REENTRY stays empty (ABORT below)
 REENTRY=""
 if COMMENTS_JSON=$(kaji issue view [issue_id] --json comments); then
     REENTRY=$(printf '%s\n' "$COMMENTS_JSON" | jq -r '
@@ -200,135 +204,135 @@ if [ -z "$REENTRY" ]; then
 ---VERDICT---
 status: ABORT
 reason: |
-  final-check の差し戻しからの再入を判定できない（kaji issue view / jq の失敗）。
+  Cannot decide whether this is a re-entry from a final-check send-back (kaji issue view / jq failed).
 evidence: |
-  kaji issue view [issue_id] --json comments | jq ... の評価に失敗し REENTRY が空文字になった。
-  差し戻しが開いているか不明のまま通常フローへ進むと、処置表（_shared/rebuttal.md § 1）を作らずに進んでしまう。
+  Evaluating kaji issue view [issue_id] --json comments | jq ... failed, and REENTRY became an empty string.
+  Going on with the normal flow without knowing whether the send-back is open would skip the Disposition table (_shared/rebuttal.md § 1).
 suggestion: |
-  kaji CLI と GitHub API の接続を確認し、/issue-implement を再実行する。
+  Check the connection of the kaji CLI and the GitHub API, and re-run /issue-implement.
 ---END_VERDICT---
 VERDICT_BLOCK
     exit 1
 fi
-# open → final-check の差し戻しが開いている（処置表を作る）。none / closed → 通常の実装
+# open → a final-check send-back is open (build a Disposition table). none / closed → normal implementation
 ```
 
-- **`open`**: 最新の `step=final-check status=BACK_IMPLEMENT` コメントの残件表を入力に、処置表を作る。
-  `反論` の行は実装しない。処置表は Step 9 の完了報告に載せる。
-- **`none` / `closed`**: 通常の実装として進める（処置表は不要）。
-- **期限前 checkpoint を挟む場合**: Step 1.5 の checkpoint（`step=implement status=RETRY|ABORT`）は消費 marker ではなく、
-  `implement PASS` が無い限り差し戻しは開いたままである。checkpoint コメントにはその時点の処置表（未着手の行を含む）を載せる。
-  次の attempt は Step 1.5 手順 2 の checkpoint 引継ぎと同時に、最新の checkpoint の処置表を引き継いで続け、処置表を作り直さない。
-  完了報告（`implement PASS`）には最終的な処置表の全行を載せる（final-check はこの報告を読む）。
+- **`open`**: build a Disposition table from the Remaining items of the latest `step=final-check status=BACK_IMPLEMENT` comment.
+  Do not implement the `Rebuttal` rows. Put the Disposition table in the completion report of Step 9.
+- **`none` / `closed`**: proceed as a normal implementation (no Disposition table needed).
+- **When a pre-deadline checkpoint comes in between**: the checkpoint of Step 1.5 (`step=implement status=RETRY|ABORT`) is not a consuming marker;
+  the send-back stays open as long as there is no `implement PASS`. Put the Disposition table as of that moment (including rows not yet started) in the checkpoint comment.
+  The next attempt takes over the Disposition table of the latest checkpoint together with the checkpoint takeover of Step 1.5 item 2, and continues without rebuilding it.
+  Put all rows of the final Disposition table in the completion report (`implement PASS`) (final-check reads this report).
 
-### Step 3: テスト実装（Red）
+### Step 3: Implement the tests (Red)
 
-> Step 3〜8.5 の各境界で Step 1.5 の残時間確認を行う（`attempt_deadline_utc` がある場合）。
+> At each boundary of Steps 3–8.5, check the remaining time as in Step 1.5 (when `attempt_deadline_utc` exists).
 
-設計書「テスト戦略」と type 別ガイドに従う。
+Follow "Test strategy" in the design document and the type-specific guide.
 
-- 実行時コード変更は、設計されたテストを先に書き、期待どおり失敗することを確認する。
-- docs-only / metadata-only / packaging-only は、設計された変更固有検証で十分なら恒久テストを機械的に追加しない。
-- テストサイズはリソース制約で決め、`small` / `medium` / `large` marker を付ける。
-- 設計で必要としたテストの省略、設計で不要としたテストの独自追加、環境不備を理由とする skip は禁止する。
+- For runtime code changes, write the designed tests first and confirm that they fail as expected.
+- For docs-only / metadata-only / packaging-only changes, do not mechanically add permanent tests when the designed change-specific verification is enough.
+- Decide the test size by resource constraints, and add the `small` / `medium` / `large` marker.
+- Omitting tests the design requires, adding tests on your own that the design marked unnecessary, and skipping because of environment problems are forbidden.
 
 ```bash
 cd [worktree_dir] && source .venv/bin/activate && pytest
 ```
 
-### Step 4: 機能実装（Green）
+### Step 4: Implement the feature (Green)
 
-設計書のインターフェースに従い、最小実装でテストを通す。
+Follow the interface of the design document and make the tests pass with a minimal implementation.
 
 ```bash
 cd [worktree_dir] && source .venv/bin/activate && pytest
 ```
 
-baseline が `known_failures` の場合は、Green 確認時も最終的に `--compare` の
-`regressions` が空になるまで修正する。
+If the baseline is `known_failures`, keep fixing at the Green check too until the `regressions` of `--compare`
+is finally empty.
 
 ### Step 5: Refactor
 
-可読性と構造を改善し、テストが引き続き通ることを確認する。type 別ガイドの追加測定・safety net 契約を維持する。
+Improve readability and structure, and confirm that the tests still pass. Keep the additional measurements and safety-net contract of the type-specific guide.
 
-### Step 6: docs 更新
+### Step 6: Update docs
 
-設計書「影響ドキュメント」で「あり」の文書を更新する。判断境界が必要な時だけ `documentation_update_criteria.md` の該当節を読む。
+Update the documents marked as needing an update in "Affected documents" of the design document. Read the relevant section of `documentation_update_criteria.md` only when you need the decision boundary.
 
-### Step 7: 品質チェック（コミット前必須）
+### Step 7: Quality check (required before committing)
 
-AGENTS.md の pre-commit 契約を通し、出力を Step 8.5（Pre-Handoff Review の入力）と Step 9（証跡）の両方で使えるよう保持する。
+Pass AGENTS.md's pre-commit contract, and keep the output so that it can be used both in Step 8.5 (input of the Pre-Handoff Review) and in Step 9 (evidence).
 
-baseline artifact が `clean` なら `source .venv/bin/activate && make check` を実行し、exit 0 と全出力を記録する。以下の 7a / 7b はその内訳であり、同じコマンドを重複実行しない。Step 8.5 / Step 9 が要求する pytest 出力と ruff / format / mypy 出力は、この `make check` の出力から該当部分を切り出して使う（証跡取得のための再実行はしない）。
+If the baseline artifact is `clean`, run `source .venv/bin/activate && make check` and record exit 0 and the full output. 7a / 7b below are its breakdown; do not run the same commands twice. The pytest output and the ruff / format / mypy output that Step 8.5 / Step 9 require are cut out of this `make check` output (do not re-run to get evidence).
 
-artifact が `known_failures` の場合だけ 7a / 7b に分離する。この例外でも `make check` の全対象（`kaji_harness/ tests/ experiments/` の ruff / format、`kaji_harness/` の mypy、全 pytest）を省略しない。
+Only when the artifact is `known_failures`, split into 7a / 7b. Even in this exception, do not omit any target of `make check` (ruff / format of `kaji_harness/ tests/ experiments/`, mypy of `kaji_harness/`, the full pytest).
 
-#### 7a. Lint / Format / 型チェック（exit 0 必須）
+#### 7a. Lint / format / type check (exit 0 required)
 
 ```bash
 cd [worktree_dir] && source .venv/bin/activate && ruff check kaji_harness/ tests/ experiments/ && ruff format --check kaji_harness/ tests/ experiments/ && mypy kaji_harness/
 ```
 
-全項目必須。`ruff format --check` は非破壊 gate とし、修正には `make fmt` を使って再実行する。
+All items are required. `ruff format --check` is a non-destructive gate; to fix, use `make fmt` and run it again.
 
-#### 7b. pytest regression 比較
+#### 7b. pytest regression comparison
 
 ```bash
 cd [worktree_dir] && source .venv/bin/activate && python -m kaji_harness.scripts.baseline_precheck --worktree [worktree_dir] --compare
 ```
 
-`--compare` が pytest を実行し、artifact の3タプルと機械比較する。
-`verdict: ok`、`regressions: []` が必須。`stale_baseline` / `missing_baseline` は比較不能として停止する。
+`--compare` runs pytest and compares mechanically with the artifact's 3-tuples.
+`verdict: ok` and `regressions: []` are required. `stale_baseline` / `missing_baseline` mean the comparison is impossible: stop.
 
-上記 7a / 7b は baseline failure がある場合に限り、`make check` の ruff / format / mypy / pytest 契約を同じ対象へ分離実行したもの。いずれかが基準を満たさなければコミットしない。
+7a / 7b above are the `make check` contract of ruff / format / mypy / pytest, run separately on the same targets, only when there are baseline failures. If any of them does not meet the criteria, do not commit.
 
-### Step 7.5: 完了条件の段階確認
+### Step 7.5: Staged check of the Completion criteria
 
-Issue 本文 `## 完了条件` のうち、実装・テスト・docs で確認できる条件を照合する。判断に必要な場合だけ `workflow_completion_criteria.md` の「各ステップの証跡責務」周辺を部分 Read し、結果を Step 9 に含める。
+Of the `## Completion criteria` in the Issue body, check the conditions that can be confirmed by the implementation, tests, and docs. Only when needed for the decision, partially Read the part around [workflow_completion_criteria.md § Evidence duties of each step](../../../docs/dev/workflow_completion_criteria.md#各ステップの証跡責務), and include the result in Step 9.
 
-### Step 8: コミット
+### Step 8: Commit
 
 ```bash
 cd [worktree_dir] && git add <issue-scope-files> && git commit -m "<type-prefix>: implement <feature> for [issue_ref]"
 ```
 
-prefix は Issue type に合わせ、無関係な変更を stage しない。
+Match the prefix to the Issue type, and do not stage unrelated changes.
 
-### Step 8.5: Pre-Handoff Review（MANDATORY）
+### Step 8.5: Pre-Handoff Review (MANDATORY)
 
-コミット後、この時点で初めて [references/pre-handoff-review.md](references/pre-handoff-review.md) を Read し、capability 分岐、入力、rubric、verdict loop、Issue コメント投稿、回数制限を記載どおり実行する。
+After the commit, Read [references/pre-handoff-review.md](references/pre-handoff-review.md) for the first time at this point, and carry out the capability branching, input, rubric, verdict loop, Issue comment posting, and iteration limit exactly as written.
 
-この自己評価は `Yes` / `No` / `With fixes` だけを返し、workflow の正式 verdict は発行しない。責務の削除・省略、Issue コメント証跡の省略は禁止する。
+This self-assessment returns only `Yes` / `No` / `With fixes` and does not issue the workflow's formal verdict. Removing or skipping its duties, or skipping the Issue comment evidence, is forbidden.
 
-### Step 9: 実装完了報告
+### Step 9: Implementation completion report
 
-Pre-Handoff Review が完了した後、この時点で初めて [templates/implement-report.md](templates/implement-report.md) を Read する。保持した pytest / ruff / format / mypy の出力、変更ファイル、Pre-Handoff Review、完了条件を埋めて投稿する。
-Step 2.8 で差し戻しが `open` だった場合は、処置表（全行）も載せる。
+After the Pre-Handoff Review is complete, Read [templates/implement-report.md](templates/implement-report.md) for the first time at this point. Fill in the kept pytest / ruff / format / mypy output, the changed files, the Pre-Handoff Review, and the Completion criteria, and post it.
+If the send-back was `open` in Step 2.8, also include the Disposition table (all rows).
 
-実装完了報告には `--verdict-step implement --verdict-status <STATUS>` を **常に**付ける。Baseline / Pre-Handoff の証跡コメントには付けない。
+**Always** add `--verdict-step implement --verdict-status <STATUS>` to the implementation completion report. Do not add them to the Baseline / Pre-Handoff evidence comments.
 
-### Step 10: 完了報告
+### Step 10: Completion report
 
-Issue、テスト件数、品質チェック結果、次の `/issue-review-code [issue_id]` を簡潔に報告する。
+Briefly report the Issue, the number of tests, the quality check result, and the next step `/issue-review-code [issue_id]`.
 
-## Verdict 出力
+## Verdict output
 
-作業報告 Issue コメント末尾、stdout に同じ内容を残し、最後に prompt の `kaji verdict publish` で `verdict_path` へ公開する（`verdict_path` を直接書かない）。
+Leave the same content at the end of the work report Issue comment and on stdout, and finally publish it to `verdict_path` with the prompt's `kaji verdict publish` (do not write `verdict_path` directly).
 
 ```text
 ---VERDICT---
 status: PASS
 reason: |
-  実装・テスト・品質チェック全パス
+  Implementation, tests, and quality checks all pass
 evidence: |
-  pytest 全テストパス、ruff/format/mypy エラーなし、Pre-Handoff Review 完了
+  All pytest tests pass, no ruff/format/mypy errors, Pre-Handoff Review complete
 suggestion: |
 ---END_VERDICT---
 ```
 
-| status | 条件 |
-|--------|------|
-| PASS | 実装・テスト・品質チェック全パス |
-| RETRY | テスト失敗等、または期限前 checkpoint（Step 1.5。`RETRY` が status 候補にあり、進捗がある場合のみ） |
-| BACK | 設計に問題 |
-| ABORT | type ラベル不正、`type:docs` 等の重大な前提違反 |
+| status | Condition |
+|--------|-----------|
+| PASS | Implementation, tests, and quality checks all pass |
+| RETRY | Test failures and the like, or a pre-deadline checkpoint (Step 1.5. Only when `RETRY` is a status candidate and there is progress) |
+| BACK | Problem in the design |
+| ABORT | Serious precondition violation such as an invalid type label or `type:docs` |

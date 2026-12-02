@@ -1,154 +1,158 @@
 ---
-description: イシュー着手時に使用。worktreeで分離された開発環境を構築し、Issue本文にメタ情報を追記する
+description: Use when starting work on an Issue. Sets up an isolated development environment in a worktree and adds metadata to the Issue body
 name: issue-start
 exec_script: kaji_harness.scripts.issue_start
 ---
 
 # Issue Start
 
-イシュー対応を開始するためのworktreeをセットアップし、Issue本文にメタ情報を追記します。
+Sets up the worktree for starting work on an Issue and adds metadata to the Issue body.
 
-本 skill は LLM agent を起動しない deterministic skill です。context 取得から worktree 作成・
-symlink・Issue NOTE・報告コメント・verdict 出力までを、1 プロセスの Python entry
-`kaji_harness.scripts.issue_start`（処理本体は `kaji_harness/issue_start.py`）が実行します
-（Issue #569。複数の Bash 呼び出し間でシェル変数が失われる #560 と、手書き verdict の書式崩れ #551 の対策）。
+This skill is a deterministic skill that does not start an LLM agent. One Python entry process,
+`kaji_harness.scripts.issue_start` (the processing itself is in `kaji_harness/issue_start.py`), runs everything from
+getting the context to creating the worktree, symlinks, the Issue NOTE, the report comment, and the verdict output
+(Issue #569. A fix for #560, where shell variables were lost between several Bash calls, and #551, where hand-written verdicts broke the format).
 
-起動経路は 2 系統あり、いずれも同じ entry `main` に合流します:
+There are two ways to start it, and both join at the same entry `main`:
 
-- **workflow の `start` step**: frontmatter の `exec_script` により、harness が entry を
-  subprocess 実行します（`agent_runner` が headless / Herdr のどちらでも agent は起動しない）。
-  step 定義は `skill: issue-start` と `on:` だけを持ち、`agent` / `model` / `effort` を書きません。
-- **手動**: main checkout で `kaji issue start [issue_id]` を 1 回実行します（下記「手動実行」）。
+- **The workflow `start` step**: through `exec_script` in the frontmatter, the harness runs the entry as a
+  subprocess (`agent_runner` starts no agent, whether headless or Herdr).
+  The step definition has only `skill: issue-start` and `on:`, and does not write `agent` / `model` / `effort`.
+- **Manual**: run `kaji issue start [issue_id]` once in the main checkout (see "Manual run" below).
 
-入力・副作用・verdict の正本は entry module であり、本ファイルの記述はその契約のミラーです。
+The source of truth for input, side effects, and the verdict is the entry module; this file mirrors that contract.
 
-## いつ使うか
+The entry writes the report comment and the verdict itself. Their wording does not follow
+[_shared/output-language.md](../_shared/output-language.md); it is fixed in the entry module.
 
-| タイミング | このスキルを使用 |
-|-----------|-----------------|
-| コード/ドキュメント変更を伴うイシュー着手 | ✅ 必須 |
-| 設計のみ（ファイル変更なし） | ⚠️ 任意 |
-| 調査・リサーチのみ | ❌ 不要 |
+## When to use
 
-**重要**: PRを作成する際やイシュー対応でコミットが必要な場合、`git branch` ではなくこのスキルを使用してください。
+| Timing | Use this skill |
+|--------|----------------|
+| Starting an Issue with code / document changes | ✅ Required |
+| Design only (no file changes) | ⚠️ Optional |
+| Investigation / research only | ❌ Not needed |
 
-## 引数
+**Important**: when you create a PR or need commits for an Issue, use this skill instead of `git branch`.
+
+## Arguments
 
 ```
 $ARGUMENTS = <issue_id>
 ```
 
-- `issue_id` (必須): Issue番号 (例: 247 / `gh:153`)。workflow では `KAJI_ISSUE_ID` から取得する
+- `issue_id` (required): Issue number (e.g. 247 / `gh:153`). In a workflow, it comes from `KAJI_ISSUE_ID`
 
-第 2 引数（旧 `prefix`）は **廃止** されました。ブランチ prefix は
-`kaji issue context` と同じ `provider.resolve_issue_context()` が返す `branch_prefix`
-（`type:*` ラベル → `chore` fallback の優先順）から自動決定します。
-`kaji issue start` に第 2 引数を渡すと usage error（exit 2）で何もせず終了します。
-手動 `/issue-start` で第 2 引数が渡された場合は、コマンドを実行せず ABORT verdict を出して停止し、
-廃止アナウンスをユーザに返してください。
+The second argument (formerly `prefix`) has been **removed**. The branch prefix is decided automatically from the
+`branch_prefix` that `provider.resolve_issue_context()` returns, the same as `kaji issue context`
+(priority: `type:*` label → `chore` fallback).
+If a second argument is passed to `kaji issue start`, it ends with a usage error (exit 2) and does nothing.
+If a second argument is passed to a manual `/issue-start`, do not run the command; print an ABORT verdict, stop,
+and tell the user that the argument was removed.
 
-## 命名規則
+## Naming rules
 
-`provider.resolve_issue_context()`（`kaji issue context` と同じ関数）が返す `branch_name` /
-`worktree_dir` をそのまま使います。
+Use the `branch_name` / `worktree_dir` that `provider.resolve_issue_context()` (the same function as
+`kaji issue context`) returns, as they are.
 
-- **ブランチ名**: `<branch_prefix>/<issue_id>` (例: `fix/247`)
-- **ディレクトリ**: `<repo_root>/../<worktree_prefix>-<branch_prefix>-<issue_id>` (例: `../kaji-fix-247`)
+- **Branch name**: `<branch_prefix>/<issue_id>` (e.g. `fix/247`)
+- **Directory**: `<repo_root>/../<worktree_prefix>-<branch_prefix>-<issue_id>` (e.g. `../kaji-fix-247`)
 
-## 手動実行
+## Manual run
 
-main checkout（worktree ではない）で次の 1 コマンドを実行し、stdout 末尾の verdict block を
-そのまま報告してください。途中で止まった場合も、原因を解消してから同じコマンドを再実行します。
+In the main checkout (not a worktree), run the following single command and report the verdict block at the end of
+stdout as it is. If it stops partway, fix the cause and run the same command again.
 
 ```bash
 kaji issue start [issue_id]
 ```
 
-## 処理内容（entry の契約）
+## What it does (the entry's contract)
 
-正常時は次の順で実行します（現行の副作用・順序を維持）:
+On success it runs in the following order (keeping the current side effects and order):
 
-0. **事前検証（Git / Issue への書き込み前）**: context を 1 回取得し、workflow では runner が注入した
-   `KAJI_WORKTREE_DIR` / `KAJI_BRANCH_NAME` / `KAJI_GIT_REMOTE` / `KAJI_DEFAULT_BRANCH` との一致を
-   検査する。Issue コメントを読み、既存の start PASS 報告を分類する（下記「再実行」）
-1. `git fetch <git_remote> <default_branch>` の後、`FETCH_HEAD` と
-   `refs/remotes/<git_remote>/<default_branch>` の一致を確認する（fetch refspec が base を
-   remote-tracking ref へ写さない設定で、古い ref から作ることを防ぐ）
-2. `git worktree add --no-track -b <branch_name> <worktree_dir> <git_remote>/<default_branch>`。
-   基点は fetch 直後の remote 側 default branch。ローカルの `<default_branch>` は基点にせず、更新もしない。
-   `--no-track` のため upstream は設定しない（`/i-pr` の `git push -u` で設定する）
-3. `<worktree_dir>/.venv` → `<main checkout>/.venv` の symlink（これにより `make check` が即座に実行可能）
-4. main に `.kaji/config.local.toml`（gitignored の overlay）がある場合のみ、
-   `<worktree_dir>/.kaji/config.local.toml` → main の overlay の symlink
-5. `git worktree list --porcelain` で `<worktree_dir>` が `<branch_name>` で登録されていることを再確認
-6. Issue 本文先頭に NOTE（`build_worktree_note_body` が生成する `> [!NOTE]` / Worktree / Branch の 3 行
-   と空行 1 行）
-7. 報告コメント（1 行目 marker `<!-- kaji-verdict: step=start status=PASS -->`、表に Issue / ブランチ /
-   ディレクトリ / 基点 / venv / config overlay / メタ情報、ローカル `<default_branch>` に未 push の
-   commit がある場合はその件数の注意、次のステップ、クリーンアップ、末尾に verdict block）。
-   marker の契約は [shared_skill_rules.md](../../../docs/dev/shared_skill_rules.md) § verdict マーカー契約
-8. verdict: workflow では `KAJI_VERDICT_PATH` へ pure YAML を原子的に書き、同じ内容を stdout の
-   `---VERDICT---` block に出す（#568 の正規化・検証・直列化を通す）
+0. **Pre-checks (before writing to Git / the Issue)**: get the context once, and in a workflow check that it matches
+   `KAJI_WORKTREE_DIR` / `KAJI_BRANCH_NAME` / `KAJI_GIT_REMOTE` / `KAJI_DEFAULT_BRANCH` injected by the runner.
+   Read the Issue comments and classify existing start PASS reports (see "Re-running" below)
+1. After `git fetch <git_remote> <default_branch>`, confirm that `FETCH_HEAD` and
+   `refs/remotes/<git_remote>/<default_branch>` match (this prevents creating from a stale ref with a fetch refspec
+   that does not copy the base to the remote-tracking ref)
+2. `git worktree add --no-track -b <branch_name> <worktree_dir> <git_remote>/<default_branch>`.
+   The base is the remote default branch right after the fetch. The local `<default_branch>` is not used as the base and is not updated.
+   Because of `--no-track`, no upstream is set (`git push -u` in `/i-pr` sets it)
+3. Symlink `<worktree_dir>/.venv` → `<main checkout>/.venv` (so `make check` can run right away)
+4. Only if main has `.kaji/config.local.toml` (a gitignored overlay),
+   symlink `<worktree_dir>/.kaji/config.local.toml` → the overlay in main
+5. Re-check with `git worktree list --porcelain` that `<worktree_dir>` is registered with `<branch_name>`
+6. Prepend the NOTE to the Issue body (the three lines `> [!NOTE]` / Worktree / Branch generated by
+   `build_worktree_note_body`, and one blank line)
+7. The report comment (first-line marker `<!-- kaji-verdict: step=start status=PASS -->`; a table with Issue / Branch /
+   Directory / Base / venv / config overlay / Metadata; if the local `<default_branch>` has commits not pushed, a note
+   with their count; next steps; cleanup; and the verdict block at the end).
+   The marker contract is [shared_skill_rules.md](../../../docs/dev/shared_skill_rules.md) § verdict marker contract
+8. Verdict: in a workflow, atomically write pure YAML to `KAJI_VERDICT_PATH`, and print the same content in the
+   `---VERDICT---` block on stdout (through the normalization, validation, and serialization of #568)
 
-`git pull` / `reset` / `checkout` / `clean` / `branch -D` / `worktree remove` は一切実行しません。
+It never runs `git pull` / `reset` / `checkout` / `clean` / `branch -D` / `worktree remove`.
 
-## 再実行（部分成功からの再開）
+## Re-running (resuming after partial success)
 
-途中で止まった後に同じコマンドを再実行すると、次のように扱います。fetch と照合は毎回実行します。
+When the same command is run again after a stop, it is handled as follows. The fetch and the match check run every time.
 
-| 状態 | 扱い |
-|------|------|
-| `worktree_dir` 未登録・パス不在・branch 不在 | 新規作成 |
-| `worktree_dir` が `branch_name` で登録済み・ディレクトリ実在 | 検証して再利用（Git に書き込まない。利用者の commit / 未 commit 変更はそのまま） |
-| `worktree_dir` が別 branch / detached で登録済み | ABORT |
-| `branch_name` が別パスの worktree で checkout 済み | ABORT |
-| `branch_name` は存在するが worktree 未登録 | ABORT（既存 branch を自動で attach しない） |
-| `worktree_dir` が未登録だがパスが存在 | ABORT |
-| 登録済みだがディレクトリ不在（prunable） | ABORT |
-| symlink が既に期待どおり | そのまま |
-| symlink の参照先が異なる / 実ファイル・ディレクトリがある | ABORT（上書き・削除しない） |
-| 同一 NOTE が本文先頭にある | 追記しない |
+| State | Handling |
+|-------|----------|
+| `worktree_dir` not registered, path absent, branch absent | Create new |
+| `worktree_dir` registered with `branch_name`, directory exists | Verify and reuse (no writes to Git; the user's commits / uncommitted changes stay as they are) |
+| `worktree_dir` registered with another branch / detached | ABORT |
+| `branch_name` checked out in a worktree at another path | ABORT |
+| `branch_name` exists but no worktree is registered | ABORT (an existing branch is not attached automatically) |
+| `worktree_dir` not registered but the path exists | ABORT |
+| Registered but the directory is absent (prunable) | ABORT |
+| Symlink already as expected | Leave as is |
+| Symlink points elsewhere / a real file or directory is there | ABORT (no overwrite or delete) |
+| The same NOTE is at the top of the body | Do not add it |
 
-再利用時の報告の「基点」は、作成時の基点ではなく、現在の `<git_remote>/<default_branch>` との
-共通祖先（`git merge-base`）の短縮 SHA として表示し、表に「再利用」行を加えます。
+In the report for a reuse, "Base" shows not the base at creation time but the short SHA of the common ancestor
+(`git merge-base`) with the current `<git_remote>/<default_branch>`, and a "Reuse" row is added to the table.
 
-報告コメントの重複判定: 1 行目 marker が `step=start status=PASS`（metadata の有無は問わない）の
-コメントを候補とし、表の `ブランチ` 行と `ディレクトリ` 行の値（前後の空白と、値全体を囲む 1 組の
-backtick を除く）で分類します。旧形式（agent が投稿した報告）も同じ規則で判定します。
+Duplicate check of the report comment: comments whose first-line marker is `step=start status=PASS` (with or without
+metadata) are candidates, and they are classified by the values of the `Branch` row and the `Directory` row of the table
+(after removing surrounding whitespace and one pair of backticks around the whole value). Old reports (posted by an
+agent, or with the old Japanese row labels for Branch / Directory) are judged by the same rule.
 
-| 既存の候補 | 扱い |
-|-----------|------|
-| 同じ `branch_name` と `../<worktree_dir の basename>` の報告がある | 投稿しない |
-| 同一報告が無く、`ブランチ` / `ディレクトリ` 行が欠落・矛盾する報告がある | 書き込み前に ABORT（重複しうるため） |
-| 候補なし / 別の branch・ディレクトリの報告のみ | 1 件投稿する |
+| Existing candidates | Handling |
+|---------------------|----------|
+| There is a report with the same `branch_name` and `../<basename of worktree_dir>` | Do not post |
+| No identical report, but a report whose `Branch` / `Directory` row is missing or contradictory | ABORT before writing (it could duplicate) |
+| No candidates / only reports for another branch or directory | Post one |
 
-## Verdict 出力
+## Verdict output
 
-verdict は entry が出力します（agent は書きません）。
+The entry prints the verdict (the agent does not write it).
 
 ```
 ---VERDICT---
 status: PASS
 reason: |
-  Worktree 構築成功
+  Worktree created
 evidence: |
-  fetch 直後の origin/main（abc1234）と FETCH_HEAD の一致を確認し、fix/247 を ../kaji-fix-247 に --no-track で作成
-  （以降、venv / config overlay / Issue NOTE / 報告コメントの扱い）
+  Confirmed that origin/main (abc1234) right after the fetch matches FETCH_HEAD, and created fix/247 at ../kaji-fix-247 with --no-track
+  (followed by how venv / config overlay / Issue NOTE / report comment were handled)
 suggestion: |
 ---END_VERDICT---
 ```
 
-### status の選択基準
+### Choosing the status
 
-| status | 条件 |
-|--------|------|
-| PASS | worktree の作成または検証付き再利用、symlink、NOTE、報告（同一報告が既存なら省略）が完了 |
-| ABORT | context 取得失敗、`KAJI_*` と context の不一致、識別不能な start PASS 報告、`git fetch` 失敗、`<git_remote>/<default_branch>` の未解決・`FETCH_HEAD` との不一致、worktree のパス / branch 不一致、symlink 衝突、Issue NOTE / 報告コメントの投稿失敗 / 第 2 引数（旧 `prefix`）が渡された |
+| status | Condition |
+|--------|-----------|
+| PASS | Creating the worktree or reusing it after verification, symlinks, NOTE, and report (skipped if the same report exists) are done |
+| ABORT | Failure to get the context, mismatch between `KAJI_*` and the context, an unidentifiable start PASS report, `git fetch` failure, `<git_remote>/<default_branch>` unresolved or not matching `FETCH_HEAD`, worktree path / branch mismatch, symlink conflict, failure to post the Issue NOTE / report comment / a second argument (formerly `prefix`) was passed |
 
-ABORT の evidence には失敗した操作・コマンド・終了コード・stderr 末尾と「完了済みの副作用」を、
-suggestion には再実行コマンド `kaji issue start <issue_id>` を書きます。ABORT のときは報告コメントを
-投稿しません。別の base（ローカルの `<default_branch>` 等）へ fallback して続行することはありません。
+The ABORT evidence has the failed operation, command, exit code, the tail of stderr, and "side effects already done";
+the suggestion has the re-run command `kaji issue start <issue_id>`. For ABORT, no report comment is posted.
+It never falls back to another base (such as the local `<default_branch>`) to continue.
 
-`start` は自動 recovery の対象外（`non_resumable_skill`）のままです。workflow が ABORT / ERROR で
-止まった場合は、上記の再実行で start を完了させてから、後続 step から手動で再開してください
-（[failure-recovery.md](../../../docs/cli-guides/failure-recovery.md)）。
+`start` stays outside automatic recovery (`non_resumable_skill`). If the workflow stops with ABORT / ERROR, finish
+start with the re-run above, then resume manually from the following step
+([failure-recovery.md](../../../docs/cli-guides/failure-recovery.md)).

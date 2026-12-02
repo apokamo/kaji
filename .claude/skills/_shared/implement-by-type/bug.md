@@ -1,73 +1,86 @@
-# Implement by Type: bug（バグ修正の実装）
+# Implement by Type: bug (implementing a bug fix)
 
-`type:bug` の Issue を `/issue-implement` で修正する際の手順。
+The procedure for fixing an Issue of `type:bug` with `/issue-implement`.
 
-## bug 実装の性格
+## Nature of a bug implementation
 
-- feat の TDD に対し、**再現テスト先行**で進める。
-- 「Red = 再現テストが OB を再現して失敗」「Green = 再現テストが EB に合致」。
-- テストが green に変わった瞬間が修正完了の一次的定義（ただし副次的回帰の確認も必須）。
+- Where a feat uses TDD, a bug proceeds **with the reproduction test first**.
+- "Red = the reproduction test reproduces the OB and fails", "Green = the reproduction test matches the EB".
+- The moment the test turns green is the primary definition of the fix being done (checking for secondary regressions
+  is also required).
 
-## 手順
+## Procedure
 
-### Step B1: 再現テストの作成（Red）
+### Step B1: Write the reproduction test (Red)
 
-1. 設計書「再現手順」「OB / EB」セクションを精読
-2. 最も近い既存テストファイルを特定（なければ新規作成）
-3. OB を assert する形でテストを書く
-   - 最終形（EB）で書いて、実装前は FAIL することを確認する（推奨）
-   - または「修正前の OB」を assert するテストを書き、Green フェーズで EB に書き換える
-4. テストサイズは根本原因の層に合わせる（[docs/dev/testing-convention.md](../../../../docs/dev/testing-convention.md) に従う）:
-   - 純粋ロジック → `@pytest.mark.small`
-   - ファイル I/O / サブプロセス / 内部サービス結合 → `@pytest.mark.medium`
-   - 外部 API / E2E → `@pytest.mark.large`
-5. 実行して FAIL を確認:
+1. Read the "Steps to reproduce" and "OB / EB" sections of the design document carefully
+2. Find the closest existing test file (create a new one if there is none)
+3. Write the test so that it asserts the OB
+   - Write it in the final form (EB) and confirm that it FAILs before the implementation (recommended)
+   - Or write a test that asserts "the OB before the fix" and rewrite it to the EB in the Green phase
+4. Match the test size to the layer of the root cause (follow
+   [docs/dev/testing-convention.md](../../../../docs/dev/testing-convention.md)):
+   - Pure logic → `@pytest.mark.small`
+   - File I/O / subprocess / internal service integration → `@pytest.mark.medium`
+   - External API / E2E → `@pytest.mark.large`
+5. Run it and confirm the FAIL:
    ```bash
    cd [worktree_dir] && source .venv/bin/activate && pytest tests/<path> -k <test_name> -v
    ```
-   - 誤って PASS してしまう場合: 再現条件が違う → 設計書「再現手順」に戻る
+   - If it PASSes by mistake: the reproduction conditions are wrong → go back to "Steps to reproduce" in the design
+     document
 
-> **escape clause（実ログによる実装前 Red 代替）**: Issue 本文またはリンク先に OB を直接示す実世界障害ログ（失敗コマンド・エラー文言・exit code・API 応答・関連 Issue/PR の実行ログ等）が既に存在する場合、合成再現テストの実装前 FAIL ログ取得（手順 5）を省略し、その実ログを実装前 Red 証跡の代替として扱ってよい。ただし恒久回帰テスト自体は必須で、Step B2〜B3 で修正後に Green になることを必ず確認する。実ログが OB と対応しない場合、単なる省力化・実行時間短縮・後付け都合を理由とする場合は代替不可。
+> **Escape clause (real logs instead of a pre-implementation Red)**: if the Issue body or a linked page already has a
+> real-world failure log that directly shows the OB (a failing command, an error message, an exit code, an API
+> response, the run log of a related Issue/PR, and so on), you may skip getting the pre-implementation FAIL log of a
+> synthetic reproduction test (step 5) and treat that real log as the pre-implementation Red evidence. The permanent
+> regression test itself is still required, and you must confirm that it turns Green after the fix in Steps B2–B3. If
+> the real log does not correspond to the OB, or the reason is merely saving effort, shortening run time, or
+> after-the-fact convenience, the substitution is not allowed.
 
-### Step B2: 根本原因箇所の修正（Green）
+### Step B2: Fix the root cause (Green)
 
-- 設計書「根本原因」に記載された箇所を編集
-- 最小侵襲（リファクタ混在禁止）
-- 関連するエッジケースに同じ欠陥がないか周辺を点検
+- Edit the place described in "Root cause" in the design document
+- Least invasive (no refactoring mixed in)
+- Check the surroundings for the same defect in related edge cases
 
-### Step B3: 再現テストの Green 確認
+### Step B3: Confirm the reproduction test is Green
 
 ```bash
 cd [worktree_dir] && source .venv/bin/activate && pytest tests/<path> -v
 ```
 
-- 再現テストが PASS することを確認
-- 同時に**既存の関連テストが壊れていない**ことも確認（影響モジュール全体を流す）
+- Confirm that the reproduction test PASSes
+- Also confirm that **existing related tests are not broken** (run the whole affected module)
 
-### Step B4: 回帰防止テストの追加（任意だが推奨）
+### Step B4: Add regression-prevention tests (optional but recommended)
 
-再現テストが単一ケースのみの場合、**変種**も追加すると将来のデグレ検知力が上がる:
+If the reproduction test covers only a single case, adding **variants** improves detection of future regressions:
 
-- 境界値（off-by-one、空入力、null）
-- 関連する入力パターン
+- Boundary values (off-by-one, empty input, null)
+- Related input patterns
 
-### Step B5: docs 更新
+### Step B5: Update docs
 
-- `docs/cli-guides/`, `docs/reference/python/`, `docs/dev/` に OB が「正しい挙動」として書かれていた場合、正しい EB に修正
-- `CHANGELOG` / リリースノートへの記載（kaji 現行では未運用のため原則不要）
+- If `docs/cli-guides/`, `docs/reference/python/`, or `docs/dev/` describe the OB as the "correct behavior", correct
+  them to the EB
+- Entries in the `CHANGELOG` / release notes (not currently used in kaji, so usually not needed)
 
-### Step B6: 品質ゲート
+### Step B6: Quality gate
 
-`make check` を実行し、ruff / mypy / pytest がすべて green になることを確認する。
+Run `make check` and confirm that ruff / mypy / pytest are all green.
 
 ```bash
 cd [worktree_dir] && source .venv/bin/activate && make check
 ```
 
-## コミット前チェックリスト
+## Pre-commit checklist
 
-- [ ] 再現テストが Red → Green に遷移したログが手元にある（コピー用）。**実ログ代替を用いる場合**: OB を直接示す実世界障害ログ（Issue 本文/リンク先）＋ 修正後に回帰テストが Green になったログが手元にある（実装前 FAIL ログは省略可）
-- [ ] 設計書「再現手順」と実装テストの assert が一致
-- [ ] 影響モジュール全体のテストを流し、他テストが壊れていない
-- [ ] リファクタが混入していない（`git diff` で無関係な変更がないか確認）
-- [ ] 設計書「根本原因」に挙げた**他の壊れ箇所**も同時に直したか（同根の見落としを防ぐ）
+- [ ] You have the log showing the reproduction test going from Red → Green (for copying). **When using a real log
+  instead**: you have the real-world failure log that directly shows the OB (Issue body / linked page) + the log of the
+  regression test turning Green after the fix (the pre-implementation FAIL log may be omitted)
+- [ ] "Steps to reproduce" in the design document matches the asserts of the implemented test
+- [ ] You ran the tests of the whole affected module and no other test is broken
+- [ ] No refactoring is mixed in (check `git diff` for unrelated changes)
+- [ ] You also fixed the **other broken places** listed in "Root cause" in the design document (to avoid missing
+  places with the same root)

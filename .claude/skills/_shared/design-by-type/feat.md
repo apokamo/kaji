@@ -1,87 +1,97 @@
-# Design by Type: feat（新機能追加）
+# Design by Type: feat (new feature)
 
-`type:feature` ラベルが付いた Issue の設計書を書く際の構成指針。
-本ファイルは `issue-design` スキルから dispatch される。
+Structure guidelines for writing the design document of an Issue labeled `type:feature`.
+This file is dispatched from the `issue-design` skill.
 
-## feat 設計の性格
+Write the design document in the output language: follow [_shared/output-language.md](../output-language.md).
+The section names below are English names; write them in the output language as that file says.
 
-- **新しい価値**を足すのが主目的。既存動作に対する制約より、**ユースケースと IF 設計**が中心。
-- "観測された挙動が間違っている" という前提がない → bug 用の OB/EB セクションは不要。
-- 代わりに「誰が」「どの操作で」「何を得るか」をユースケースで固定する。
+## Nature of a feat design
 
-## 必須セクション
+- The main purpose is to add **new value**. The center is **use cases and interface design** rather than constraints on
+  existing behavior.
+- There is no premise that "observed behavior is wrong" → the OB/EB sections for bugs are not needed.
+- Instead, pin down "who", "through which operation", and "gets what" with use cases.
 
-`issue-design` の設計書テンプレートを下地に、feat では以下を**具体化**する。
+## Required sections
 
-### 1. 概要（1〜2 文）
+Using the design document template of `issue-design` as the base, a feat **makes the following concrete**.
 
-- 新機能名 + 提供価値を 1 文。
-- 例: 「ワークフロー YAML の `--from` オプション。途中ステップから再開できるようにする」
+### 1. Summary (1–2 sentences)
 
-### 2. 背景・目的
+- One sentence: the feature name + the value it provides.
+- Example: "A `--from` option for workflow YAML. It lets a run resume from a step in the middle"
 
-- **ユーザーストーリー or ユースケース**を 1 本以上:
-  「[Role] として、[Goal] のために、[Action] したい」
-- 代替案と不採用理由（任意だが推奨）: 既存機能での代替が難しい根拠を書くと review-design が通りやすい。
+### 2. Background and purpose
 
-### 3. インターフェース
+- At least one **user story or use case**:
+  "As a [Role], I want to [Action] so that [Goal]"
+- Alternatives and why they were rejected (optional but recommended): writing why existing features cannot serve as a
+  substitute makes review-design easier to pass.
 
-feat は IF が契約そのもの。以下を必ず埋める。
+### 3. Interface
 
-- **入力**: 引数・パラメータ・設定（型・単位・必須/任意）
-- **出力**: 戻り値・副作用（ファイル書き込み / CLI 出力 / ログ / 外部 API リクエスト）・生成物
-- **使用例**: 呼び出し側のコードを 3〜10 行の擬似コードで提示
-- **エラー**: 想定される失敗（バリデーションエラー、外部依存失敗）と、その際の戻り値・例外
+For a feat, the interface is the contract itself. Always fill in the following.
 
-### 4. 制約・前提条件
+- **Input**: arguments, parameters, settings (type, unit, required/optional)
+- **Output**: return values, side effects (file writes / CLI output / logs / external API requests), artifacts
+- **Usage examples**: the caller's code as 3–10 lines of pseudocode
+- **Errors**: expected failures (validation errors, failures of external dependencies) and the return values /
+  exceptions in those cases
 
-- 既存モジュールへの依存（import 先、ファイル I/O、外部 API、サブプロセス）
-- パフォーマンス制約（応答時間、同時実行数、レート制限）
-- 既存機能との互換性保持ルール
+### 4. Constraints and assumptions
 
-### 5. 変更スコープ
+- Dependencies on existing modules (imports, file I/O, external APIs, subprocesses)
+- Performance constraints (response time, concurrency, rate limits)
+- Rules for keeping compatibility with existing features
 
-- 影響するモジュール・ファイル群を明示
-- kaji は Python 単一スタック。kamo2 由来の backend / frontend / fullstack の Scope 分岐は扱わない
+### 5. Change scope
 
-### 6. 方針（Minimal How）
+- State the affected modules and files explicitly
+- kaji is a single Python stack. The backend / frontend / fullstack Scope branching inherited from kamo2 is not handled
 
-- 主要なデータフローを文章 or シーケンスで記述
-- 新規に作るモジュール・クラス・関数の**名前と責務**のみ（実装詳細は書かない）
+### 6. Approach (Minimal How)
 
-### 7. テスト戦略
+- Describe the main data flow in prose or as a sequence
+- Only the **names and responsibilities** of new modules, classes, and functions (do not write implementation details)
 
-feat は「契約（IF）と価値（ユースケース）の双方」を検証する。
-[docs/dev/testing-convention.md](../../../../docs/dev/testing-convention.md) のサイズ定義に従い、以下を検討する:
+### 7. Test strategy
 
-- **Small**: バリデーション、マッピング、純粋関数
-- **Medium**: ファイル I/O / サブプロセス / 内部サービス結合
-- **Large**: 実 API 疎通や E2E フロー（CLI を実際に起動するケース等）
+A feat verifies "both the contract (interface) and the value (use cases)".
+Follow the size definitions in [docs/dev/testing-convention.md](../../../../docs/dev/testing-convention.md) and
+consider the following:
 
-> **省略判断**: [docs/dev/testing-convention.md](../../../../docs/dev/testing-convention.md) の「省略してよい理由 / 省略してはいけない理由」にある 4 条件をすべて満たす場合のみスキップ可。実行時コード変更を伴う feat で「Small で十分」と決め打ちしない。
+- **Small**: validation, mapping, pure functions
+- **Medium**: file I/O / subprocess / internal service integration
+- **Large**: real API connectivity and E2E flows (such as cases that actually start the CLI)
 
-### 8. 影響ドキュメント
+> **Deciding to omit**: a size may be skipped only when all four conditions under "reasons that allow omission /
+> reasons that do not" in [docs/dev/testing-convention.md](../../../../docs/dev/testing-convention.md) are met. For a
+> feat that changes runtime code, do not decide up front that "Small is enough".
 
-feat は新しい利用者向け文書が発生しやすい。以下を必ず評価:
+### 8. Affected documents
 
-- `docs/cli-guides/` — CLI 仕様の追加
-- `docs/reference/python/` — コーディング規約に影響する場合
-- `docs/dev/` — 開発ワークフロー・テスト規約への影響
-- `docs/adr/` — 技術選定（新ライブラリ採用等）があれば必須
-- `AGENTS.md` / `CLAUDE.md` — プロジェクト規約や必読ドキュメントの更新
+A feat tends to create new user-facing documents. Always assess the following:
 
-### 9. 参照情報（Primary Sources）
+- `docs/cli-guides/` — additions to the CLI specification
+- `docs/reference/python/` — when it affects coding conventions
+- `docs/dev/` — impact on the development workflow and test conventions
+- `docs/adr/` — required if there is a technology choice (such as adopting a new library)
+- `AGENTS.md` — updates to project conventions or required reading
 
-- 新規採用ライブラリ / API / プロトコルの公式ドキュメント URL
-- 設計判断の根拠となる引用を 1〜2 行で添える
+### 9. References (primary sources)
 
-## よくある指摘（review-design で CR になりやすい）
+- Official documentation URLs of newly adopted libraries / APIs / protocols
+- Add a 1–2 line quote that grounds the design decision
 
-- IF の型・単位が曖昧（「数値」としか書いていない）
-- 使用例がない / 実装詳細を書きすぎて What を超えている
-- エラーケースの挙動が未定義
-- Medium / Large テストを「Small で十分」と言って省略（`testing-convention` の 4 条件を満たさないのに省略している）
+## Common findings (likely to be CR in review-design)
 
-## docs type の扱い
+- Vague interface types and units (only "a number" is written)
+- No usage examples / too many implementation details, going beyond What
+- Undefined behavior for error cases
+- Omitting Medium / Large tests by saying "Small is enough" (omitting them without meeting the four conditions of
+  `testing-convention`)
 
-type=docs の Issue は本スキルの対象外。`/i-doc-update` にルーティングすること。
+## Handling the docs type
+
+Issues with type=docs are out of scope for this skill. Route them to `/i-doc-update`.

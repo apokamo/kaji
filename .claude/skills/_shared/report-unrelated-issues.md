@@ -1,44 +1,52 @@
-# 無関係な問題の報告ルール（共通）
+# Rules for reporting unrelated problems (shared)
 
-作業中（テスト実行・コードレビュー・ドキュメント確認等）に、自分の変更と無関係な問題を発見した場合の報告手順。
+The procedure for reporting a problem unrelated to your own change, found during work (running tests, code review,
+checking documents, and so on).
 
-## 対象となる問題
+Write the Issues and comments in the output language: follow [_shared/output-language.md](output-language.md).
 
-- テスト失敗・エラー
-- コードの不具合・デッドコード・ロジック誤り
-- ドキュメントの不整合・誤記
+## Problems in scope
 
-## 判定基準
+- Test failures and errors
+- Code defects, dead code, logic errors
+- Inconsistencies and typos in documents
 
-`git diff [git_remote]/[default_branch]...HEAD` の変更差分に含まれるファイル・モジュールと関係がない問題を「無関係」と判定する。
+## Criteria
 
-判定に迷う場合は「無関係」と断定せず、既存 Issue 検索の上で報告する（過少報告より過剰報告を選ぶ）。
+A problem that has no relation to the files and modules in the diff of `git diff [git_remote]/[default_branch]...HEAD`
+is judged "unrelated".
 
-## 報告フロー
+If unsure, do not conclude "unrelated"; search existing Issues and report it (prefer over-reporting to
+under-reporting).
 
-1. 既存 Issue を検索（失敗テスト名・エラーメッセージ・問題の要約で検索）
-2. 既存 Issue がある場合 → コメントで追記（再現した旨と環境情報）
-3. 既存 Issue がない場合 → 新規 Issue を作成
+## Reporting flow
 
-## 確認側での使い方
+1. Search existing Issues (by failing test name, error message, or a summary of the problem)
+2. If an existing Issue exists → add a comment (that it reproduced, and environment information)
+3. If no existing Issue exists → create a new Issue
 
-verify 系・再レビューなどの確認側で、前回の指摘とも修正とも関係のない発見が出た場合は、判定（verdict）に含めず
-次のとおり扱う（退行との区別は [rebuttal.md](rebuttal.md) § 5）。
+## Use on the verifying side
 
-- branch の差分（上記の判定基準 `git diff [git_remote]/[default_branch]...HEAD`）の **外** の問題 → 上記の報告フロー（Issue 検索・起票）に従う
-- branch の差分の **内** の問題 → 確認側の報告の「判定外の観察」欄に記録だけする。verdict に含めず、後段のレビューや PR review の材料にする
+On the verifying side, such as verify skills and re-reviews, a finding that is unrelated to both the previous findings
+and the fix is not included in the verdict and is handled as follows (for the distinction from regressions, see
+[rebuttal.md](rebuttal.md) § 5).
 
-## 報告時の必須項目
+- A problem **outside** the branch diff (the criteria above, `git diff [git_remote]/[default_branch]...HEAD`) → follow
+  the reporting flow above (search Issues, create one)
+- A problem **inside** the branch diff → only record it in the "Observations outside the verdict" field of the
+  verifying side's report. Do not include it in the verdict; it serves as material for later reviews and the PR review
 
-### テスト失敗の場合
+## Required items in a report
 
-- 失敗テスト名（例: `tests/test_foo.py::test_bar`）
-- エラーログ（traceback）
-- 再現コマンド（例: `pytest tests/test_foo.py::test_bar -v`）
-- 発見時のブランチ・コミット
+### For a test failure
 
-### コード・ドキュメントの問題の場合
+- Failing test name (for example `tests/test_foo.py::test_bar`)
+- Error log (traceback)
+- Reproduction command (for example `pytest tests/test_foo.py::test_bar -v`)
+- Branch and commit at the time of discovery
 
-- 問題箇所（ファイルパス・行番号・シンボル名）
-- 問題の概要と根拠
-- 発見時のブランチ・コミット
+### For a code or document problem
+
+- Location of the problem (file path, line number, symbol name)
+- Summary of the problem and its grounds
+- Branch and commit at the time of discovery
