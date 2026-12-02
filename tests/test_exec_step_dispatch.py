@@ -469,3 +469,21 @@ class TestRunnerScriptFailureCauseLine:
         assert data["dispatch"] == "exec_script"
         assert data["error"].endswith(_CAUSE_SUMMARY_SUFFIX)
         assert "test session starts" not in data["error"]
+
+
+@pytest.mark.medium
+def test_exec_step_writes_no_prompt_txt_even_with_output_language(tmp_path: Path) -> None:
+    """Issue #582: exec 経路は build_prompt を通らず prompt.txt を作らない。"""
+    step = Step(id="run", exec=["python", "-m", "foo"], on={"PASS": "end"})
+    runner = _runner(tmp_path, step)
+    cfg = tmp_path / ".kaji" / "config.toml"
+    cfg.write_text(cfg.read_text() + '\n[output]\nlanguage = "ja"\n')
+    runner.config = KajiConfig._load(cfg)
+
+    with patch(
+        "kaji_harness.runner.execute_exec",
+        return_value=CLIResult(full_output=_verdict("PASS")),
+    ):
+        runner.run()
+
+    assert list((tmp_path / ".kaji-artifacts").rglob("prompt.txt")) == []

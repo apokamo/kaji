@@ -51,9 +51,9 @@ kaji = f"{sys.executable} -m kaji_harness.cli_main verdict publish"
 def render(status):
     command = block.replace("kaji verdict publish", kaji, 1)
     command = command.replace("--status=STATUS", f"--status={status}", 1)
-    command = command.replace("判定理由", REASON, 1)
-    command = command.replace("具体的根拠（複数行可。抽象表現禁止）", EVIDENCE, 1)
-    return command.replace("次のアクション提案", "", 1)
+    command = command.replace("Reason for the verdict", REASON, 1)
+    command = command.replace("Concrete evidence (multiple lines allowed; no vague statements)", EVIDENCE, 1)
+    return command.replace("Suggested next action", "", 1)
 
 
 record = {}

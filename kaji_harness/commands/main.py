@@ -6,6 +6,7 @@ from .config import (
     cmd_config_artifacts_dir,
     cmd_config_default_branch,
     cmd_config_design_dir,
+    cmd_config_output_language,
     cmd_config_provider_type,
 )
 from .exit_codes import EXIT_ABORT
@@ -50,6 +51,8 @@ def main(argv: list[str] | None = None) -> int:
             return cmd_config_provider_type(args)
         if args.config_command == "default-branch":
             return cmd_config_default_branch(args)
+        if args.config_command == "output-language":
+            return cmd_config_output_language(args)
         if args.config_command == "artifacts-dir":
             return cmd_config_artifacts_dir(args)
         if args.config_command == "design-dir":

@@ -200,7 +200,7 @@ def test_headless_prompt_shows_timeout_and_deadline_matching_result_start(tmp_pa
     # prompt.txt（監査用 artifact）にも同じ値が残る。
     prompt = (attempt / "prompt.txt").read_text(encoding="utf-8")
     assert f"- attempt_deadline_utc: {record['attempt_deadline_utc']}" in prompt
-    assert "## 実行期限" in prompt
+    assert "## Execution deadline" in prompt
 
 
 def test_headless_hard_deadline_matches_displayed_deadline(tmp_path: Path) -> None:

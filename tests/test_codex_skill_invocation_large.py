@@ -96,7 +96,7 @@ def _run(argv: list[str], repo: Path) -> subprocess.CompletedProcess[str]:
 def test_dollar_mention_invokes_skill_on_new_and_resume(fixture_repo: Path) -> None:
     step = Step(id="fixture", skill=SKILL, agent="codex", on={"PASS": "end"})
     mention = skill_invocation_line(step)
-    assert mention == f"${SKILL} を実行してください。"
+    assert mention == f"${SKILL} — run this skill."
 
     # sandbox 引数は付けない（codex-cli 0.159.2 の ``exec resume`` は ``-s`` を受け付けない）。
     new_prompt = f"{mention}\nトークンだけを返してください。"
