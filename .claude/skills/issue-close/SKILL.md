@@ -125,6 +125,37 @@ follow-up のタイトルは次の完全一致形式に固定する。
 <!-- kaji-follow-up-issue: [follow_up_issue_id] -->
 ```
 
+マーカーは**行全体がマーカーだけの行**に限る（親本文の `<!-- kaji-follow-up-issue: <数字> -->`、
+follow-up 本文の `<!-- kaji-follow-up-parent: [issue_ref] -->` のどちらも同じ）。行の一部に同じ文字列を含む行
+（表・インラインコード・説明文。ID が数字の例も含む）、ID が数字でない行、行中に CR を含む行はマーカーとして数えない。
+比較の前に各行の行末の CR を 1 つだけ除く（CRLF の本文を受理する）。正本:
+[`workflow_completion_criteria.md`](../../../docs/dev/workflow_completion_criteria.md) § follow-up Issue への移管。
+
+親本文のマーカーは次のブロックで検出する。出力が `follow_up_issue_id=<ID>` ならマーカーが 1 件、
+`follow_up_marker=none` ならマーカーなし、`ABORT` ならマーカーが複数または本文の取得失敗である。
+
+```bash
+MAIN_REPO='[main_repo]'
+cd -- "$MAIN_REPO" || { echo "ABORT: cannot enter main checkout: $MAIN_REPO"; exit 1; }
+PARENT_BODY=$(kaji issue view [issue_id] --json body -q '.body') || {
+  echo "ABORT: parent Issue body fetch failed; parent Issue remains open"
+  exit 1
+}
+# 行末の CR だけを除く（行中の CR は残し、その行はマーカーにしない）
+CR=$(printf '\r')
+MARKER_IDS=$(printf '%s\n' "$PARENT_BODY" | sed "s/${CR}\$//" \
+  | sed -n -E 's/^<!-- kaji-follow-up-issue: ([0-9]+) -->$/\1/p')
+MARKER_ID_COUNT=$(printf '%s' "$MARKER_IDS" | grep -c . || true)
+case $MARKER_ID_COUNT in
+  0) echo "follow_up_marker=none" ;;
+  1) echo "follow_up_issue_id=$MARKER_IDS" ;;
+  *)
+    echo "ABORT: multiple follow-up markers in parent body (markers=$MARKER_ID_COUNT); parent Issue remains open"
+    exit 1
+    ;;
+esac
+```
+
 follow-up の Issue ID は Bash 呼び出しをまたいで使う。Bash tool は呼び出しごとに別の shell
 プロセスで実行するため、前の呼び出しで設定したシェル変数（`FOLLOW_UP_ID` 等）は次の呼び出しに残らない。
 ID を得たら文脈変数 `follow_up_issue_id` に記録し、後続ブロック冒頭の `[follow_up_issue_id]` を
@@ -135,8 +166,9 @@ ID を得たら文脈変数 `follow_up_issue_id` に記録し、後続ブロッ�
   次の 3 点をすべて満たすときだけ再利用する
   1. `state` が `open` である
   2. title が完全一致形式である
-  3. 本文に `<!-- kaji-follow-up-parent: [issue_ref] -->` が 1 件ある
-- マーカーが複数、値が空、参照先が存在しない場合: `ABORT`
+  3. 本文に `<!-- kaji-follow-up-parent: [issue_ref] -->` だけの行が 1 件ある（下の 2 つ目のブロックで確認し、
+     満たさなければ `ABORT`）
+- マーカーが複数、参照先が存在しない場合: `ABORT`
 - マーカーの参照先が close 済みの場合: `ABORT`。未チェック項目が親に残っているのに
   追跡先が閉じている状態であり、close 済み follow-up を再利用すると追跡が失われる。
   同名タイトルの open Issue 検索へフォールバックしてもマーカーとの不整合が残るため、
@@ -164,6 +196,31 @@ case "$(printf '%s' "$FOLLOW_UP_STATE" | tr '[:upper:]' '[:lower:]')" in
     exit 1
     ;;
 esac
+```
+
+```bash
+MAIN_REPO='[main_repo]'
+cd -- "$MAIN_REPO" || { echo "ABORT: cannot enter main checkout: $MAIN_REPO"; exit 1; }
+FOLLOW_UP_ID='[follow_up_issue_id]'
+case $FOLLOW_UP_ID in
+  '' | *[!0123456789]*)
+    echo "ABORT: follow-up Issue ID is empty or not numeric: [$FOLLOW_UP_ID]"
+    exit 1
+    ;;
+esac
+FOLLOW_UP_BODY=$(kaji issue view "$FOLLOW_UP_ID" --json body -q '.body') || {
+  echo "ABORT: follow-up Issue body fetch failed: $FOLLOW_UP_ID"
+  exit 1
+}
+PARENT_REF_MARKER='<!-- kaji-follow-up-parent: [issue_ref] -->'
+# 行末の CR だけを除き、行全体がマーカーの行だけを数える
+CR=$(printf '\r')
+PARENT_REF_COUNT=$(printf '%s\n' "$FOLLOW_UP_BODY" | sed "s/${CR}\$//" \
+  | grep -cxF "$PARENT_REF_MARKER" || true)
+if [ "$PARENT_REF_COUNT" != 1 ]; then
+  echo "ABORT: follow-up Issue $FOLLOW_UP_ID does not have exactly one parent marker line (count=$PARENT_REF_COUNT)"
+  exit 1
+fi
 ```
 
 ```bash
@@ -312,8 +369,11 @@ UPDATED_BODY=$(kaji issue view [issue_id] --json body -q '.body') || {
   echo "ABORT: parent Issue body re-fetch failed; parent Issue remains open"
   exit 1
 }
-MARKER_COUNT=$(printf '%s\n' "$UPDATED_BODY" | grep -cF '<!-- kaji-follow-up-issue:' || true)
-MATCH_COUNT=$(printf '%s\n' "$UPDATED_BODY" | grep -cxF "$FOLLOW_UP_MARKER" || true)
+# 行末の CR だけを除き、行全体がマーカーの行だけを数える（説明文の行・行中に CR を含む行は数えない）
+CR=$(printf '\r')
+NORMALIZED_BODY=$(printf '%s\n' "$UPDATED_BODY" | sed "s/${CR}\$//")
+MARKER_COUNT=$(printf '%s\n' "$NORMALIZED_BODY" | grep -cxE '<!-- kaji-follow-up-issue: [0-9]+ -->' || true)
+MATCH_COUNT=$(printf '%s\n' "$NORMALIZED_BODY" | grep -cxF "$FOLLOW_UP_MARKER" || true)
 if [ "$MARKER_COUNT" != 1 ] || [ "$MATCH_COUNT" != 1 ]; then
   echo "ABORT: parent follow-up marker check failed (markers=$MARKER_COUNT, matched=$MATCH_COUNT); parent Issue remains open"
   exit 1
