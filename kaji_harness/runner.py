@@ -1273,7 +1273,7 @@ class WorkflowRunner:
                         status=cycle.on_exhaust,
                         reason=f"Cycle '{cycle.name}' exhausted",
                         evidence=f"{cycle.max_iterations} iterations reached",
-                        suggestion="手動で確認してください",
+                        suggestion="Check it manually",
                     )
                     logger.log_failure_event(
                         kind="cycle_exhausted",

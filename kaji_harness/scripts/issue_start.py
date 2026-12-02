@@ -62,10 +62,10 @@ def _discover_provider(cwd: Path, issue_id: str) -> IssueProvider | StartOutcome
     except (ConfigNotFoundError, ConfigLoadError, ValueError) as exc:
         verdict = build_abort_verdict(
             issue_id,
-            reason="kaji config から provider を構築できない",
+            reason="Cannot build the provider from the kaji config",
             evidence=f"{type(exc).__name__}: {exc}",
             completed=(),
-            suggestion=".kaji/config.toml（と config.local.toml）の [provider] 設定を確認する。",
+            suggestion="Check the [provider] settings in .kaji/config.toml (and config.local.toml).",
         )
         return StartOutcome(verdict=verdict)
 

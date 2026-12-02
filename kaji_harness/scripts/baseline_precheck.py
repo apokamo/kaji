@@ -166,35 +166,35 @@ def _build_invalid_artifact(
 def _format_comment(artifact: BaselineArtifact) -> str:
     """Render a deterministic evidence comment from one artifact."""
     lines = [
-        "## Baseline Check 結果",
+        "## Baseline Check result",
         "",
-        "### 実行環境",
+        "### Environment",
         "",
         f"- **Commit**: `{artifact.measured_commit}`",
-        "- **コマンド**: `pytest`",
+        "- **Command**: `pytest`",
         f"- **Status**: `{artifact.status}`",
         f"- **pytest exit code**: `{artifact.pytest_exit_code}`",
         "",
-        "### Baseline Failure 一覧",
+        "### Baseline failures",
         "",
-        "| nodeid | kind | error_type | 概要 |",
+        "| nodeid | kind | error_type | Summary |",
         "|--------|------|------------|------|",
     ]
     for failure in artifact.failures:
         message = failure.message_head.replace("|", "\\|").replace("\n", " ")
         lines.append(f"| `{failure.nodeid}` | {failure.kind} | {failure.error_type} | {message} |")
     if not artifact.failures:
-        lines.append("| — | — | — | failure report なし |")
+        lines.append("| — | — | — | no failure report |")
     lines.extend(
         [
             "",
-            "### Regression 判定キー",
+            "### Regression comparison key",
             "",
-            "artifact の `(nodeid, kind, error_type)` を比較キーとする。",
+            "The artifact's `(nodeid, kind, error_type)` is the comparison key.",
         ]
     )
     if artifact.stop_reason:
-        lines.extend(["", f"- **停止理由**: `{artifact.stop_reason}`"])
+        lines.extend(["", f"- **Stop reason**: `{artifact.stop_reason}`"])
     return "\n".join(lines) + "\n"
 
 
@@ -262,9 +262,9 @@ def _verdict_fields(
     suggestion = ""
     if status == "ABORT":
         suggestion = (
-            "stop_reason を解消して baseline step を再実行する。実装 commit 後に artifact が"
-            "失われた場合は、commit を別 branch へ退避して再測定するか、人間が baseline なしの"
-            "扱いを判断する。"
+            "Resolve the stop_reason and rerun the baseline step. If the artifact was lost after"
+            " implementation commits, move the commits to another branch and measure again, or"
+            " let a human decide how to proceed without a baseline."
         )
     return {
         "status": status,
@@ -283,8 +283,8 @@ def _emit_verdict(fields: dict[str, str], verdict_path: Path | None) -> None:
 
 
 _DEFAULT_GUARD_SUGGESTION = (
-    "working tree を clean にして再実行する。実装 commit 後に変更前 baseline が"
-    "復元不能なら、commit を退避して再測定するか人間判断を行う。"
+    "Clean the working tree and rerun. If the pre-change baseline cannot be restored after"
+    " implementation commits, move the commits aside and measure again, or let a human decide."
 )
 
 
@@ -325,9 +325,9 @@ def _measure(
             f"{base_ref} does not resolve to a commit in {worktree}",
             verdict_path,
             suggestion=(
-                f"git fetch {git_remote} {default_branch} で {base_ref} を取得してから再実行する。"
-                "remote 名・default branch が異なる場合は provider.<type>.git_remote / "
-                "default_branch の設定を確認する。"
+                f"Fetch {base_ref} with git fetch {git_remote} {default_branch}, then rerun."
+                " If the remote name or default branch differs, check the"
+                " provider.<type>.git_remote / default_branch settings."
             ),
         )
     if _has_implementation_commit(worktree, base_ref):

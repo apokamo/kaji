@@ -515,7 +515,7 @@ def test_task_plan_route4_completes_batch_with_no_change() -> None:
     assert len(updates) == 1
     assert updates[0].status == "N/A"
     assert updates[0].starter_release is None
-    assert "変更なし" in (updates[0].reason or "")
+    assert "No changes" in (updates[0].reason or "")
 
 
 def test_task_plan_route5_reapplies_completion_idempotently() -> None:

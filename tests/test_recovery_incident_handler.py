@@ -758,9 +758,9 @@ def test_agent_declared_abort_keeps_triage_but_suppresses_incident(tmp_path: Pat
     triage_body = provider.comments_posted[0][1]
     assert triage_body.startswith("## Workflow failure triage")
     assert "| classification | `agent_declared_abort` |" in triage_body
-    assert "incident 起票の対象外" in triage_body
-    assert "### 根拠" in triage_body
-    assert "### 次アクション" in triage_body
+    assert "no incident is filed" in triage_body
+    assert "### Evidence" in triage_body
+    assert "### Next actions" in triage_body
     # occurrence コメントは 0 件、起票経路の provider 呼び出しに一切到達しない。
     assert _occurrence_comments(provider) == []
     assert provider.searches == []
@@ -801,7 +801,7 @@ def test_cycle_exhausted_keeps_triage_but_suppresses_incident(tmp_path: Path) ->
     assert len(provider.comments_posted) == 1
     triage_body = provider.comments_posted[0][1]
     assert "| classification | `cycle_exhausted` |" in triage_body
-    assert "incident 起票の対象外" in triage_body
+    assert "no incident is filed" in triage_body
     assert "--reset-cycle" in triage_body
     assert _occurrence_comments(provider) == []
     assert provider.searches == []

@@ -1190,14 +1190,14 @@ _VERDICT_MAP: dict[State, tuple[str, str]] = {
     ),
     "done_retry": (
         "RETRY",
-        "codex auto-review が現在 head に指摘ありと判定（codex-review-state）",
+        "codex auto-review reported findings on the current head (codex-review-state)",
     ),
     "done_fallback": (
         "BACK_FALLBACK",
-        "codex auto-review シグナルを判定できない"
-        "（NO_REACTION_TIMEOUT_SEC 経過、codex-review-state を解析できない、"
-        "security_review の null を受け入れる条件を満たさない、"
-        "または bot が現在 head の review を failed と報告）",
+        "Cannot judge the codex auto-review signal"
+        " (NO_REACTION_TIMEOUT_SEC elapsed, codex-review-state could not be parsed,"
+        " the conditions for accepting a null security_review are not met,"
+        " or the bot reported the review of the current head as failed)",
     ),
     "done_abort": ("ABORT", "codex auto-review polling failed"),
 }
@@ -1246,7 +1246,7 @@ def main(argv: list[str] | None = None) -> int:
                     "done_abort",
                     f"invalid head sha: expected 40 lowercase hex characters, got {args.head_sha!r}",
                 ),
-                "PR head の完全な SHA を解決できているか確認してから再実行する。",
+                "Check that the full SHA of the PR head is resolved, then rerun.",
             )
         )
         return 0
@@ -1265,11 +1265,11 @@ def main(argv: list[str] | None = None) -> int:
     )
 
     suggestion = {
-        "done_pass": "PR を close (or merge) するステップへ進む。close は承認証跡を現在の head と照合する。",
-        "done_retry": "/pr-fix を実行して codex auto-review 指摘に対応する。",
-        "done_fallback": "fallback の review skill (codex agent /review) を実行する。",
-        "done_abort": "gh api / PR 状態を手動確認してから再実行する。",
-    }.get(result.state, "skill 出力を確認する。")
+        "done_pass": "Proceed to the step that closes (or merges) the PR. close checks the approval evidence against the current head.",
+        "done_retry": "Run /pr-fix to address the codex auto-review findings.",
+        "done_fallback": "Run the fallback review skill (codex agent /review).",
+        "done_abort": "Check gh api and the PR state manually, then rerun.",
+    }.get(result.state, "Check the skill output.")
 
     sys.stdout.write(emit_verdict(result, suggestion))
     return 0

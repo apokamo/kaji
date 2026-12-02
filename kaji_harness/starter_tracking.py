@@ -573,9 +573,9 @@ def _state_table_updates(
             )
         else:
             reason = (
-                f"{published_tag} の snapshot に統合。個別 snapshot なし"
+                f"Merged into the {published_tag} snapshot. No separate snapshot"
                 if published_tag is not None
-                else "変更なし。starter Release を作らない"
+                else "No changes. No starter Release is created"
             )
             updates.append(
                 StateTableUpdate(

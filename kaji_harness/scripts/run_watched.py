@@ -865,7 +865,7 @@ def run_execute(deps: ExecuteDeps, draft_id: str) -> JsonDict:
 def create_parser() -> argparse.ArgumentParser:
     """CLI の parser。"""
     parser = argparse.ArgumentParser(description="deterministic steps of /run-watched")
-    parser.add_argument("--workdir", default=".", help="repo の作業 directory")
+    parser.add_argument("--workdir", default=".", help="Working directory of the repo")
     sub = parser.add_subparsers(dest="command", required=True)
     plan = sub.add_parser("plan", help="classify Issues and save a draft (no GitHub writes)")
     plan.add_argument("--issues", required=True, help="comma separated Issue numbers (in order)")

@@ -34,53 +34,56 @@ _CREDENTIAL_RULES: list[tuple[re.Pattern[str], str]] = [
 
 _CAUSE_DESCRIPTIONS: dict[str, str] = {
     "dispatch_failure": (
-        "step の dispatch が異常終了した（CLI / script プロセスの失敗、または timeout）。"
-        "attempt-level retry は既に使い切られている。"
+        "The step dispatch ended abnormally (CLI / script process failure, or timeout)."
+        " The attempt-level retries are already used up."
     ),
     "verdict_resolution_failure": (
-        "dispatch は成功したが、verdict を artifact / comment / stdout のいずれからも"
-        "解決できなかった。"
+        "The dispatch succeeded, but the verdict could not be resolved from the artifact,"
+        " a comment, or stdout."
     ),
     "cycle_exhausted": (
-        "cycle が `max_iterations` に到達した。これは安全弁の正常作動であり、"
-        "自動再開の対象にしない。障害ではないため incident 起票の対象外とする。"
+        "The cycle reached `max_iterations`. This is the safety valve working as intended,"
+        " so it is not resumed automatically. It is not a failure, so no incident is filed."
     ),
     "agent_declared_abort": (
-        "agent が正規の ABORT verdict を返した。安全停止・手動確認要求であり、"
-        "自動再開の対象にしない。障害ではないため incident 起票の対象外とする。"
+        "The agent returned a proper ABORT verdict. This is a safe stop or a request for a"
+        " manual check, so it is not resumed automatically. It is not a failure, so no"
+        " incident is filed."
     ),
     "user_interrupted": (
-        "利用者が run を中断した（Ctrl-C）。harness の不具合ではないため incident 起票の"
-        "対象外にする。再開の要否は残った artifact と worktree を見て人間が判断する。"
+        "The user interrupted the run (Ctrl-C). It is not a harness bug, so no incident is"
+        " filed. A human decides whether to resume by looking at the remaining artifacts and"
+        " the worktree."
     ),
     "agent_pane_interrupted": (
-        "agent が中断された後に Herdr の agent pane が消えた（agent の pane で shell を exit した・"
-        "pane を閉じた等）。harness の不具合ではないため incident 起票の対象外にする。手動再開"
-        "（`kaji recover --retry-failed-step` / `kaji run-series --resume`）は cause を理由に"
-        "拒否しない。"
+        "The Herdr agent pane disappeared after the agent was interrupted (the shell in the"
+        " agent pane exited, the pane was closed, and so on). It is not a harness bug, so no"
+        " incident is filed. A manual resume (`kaji recover --retry-failed-step` /"
+        " `kaji run-series --resume`) is not refused because of this cause."
     ),
     "ambiguous_worktree_abort": (
-        "同一 Issue に複数の worktree が該当したため、runner が dispatch 前に停止した。"
+        "More than one worktree matched the same Issue, so the runner stopped before the dispatch."
     ),
     "config_or_definition_error": (
-        "config / workflow 定義 / workdir / resume session の不備で run が終了した。"
-        "入力を修正しない限り再実行しても同じ結果になる。"
+        "The run ended because of a problem in the config, the workflow definition, the"
+        " workdir, or the resume session. Rerunning gives the same result unless the input is"
+        " fixed."
     ),
     "kaji_bug_suspected": (
-        "run artifact と runner event の間に決定論的な矛盾を検出した。"
-        "kaji harness 側の不具合が疑われる。"
+        "A deterministic contradiction was detected between the run artifacts and the runner"
+        " events. A bug in the kaji harness is suspected."
     ),
-    "runtime_error": "上記いずれにも該当しない例外で run が終了した。",
+    "runtime_error": "The run ended with an exception that matches none of the above.",
     "unknown_external_error": (
-        "外部 CLI / provider 由来と判別できるが、既知 pattern に一致しない opaque な"
-        "エラーで終了した。解釈せずエラー文字列をそのまま引用する。"
+        "The run ended with an opaque error that can be traced to an external CLI / provider"
+        " but matches no known pattern. The error text is quoted as-is without interpretation."
     ),
     "user_precondition_error": (
-        "実行前提を満たさない状態で run を起動した（既知のユーザー操作ミス）。"
-        "原因と対処はエラー文に含まれており、障害調査を要さないため incident 起票の"
-        "対象外とする。前提を満たして再実行すれば解消する。"
+        "The run was started without meeting its preconditions (a known user mistake). The"
+        " error text contains the cause and the fix and needs no failure investigation, so no"
+        " incident is filed. Meeting the preconditions and rerunning resolves it."
     ),
-    "external_upstream_anomaly": "外部 upstream の異常（予約分類）。",
+    "external_upstream_anomaly": "External upstream anomaly (reserved classification).",
 }
 
 
@@ -126,44 +129,47 @@ def _next_action_lines(decision: RecoveryDecision) -> list[str]:
         case "resume":
             wait_minutes = RECOVERY_WAIT_SECONDS // 60
             lines.append(
-                f"- 自動再開が予約されている。`{decision.resume_scheduled_at}` "
-                f"（決定時刻 + {wait_minutes} 分）に child run を起動する。"
+                f"- An automatic resume is scheduled. The child run starts at"
+                f" `{decision.resume_scheduled_at}` (decision time + {wait_minutes} minutes)."
             )
-            lines.append("- 先に手動で `kaji run` を起動した場合、自動再開は中止される。")
+            lines.append(
+                "- If `kaji run` is started manually first, the automatic resume is cancelled."
+            )
         case "exhausted":
             lines.append(
-                f"- この recovery chain は自動再開の budget（1 chain {RECOVERY_BUDGET} 回）を"
-                "消費済み。分類が誤っている可能性を人手で確認する。"
+                f"- This recovery chain has used up its automatic resume budget"
+                f" ({RECOVERY_BUDGET} per chain). Check manually whether the classification is"
+                " wrong."
             )
         case "cancelled_newer_run_detected":
             lines.append(
-                "- より新しい run が起動済みのため自動再開を中止した。そちらの結果を確認する。"
+                "- The automatic resume was cancelled because a newer run has started. Check its result."
             )
         case "cancelled_interrupted":
-            lines.append("- ウェイト中に中断された。必要なら手動で再開コマンドを実行する。")
+            lines.append("- Interrupted while waiting. Run the resume command manually if needed.")
         case "bug_issue_created":
-            lines.append("- 起票した bug issue で harness 側の不具合を追跡する。")
+            lines.append("- Track the harness bug in the filed bug issue.")
         case _:
             pass
 
     if cause == "cycle_exhausted":
         lines.append(
-            "- cycle 上限の解除が妥当と判断できる場合のみ、手動で "
-            "`kaji run <workflow> <issue> --from <step> --reset-cycle` を実行する"
-            "（自動付与はしない）。"
+            "- Only if lifting the cycle limit is justified, run "
+            "`kaji run <workflow> <issue> --from <step> --reset-cycle` manually"
+            " (it is never added automatically)."
         )
     if command and decision.decision != "resume":
-        lines.append(f"- 手動再開コマンド候補: `{command}`")
+        lines.append(f"- Manual resume command candidate: `{command}`")
     if decision.discarded_resume_session:
         lines.append(
-            "- `resume:` step の session 引継ぎを破棄し、session 生成元 step から再開する。"
+            "- Discard the session handoff of the `resume:` step and resume from the step that created the session."
         )
     if not lines:
-        lines.append("- run artifact を確認し、原因を解消してから手動で再実行する。")
+        lines.append("- Check the run artifacts, resolve the cause, and rerun manually.")
     if cause not in ("cycle_exhausted",):
         lines.append(
-            "- cycle 残量が不足する場合は手動で `--reset-cycle` の要否を検討する"
-            "（handler は自動付与しない）。"
+            "- If the remaining cycle budget is not enough, decide manually whether"
+            " `--reset-cycle` is needed (the handler never adds it automatically)."
         )
     return lines
 
@@ -192,26 +198,26 @@ def render_triage_comment(*, decision: RecoveryDecision, issue_ref: str) -> str:
         ("child_run_status", f"`{decision.recovery_child_final_status or 'pending'}`"),
     ]
 
-    lines = ["## Workflow failure triage", "", "| 項目 | 値 |", "|------|----|"]
+    lines = ["## Workflow failure triage", "", "| Item | Value |", "|------|-------|"]
     lines += [f"| {key} | {value} |" for key, value in rows]
 
-    lines += ["", "### 原因（機械判定）", ""]
+    lines += ["", "### Cause (machine-classified)", ""]
     lines.append(_CAUSE_DESCRIPTIONS[classification.cause])
     if decision.reason:
-        lines += ["", f"判定理由: {sanitize_evidence(decision.reason)}"]
+        lines += ["", f"Reason: {sanitize_evidence(decision.reason)}"]
     if decision.bug_issue:
         bug_id = decision.bug_issue.get("id", "")
         bug_url = decision.bug_issue.get("url", "")
         suffix = f" ({bug_url})" if bug_url else ""
-        lines += ["", f"起票した bug issue: `{bug_id}`{suffix}"]
+        lines += ["", f"Filed bug issue: `{bug_id}`{suffix}"]
 
-    lines += ["", "### 根拠", ""]
+    lines += ["", "### Evidence", ""]
     if decision.evidence:
         lines += [f"- {sanitize_evidence(item)}" for item in decision.evidence]
     else:
-        lines.append("- 根拠 artifact を収集できなかった。")
+        lines.append("- Could not collect evidence artifacts.")
 
-    lines += ["", "### 次アクション", ""]
+    lines += ["", "### Next actions", ""]
     lines += _next_action_lines(decision)
     return "\n".join(lines) + "\n"
 
@@ -230,12 +236,12 @@ def render_child_result_comment(*, decision: RecoveryDecision, issue_ref: str) -
         ("child_run_status", f"`{_na(decision.recovery_child_final_status)}`"),
         ("resume_started_at", f"`{_na(decision.resume_started_at)}`"),
     ]
-    lines = ["## Workflow auto recovery result", "", "| 項目 | 値 |", "|------|----|"]
+    lines = ["## Workflow auto recovery result", "", "| Item | Value |", "|------|-------|"]
     lines += [f"| {key} | {value} |" for key, value in rows]
     lines += [
         "",
-        "自動再開の budget（1 recovery chain "
-        f"{RECOVERY_BUDGET} 回）は消費済み。以降の再開は手動で判断する。",
+        "The automatic resume budget"
+        f" ({RECOVERY_BUDGET} per recovery chain) is used up. Decide any further resume manually.",
     ]
     return "\n".join(lines) + "\n"
 
@@ -253,6 +259,6 @@ def render_stderr_summary(decision: RecoveryDecision) -> str:
     ]
     if decision.resume_scheduled_at:
         lines.append(f"resume_scheduled_at: {decision.resume_scheduled_at}")
-    action = decision.resume_command or "run artifact を確認して手動で再実行する"
+    action = decision.resume_command or "check the run artifacts and rerun manually"
     lines.append(f"next action:    {action}")
     return "\n".join(lines) + "\n"

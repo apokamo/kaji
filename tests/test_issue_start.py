@@ -355,6 +355,16 @@ def test_legacy_report_is_other_for_different_identity(identity: ReportIdentity)
 
 
 @pytest.mark.small
+def test_legacy_japanese_labels_map_to_current_labels() -> None:
+    """Issue #582: 書き直さない既存の日本語の報告も、現行の英語ラベルの報告も同じキーになる。"""
+    current = _LEGACY_REPORT.replace("| ブランチ |", f"| {BRANCH_LABEL} |").replace(
+        "| ディレクトリ |", f"| {DIRECTORY_LABEL} |"
+    )
+    assert BRANCH_LABEL == "Branch" and DIRECTORY_LABEL == "Directory"
+    assert parse_report_identity(current) == parse_report_identity(_LEGACY_REPORT) == _IDENTITY
+
+
+@pytest.mark.small
 def test_rendered_report_round_trips_identity() -> None:
     verdict = build_pass_verdict(_facts(), comment_posted=True)
     body = render_report(_facts(), verdict)
@@ -474,22 +484,22 @@ def test_legal_worktree_prefixes_round_trip(prefix: str) -> None:
 def test_report_contains_current_template_items() -> None:
     verdict = build_pass_verdict(_facts(), comment_posted=True)
     body = render_report(_facts(), verdict)
-    assert body.startswith("## Worktree セットアップ完了\n")
+    assert body.startswith("## Worktree setup complete\n")
     for row in (
         "| Issue | #569 |",
         f"| {BRANCH_LABEL} | fix/569 |",
         f"| {DIRECTORY_LABEL} | ../kaji-fix-569 |",
-        "| 基点 | origin/main（abc1234） |",
-        "| venv | シンボリックリンク作成済み |",
-        "| config overlay | シンボリックリンク作成済み |",
-        "| メタ情報 | Issue本文に追記済み |",
+        "| Base | origin/main (abc1234) |",
+        "| venv | symlink created |",
+        "| config overlay | symlink created |",
+        "| Metadata | added to the Issue body |",
     ):
         assert row in body
-    assert "注意" not in body
-    assert "再利用" not in body
-    assert "### 次のステップ" in body
+    assert "Note:" not in body
+    assert "Reuse" not in body
+    assert "### Next steps" in body
     assert "cd ../kaji-fix-569" in body
-    assert "### クリーンアップ（作業完了後）" in body
+    assert "### Cleanup (after the work is done)" in body
     assert "`/issue-close 569`" in body
     assert body.rstrip("\n").endswith("---END_VERDICT---")
     assert parse_verdict(body, set(VALID_STATUSES)) == verdict
@@ -505,11 +515,11 @@ def test_report_shows_local_ahead_overlay_absent_and_reuse() -> None:
         local_ahead=2,
     )
     body = render_report(facts, build_pass_verdict(facts, comment_posted=True))
-    assert "| config overlay | 不要（main に未配置） |" in body
-    assert "ローカル `main` に `origin/main` へ未 push の commit が 2 件" in body
-    assert "| 再利用 |" in body
-    assert "現在の共通祖先（abc1234）" in body
-    assert "| 基点 | origin/main（abc1234） |" not in body
+    assert "| config overlay | not needed (absent in main) |" in body
+    assert "local `main` has 2 commit(s) not pushed to `origin/main`" in body
+    assert "| Reuse |" in body
+    assert "Current merge base with origin/main (abc1234)" in body
+    assert "| Base | origin/main (abc1234) |" not in body
 
 
 # ============================================================
@@ -544,7 +554,7 @@ def test_pass_verdict_validates() -> None:
     verdict = build_pass_verdict(_facts(), comment_posted=True)
     validate_verdict_fields(verdict, VALID_STATUSES)
     assert verdict.status == "PASS"
-    assert "origin/main（abc1234）" in verdict.evidence
+    assert "origin/main (abc1234)" in verdict.evidence
     block = f"---VERDICT---\n{dump_verdict_yaml(verdict)}---END_VERDICT---\n"
     assert parse_verdict(block, set(VALID_STATUSES)) == verdict
 
@@ -566,7 +576,7 @@ def test_abort_verdict_validates_and_suggests_rerun() -> None:
 @pytest.mark.small
 def test_abort_verdict_without_side_effects_says_none() -> None:
     verdict = build_abort_verdict("569", reason="r", evidence="e", completed=())
-    assert "完了済みの副作用: なし" in verdict.evidence
+    assert "Completed side effects: none" in verdict.evidence
     assert isinstance(verdict, Verdict)
 
 
