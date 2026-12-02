@@ -193,8 +193,9 @@ kaji run .kaji/wf/custom/operations/starter-sync.yaml <tracking_issue_id> --from
 Release 間の差分を調べるときに見落とさないよう、starter への追随で必ず確認する項目。
 
 - **Issue #582（skill の英訳と出力言語）**:
-  - starter の `CLAUDE.md` を削除し、英語の `AGENTS.md` を入れる（kaji 本体はルートの `CLAUDE.md` を廃止し、
-    agent 向け指示を `AGENTS.md` に統合した。Claude Code が `AGENTS.md` を読む条件は README § Prerequisites）。
+  - [Python Starter の配布物一覧](../../guides/python-starter.md)にある Claude Code 専用のルート指示ファイルを
+    各 starter から削除し、英語の `AGENTS.md` に指示を統合する。Claude Code が `AGENTS.md` を読む条件は
+    [README の Prerequisites](../../../README.md#prerequisites) を参照。
   - `.kaji/config.toml` の `[output] language` の既定は英語（`en`）。`[output]` が無い starter では、agent の
     成果物と harness の報告が英語になることを前提に追随する。
 

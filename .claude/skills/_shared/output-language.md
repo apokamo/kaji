@@ -34,7 +34,7 @@ When a skill refers to a heading by its English name, treat all of the following
 
 - the English name;
 - the text in any language column of the table in section 5;
-- a heading in the output language with the same meaning.
+- a heading with the same meaning in any language, regardless of the configured output language.
 
 Regardless of the output language, also read the existing Japanese headings of Issues, comments, and design
 documents that were written before skills were translated (for example `## 完了条件` and `## 設計書`).
