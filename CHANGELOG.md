@@ -6,6 +6,25 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### BREAKING CHANGE
+
+- **Agent prompts and harness reports are in English, and the output language
+  is a setting** (#582). The prompt the harness gives an agent step
+  (`prompt.txt`) is now in English and carries the context variable
+  `output_language` and an `## Output language` section. Agents write Issue
+  comments, Issue / PR bodies, design documents, and verdict text in the
+  language set by the new `[output] language` key of `.kaji/config.toml`
+  (BCP 47 style tag, default `en`, not overlaid). Reports the harness writes
+  itself (start report, failure triage, incident Issues, baseline check, and
+  so on) are always in English. `kaji config output-language` prints the
+  effective value for skills started by hand.
+  - What breaks: without `[output]`, agent artifacts and harness reports that
+    used to be Japanese are now English.
+  - How to tell if you are affected: `grep -n '^\[output\]' .kaji/config.toml`
+    prints nothing.
+  - What to do: add `[output]` and `language = "ja"` (or your language) to
+    `.kaji/config.toml`.
+
 ## [0.27.0] - 2026-11-29
 
 ### Added

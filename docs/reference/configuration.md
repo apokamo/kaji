@@ -57,6 +57,8 @@ The overlay (`.kaji/config.local.toml`) can override tracked values in **only th
 - Only when neither tracked nor overlay defines `[provider]` does the loader return the provider as `None`.
 - `[incident]` is **not** overlaid either: it is read from tracked `.kaji/config.toml` only, and an
   `[incident]` table in the overlay is ignored (label names are a per-repository convention).
+- `[output]` is **not** overlaid either: the output language is a per-repository decision, so an
+  `[output]` table in the overlay is not read.
 - `[paths]` (`artifacts_dir` / `skill_dir` / `worktree_prefix` / `design_dir`) is **not** overlaid. `PathsConfig` is
   built solely from tracked `.kaji/config.toml`; the overlay is passed only to `[execution]` /
   `[provider]` parsing (`config.py` `KajiConfig._load`). A `[paths]` table in the overlay is ignored.
@@ -280,6 +282,33 @@ kaji does not create labels: when `[watch]` is declared, the six `state:*` contr
 on GitHub (sync them from `.github/labels.yml`), otherwise `kaji watch` and `watch_labels` exit 2.
 Poll periods and thresholds are fixed constants, not configuration.
 
+### `[output]`
+
+Optional (Issue #582). The language of the artifacts that agents write for people: Issue comments,
+Issue and PR titles and bodies, design documents, and the verdict `reason` / `evidence` / `suggestion`.
+
+| key | Required/Optional | Type | Default | Purpose |
+|-----|-------------------|------|---------|---------|
+| `language` | Optional | str | `"en"` | Output language as a BCP 47 style language tag (`en`, `ja`, `pt-BR`, `zh-Hant`, ...) |
+
+Validation (`ConfigLoadError` at load time; Pydantic model with `extra="forbid"` / `strict=True`):
+`output` must be a table, unknown keys are rejected, and `language` must be a string that fully matches
+`[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*` (no surrounding whitespace). Any language that matches the form is
+accepted; the value is not checked against a list of language names. Case is kept.
+
+Behavior:
+
+- The harness adds the context variable `output_language` and an `## Output language` section to every
+  agent step prompt (`prompt.txt`). The section also points to the heading rules
+  `<paths.skill_dir>/_shared/output-language.md`. `exec` / `exec_script` steps have no prompt and are
+  not affected.
+- Skills started by hand read the value with `kaji config output-language` (prints the effective value;
+  `en` when unset; exit 2 when the config is missing or invalid).
+- Reports the harness writes itself (start report, failure triage, incident Issues, baseline check, and so
+  on) are always in English and do not follow this setting.
+
+The section is **not overlaid**: only tracked `.kaji/config.toml` is read.
+
 ### `[provider]`
 
 The `[provider]` section is optional at the config loader layer: when neither tracked nor overlay
@@ -339,6 +368,9 @@ agent_runner = "headless"           # "headless" (default) | "interactive_termin
 
 # [incident]                        # optional: incident label names / guide path (defaults use the `kaji:` prefix)
 # kind_label = "kaji:incident"
+
+# [output]                          # optional: language of agent artifacts (default "en")
+# language = "ja"
 
 [provider]
 type = "github"
