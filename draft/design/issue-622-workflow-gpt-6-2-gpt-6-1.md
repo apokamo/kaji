@@ -33,6 +33,7 @@ kaji の保守者として、公式 `dev` workflow（`.kaji/wf/official/dev.yaml
 ### 入力
 
 変更前（`origin/main` = 028f14a）の値と、対象ファイルごとの件数。件数は `grep -rE '^\s*model:\s*gpt-6\.2-(sol|astra)' .kaji/wf` で数えた。
+Astra の `model` 指定は `dev-thorough.yaml` 3件（87・107・136行目）、`dev-thorough-codex.yaml` 4件（79・98・125・149行目）、`docs-thorough-codex.yaml` 4件（66・75・85・95行目）の計11件。`dev-thorough-codex.yaml` 5行目の `description` は `model` 指定ではないため件数に含めず、右端の列に分けて記載する。
 
 | ファイル | `model: gpt-6.2-sol` | `model: gpt-6.2-astra` | `model` 以外の旧名表記 |
 |---|---:|---:|---|
@@ -41,7 +42,7 @@ kaji の保守者として、公式 `dev` workflow（`.kaji/wf/official/dev.yaml
 | `.kaji/wf/official/incident.yaml` | 2 | 0 | なし（31行目の行末コメントは維持） |
 | `.kaji/wf/custom/dev/dev-small.yaml` | 5 | 0 | なし |
 | `.kaji/wf/custom/dev/dev-thorough.yaml` | 5 | 3 | なし |
-| `.kaji/wf/custom/dev/dev-thorough-codex.yaml` | 4 | 5 | `description` の5行目 `Codex (gpt-6.2-astra)` |
+| `.kaji/wf/custom/dev/dev-thorough-codex.yaml` | 4 | 4 | `description` の5行目 `Codex (gpt-6.2-astra)` |
 | `.kaji/wf/custom/docs/docs-codex.yaml` | 6 | 0 | なし |
 | `.kaji/wf/custom/docs/docs-thorough-codex.yaml` | 6 | 4 | なし |
 | `.kaji/wf/custom/operations/starter-sync.yaml` | 1 | 0 | なし |
@@ -153,6 +154,7 @@ kaji の保守者として、公式 `dev` workflow（`.kaji/wf/official/dev.yaml
    - `grep -rn -E 'gpt-6\.2' .kaji/wf/official .kaji/wf/custom docs/dev/workflow_guide.md` が0件
    - `CHANGELOG.md` の `## [Unreleased]` から `## [0.27.0]` の直前までと、`[0.27.0]` セクション全体に `gpt-6.2` が0件（`[0.27.0]` には `gpt-6.1-sol` や `gpt-6-astra` も追加しない）
    - `grep -rE '^\s*model:\s*gpt-6\.1-sol\s*(#.*)?$' .kaji/wf | wc -l` が 43、`grep -rE '^\s*model:\s*gpt-6-astra\s*$' .kaji/wf | wc -l` が 11
+   - ファイル別にも、変更後の `model: gpt-6.1-sol` と `model: gpt-6-astra` の件数（`grep -cE`）が「インターフェース」の表の Sol 列・Astra 列と一致すること。`description` の1件は `model` の件数に含めず、`gpt-6.2` の残存0件の確認で扱う
 2. **モデル以外が同じであること（完了条件第2項）**
    - 対象9ファイルと `docs/dev/workflow_guide.md` のそれぞれで、`git show origin/main:<file>` と、変更後ファイルに逆置換（`gpt-6.1-sol` → `gpt-6.2-sol`、`gpt-6-astra` → `gpt-6.2-astra`）をかけた内容を `diff` し、差分が空であること
    - 前提: `origin/main` の対象ファイルに `gpt-6.1-sol` と `gpt-6-astra` が存在しないこと（設計時点で確認済み。実装時に再確認する）
