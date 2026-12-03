@@ -40,9 +40,10 @@ Issue: #583
 
 ### 出力
 
-- 対象文書ごとに:
+- 区分 N（新規に英語正へ切り替える文書 = B1〜B4 と `docs/README.md`。作業開始時に `X.ja.md` が存在しない）ごとに:
   - `X.ja.md`: 刈り込み後の日本語本文。冒頭（H1 の直後）に `[English](X.md)（英語正本）` を置く（既存の `docs/cli-guides/watch.ja.md` と同じ形）。以後の追随は保証しない
   - `X.md`: 英語の本文。冒頭（H1 の直後）に `[日本語版](X.ja.md)` を置く（既存の `docs/cli-guides/watch.md` と同じ形。「日本語版」は漢字だけでかなを含まないため、検査の例外にならない）
+- 区分 E（既に英語正で既存の日本語版を持つ文書 = `docs/cli-guides/failure-recovery.md`・`docs/cli-guides/interactive-terminal-runner.md`・`docs/reference/configuration.md`）: base の該当行だけを直す。既存の `X.ja.md`（256・416・320 行）の本文は上書きせず、変更は文書間リンクの付け替え（方針 § 4「日本語版からのリンク」）だけにする
 - 英語見出しの anchor に追随したリンク（参照元の一覧は「方針」§ 4）
 - 追随したテストの期待値（見出し・説明文だけ。機械照合の書式契約は不変）
 - `docs/README.md` の翻訳ポリシー節を #582 の決定に合わせた英語の記述
@@ -84,16 +85,24 @@ find docs -name '*.md' -not -path 'docs/adr/*' -not -path 'docs/rfc/*' -not -nam
 
 ## 方針
 
-### 1. 文書ごとの手順（全バッチ共通）
+### 1. 文書ごとの手順
+
+手順は文書の区分で分ける。区分は作業開始時（`88fd130` 時点）の `X.ja.md` の有無で決まり、B5 の 3 文書（`failure-recovery.md`・`interactive-terminal-runner.md`・`configuration.md`）だけが区分 E、それ以外の対象（B1〜B4 と `docs/README.md`）は区分 N。
+
+**区分 N（新規に英語正へ切り替える）**: 下の 1〜4 を行う。
 
 1. **刈り込み・事実整合（日本語のまま）**: 対象文書を現行の実装・CLI・設定ファイル・skill と照合し、次の 3 種だけを直す。直した箇所は commit message に文書ごとに列挙する
    - 実装と食い違う記述の修正（一次資料のコード・設定のパスを commit message に書く）
    - 存在しない機能・廃止済みの運用（例: 削除済みの backend、旧ラベル名の現行運用としての説明）の削除
    - #264 の「内部文書は日本語」を前提にした記述の削除・修正
    判断に迷う記述は削らずに訳す（刈り込みは任意の最適化で、完了条件ではない）。「内部文書へ移す」先は ADR・RFC 以外に存在しないため、移動は行わない
-2. **日本語版の保存**: 刈り込み後の `X.md` を `X.ja.md` にコピーし、H1 直後に `[English](X.md)（英語正本）` を入れる。`.ja.md` 内の相対リンク・anchor は日本語の見出しのまま有効（`make verify-docs` で確認）
+2. **日本語版の保存**: `X.ja.md` が存在しないことを確かめてから（`test ! -e X.ja.md`。存在すれば区分 E として扱い、コピーしない。期限前 checkpoint 後の再開時も同じ確認で、作成済みの `.ja.md` を上書きしない）、刈り込み後の `X.md` を `X.ja.md` にコピーし、H1 直後に `[English](X.md)（英語正本）` を入れる。同一文書内の anchor（`(#…)`）は日本語の見出しのまま有効。別文書への anchor は方針 § 4「日本語版からのリンク」に従う
 3. **英訳**: `X.md` を英語に置き換え、H1 直後に `[日本語版](X.ja.md)` を入れる。見出しは下の § 3 の固定名に合わせる。同一文書内の anchor リンク（`(#…)`）は英語の slug に直す。コードブロック内のコメントも英訳する（`tests/workflows/test_incident_labels_migration_large_local.py` が実行する `incident-labels.md` の `labeled()` は、コメントだけを訳しコードは変えない）
 4. **参照元の追随**: その文書の見出しを指す参照元（§ 4）を、同じ commit で英語の anchor・節名に直す（commit ごとにリンク切れを残さない）
+
+**区分 E（既に英語正・既存の日本語版あり）**: `X.ja.md` を作らない・コピーしない。base の `X.md` は方針 § 4・§ 5 の該当行（日本語の anchor・節名、事実の食い違い）だけを直す。既存の `X.ja.md` は方針 § 4「日本語版からのリンク」の付け替えだけを行い、本文は変えない（`interactive-terminal-runner.ja.md` の invocation 行のような日本語版側の古い記述も、#264 の方式どおり追随を保証しないため変えない）。
+
+**既存の日本語版の保全の確認**: 作業開始時から存在する `.ja.md`（12 件: `docs/cli-guides/` の 7 件、`docs/concepts/` の 2 件、`docs/guides/*-starter.ja.md` の 2 件、`docs/reference/configuration.ja.md`）について、`git diff --unified=0 88fd130 -- <その 12 件>` の変更行（`+`/`-` の行）がすべてリンクの付け替え（行内の `](…)` の差だけ）であること。英語本文の混入やファイルの置き換えがないことを review-code が同じコマンドで照合する
 
 ### 2. commit とバッチの構成
 
@@ -114,6 +123,7 @@ find docs -name '*.md' -not -path 'docs/adr/*' -not -path 'docs/rfc/*' -not -nam
 | 同 | `## 各ステップの証跡責務` | `## Evidence duties of each step` |
 | 同 | `### type 別に追加で確認する項目` | `### Items to check additionally per type` |
 | 同 | `### 本文にチェックボックスがない場合` | `### When the body has no checkboxes` |
+| 同 | `## follow-up Issue への移管` | `## Transfer to a follow-up Issue` |
 | `shared_skill_rules.md` | verdict マーカー契約（producer / consumer） | `Verdict marker contract (producer / consumer)` |
 | 同 | auto close keyword 回避規約 | `Auto-close keyword avoidance` |
 | 同 | 後方互換（共通） | `Backward compatibility (shared)` |
@@ -144,6 +154,13 @@ find docs -name '*.md' -not -path 'docs/adr/*' -not -path 'docs/rfc/*' -not -nam
 - `docs/reference/configuration.md:33,261`、`docs/cli-guides/failure-recovery.md:9`（日本語の節名 `§ failure triage と自動再開`）
 
 英字だけの anchor でも、見出しの英訳で slug が変わるものは `make verify-docs` が検出するので、その結果に従って直す。skill の本文中の日本語の節名（例: `§ 確認できる時期の書き方`）は、参照先の英語見出しに合わせて英語の節名にする。
+
+日本語版からのリンク（`.ja.md` から別文書の見出しへの anchor）:
+
+- 方針: 日本語の読者を日本語にとどめるため、翻訳対象 base の日本語 anchor を指すリンクは、対応する `.ja.md` の同じ日本語 anchor へ付け替える（例: `../dev/shared_skill_rules.md#auto-close-keyword-回避` → `../dev/shared_skill_rules.ja.md#auto-close-keyword-回避`）。`.ja.md` は刈り込み後の日本語見出しを持つので anchor はそのまま有効。刈り込みで見出しが消えた場合は英語 base の新 anchor を指す
+- 既存の `.ja.md`（区分 E の文書を含む、棚卸し結果）: `docs/cli-guides/github-mode.ja.md:31,196`（`shared_skill_rules.md#auto-close-keyword-回避`）、`docs/reference/configuration.ja.md:4`（`../README.md#翻訳ファイルのポリシーjamd`）・`:34`（`git-worktree.md#config-overlay-…`）・`:221`（`incident-labels.md#旧名からの移行手順`）。`docs/cli-guides/interactive-terminal-runner.ja.md:104,119,144` は英語のままの `configuration.md` の英字 anchor を指すので変えない
+- 新規に作る `.ja.md`: コピー元の日本語本文が持つ別文書への日本語 anchor を、同じ方針で相手の `.ja.md` に付け替える（コピーと同じ commit。相手がまだ英訳前なら、相手の英訳 commit で付け替える）
+- 確認: `make verify-docs` は `docs/` 配下の `.ja.md` と `README.ja.md` も走査するので、付け替え漏れは missing anchor として検出される。加えて `grep -rnoP '\]\((\.\./)*[\w./-]+(?<!\.ja)\.md#[^)]*[\p{Hiragana}\p{Katakana}\p{Han}][^)]*\)' docs README.ja.md --include='*.md'` の出力が `docs/adr/`・`docs/rfc/` を指すものだけであること（英語 base を日本語 anchor で指すリンクが残っていない）
 
 README 系の扱い:
 
@@ -205,7 +222,7 @@ README 系の扱い:
 #### 変更固有の検証
 
 1. **かな検査（完了条件 1）**: 「インターフェース」の使用例のコマンドの出力が、方針 § 6 の例外の行だけであること。文書ごとに出力を例外表と照合する
-2. **切り替えリンク（完了条件 2）**: 対象文書ごとに `X.ja.md` が存在し、`X.md` の H1 直後に `[日本語版](X.ja.md)`、`X.ja.md` の H1 直後に `[English](X.md)` があること（`for f in …; do test -f "${f%.md}.ja.md" && grep -q '\[日本語版\]' "$f"; done` 相当）
+2. **切り替えリンク・日本語版の保全（完了条件 2）**: 区分 N の文書ごとに `X.ja.md` が存在し、`X.md` の H1 直後に `[日本語版](X.ja.md)`、`X.ja.md` の H1 直後に `[English](X.md)` があること（`for f in …; do test -f "${f%.md}.ja.md" && grep -q '\[日本語版\]' "$f"; done` 相当）。区分 E と作業開始時から存在する `.ja.md` 12 件は、方針 § 1「既存の日本語版の保全の確認」の `git diff` 照合で、本文が上書きされていないことを確かめる
 3. **リンクと anchor（完了条件 3・6）**:
    - `make verify-docs` が通る
    - `python3 scripts/check_doc_links.py .claude/agents/` が通る（`verify-docs` の対象外）
@@ -223,6 +240,7 @@ README 系の扱い:
 |---|---|---|
 | `tests/test_check_timing_format.py` | `_CANONICAL_HEADING`（→ `## Check timing formats`）、`_CANONICAL_NAME`（→ `Check timing formats`。skill のリンク表示名 `§ Check timing formats` に含まれる）、`_TABLE_HEADER`（→ 英訳後の表ヘッダー。例 `` | Form | When the time has come | ``）、`test_issue_body_format_example_matches_canonical_forms` の節名（→ `### Issue body format`）、`test_canonical_release_condition_requires_published_release` の `draft ではない`・`tag があるだけでは来ていない`（→ 英訳後の release 行の文言） | `_EXPECTED_FORMS`、`format_to_pattern`、`_timing_heading_re`（English 名と日本語名の両方を受ける）、`_ORIGINAL_BODY`、置換行の照合 |
 | `tests/test_issue_close_follow_up_id.py` | `_LINE_RULE_CRITERIA`（`行全体がマーカーだけの行` → 英訳後の文言。skill 側の `_LINE_RULE_SKILL` と同じ `only a line that is the marker and nothing else` を文書でも使い、コメントの「#583 の英訳まで」の注記を外す） | `_FULL_LINE_MARKER_RE`、マーカー行の形式、検出の判定 |
+| `tests/test_issue_close_follow_up_id.py`（続き） | `criteria.index("## follow-up Issue への移管")`（現行 588 行）の見出し名（→ `## Transfer to a follow-up Issue`。方針 § 3 の固定名） | 移管節の中で照合する規則の内容 |
 | `tests/test_skill_language.py` | なし（方針 § 6 の配置で既存の日本語見出しの例が残るため） | すべて |
 
 `test_format_table_exists_only_in_canonical_file` は `docs/**/*.md`（`.ja.md` を含む）を走査する。英訳後の `_TABLE_HEADER` は英語のヘッダーなので、日本語のヘッダーを持つ `workflow_completion_criteria.ja.md` は一致せず、正本は base の 1 か所のまま判定される。
@@ -243,7 +261,8 @@ README 系の扱い:
 該当なし。根拠:
 
 - acceptance は、かな検査（grep、数秒）、`make verify-docs`（link checker、数秒）、`python3 scripts/check_doc_links.py .claude/agents/`（数秒）、README の絶対 URL の anchor 照合（一時スクリプト、数秒）、`make check`（lint・format・typecheck・workflow 検証・pytest。dev workflow の各 Issue が implement で毎回実行している検証）で、nested `kaji run`・外部 agent を含む dogfooding・fix ごとの新環境での反復はない
-- 置き場所の step は `implement`（T = 3600 秒）。25% は 900 秒で、`make check` は同じ suite を `baseline` step（timeout 1800 秒）が implement 前に実行・計測する。計測値が 900 秒を超えた場合は implement が期限前 checkpoint の規則（R = min(max(300, 0.1 × 3600), 0.25 × 3600) = 360 秒）で扱う
+- 置き場所の step は `implement`（T = 3600 秒）。25% は 900 秒。必要な検証 1 回の所要時間の根拠は実測: 2026-12-04 に本 worktree（`8517552`、変更前）で `make check`（lint・format・typecheck・validate-workflows・pytest の全体）を 1 回実行し、`/usr/bin/time` で 199.8 秒（pytest は 5840 passed / 7 skipped、196.4 秒）。文書の英訳は pytest の対象数を変えず、追随するテストの期待値は文字列だけなので、所要時間は変わらない。他の検証（かな検査・`make verify-docs`・`check_doc_links.py .claude/agents/`・README 絶対 URL の照合）は合計数十秒。検証 1 回の見積もりは約 4 分で 900 秒以下のため、長時間 acceptance には該当しない
+- 参考（同じ attempt に複数回置く場合の上限）: `make check` を B2 の commit 前と最終確認の 2 回、失敗時の再実行を 2 回まで、計 4 回 × 200 秒 = 800 秒 + その他の検証 60 秒 + R 360 秒 = 1,220 秒で、検証だけでは T の 3600 秒の 34% に収まる。翻訳作業の時間は検証とは別に方針 § 2 のバッチ commit で attempt をまたぐ
 - 翻訳そのものは acceptance ではなく作業量で、方針 § 2 のバッチ commit と期限前 checkpoint で attempt をまたぐ
 
 ## 影響ドキュメント
@@ -253,8 +272,8 @@ README 系の扱い:
 | docs/adr/ | なし | 判断の記録で書いた言語のまま残す（#582 の決定）。新しい技術選定もない |
 | docs/ARCHITECTURE.md | あり | 英語化の対象（B1） |
 | docs/dev/ | あり | 全文書が英語化の対象（B1・B2） |
-| docs/reference/ | あり | `python/` の 6 文書と `testing-size-guide.md` を英語化（B4）、`configuration.md` の anchor を追随（B5） |
-| docs/cli-guides/ | あり | `failure-recovery.md` の節名、`interactive-terminal-runner.md` の事実整合（B5） |
+| docs/reference/ | あり | `python/` の 6 文書と `testing-size-guide.md` を英語化（B4）、`configuration.md` の anchor を追随（B5、区分 E）。既存の `configuration.ja.md` は文書間リンクの付け替えだけ |
+| docs/cli-guides/ | あり | `failure-recovery.md` の節名、`interactive-terminal-runner.md` の事実整合（B5、区分 E）。既存の `github-mode.ja.md` の文書間リンクの付け替え（本文は変えない） |
 | docs/guides/・docs/operations/ | あり | 英語化の対象（B3） |
 | docs/README.md | あり | 英訳と翻訳ポリシー節の更新（B5） |
 | README.md / README.ja.md / llms.txt | あり | anchor の追随と日本語版リンクの追加 |
