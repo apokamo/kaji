@@ -50,7 +50,7 @@ steps:
   - id: review-ready
     skill: issue-review-ready
     agent: codex
-    model: gpt-6.2-sol
+    model: gpt-6.1-sol
     effort: high
     on:
       PASS: start
@@ -84,7 +84,7 @@ steps:
   - id: review-design
     skill: issue-review-design
     agent: codex
-    model: gpt-6.2-astra
+    model: gpt-6-astra
     effort: high
     on:
       PASS: baseline
@@ -104,7 +104,7 @@ steps:
   - id: verify-design
     skill: issue-verify-design
     agent: codex
-    model: gpt-6.2-astra
+    model: gpt-6-astra
     effort: medium
     on:
       PASS: baseline
@@ -133,7 +133,7 @@ steps:
   - id: review-code
     skill: issue-review-code
     agent: codex
-    model: gpt-6.2-astra
+    model: gpt-6-astra
     effort: high
     on:
       PASS: final-check
@@ -155,7 +155,7 @@ steps:
   - id: verify-code
     skill: issue-verify-code
     agent: codex
-    model: gpt-6.2-sol
+    model: gpt-6.1-sol
     effort: high
     on:
       PASS: final-check
@@ -165,7 +165,7 @@ steps:
   - id: final-check
     skill: i-dev-final-check
     agent: codex
-    model: gpt-6.2-sol
+    model: gpt-6.1-sol
     effort: medium
     on:
       PASS: pr
@@ -195,7 +195,7 @@ steps:
   - id: review
     skill: review
     agent: codex
-    model: gpt-6.2-sol
+    model: gpt-6.1-sol
     effort: high
     on:
       PASS: close
@@ -214,7 +214,7 @@ steps:
   - id: pr-verify
     skill: pr-verify
     agent: codex
-    model: gpt-6.2-sol
+    model: gpt-6.1-sol
     effort: high
     on:
       PASS: close
