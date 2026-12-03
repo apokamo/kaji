@@ -54,6 +54,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
     (for example `grep -rn '経路' <your scripts>`).
   - What to do: match `^- \*\*(Route|経路)\*\*:` instead.
 
+### Changed / Docs / Internal
+
+- Workflow Codex models move to `gpt-6.1-sol` (Sol steps) and `gpt-6-astra`
+  (Astra steps) in `.kaji/wf/official/` and `.kaji/wf/custom/` (#622).
+  Agents, effort, transitions, and the `gpt-6-luna` steps are unchanged; the
+  assignment table in `docs/dev/workflow_guide.md` is updated to match.
+
 ## [0.27.0] - 2026-11-29
 
 ### Added
@@ -122,9 +129,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed / Docs / Internal
 
-- Workflow Codex models moved to `gpt-6.2-sol` / `gpt-6.2-astra` in
-  `.kaji/wf/official/` and `.kaji/wf/custom/`; the assignment table in
-  `docs/dev/workflow_guide.md` is updated to match.
+- Workflow Codex models were upgraded in `.kaji/wf/official/` and
+  `.kaji/wf/custom/` (model IDs:
+  [8a65c43](https://github.com/apokamo/kaji/commit/8a65c434e82f02d2b204f85b0f17e744fa3260fa));
+  the assignment table in `docs/dev/workflow_guide.md` is updated to match.
 - README / README.ja describe how to update kaji, and the release runbook
   and `/release` skill verify the published version with
   `uvx kaji@X.Y.Z --version` (#588).

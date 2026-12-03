@@ -28,7 +28,7 @@ steps:
   - id: review                   # 査読（実行型査読役 subagent を起動）
     skill: incident-review
     agent: codex
-    model: gpt-6.2-sol           # 提案役 opus と分離（#303 決定 B）
+    model: gpt-6.1-sol           # 提案役 opus と分離（#303 決定 B）
     effort: high
     on:
       PASS: report
@@ -48,7 +48,7 @@ steps:
   - id: verify                   # 確認（新規指摘なし）
     skill: incident-verify
     agent: codex
-    model: gpt-6.2-sol
+    model: gpt-6.1-sol
     effort: medium
     on:
       PASS: report
