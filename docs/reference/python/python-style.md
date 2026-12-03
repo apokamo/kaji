@@ -1,25 +1,27 @@
-# Python スタイル規約
+# Python style conventions
 
-kaji における Python コードのスタイル規約。PEP 8 を基本とし、プロジェクト固有の要件を追加する。
+[日本語版](python-style.ja.md)
 
-## 基本方針
+Style conventions for Python code in kaji. Based on PEP 8, with project-specific requirements added.
 
-- **明示性 > 暗黙性 > 簡潔性** の優先順位
-- **型安全性**を重視（型ヒントは必須。詳細は [type-hints.md](./type-hints.md)）
-- **AI 協調開発**を意識した、grep しやすい明確な規約
-- **ruff / mypy / pytest による自動チェックで担保**（手動では守れない規約は書かない）
+## Basic principles
 
-手動フォーマットや個別のスタイル議論は許容しない。すべて `make check` 経由で機械的に判定する。
+- Priority order: **explicitness > implicitness > brevity**
+- Emphasize **type safety** (type hints are required. Details: [type-hints.md](./type-hints.md))
+- Clear, grep-friendly conventions designed for **AI-collaborative development**
+- **Guaranteed by automated checks with ruff / mypy / pytest** (do not write conventions that cannot be kept by hand)
 
-## フォーマット規則
+Manual formatting and case-by-case style debates are not allowed. Everything is judged mechanically through `make check`.
 
-ruff が自動適用する。以下は規約としての意図を説明するもので、手で整える必要はない。
+## Formatting rules
 
-### インデント・行長
+ruff applies these automatically. The following explains the intent behind the conventions; there is no need to tidy code by hand.
 
-- インデント: スペース 4 つ（タブ禁止）
-- 行長: 100 文字（`pyproject.toml` の `[tool.ruff] line-length = 100`）
-- 文字列のエスケープを避けるため、ダブルクォート `"` を優先
+### Indentation and line length
+
+- Indentation: 4 spaces (tabs forbidden)
+- Line length: 100 characters (`[tool.ruff] line-length = 100` in `pyproject.toml`)
+- Prefer double quotes `"` to avoid escaping inside strings
 
 ```python
 def execute_step(
@@ -27,11 +29,11 @@ def execute_step(
     state: SessionState,
     config: KajiConfig,
 ) -> Verdict:
-    """ステップを実行し verdict を返す。"""
+    """Run the step and return a verdict."""
     ...
 ```
 
-長い文字列は括弧で囲んで連結する。`+` 連結や改行文字の埋め込みは避ける。
+Wrap long strings in parentheses and concatenate them. Avoid `+` concatenation and embedded newline characters.
 
 ```python
 message = (
@@ -40,87 +42,87 @@ message = (
 )
 ```
 
-### インポート順序
+### Import order
 
-ruff の `I` ルールで自動整列される。手動で整える必要はないが、規約上は以下の 3 分類。
+Sorted automatically by ruff's `I` rule. There is no need to arrange them by hand, but by convention there are the following 3 groups.
 
 ```python
-"""モジュール docstring（必須）."""
+"""Module docstring (required)."""
 
 from __future__ import annotations
 
-# 1. 標準ライブラリ（アルファベット順）
+# 1. Standard library (alphabetical order)
 import json
 import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-# 2. サードパーティライブラリ（アルファベット順）
+# 2. Third-party libraries (alphabetical order)
 import yaml
 
-# 3. 自プロジェクトのインポート（相対パス禁止）
+# 3. Imports from this project (relative paths forbidden)
 from kaji_harness.errors import HarnessError, VerdictNotFound
 from kaji_harness.models import Step, Verdict
 
-# 4. モジュールレベル定数
+# 4. Module-level constants
 DEFAULT_TIMEOUT = 300
 MAX_RETRY_COUNT = 3
 ```
 
-`from __future__ import annotations` は全モジュールに付与する。前方参照エラーを防ぎ、型アノテーションの評価を遅延させる。
+Add `from __future__ import annotations` to every module. It prevents forward-reference errors and defers the evaluation of type annotations.
 
-## 命名規則
+## Naming conventions
 
-詳細は [naming-conventions.md](./naming-conventions.md) を参照。基本パターンのみ掲載する。
+See [naming-conventions.md](./naming-conventions.md) for details. Only the basic patterns are listed here.
 
-| 対象 | 規則 | 例 |
+| Target | Rule | Example |
 |------|------|-----|
-| 変数・関数 | `snake_case` | `step_id`, `parse_verdict()` |
-| クラス | `PascalCase` | `WorkflowRunner`, `SessionState` |
-| 定数 | `UPPER_SNAKE_CASE` | `DEFAULT_TIMEOUT` |
-| モジュール | `snake_case` | `workflow.py`, `runner.py` |
+| Variables and functions | `snake_case` | `step_id`, `parse_verdict()` |
+| Classes | `PascalCase` | `WorkflowRunner`, `SessionState` |
+| Constants | `UPPER_SNAKE_CASE` | `DEFAULT_TIMEOUT` |
+| Modules | `snake_case` | `workflow.py`, `runner.py` |
 
-## モジュール境界と private import
+## Module boundaries and private imports
 
-`_` 始まりのシンボル / private module（`_*.py`）を **package を跨いで import してはならない**。
-他 package が必要とするシンボルは、その package の `__init__.py` facade の `__all__` に
-必要最小限だけを載せて公開する。同一 package 内の implementation detail は private のまま維持する
-（`_` で始まるという理由だけで public 化しない）。
+Symbols starting with `_` and private modules (`_*.py`) **must not be imported across packages**.
+Symbols that other packages need are made public by listing only the minimum necessary in the `__all__` of
+that package's `__init__.py` facade. Implementation details within the same package stay private
+(do not make something public merely because it starts with `_`).
 
-依存は下位層から上位層へ向かってはならない（foundation → provider → application → command）。
-循環回避のための関数内 deferred import は、依存の向きが誤っている兆候として扱う。
+Dependencies must not point from a lower layer to a higher layer (foundation → provider → application → command).
+A deferred import inside a function to avoid a cycle is treated as a sign that the dependency direction is wrong.
 
-規則の全文・分類ルール・時限許容の allowlist 運用は
-[ADR 009: モジュール境界と private import 規約](../../adr/009-module-boundary-private-import.md) が正本。
-`__all__` に強制力はないため、package を跨ぐ private import は
-`tests/test_private_imports.py`、runtime 層方向・module 分類の完全性は
-`tests/test_layer_imports.py` の fitness test が `make check` で機械的に検証する。
-`TYPE_CHECKING` guard 内の import は runtime edge から除外するが、関数内 deferred import は
-実行時依存として検査対象に含める。
+The full text of the rule, the classification rules, and the operation of the time-limited allowlist are defined by
+[ADR 009: Module boundaries and private import conventions](../../adr/009-module-boundary-private-import.md) (the source of truth).
+Because `__all__` has no enforcement power, private imports across packages are verified mechanically by the fitness test
+in `tests/test_private_imports.py`, and the runtime layer direction and the completeness of the module classification by
+the fitness test in `tests/test_layer_imports.py`, both through `make check`.
+Imports inside a `TYPE_CHECKING` guard are excluded from runtime edges, but deferred imports inside functions are
+included in the check as runtime dependencies.
 
-## コメント・文字列
+## Comments and strings
 
-コメントはコードで表現できない「なぜ」のみ書く。動作の説明はコードと docstring で行う。
+Write comments only for the "why" that the code cannot express. Explain behavior with the code and docstrings.
 
 ```python
-# SIGTERM 後に SIGKILL を送る（プロセスが catch している場合への対処）
+# Send SIGKILL after SIGTERM (to handle processes that catch it)
 process.kill()
 ```
 
-一時的な制限は TODO とともに理由・期限を明記する。
+For a temporary limitation, state the reason and the deadline together with a TODO.
 
 ```python
-# TODO: claude-code が --no-cache をサポートしたら削除
+# TODO: remove once claude-code supports --no-cache
 if not use_cache:
     env["DISABLE_CACHE"] = "1"
 ```
 
-## 関数・クラス設計
+## Function and class design
 
-### 単一責任
+### Single responsibility
 
-1 つの関数は 1 つのことだけ行う。引数が 5 個を超えたら dataclass にまとめる。
+One function does only one thing. When there are more than 5 arguments, group them into a dataclass.
 
 ```python
 @dataclass
@@ -132,33 +134,33 @@ class StepRunConfig:
     quiet: bool = False
 
 def run_step(config: StepRunConfig) -> Verdict:
-    """ステップを実行し verdict を返す。"""
+    """Run the step and return a verdict."""
     ...
 ```
 
-### 継承よりコンポジション
+### Composition over inheritance
 
 ```python
 @dataclass
 class WorkflowRunner:
-    """ワークフロー実行エンジン。"""
+    """Workflow execution engine."""
 
     config: KajiConfig
     logger: RunLogger
 
     def run(self, workflow: Workflow, issue: int) -> None:
-        """ワークフローを実行する。"""
+        """Run the workflow."""
         self.logger.log_workflow_start(issue, workflow.name)
         ...
 ```
 
-## エラーハンドリング
+## Error handling
 
-詳細は [error-handling.md](./error-handling.md) を参照。概要のみ掲載する。
+See [error-handling.md](./error-handling.md) for details. Only an overview is given here.
 
-- カスタム例外は `HarnessError` 階層を使用する
-- 例外の握り潰しは禁止
-- 上位概念の例外で catch して下位概念に wrap する
+- Use the `HarnessError` hierarchy for custom exceptions
+- Swallowing exceptions is forbidden
+- Catch with a higher-level exception and wrap it into a lower-level one
 
 ```python
 try:
@@ -167,31 +169,31 @@ except FileNotFoundError as e:
     raise CLINotFoundError(f"CLI not found: {step.agent}") from e
 ```
 
-## ロギング
+## Logging
 
-詳細は [logging.md](./logging.md) を参照。`RunLogger` 経由でのみ JSONL ログを出力する。標準 `logging` モジュールの直接使用は避ける。
+See [logging.md](./logging.md) for details. Output JSONL logs only through `RunLogger`. Avoid using the standard `logging` module directly.
 
-## チェックリスト
+## Checklist
 
-### コーディング完了時
+### When finishing coding
 
-- [ ] `from __future__ import annotations` が先頭にあるか
-- [ ] 全ての関数・クラスに型ヒントが付与されているか
-- [ ] docstring が Google style で記述されているか（詳細: [docstring-style.md](./docstring-style.md)）
-- [ ] 例外処理が適切に実装されているか
-- [ ] `make check` が全パスするか
+- [ ] Is `from __future__ import annotations` at the top?
+- [ ] Do all functions and classes have type hints?
+- [ ] Are docstrings written in Google style? (details: [docstring-style.md](./docstring-style.md))
+- [ ] Is exception handling implemented properly?
+- [ ] Does `make check` pass completely?
 
-### コードレビュー時
+### When reviewing code
 
-- [ ] [命名規則](./naming-conventions.md) に従っているか
-- [ ] 関数の責任が明確で単一か
-- [ ] エラーハンドリングが網羅されているか
-- [ ] `Any` 型の使用が最小限か
+- [ ] Does it follow the [naming conventions](./naming-conventions.md)?
+- [ ] Is each function's responsibility clear and single?
+- [ ] Is error handling comprehensive?
+- [ ] Is the use of the `Any` type kept to a minimum?
 
-## 関連ドキュメント
+## Related documents
 
-- [型ヒント](./type-hints.md) — 型注釈の詳細ガイド
-- [命名規則](./naming-conventions.md) — より詳細な命名パターン
-- [docstring スタイル](./docstring-style.md) — docstring の書き方
-- [エラーハンドリング](./error-handling.md) — 例外処理の実装パターン
-- [ロギング](./logging.md) — RunLogger の使い方
+- [Type hints](./type-hints.md) — detailed guide to type annotations
+- [Naming conventions](./naming-conventions.md) — more detailed naming patterns
+- [docstring style](./docstring-style.md) — how to write docstrings
+- [Error handling](./error-handling.md) — implementation patterns for exception handling
+- [Logging](./logging.md) — how to use RunLogger

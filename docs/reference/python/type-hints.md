@@ -1,94 +1,96 @@
-# 型ヒント
+# Type hints
 
-kaji における型ヒント（Type Hints）の規約。Python 3.11+ を前提とする。
+[日本語版](type-hints.ja.md)
 
-## 基本原則
+Conventions for type hints in kaji. Assumes Python 3.11+.
 
-- **全関数・メソッドに型ヒント必須**（引数・戻り値ともに）
-- **`Any` 型の使用を避ける**（本当に不可避の場合はコメントで理由を記載）
-- **`from __future__ import annotations` を全モジュールに付与する**
-- **mypy が通ることを品質基準とする**（`make check` で確認）
+## Basic principles
 
-## 基本的な型ヒント
+- **Type hints are required on every function and method** (for both arguments and return values)
+- **Avoid the `Any` type** (when it is truly unavoidable, state the reason in a comment)
+- **Add `from __future__ import annotations` to every module**
+- **Passing mypy is the quality bar** (checked with `make check`)
 
-### プリミティブ型
+## Basic type hints
 
-Python 3.11+ 記法を標準とする。`typing.Optional` / `typing.Union` は使わない。
+### Primitive types
+
+The Python 3.11+ notation is the standard. Do not use `typing.Optional` / `typing.Union`.
 
 ```python
 from __future__ import annotations
 
-# プリミティブ型
+# Primitive types
 step_id: str = "review"
 timeout: int = 300
 cost_usd: float = 0.05
 is_quiet: bool = False
 
-# None を許可する型（X | None を使用）
+# Types that allow None (use X | None)
 session_id: str | None = None
 model: str | None = None
 ```
 
-### コレクション型
+### Collection types
 
 ```python
 from __future__ import annotations
 
-# Python 3.9+ 組み込み型を使用（typing.List 等は使わない）
+# Use the Python 3.9+ built-in types (do not use typing.List, etc.)
 step_ids: list[str] = ["design", "implement"]
 transitions: dict[str, str] = {"PASS": "next", "FAIL": "fix"}
 unique_agents: set[str] = {"claude", "codex"}
 
-# タプル（固定長）
+# Tuple (fixed length)
 point: tuple[int, int] = (1, 2)
 
-# より抽象的な型（読み取り専用の場合）
+# More abstract types (for read-only use)
 from collections.abc import Sequence, Mapping
 
-def process_steps(steps: Sequence[Step]) -> None: ...  # list, tuple 両方受け入れ
-def read_config(cfg: Mapping[str, str]) -> None: ...   # dict の読み取り専用版
+def process_steps(steps: Sequence[Step]) -> None: ...  # Accepts both list and tuple
+def read_config(cfg: Mapping[str, str]) -> None: ...   # Read-only version of dict
 ```
 
-### Any 型
+### The Any type
 
 ```python
 from __future__ import annotations
 from typing import Any
 
-# ❌ 避けるべき
-def _write(self, event: str, **kwargs: Any) -> None: ...  # kwargs は Any が不可避
+# ❌ Avoid
+def _write(self, event: str, **kwargs: Any) -> None: ...  # Any is unavoidable for kwargs
 
-# ✅ 不可避な場合はコメントで理由を記載
+# ✅ When unavoidable, state the reason in a comment
 def _write(self, event: str, **kwargs: Any) -> None:
-    # JSONL の値型は多様（str/int/float/None/dict）のため Any
+    # Any, because JSONL value types vary (str/int/float/None/dict)
     entry: dict[str, Any] = {"event": event, **kwargs}
 ```
 
-## Pydantic と dataclass の使い分け
+## Choosing between Pydantic and dataclass
 
-データ構造は「信頼境界の外から来るか」で使い分ける。
+Choose the data structure by whether the data comes from outside the trust boundary.
 
-| 用途 | 使うもの | 例 |
+| Use | What to use | Example |
 |------|---------|-----|
-| 外部入力（ユーザーが書く YAML / CLI 入力 JSON など） | Pydantic v2 `BaseModel` | `SeriesConfig`（[ADR 010](../../adr/010-pydantic-series-input-validation.md)）、`TrackingPlanInput` |
-| 永続化して後で読み戻す構造化 artifact / state | Pydantic v2 `BaseModel` | `BaselineArtifact` / `PluginReport`（`kaji_harness/baseline.py`）、`SeriesState` |
-| 検証済みデータを受け取る内部データ構造 | `@dataclass` | `Step` / `Workflow`、`RunLogger` |
+| External input (YAML written by the user, CLI input JSON, etc.) | Pydantic v2 `BaseModel` | `SeriesConfig` ([ADR 010](../../adr/010-pydantic-series-input-validation.md)), `TrackingPlanInput` |
+| Structured artifacts / state that are persisted and read back later | Pydantic v2 `BaseModel` | `BaselineArtifact` / `PluginReport` (`kaji_harness/baseline.py`), `SeriesState` |
+| Internal data structures that receive validated data | `@dataclass` | `Step` / `Workflow`, `RunLogger` |
 
-- 外部入力は Pydantic で検証する（`AGENTS.md` の常時適用ルール）。フィールド検証を
-  呼び出し側ごとに手書きしない
-- 既存の workflow YAML は `@dataclass` + 明示的な validator で検証しており、Pydantic への移行は
-  行っていない（ADR 010）。新しい外部入力契約を追加するときは Pydantic で検証する
+- Validate external input with Pydantic (an always-apply rule in `AGENTS.md`). Do not hand-write field validation
+  in each caller
+- The existing workflow YAML is validated with `@dataclass` + explicit validators and has not been migrated
+  to Pydantic (ADR 010). When adding a new external input contract, validate it with Pydantic
 
-### Pydantic モデル（外部入力・artifact）
+### Pydantic models (external input and artifacts)
 
-未知フィールドは `extra="forbid"` で拒否する。入力形式に応じて検証メソッドを使い分ける。
+Reject unknown fields with `extra="forbid"`. Choose the validation method according to the input format.
 
-- JSON 文字列（JSON artifact / state ファイルなど）: `model_validate_json()` でパースと検証を一度に行う
-- YAML: `model_validate_json()` は JSON 専用で YAML を受理しないため、`yaml.safe_load()` で
-  パースした結果を `model_validate()` に渡す（例: `kaji_harness/series/loader.py` の `SeriesConfig`）
-- パース済みの Python オブジェクト（`json.loads()` の結果など）: `model_validate()`
+- JSON strings (JSON artifacts / state files, etc.): parse and validate at once with `model_validate_json()`
+- YAML: `model_validate_json()` is JSON-only and does not accept YAML, so pass the result parsed with
+  `yaml.safe_load()` to `model_validate()` (example: `SeriesConfig` in `kaji_harness/series/loader.py`)
+- Already-parsed Python objects (such as the result of `json.loads()`): `model_validate()`
 
-以下は JSON artifact を読む例。
+The following is an example of reading a JSON artifact.
 
 ```python
 from __future__ import annotations
@@ -111,11 +113,11 @@ def load_summary(path: Path) -> BaselineSummary:
     return BaselineSummary.model_validate_json(path.read_text(encoding="utf-8"))
 ```
 
-## dataclass パターン
+## dataclass patterns
 
-検証済みデータを扱う内部データ構造には `@dataclass` を使用する。
+Use `@dataclass` for internal data structures that handle validated data.
 
-### 基本 dataclass
+### Basic dataclass
 
 ```python
 from __future__ import annotations
@@ -125,7 +127,7 @@ from dataclasses import dataclass, field
 
 @dataclass
 class Step:
-    """ワークフロー内の 1 ステップ定義。"""
+    """Definition of one step in a workflow."""
 
     id: str
     skill: str
@@ -139,13 +141,13 @@ class Step:
     on: dict[str, str] = field(default_factory=dict)
 ```
 
-### mutable default は field(default_factory=...) を使う
+### Use field(default_factory=...) for mutable defaults
 
 ```python
-# ❌ NG: mutable default は共有される
+# ❌ NG: a mutable default is shared
 @dataclass
 class Workflow:
-    steps: list[Step] = []  # mypy / dataclass が警告
+    steps: list[Step] = []  # mypy / dataclass warns
 
 # ✅ OK
 @dataclass
@@ -153,40 +155,40 @@ class Workflow:
     steps: list[Step] = field(default_factory=list)
 ```
 
-### dataclass の比較・ハッシュ
+### dataclass comparison and hashing
 
 ```python
 from dataclasses import dataclass
 
-@dataclass(eq=True, frozen=True)  # イミュータブルにする場合
+@dataclass(eq=True, frozen=True)  # When making it immutable
 class VerdictKey:
     step_id: str
     status: str
 ```
 
-## Union 型・Literal 型
+## Union and Literal types
 
 ```python
 from __future__ import annotations
 from typing import Literal
 
-# Literal: 特定の値のみ許可
+# Literal: allow only specific values
 VerdictStatus = Literal["PASS", "FAIL", "ABORT", "RETRY", "BACK"]
 
 def next_step(status: VerdictStatus, on: dict[str, str]) -> str | None:
     return on.get(status)
 
-# Union: 複数の型を許可（Python 3.10+ の | 記法）
-StepRef = str | Step  # 名前または Step オブジェクト
+# Union: allow multiple types (Python 3.10+ | notation)
+StepRef = str | Step  # A name or a Step object
 ```
 
-## Callable 型
+## Callable types
 
 ```python
 from __future__ import annotations
 from collections.abc import Callable
 
-# コールバック型
+# Callback type
 StepHook = Callable[[Step, Verdict], None]
 
 def run_with_hook(step: Step, hook: StepHook | None = None) -> Verdict:
@@ -196,15 +198,15 @@ def run_with_hook(step: Step, hook: StepHook | None = None) -> Verdict:
     return verdict
 ```
 
-## TypeAlias（Python 3.10+）
+## TypeAlias (Python 3.10+)
 
-複雑な型を分かりやすくする。
+Makes complex types easier to understand.
 
 ```python
 from __future__ import annotations
 from typing import TypeAlias
 
-# 型エイリアス定義
+# Type alias definitions
 StepId: TypeAlias = str
 VerdictStatus: TypeAlias = str
 TransitionMap: TypeAlias = dict[str, str]  # {verdict_status: next_step_id}
@@ -213,7 +215,7 @@ def find_transition(step_id: StepId, status: VerdictStatus, on: TransitionMap) -
     return on.get(status)
 ```
 
-## Protocol（構造的サブタイピング）
+## Protocol (structural subtyping)
 
 ```python
 from __future__ import annotations
@@ -221,17 +223,17 @@ from typing import Protocol
 
 
 class Runnable(Protocol):
-    """実行可能なオブジェクトのプロトコル。"""
+    """Protocol for runnable objects."""
 
     def run(self, issue: int) -> None: ...
 
 
 class WorkflowRunner:
     def run(self, issue: int) -> None:
-        ...  # Runnable に適合
+        ...  # Conforms to Runnable
 ```
 
-## Generic 型
+## Generic types
 
 ```python
 from __future__ import annotations
@@ -241,7 +243,7 @@ T = TypeVar("T")
 
 
 class Result(Generic[T]):
-    """成功・失敗を表す汎用型。"""
+    """Generic type representing success or failure."""
 
     def __init__(self, value: T | None, error: Exception | None = None) -> None:
         self._value = value
@@ -258,9 +260,9 @@ class Result(Generic[T]):
         return self._value
 ```
 
-## mypy 設定
+## mypy configuration
 
-kaji の `pyproject.toml` で設定済み。追加の設定が必要な場合のみ変更する。
+Already configured in kaji's `pyproject.toml`. Change it only when additional settings are needed.
 
 ```toml
 [tool.mypy]
@@ -270,65 +272,65 @@ warn_return_any = true
 warn_unused_ignores = true
 ```
 
-厳格モードを有効化しているため、以下が暗黙的に適用される:
+Because strict mode is enabled, the following apply implicitly:
 
-- `disallow_untyped_defs = true` — 型ヒントのない関数定義を禁止
-- `disallow_any_generics = true` — `list` / `dict` をパラメータなしで使用禁止
-- `warn_redundant_casts = true` — 冗長な `cast()` に警告
+- `disallow_untyped_defs = true` — forbids function definitions without type hints
+- `disallow_any_generics = true` — forbids using `list` / `dict` without parameters
+- `warn_redundant_casts = true` — warns about redundant `cast()`
 
-## よくある型エラーと対処法
+## Common type errors and how to fix them
 
-### None チェックの漏れ
+### Missing None check
 
 ```python
-# ❌ mypy エラー: session_id が str | None なのに None チェックなし
+# ❌ mypy error: session_id is str | None but there is no None check
 def resume_from(session_id: str | None) -> str:
     return session_id.upper()  # error: Item "None" of "str | None" has no attribute "upper"
 
-# ✅ 明示的な None チェック
+# ✅ Explicit None check
 def resume_from(session_id: str | None) -> str:
     if session_id is None:
         return ""
     return session_id.upper()
 ```
 
-### dict の値型
+### dict value types
 
 ```python
-# ❌ 型が曖昧
+# ❌ Ambiguous type
 def get_field(cfg: dict, key: str):
     return cfg.get(key)
 
-# ✅ 具体的な型
+# ✅ Concrete type
 def get_field(cfg: dict[str, str], key: str) -> str | None:
     return cfg.get(key)
 ```
 
-### cast() の使用
+### Using cast()
 
-外部ライブラリ等で型が `Any` になる場合は `cast()` で型を明示する。ただし乱用しない。
+When a type becomes `Any`, for example from an external library, make the type explicit with `cast()`. But do not overuse it.
 
 ```python
 from typing import cast
 import yaml
 
 raw = yaml.safe_load(text)
-data = cast(dict[str, Any], raw)  # yaml.safe_load の戻り値は Any
+data = cast(dict[str, Any], raw)  # The return value of yaml.safe_load is Any
 ```
 
-## チェックリスト
+## Checklist
 
-### 実装時チェック
+### Checks during implementation
 
-- [ ] `from __future__ import annotations` がモジュール先頭にあるか
-- [ ] 全ての関数に引数・戻り値の型ヒントがあるか
-- [ ] `Optional[X]` ではなく `X | None` を使用しているか
-- [ ] `list[X]` / `dict[K, V]` 等の組み込み記法を使用しているか（`typing.List` 等を使っていないか）
-- [ ] mutable default に `field(default_factory=...)` を使用しているか
-- [ ] `mypy` がエラーなしで通るか（`make check`）
+- [ ] Is `from __future__ import annotations` at the top of the module?
+- [ ] Do all functions have type hints for arguments and return values?
+- [ ] Is `X | None` used instead of `Optional[X]`?
+- [ ] Is built-in notation such as `list[X]` / `dict[K, V]` used? (Is `typing.List`, etc. avoided?)
+- [ ] Is `field(default_factory=...)` used for mutable defaults?
+- [ ] Does `mypy` pass without errors? (`make check`)
 
-## 関連ドキュメント
+## Related documents
 
-- [Python スタイル規約](./python-style.md) — 基本的なコーディング規約
-- [命名規則](./naming-conventions.md) — 型名・変数名の命名パターン
-- [docstring スタイル](./docstring-style.md) — docstring での型情報記述
+- [Python style conventions](./python-style.md) — basic coding conventions
+- [Naming conventions](./naming-conventions.md) — naming patterns for type names and variable names
+- [docstring style](./docstring-style.md) — describing type information in docstrings

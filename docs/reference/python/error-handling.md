@@ -1,60 +1,62 @@
-# エラーハンドリング規約
+# Error handling conventions
 
-kaji における例外処理の統一規約。`kaji_harness/errors.py` の HarnessError 階層を基礎とする。
+[日本語版](error-handling.ja.md)
 
-## 基本原則
+Unified conventions for exception handling in kaji. Based on the HarnessError hierarchy in `kaji_harness/errors.py`.
 
-1. **階層的例外クラスを使用する** — 全カスタム例外は `HarnessError` を継承する
-2. **握り潰し禁止** — `except Exception: pass` は書かない
-3. **情報を付与して raise する** — 文脈情報（step_id, path 等）を例外に含める
-4. **適切な粒度で wrap する** — 外部例外は内部例外に変換して re-raise する
+## Basic principles
 
-## HarnessError 階層
+1. **Use hierarchical exception classes** — every custom exception inherits from `HarnessError`
+2. **No swallowing** — do not write `except Exception: pass`
+3. **Raise with information** — include context information (step_id, path, etc.) in the exception
+4. **Wrap at the right granularity** — convert external exceptions into internal exceptions and re-raise them
 
-`kaji_harness/errors.py` に定義された例外クラス。新規コードでは必ずこの階層内の例外を使用する。
+## HarnessError hierarchy
+
+Exception classes defined in `kaji_harness/errors.py`. New code must always use exceptions within this hierarchy.
 
 ```
-HarnessError                        # 基底例外
-├── ConfigNotFoundError             # .kaji/config.toml が見つからない
-├── ConfigLoadError                 # config の読み込み・検証失敗
-├── WorkflowValidationError         # ワークフロー YAML の静的検証エラー
-├── SkillNotFound                   # スキルファイルが見つからない
-├── SecurityError                   # パストラバーサル等のセキュリティ違反
-├── CLIExecutionError               # CLI プロセスが非ゼロ終了
-├── CLINotFoundError                # CLI コマンドが見つからない
-├── StepTimeoutError                # ステップがタイムアウト
-├── WorkdirNotFoundError            # 指定された workdir が存在しない
-├── MissingResumeSessionError       # resume 指定でセッション ID が見つからない
-├── VerdictNotFound                 # 出力に ---VERDICT--- ブロックがない
-├── VerdictParseError               # 必須フィールド欠損
-├── InvalidVerdictValue             # on に未定義の status 値
-└── InvalidTransition               # verdict.status に対応する遷移先がない
+HarnessError                        # base exception
+├── ConfigNotFoundError             # .kaji/config.toml not found
+├── ConfigLoadError                 # config loading / validation failed
+├── WorkflowValidationError         # static validation error in the workflow YAML
+├── SkillNotFound                   # skill file not found
+├── SecurityError                   # security violation such as path traversal
+├── CLIExecutionError               # CLI process exited non-zero
+├── CLINotFoundError                # CLI command not found
+├── StepTimeoutError                # step timed out
+├── WorkdirNotFoundError            # specified workdir does not exist
+├── MissingResumeSessionError       # session ID not found for a resume
+├── VerdictNotFound                 # no ---VERDICT--- block in the output
+├── VerdictParseError               # required field missing
+├── InvalidVerdictValue             # status value not defined in on
+└── InvalidTransition               # no transition target for verdict.status
 ```
 
-## 例外クラスの選択
+## Choosing an exception class
 
-実装時は以下の基準で例外クラスを選ぶ。
+When implementing, choose the exception class by the following criteria.
 
-| 状況 | 使用する例外 |
+| Situation | Exception to use |
 |------|------------|
-| 設定ファイルが見つからない | `ConfigNotFoundError` |
-| YAML の構文・スキーマ違反 | `WorkflowValidationError` |
-| スキルファイルが存在しない | `SkillNotFound` |
-| CLI が exit 非ゼロで終了 | `CLIExecutionError` |
-| CLI コマンドが見つからない | `CLINotFoundError` |
-| ステップがタイムアウト | `StepTimeoutError` |
-| verdict ブロックがない | `VerdictNotFound` |
-| verdict フィールドが欠損 | `VerdictParseError` |
-| 不正な status 値 | `InvalidVerdictValue` |
-| 既存クラスで表現できない新規エラー | 新クラスを `HarnessError` から派生 |
+| The config file is not found | `ConfigNotFoundError` |
+| YAML syntax / schema violation | `WorkflowValidationError` |
+| The skill file does not exist | `SkillNotFound` |
+| The CLI ended with a non-zero exit | `CLIExecutionError` |
+| The CLI command is not found | `CLINotFoundError` |
+| The step timed out | `StepTimeoutError` |
+| There is no verdict block | `VerdictNotFound` |
+| A verdict field is missing | `VerdictParseError` |
+| Invalid status value | `InvalidVerdictValue` |
+| A new error that existing classes cannot express | Derive a new class from `HarnessError` |
 
-## 例外処理パターン
+## Exception handling patterns
 
-### 基本パターン：wrap して re-raise
+### Basic pattern: wrap and re-raise
 
 ```python
 def load_skill(skill_name: str, skills_dir: Path) -> Path:
-    """スキルファイルのパスを解決する。"""
+    """Resolve the path of a skill file."""
     skill_path = skills_dir / skill_name
 
     try:
@@ -62,18 +64,18 @@ def load_skill(skill_name: str, skills_dir: Path) -> Path:
     except FileNotFoundError:
         raise SkillNotFound(f"Skill not found: {skill_name}") from None
 
-    # パストラバーサル検証
+    # Path traversal check
     if not str(resolved).startswith(str(skills_dir)):
         raise SecurityError(f"Path traversal detected: {skill_name}")
 
     return resolved
 ```
 
-### CLI 実行エラーの処理
+### Handling CLI execution errors
 
 ```python
 def execute_cli(cmd: list[str], step_id: str, timeout: int) -> CLIResult:
-    """CLI コマンドを実行する。"""
+    """Run a CLI command."""
     try:
         proc = subprocess.run(
             cmd,
@@ -92,22 +94,23 @@ def execute_cli(cmd: list[str], step_id: str, timeout: int) -> CLIResult:
     return CLIResult(full_output=proc.stdout, stderr=proc.stderr)
 ```
 
-### Verdict エラーの処理
+### Handling verdict errors
 
-Verdict エラー（`VerdictNotFound` / `VerdictParseError` / `InvalidVerdictValue`）は回復不能なため、リトライせずに上位に伝播させる。
+Verdict errors (`VerdictNotFound` / `VerdictParseError` / `InvalidVerdictValue`) are unrecoverable, so propagate them upward without retrying.
 
-> **YAML 禁止制御文字の正規化（Issue #298）**: `_parse_yaml_fields`（`verdict.py`）は
-> YAML 1.2 の printable 範囲外の制御文字（ESC 等）を `yaml.safe_load` に渡す前に
-> `U+FFFD` へ正規化する。このため `VerdictParseError` は「制御文字混入」を理由には
-> 発生しなくなり、TAB/LF/CR 等の許可文字はそのまま解釈される。正規化した文字の
-> コードポイント・位置は `RunLogger.log_verdict_sanitization`（`verdict_sanitization`
-> event）に記録される（[ロギング](./logging.md) 参照）。status / reason / evidence の
-> 必須性検証は従来どおり後段で行われるため、制御文字を除いても内容が verdict として
-> 不成立なら `VerdictParseError` は引き続き発生する。
+> **Normalization of YAML-forbidden control characters (Issue #298)**: `_parse_yaml_fields` (`verdict.py`)
+> normalizes control characters outside the YAML 1.2 printable range (ESC, etc.) to `U+FFFD`
+> before passing them to `yaml.safe_load`. As a result, `VerdictParseError` no longer occurs
+> because of "mixed-in control characters", and allowed characters such as TAB/LF/CR are
+> interpreted as-is. The code points and positions of the normalized characters are recorded by
+> `RunLogger.log_verdict_sanitization` (the `verdict_sanitization` event) (see [Logging](./logging.md)).
+> The required-field validation of status / reason / evidence still runs afterward as before, so
+> if the content does not form a valid verdict even after the control characters are removed,
+> `VerdictParseError` still occurs.
 
 ```python
 def parse_verdict(output: str) -> Verdict:
-    """出力から verdict を解析する。"""
+    """Parse the verdict from the output."""
     match = VERDICT_PATTERN.search(output)
     if match is None:
         raise VerdictNotFound("---VERDICT--- block not found in output")
@@ -126,13 +129,13 @@ def parse_verdict(output: str) -> Verdict:
     )
 ```
 
-### 上位での集約
+### Aggregation at the top level
 
-`WorkflowRunner.run()` 等の最上位では全 `HarnessError` を catch してログ出力し、再 raise する。
+At the top level, such as `WorkflowRunner.run()`, catch every `HarnessError`, log it, and re-raise it.
 
 ```python
 def run(self, workflow: Workflow, issue: int) -> None:
-    """ワークフローを実行する。"""
+    """Run the workflow."""
     self.logger.log_workflow_start(issue, workflow.name)
     try:
         self._run_steps(workflow, issue)
@@ -147,18 +150,18 @@ def run(self, workflow: Workflow, issue: int) -> None:
         raise
 ```
 
-## 禁止パターン
+## Forbidden patterns
 
-### 握り潰し
+### Swallowing
 
 ```python
-# ❌ 禁止
+# ❌ Forbidden
 try:
     result = parse_verdict(output)
 except Exception:
-    pass  # 黙って無視
+    pass  # silently ignored
 
-# ✅ 少なくともログを出力し、可能なら re-raise
+# ✅ At least write a log, and re-raise if possible
 try:
     result = parse_verdict(output)
 except VerdictNotFound:
@@ -166,32 +169,32 @@ except VerdictNotFound:
     raise
 ```
 
-### 情報なし re-raise
+### Re-raising without information
 
 ```python
-# ❌ 文脈情報が失われる
+# ❌ Context information is lost
 try:
     skill_path = resolve_skill(step.skill)
 except FileNotFoundError:
-    raise HarnessError("error")  # step_id もパスも不明
+    raise HarnessError("error")  # neither the step_id nor the path is known
 
-# ✅ 文脈を付与する
+# ✅ Add context
 try:
     skill_path = resolve_skill(step.skill)
 except FileNotFoundError:
     raise SkillNotFound(f"Skill '{step.skill}' not found for step '{step.id}'") from None
 ```
 
-### 広すぎる catch
+### Catching too broadly
 
 ```python
-# ❌ すべての例外を同一視
+# ❌ Treats all exceptions the same
 try:
     result = run_step(step)
 except Exception as e:
     logger.error(str(e))
 
-# ✅ 期待する例外のみを catch
+# ✅ Catch only the expected exceptions
 try:
     result = run_step(step)
 except StepTimeoutError:
@@ -202,17 +205,17 @@ except CLIExecutionError as e:
     raise
 ```
 
-## 新規例外クラスの追加
+## Adding a new exception class
 
-既存クラスで表現できない新規エラーが必要な場合、以下のルールで追加する。
+When you need a new error that existing classes cannot express, add it by the following rules.
 
-1. `HarnessError` またはその適切なサブクラスから派生する
-2. `__init__` で文脈情報（step_id / path 等）を属性として保持する
-3. エラーメッセージは英語で記述する（日本語 UI はないため）
+1. Derive it from `HarnessError` or a suitable subclass of it
+2. Keep context information (step_id / path, etc.) as attributes in `__init__`
+3. Write the error message in English (because there is no Japanese UI)
 
 ```python
 class WorkdirNotFoundError(HarnessError):
-    """ステップ実行時に指定された workdir が存在しない。"""
+    """The workdir specified for step execution does not exist."""
 
     def __init__(self, step_id: str, workdir: Path):
         self.step_id = step_id
@@ -220,7 +223,7 @@ class WorkdirNotFoundError(HarnessError):
         super().__init__(f"Step '{step_id}' workdir does not exist: {workdir}")
 ```
 
-## テストでのエラー検証
+## Verifying errors in tests
 
 ```python
 import pytest
@@ -239,24 +242,24 @@ def test_cli_exit_nonzero() -> None:
     assert exc_info.value.step_id == "test"
 ```
 
-## チェックリスト
+## Checklist
 
-### 実装時チェック
+### Implementation checks
 
-- [ ] カスタム例外は `HarnessError` 階層から派生しているか
-- [ ] `except Exception: pass` がないか
-- [ ] 外部例外を catch する場合、文脈情報を付与して re-raise しているか
-- [ ] Verdict エラーをリトライしていないか（回復不能）
-- [ ] 新規例外クラスに `step_id` / `path` 等の属性が含まれているか
+- [ ] Are custom exceptions derived from the `HarnessError` hierarchy?
+- [ ] Is there no `except Exception: pass`?
+- [ ] When catching external exceptions, do you add context information and re-raise?
+- [ ] Are verdict errors not retried (they are unrecoverable)?
+- [ ] Do new exception classes include attributes such as `step_id` / `path`?
 
-### レビュー時チェック
+### Review checks
 
-- [ ] catch する例外の粒度が適切か（広すぎないか）
-- [ ] エラーメッセージに十分な文脈情報があるか
-- [ ] `from e` / `from None` の使い分けが適切か
+- [ ] Is the granularity of caught exceptions appropriate (not too broad)?
+- [ ] Do error messages have enough context information?
+- [ ] Are `from e` / `from None` used appropriately?
 
-## 関連ドキュメント
+## Related documents
 
-- [Python スタイル規約](./python-style.md) — 全般的なコーディング規約
-- [ロギング](./logging.md) — エラー発生時のログ出力
-- `kaji_harness/errors.py` — 例外クラスの実装
+- [Python style conventions](./python-style.md) — general coding conventions
+- [Logging](./logging.md) — log output when errors occur
+- `kaji_harness/errors.py` — implementation of the exception classes
