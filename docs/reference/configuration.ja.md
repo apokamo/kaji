@@ -1,7 +1,7 @@
 # 設定リファレンス（`.kaji/config.toml`）
 
 > 本書は日本語訳（best-effort）。正本は [configuration.md](configuration.md)（英語）。
-> 差異がある場合は英語版が正（[`.ja.md` ポリシー](../README.md#翻訳ファイルのポリシーjamd) 参照）。
+> 差異がある場合は英語版が正（[`.ja.md` ポリシー](../README.ja.md#翻訳ファイルのポリシーjamd) 参照）。
 
 kaji の設定ファイル `.kaji/config.toml` および overlay `.kaji/config.local.toml` の
 全 section / key 仕様を集約したリファレンス。仕様の**正本（Source of Truth）**は英語版
