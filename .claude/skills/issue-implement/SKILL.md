@@ -68,7 +68,7 @@ Resolve the absolute path following [_shared/worktree-resolve.md](../_shared/wor
 ### Step 1.5: Check the execution deadline
 
 The hard deadline of an agent step is not extended; if `verdict_path` has not been published when it is reached, the harness
-force-terminates the session (source of truth: [workflow-authoring.md § timeout and attempt deadline](../../../docs/dev/workflow-authoring.md#timeout-と-attempt-deadline)).
+force-terminates the session (source of truth: [workflow-authoring.md § timeout and attempt deadline](../../../docs/dev/workflow-authoring.md#timeout-and-attempt-deadline)).
 So that progress is not lost to a deadline even while work moves forward normally, manage the remaining time with the following rules.
 
 1. **At the start**: record the context variables `attempt_deadline_utc` / `step_timeout_seconds`.

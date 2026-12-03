@@ -41,13 +41,17 @@ in the `kaji_harness` package.
 
 ## Architecture and Workflow
 
-- [Architecture](docs/ARCHITECTURE.md): harness architecture, dispatch paths,
+- [Architecture](docs/ARCHITECTURE.md)
+  ([Japanese](docs/ARCHITECTURE.ja.md)): harness architecture, dispatch paths,
   verdict resolution, state, logging, and artifact layout.
-- [Workflow overview](docs/dev/workflow_overview.md): entry point for choosing a
+- [Workflow overview](docs/dev/workflow_overview.md)
+  ([Japanese](docs/dev/workflow_overview.ja.md)): entry point for choosing a
   workflow by issue type.
-- [Workflow authoring](docs/dev/workflow-authoring.md): how to write workflow
+- [Workflow authoring](docs/dev/workflow-authoring.md)
+  ([Japanese](docs/dev/workflow-authoring.ja.md)): how to write workflow
   YAML, steps, transitions, cycles, and verdict mappings.
-- [Skill authoring](docs/dev/skill-authoring.md): how to write skills and their
+- [Skill authoring](docs/dev/skill-authoring.md)
+  ([Japanese](docs/dev/skill-authoring.ja.md)): how to write skills and their
   verdict contracts.
 - [Interactive terminal runner](docs/cli-guides/interactive-terminal-runner.md)
   ([Japanese](docs/cli-guides/interactive-terminal-runner.ja.md)): Herdr-backed

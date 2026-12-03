@@ -172,7 +172,7 @@ Workflow files are run from `.kaji/wf/` in each repository, split by ownership:
 `.kaji/wf/official/**` is provided, updated, and regression-tested by kaji, while
 `.kaji/wf/custom/**` is owned by the repository — do not edit `official/**` in place,
 copy it into `custom/**` instead (see
-[workflow-authoring.md](https://github.com/apokamo/kaji/blob/main/docs/dev/workflow-authoring.md#ファイル配置)). This repository
+[workflow-authoring.md](https://github.com/apokamo/kaji/blob/main/docs/dev/workflow-authoring.md#file-layout)). This repository
 ships `.kaji/wf/official/dev.yaml` and `.kaji/wf/official/docs.yaml` as the official
 GitHub-backed workflow set, plus repository-specific variants such as
 `.kaji/wf/custom/dev/dev-thorough.yaml`. To start a new project with these
@@ -482,10 +482,10 @@ the runner supports it.
 
 | Topic | Link |
 |-------|------|
-| Architecture | [docs/ARCHITECTURE.md](https://github.com/apokamo/kaji/blob/main/docs/ARCHITECTURE.md) |
-| Workflow overview | [docs/dev/workflow_overview.md](https://github.com/apokamo/kaji/blob/main/docs/dev/workflow_overview.md) |
-| Workflow authoring | [docs/dev/workflow-authoring.md](https://github.com/apokamo/kaji/blob/main/docs/dev/workflow-authoring.md) |
-| Skill authoring | [docs/dev/skill-authoring.md](https://github.com/apokamo/kaji/blob/main/docs/dev/skill-authoring.md) |
+| Architecture | [docs/ARCHITECTURE.md](https://github.com/apokamo/kaji/blob/main/docs/ARCHITECTURE.md) ([Japanese](https://github.com/apokamo/kaji/blob/main/docs/ARCHITECTURE.ja.md)) |
+| Workflow overview | [docs/dev/workflow_overview.md](https://github.com/apokamo/kaji/blob/main/docs/dev/workflow_overview.md) ([Japanese](https://github.com/apokamo/kaji/blob/main/docs/dev/workflow_overview.ja.md)) |
+| Workflow authoring | [docs/dev/workflow-authoring.md](https://github.com/apokamo/kaji/blob/main/docs/dev/workflow-authoring.md) ([Japanese](https://github.com/apokamo/kaji/blob/main/docs/dev/workflow-authoring.ja.md)) |
+| Skill authoring | [docs/dev/skill-authoring.md](https://github.com/apokamo/kaji/blob/main/docs/dev/skill-authoring.md) ([Japanese](https://github.com/apokamo/kaji/blob/main/docs/dev/skill-authoring.ja.md)) |
 | Interactive terminal runner | [docs/cli-guides/interactive-terminal-runner.md](https://github.com/apokamo/kaji/blob/main/docs/cli-guides/interactive-terminal-runner.md) ([Japanese](https://github.com/apokamo/kaji/blob/main/docs/cli-guides/interactive-terminal-runner.ja.md)) |
 | Antigravity CLI | [docs/cli-guides/antigravity-cli-session-guide.md](https://github.com/apokamo/kaji/blob/main/docs/cli-guides/antigravity-cli-session-guide.md) |
 | AI-driven development strategy | [docs/concepts/ai-driven-strategy.md](https://github.com/apokamo/kaji/blob/main/docs/concepts/ai-driven-strategy.md) ([Japanese](https://github.com/apokamo/kaji/blob/main/docs/concepts/ai-driven-strategy.ja.md)) |
