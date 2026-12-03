@@ -1,143 +1,145 @@
 # Release Runbook (`/release` skill)
 
-kaji のリリース運用 runbook。`/release` skill を使った maintainer 手元実行と、
-GitHub Actions + PyPI Trusted Publisher による PyPI publish のフロー。
+[日本語版](runbook.ja.md)
 
-- **対象**: リリース担当者（maintainer）
-- **前提**: kaji 開発環境セットアップ済み（`uv sync` / `.venv` 有効化可）。`gh` CLI が認証済み（`gh auth status`）
-- **方針**: maintainer が手元で `/release` skill を起動して version / tag / GitHub Release を作成し、PyPI publish は `publish-pypi.yml` に引き継ぐ
+The release operations runbook for kaji. It covers the local run by the maintainer with the `/release` skill and
+the PyPI publish flow through GitHub Actions + PyPI Trusted Publisher.
 
-## リリースフロー全体像
+- **Audience**: the person in charge of the release (maintainer)
+- **Prerequisites**: the kaji development environment is set up (`uv sync` / `.venv` can be activated). The `gh` CLI is authenticated (`gh auth status`)
+- **Policy**: the maintainer starts the `/release` skill locally to create the version / tag / GitHub Release, and hands the PyPI publish over to `publish-pypi.yml`
+
+## Release flow overview
 
 ```
-[日常]
-releasable な PR を main に merge
-  ※ Conventional Commits 厳守（feat: → minor、fix: → patch、BREAKING CHANGE → major）
+[Day to day]
+Merge releasable PRs into main
+  * Follow Conventional Commits strictly (feat: -> minor, fix: -> patch, BREAKING CHANGE -> major)
 
-[リリース時]
-maintainer が main worktree で `/release` を起動
+[At release time]
+The maintainer starts `/release` in the main worktree
     ↓
-skill が pre-flight check → version 提案 → CHANGELOG → version bump → make check
-    ↓ user 承認
-skill が commit + tag → push（main / tag）→ gh release create
+The skill runs pre-flight check -> version proposal -> CHANGELOG -> version bump -> make check
+    ↓ user approval
+The skill runs commit + tag -> push (main / tag) -> gh release create
     ↓
-GitHub Actions `publish-pypi.yml` が release published event で起動
+GitHub Actions `publish-pypi.yml` starts on the release published event
     ↓
 GitHub environment `pypi` approval
     ↓
-Trusted Publisher + uv publish で PyPI に公開
+Published to PyPI with Trusted Publisher + uv publish
     ↓
-GitHub Release の managed starter 各行を PENDING で追跡
+Each managed starter row of the GitHub Release is tracked as PENDING
     ↓
-tracking-plan で tracking Issue へ追随タスクを反映（新規 or 未完了期間ごとに 1 件へ APPEND）
+tracking-plan reflects the follow-up task in the tracking Issue (new, or APPEND to the one Issue per open period)
     ↓
-update → 別 session review → starter snapshot release / N/A → task-plan で状態表更新・close 判定
+update -> review in a separate session -> starter snapshot release / N/A -> task-plan updates the status table and decides on close
     ↓
-consumer (kamo2 等) が `uv lock --upgrade-package kaji` で新版取得
+Consumers (kamo2 etc.) get the new version with `uv lock --upgrade-package kaji`
 ```
 
-## リリース担当者の操作
+## Operations for the person in charge of the release
 
 ```bash
-# main worktree で skill を起動
-cd /path/to/kaji  # main worktree（feature branch ではない）
-# GitHub を指す remote 名は skill が Step 1 で `git remote -v` の URL から動的解決する
-# （通常は `origin`。`.kaji/config.toml` の `provider.github.git_remote` 値と
-#  整合する remote 名であることが前提）
+# Start the skill in the main worktree
+cd /path/to/kaji  # main worktree (not a feature branch)
+# The skill resolves the name of the remote that points to GitHub dynamically in Step 1 from the `git remote -v` URLs
+# (usually `origin`. It must be a remote name consistent with the
+#  `provider.github.git_remote` value in `.kaji/config.toml`)
 git checkout main && git pull --ff-only "$GITHUB_REMOTE" main
 
-# 通常実行
+# Normal run
 /release
 
-# dry-run（push と Release ページ作成手前まで確認）
+# dry-run (checks everything up to just before push and Release page creation)
 /release --dry-run
 ```
 
-skill 側で以下を guide する:
+The skill guides through the following:
 
-1. pre-flight check（GitHub remote 解決 / main / clean / sync / gh 認証）
-2. 直近 tag からの commit を Conventional Commits で解釈 → 次 version 提案（**user 承認**）
-3. CHANGELOG.md の `[Unreleased]` を新 version section に整える（**user 承認**）
-4. `pyproject.toml` の version を書き換え → `uv lock` → `make check`
-5. `chore(release): vX.Y.Z` で commit + annotated tag
-6. `git push --atomic "$GITHUB_REMOTE" main vX.Y.Z`（main と tag を 1 トランザクションで push）
-7. `gh release create vX.Y.Z --notes "<CHANGELOG 抜粋>"`
-8. GitHub Actions `publish-pypi.yml` の起動と `pypi` environment approval を確認
-9. PyPI 公開後、公開した版を指定して `uvx kaji@X.Y.Z --version` を実行し、出力が `kaji X.Y.Z` で
-   あることを確認する（既存の kaji のインストールに左右されない。公開直後に index のキャッシュで版が
-   見つからない場合は `uvx --refresh kaji@X.Y.Z --version` で再確認する）。`uv tool install kaji` は
-   インストール済みの環境では古い版のまま成功するため、確認に使わない
-10. managed starter ごとに `kaji starter tracking-plan` を実行し、未完了の open tracking Issue が
-    なければ新規作成（`CREATE`）、あれば同じ Issue に追随タスクを追加（`APPEND`）して Release
-    状態表へリンクし、`/update-starter <tracking_issue_id>` へ handoff（複数の未完了 Issue が
-    見つかった場合は `ABORT` し、人間が明示指定してから再実行する）
+1. pre-flight check (GitHub remote resolution / main / clean / sync / gh authentication)
+2. Interpret the commits since the latest tag as Conventional Commits -> propose the next version (**user approval**)
+3. Turn `[Unreleased]` in CHANGELOG.md into the new version section (**user approval**)
+4. Rewrite the version in `pyproject.toml` -> `uv lock` -> `make check`
+5. Commit with `chore(release): vX.Y.Z` + annotated tag
+6. `git push --atomic "$GITHUB_REMOTE" main vX.Y.Z` (push main and the tag in one transaction)
+7. `gh release create vX.Y.Z --notes "<CHANGELOG excerpt>"`
+8. Confirm that GitHub Actions `publish-pypi.yml` started and the `pypi` environment approval
+9. After the PyPI publish, run `uvx kaji@X.Y.Z --version` with the published version specified and confirm that the output is
+   `kaji X.Y.Z` (this does not depend on an existing kaji installation. If the version cannot be found right after the
+   publish because of index caching, check again with `uvx --refresh kaji@X.Y.Z --version`). Do not use
+   `uv tool install kaji` for the check, because in an environment where it is already installed it succeeds while keeping the old version
+10. For each managed starter, run `kaji starter tracking-plan`; if there is no unfinished open tracking Issue,
+    create a new one (`CREATE`), otherwise add the follow-up task to the same Issue (`APPEND`), link it from the Release
+    status table, and hand off to `/update-starter <tracking_issue_id>` (if several unfinished Issues are
+    found, it returns `ABORT`; a human specifies one explicitly and then reruns it)
 
-詳細は [`.claude/skills/release/SKILL.md`](../../../.claude/skills/release/SKILL.md) を参照。
-starter 追随・独立 review・snapshot 公開の正本は
-[Managed Starter Sync Runbook](starter-sync-runbook.md) を参照。
+For details, see [`.claude/skills/release/SKILL.md`](../../../.claude/skills/release/SKILL.md).
+The source of truth for starter follow-up, independent review, and snapshot publishing is the
+[Managed Starter Sync Runbook](starter-sync-runbook.md).
 
-## バージョン管理対象
+## Version-managed files
 
-| ファイル | 用途 | 更新主体 |
+| File | Purpose | Updated by |
 |---------|------|----------|
-| `pyproject.toml` | Python パッケージバージョン（**source of truth**） | `/release` skill が user 承認後に書き換え |
-| `CHANGELOG.md` | リリースノート | `/release` skill が user 承認後に追記 |
-| `uv.lock` | Python 依存 lockfile | `/release` skill が `uv lock` で同期 |
-| git tag `vX.Y.Z` | release marker | `/release` skill が annotated tag を作成 |
-| GitHub Release ページ | consumer 向け配布点 | `/release` skill が `gh release create` で公開 |
-| `.github/workflows/publish-pypi.yml` | PyPI publish workflow | GitHub Release published event で起動 |
-| PyPI project `kaji` | PyPI 配布点 | Trusted Publisher 経由の `uv publish` で公開 |
+| `pyproject.toml` | Python package version (**source of truth**) | Rewritten by the `/release` skill after user approval |
+| `CHANGELOG.md` | Release notes | Appended by the `/release` skill after user approval |
+| `uv.lock` | Python dependency lockfile | Synced by the `/release` skill with `uv lock` |
+| git tag `vX.Y.Z` | release marker | The `/release` skill creates an annotated tag |
+| GitHub Release page | Distribution point for consumers | Published by the `/release` skill with `gh release create` |
+| `.github/workflows/publish-pypi.yml` | PyPI publish workflow | Started by the GitHub Release published event |
+| PyPI project `kaji` | PyPI distribution point | Published with `uv publish` through Trusted Publisher |
 
-> **Note**: `kaji_harness/__init__.py` の `__version__` は存在しない。`kaji --version` は `importlib.metadata.version("kaji")` 経由で `pyproject.toml` の値を読む。手動編集は非推奨。
+> **Note**: There is no `__version__` in `kaji_harness/__init__.py`. `kaji --version` reads the value in `pyproject.toml` through `importlib.metadata.version("kaji")`. Manual editing is not recommended.
 
-## Conventional Commits とバージョン判定
+## Conventional Commits and version decision
 
-skill が直近 tag (`git describe --tags --abbrev=0`) 〜 HEAD の commit を解釈する。
+The skill interprets the commits from the latest tag (`git describe --tags --abbrev=0`) to HEAD.
 
-| 検出条件 | bump |
+| Detection condition | bump |
 |---------|------|
-| commit body に `BREAKING CHANGE:` または `<type>!:` 形式 | major |
-| `feat:` / `feat(...)` を 1 件以上含む | minor |
-| `fix:` / `docs:` / `chore:` / `refactor:` / `test:` 等のみ | patch |
-| commit 0 件 | ABORT（release 対象なし） |
+| `BREAKING CHANGE:` in a commit body, or the `<type>!:` form | major |
+| Contains at least one `feat:` / `feat(...)` | minor |
+| Only `fix:` / `docs:` / `chore:` / `refactor:` / `test:` etc. | patch |
+| 0 commits | ABORT (nothing to release) |
 
-判定根拠（どの commit が決定打か）は skill が user に提示し、最終判断は user 承認で決定する。Conventional Commits 違反の commit は判定対象から外れるため、commit message 規約を main merge 時に徹底すること。
+The skill shows the user the basis for the decision (which commit is decisive), and the final decision is made by user approval. Commits that violate Conventional Commits are excluded from the decision, so enforce the commit message convention when merging to main.
 
-> **release 必要性の確認**: 候補 commit が `docs:` / `test:` / `chore:` のみ（`feat:` / `fix:` / BREAKING CHANGE を含まない）の場合、patch bump は SemVer 的には冗長で consumer 側 lockfile を無用に更新させる。skill は Step 2 の user 承認時に「本当に release するか」を明示的に問いかける。release を見送る場合は ABORT を選択し、次の `feat:` / `fix:` を待つ運用が望ましい。
+> **Checking whether a release is needed**: when the candidate commits are only `docs:` / `test:` / `chore:` (with no `feat:` / `fix:` / BREAKING CHANGE), a patch bump is redundant in SemVer terms and makes consumers update their lockfiles for no reason. At the user approval in Step 2, the skill explicitly asks "do you really want to release?". If you skip the release, the preferred practice is to choose ABORT and wait for the next `feat:` / `fix:`.
 
-## Dry-run 手順
+## Dry-run procedure
 
-本番 push 前にローカルで動作確認したい場合:
+When you want to check the behavior locally before the real push:
 
 ```bash
 /release --dry-run
 ```
 
-skill が Step 1-5 までを実行し、Step 6 (push)、Step 7 (Release ページ)、PyPI publish workflow 確認を **スキップ**。
-dry-run では tag push / GitHub Release 作成を行わないため、PyPI publish workflow も起動しない。
-終了時に skill が以下を提示する:
+The skill runs Steps 1-5 and **skips** Step 6 (push), Step 7 (Release page), and the PyPI publish workflow check.
+A dry-run does not push the tag or create the GitHub Release, so the PyPI publish workflow does not start either.
+At the end, the skill shows the following:
 
-- 作成された commit と tag の確認方法（`git show vX.Y.Z --stat`）
-- rollback 手順（dry-run のみ。本番経路では使わない）
-- 本番実行への進み方（dry-run 結果に問題がなければ手で push、または rollback してから `/release` 再実行）
+- How to check the created commit and tag (`git show vX.Y.Z --stat`)
+- The rollback procedure (dry-run only. Not used on the real path)
+- How to proceed to the real run (if the dry-run result has no problems, push by hand, or roll back and rerun `/release`)
 
-## 緊急時の手動フォールバック
+## Emergency manual fallback
 
-`/release` skill が使えない（claude harness が起動しない等）場合の手動手順。**通常運用では使わない**。
+The manual procedure for when the `/release` skill cannot be used (the claude harness does not start, etc.). **Not used in normal operation**.
 
-事前に GitHub を指す remote 名を `git remote -v` で確認しておく（通常は `origin`）。以下は `$GITHUB_REMOTE` に解決済み remote 名を入れた前提。
+Check the name of the remote that points to GitHub with `git remote -v` beforehand (usually `origin`). The following assumes the resolved remote name is in `$GITHUB_REMOTE`.
 
 ```bash
-# 0. GitHub remote を特定（通常 GITHUB_REMOTE=origin）
+# 0. Identify the GitHub remote (usually GITHUB_REMOTE=origin)
 GITHUB_REMOTE=$(git remote -v | awk '/github\.com.*\(push\)/{print $1; exit}')
 
-# 1. main を最新化
+# 1. Update main to the latest
 git checkout main && git pull --ff-only "$GITHUB_REMOTE" main
 
-# 2. CHANGELOG.md と pyproject.toml の version を手で編集
-#    [Unreleased] → [X.Y.Z] - YYYY-MM-DD に整える
+# 2. Edit CHANGELOG.md and the version in pyproject.toml by hand
+#    Turn [Unreleased] into [X.Y.Z] - YYYY-MM-DD
 
-# 3. lockfile 同期 + 品質チェック
+# 3. Sync the lockfile + quality check
 uv lock
 source .venv/bin/activate && make check
 
@@ -146,40 +148,40 @@ git add pyproject.toml uv.lock CHANGELOG.md
 git commit -m "chore(release): vX.Y.Z"
 git tag -a vX.Y.Z -m "Release vX.Y.Z"
 
-# 5. push（force push 禁止 / main と tag を atomic に push）
+# 5. push (force push forbidden / push main and the tag atomically)
 git push --atomic "$GITHUB_REMOTE" main vX.Y.Z
 
-# 6. GitHub Release ページ
-gh release create vX.Y.Z --title "vX.Y.Z" --notes "<CHANGELOG 抜粋>"
+# 6. GitHub Release page
+gh release create vX.Y.Z --title "vX.Y.Z" --notes "<CHANGELOG excerpt>"
 
-# 7. PyPI publish workflow の確認
+# 7. Check the PyPI publish workflow
 gh run list --workflow publish-pypi.yml --limit 3
 ```
 
-> **絶対禁止**: `git push --force "$GITHUB_REMOTE" main` / tag の force push。tag を上書きすると consumer 側 lockfile が壊れる。
+> **Strictly forbidden**: `git push --force "$GITHUB_REMOTE" main` / force pushing a tag. Overwriting a tag breaks consumers' lockfiles.
 
 ## PyPI publish setup
 
-初回 PyPI 公開前に maintainer が以下を設定する。
+Before the first PyPI publish, the maintainer sets up the following.
 
 ### PyPI account
 
-- PyPI account `apokamo` の email verification を完了する
-- 2FA を有効化する
-- recovery codes を生成し、安全な場所に保存する
-- account profile の表示名を `apokamo` に統一する
+- Complete email verification for the PyPI account `apokamo`
+- Enable 2FA
+- Generate recovery codes and store them in a safe place
+- Unify the display name of the account profile to `apokamo`
 
 ### GitHub environment
 
-GitHub repository settings で environment `pypi` を作成し、approval rule を設定する。
-これにより GitHub Release 作成直後に publish されず、maintainer の承認を挟める。
+In the GitHub repository settings, create the environment `pypi` and set an approval rule.
+This keeps the package from being published right after the GitHub Release is created, so the maintainer's approval can come in between.
 
 ### PyPI Trusted Publisher
 
-PyPI project `kaji` が存在しない初回公開では、PyPI account settings から Pending Trusted Publisher を作成する。
-設定値は workflow と厳密に一致させる。
+For the first publish, when the PyPI project `kaji` does not exist yet, create a Pending Trusted Publisher from the PyPI account settings.
+The values must match the workflow exactly.
 
-| 項目 | 値 |
+| Item | Value |
 |------|-----|
 | project name | `kaji` |
 | owner | `apokamo` |
@@ -187,30 +189,30 @@ PyPI project `kaji` が存在しない初回公開では、PyPI account settings
 | workflow filename | `publish-pypi.yml` |
 | environment | `pypi` |
 
-Pending Trusted Publisher は project name を予約しないため、設定後は初回 release / publish まで速やかに進める。
-初回 publish 後は project `kaji` の Trusted Publisher 設定として管理される。
+A Pending Trusted Publisher does not reserve the project name, so after setting it up, proceed to the first release / publish promptly.
+After the first publish, it is managed as the Trusted Publisher setting of the project `kaji`.
 
-通常運用では PyPI API token を使わない。API token による `uv publish` は emergency fallback のみとし、
-token を `.pypirc`、shell history、Issue コメント、docs、repo 内ファイルに残さない。
+Normal operation does not use a PyPI API token. `uv publish` with an API token is an emergency fallback only, and
+the token must not be left in `.pypirc`, shell history, Issue comments, docs, or files in the repo.
 
-## トラブルシューティング
+## Troubleshooting
 
-| 症状 | 対処 |
+| Symptom | Action |
 |------|------|
-| `/release` が Step 1 で stop（main 以外） | `git checkout main && git pull --ff-only "$GITHUB_REMOTE" main` してから再実行（`GITHUB_REMOTE` は Step 1 で skill が動的解決する remote 名） |
-| `/release` が Step 1 で stop（GitHub remote 未発見） | `.kaji/config.toml` の `provider.github.git_remote`（仕様は [設定リファレンス](../../reference/configuration.md#providergithub) 参照）と `git remote -v` 出力を確認し、必要なら `git remote add origin <github-url>` で remote を追加 |
-| Step 1 で working tree dirty | 別 branch / stash で退避してから再実行（skill は破壊操作を一切しない） |
-| Step 2 で commit 0 件 ABORT | 前回 tag 以降に release 対象の変更が無い。merge を待つ |
-| Step 4 で `make check` 失敗 | release を中断し、修正 commit を main に入れてから再実行 |
-| Step 6 で `non-fast-forward` 拒否 | 他者 push で main が進んでいる。`--atomic` のため tag も remote には残らない。`/release` を一度中断 → tag/commit を rollback → `git pull --ff-only` → `/release` 再実行（force push は禁止） |
-| Step 6 で 同名 tag 衝突 / 権限拒否で reject | `--atomic` のため main も remote 反映されていない。`git tag -d vX.Y.Z` で local tag を消し、原因確認後に再試行 |
-| Step 7 で `gh release create` 失敗 | tag は push 済みなので rollback しない。`gh release create` を再試行、または GitHub UI から Release ページを手動作成 |
-| `publish-pypi.yml` が起動しない | GitHub Release が `published` 状態か、workflow filename が `.github/workflows/publish-pypi.yml` か確認 |
-| PyPI publish が OIDC / Trusted Publisher エラーで失敗 | PyPI 側の owner / repository / workflow filename / environment が workflow と一致しているか確認。特に workflow filename は `publish-pypi.yml` |
-| `twine check --strict dist/*` が失敗 | README render / metadata を修正し、次の patch release で再 publish |
-| consumer 側で新版が取れない | PyPI 公開後に consumer に `uv lock --upgrade-package kaji` を案内 |
+| `/release` stops at Step 1 (not on main) | Run `git checkout main && git pull --ff-only "$GITHUB_REMOTE" main` and rerun (`GITHUB_REMOTE` is the remote name the skill resolves dynamically in Step 1) |
+| `/release` stops at Step 1 (GitHub remote not found) | Check `provider.github.git_remote` in `.kaji/config.toml` (for the specification, see the [configuration reference](../../reference/configuration.md#providergithub)) and the `git remote -v` output, and if needed add the remote with `git remote add origin <github-url>` |
+| Working tree dirty at Step 1 | Move the changes aside to another branch / stash and rerun (the skill performs no destructive operations at all) |
+| ABORT at Step 2 with 0 commits | There are no changes to release since the previous tag. Wait for merges |
+| `make check` fails at Step 4 | Stop the release, land a fix commit on main, and rerun |
+| `non-fast-forward` rejection at Step 6 | main has advanced because of someone else's push. Because of `--atomic`, the tag is not left on the remote either. Stop `/release` once -> roll back the tag/commit -> `git pull --ff-only` -> rerun `/release` (force push is forbidden) |
+| Rejected at Step 6 because of a tag name collision / permission denied | Because of `--atomic`, main is not reflected on the remote either. Delete the local tag with `git tag -d vX.Y.Z`, check the cause, and retry |
+| `gh release create` fails at Step 7 | The tag is already pushed, so do not roll back. Retry `gh release create`, or create the Release page manually from the GitHub UI |
+| `publish-pypi.yml` does not start | Check that the GitHub Release is in the `published` state and that the workflow filename is `.github/workflows/publish-pypi.yml` |
+| PyPI publish fails with an OIDC / Trusted Publisher error | Check that the owner / repository / workflow filename / environment on the PyPI side match the workflow. In particular, the workflow filename is `publish-pypi.yml` |
+| `twine check --strict dist/*` fails | Fix the README render / metadata and publish again in the next patch release |
+| Consumers cannot get the new version | After the PyPI publish, tell consumers to run `uv lock --upgrade-package kaji` |
 
-## 関連
+## Related
 
-- skill 本体: [`.claude/skills/release/SKILL.md`](../../../.claude/skills/release/SKILL.md)
-- starter 追随運用: [Managed Starter Sync Runbook](starter-sync-runbook.md)
+- The skill itself: [`.claude/skills/release/SKILL.md`](../../../.claude/skills/release/SKILL.md)
+- Starter follow-up operations: [Managed Starter Sync Runbook](starter-sync-runbook.md)

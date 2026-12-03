@@ -31,7 +31,7 @@ how-to 文脈での最小設定例は各 CLI ガイド（[GitHub Mode](../cli-gu
 - overlay はマシン固有の値（`[execution]` の設定など）が必要な場合に利用者が手で作成する。
 - `git worktree add` は **tracked ファイルだけを checkout** するため、gitignored の overlay は
   **新規 worktree に引き継がれない**。詳細と回避手順は
-  [Git Worktree ガイド](../guides/git-worktree.md#config-overlay-kajiconfiglocaltoml-は新規-worktree-に引き継がれない)
+  [Git Worktree ガイド](../guides/git-worktree.ja.md#config-overlay-kajiconfiglocaltoml-は新規-worktree-に引き継がれない)
   を参照。
 
 ## 探索ルール

@@ -1,210 +1,212 @@
-# Release-Please Admin 初期設定手順（historical）
+# Release-Please Admin Initial Setup Procedure (historical)
 
-> **⚠️ 現状: 非運用 (historical)**
+[日本語版](admin-setup.ja.md)
+
+> **⚠️ Current status: not in operation (historical)**
 >
-> kaji の release 運用は **`/release` skill ベース（CI 非依存 / maintainer 手元実行）** に移行している。本ドキュメントが対象とする GitHub release-please フローは **現在使用していない**。
+> kaji's release operation has moved to a **`/release` skill-based process (CI-independent / run locally by the maintainer)**. The GitHub release-please flow this document covers is **not currently used**.
 >
-> **`.github/workflows/release-please.yml` / `release-please-lock.yml` / `.github/release-please-config.json` / `.release-please-manifest.json` は #195 で削除済み**。本ドキュメントは将来 release-please ベース運用を再開する場合の参考資料として残置する。
+> **`.github/workflows/release-please.yml` / `release-please-lock.yml` / `.github/release-please-config.json` / `.release-please-manifest.json` were deleted in #195**. This document is kept as reference material in case release-please-based operation is resumed in the future.
 >
-> - 現行リリース運用: [`runbook.md`](./runbook.md)（`/release` skill ベース）と [`.claude/skills/release/SKILL.md`](../../../.claude/skills/release/SKILL.md)
-> - 本ドキュメントの位置付け: 将来 release-please ベース運用を再開する場合の参考資料 / 歴史的経緯
+> - Current release operation: [`runbook.md`](./runbook.md) (`/release` skill-based) and [`.claude/skills/release/SKILL.md`](../../../.claude/skills/release/SKILL.md)
+> - Role of this document: reference material in case release-please-based operation is resumed in the future / historical background
 >
-> 以下の手順は **当時の release-please 稼働手順** をそのまま残したものであり、`runbook.md` 内の旧 section (通常リリース運用 / 初回リリース前チェックリスト 等) への参照は現行 runbook では存在しない。読み替えながら参照すること。
+> The steps below are kept **exactly as the release-please operating procedure of that time**, and the references to old sections in `runbook.md` (regular release operation / pre-first-release checklist, etc.) do not exist in the current runbook. Read them with that in mind and interpret accordingly.
 
-本ドキュメントは、Release-Please を稼働させるために **1 度だけ実施する GitHub 側の初期設定** を扱う。
+This document covers the **one-time GitHub-side initial setup** needed to get Release-Please running.
 
-- **実施者**: `apokamo/kaji` の Admin ロール保有者
-- **前提**: `gh` CLI ログイン済み（`gh auth status` で確認）
-- **根拠**: 設計書 `draft/design/issue-153-release-please.md`、Release-Please 公式 README [token / permissions 要件](https://github.com/googleapis/release-please-action#github-credentials)
+- **Performed by**: a holder of the Admin role on `apokamo/kaji`
+- **Prerequisite**: logged in with the `gh` CLI (check with `gh auth status`)
+- **Basis**: design document `draft/design/issue-153-release-please.md`, the official Release-Please README [token / permissions requirements](https://github.com/googleapis/release-please-action#github-credentials)
 
-## 全体像
+## Overview
 
-1. `RELEASE_PLEASE_TOKEN` の発行（GitHub App 推奨 / fine-grained PAT は暫定）
-2. repo secret への登録
-3. Actions permissions の有効化（"Allow Actions to create and approve PRs" + "Read and write"）
-4. **(post-merge / 初回リリース前)** dry-run の実施と証跡取得
-5. cleanup（検証成果物の整理）
+1. Issue `RELEASE_PLEASE_TOKEN` (GitHub App recommended / fine-grained PAT as an interim option)
+2. Register it as a repo secret
+3. Enable Actions permissions ("Allow Actions to create and approve PRs" + "Read and write")
+4. **(post-merge / before the first release)** Run the dry-run and collect evidence
+5. cleanup (tidy up the verification artifacts)
 
-> **重要**: 本 Issue (#153) の PR merge 前に Step 1-3 が完了している必要は**ない**。Step 1-3 は admin 権限を要するため AI フェーズ完了条件には含めず、Step 4 (dry-run) と合わせて **post-merge から初回リリース前までに完了**させる運用とする。理由は [`docs/dev/workflow_completion_criteria.md`](../../dev/workflow_completion_criteria.md) §「admin 権限を要する検証の扱い」を参照。
+> **Important**: Steps 1-3 do **not** need to be completed before the PR of this Issue (#153) is merged. Because Steps 1-3 require admin permissions, they are not included in the AI-phase completion criteria; the operation is to complete them together with Step 4 (dry-run) **between post-merge and the first release**. For the reason, see [`docs/dev/workflow_completion_criteria.md`](../../dev/workflow_completion_criteria.md) § "Handling verification that requires admin rights".
 
-## Step 1: `RELEASE_PLEASE_TOKEN` の発行
+## Step 1: Issuing `RELEASE_PLEASE_TOKEN`
 
-built-in `GITHUB_TOKEN` で release-please-action を起動した場合、その token で作られた Release PR への push は「GITHUB_TOKEN 起点の event」扱いとなり、後続 workflow (`release-please-lock.yml` 等) が発火しない（[GitHub Docs: Triggering a workflow from a workflow](https://docs.github.com/en/actions/using-workflows/triggering-a-workflow#triggering-a-workflow-from-a-workflow)）。このため別 token が必須。
+When release-please-action is run with the built-in `GITHUB_TOKEN`, pushes to the Release PR created with that token are treated as "events originating from GITHUB_TOKEN", and subsequent workflows (`release-please-lock.yml`, etc.) are not triggered ([GitHub Docs: Triggering a workflow from a workflow](https://docs.github.com/en/actions/using-workflows/triggering-a-workflow#triggering-a-workflow-from-a-workflow)). A separate token is therefore required.
 
-### Option の選択基準
+### Criteria for choosing an Option
 
-| 条件 | 推奨 Option |
+| Condition | Recommended Option |
 |------|-------------|
-| 複数人運用 / organization 運用 / 監査要件あり | **Option A: GitHub App** |
-| single-dev / 個人アカウント運用 / 最小構成で進めたい | **Option B: fine-grained PAT** |
+| Multi-person operation / organization operation / audit requirements | **Option A: GitHub App** |
+| single-dev / personal account operation / want to proceed with a minimal setup | **Option B: fine-grained PAT** |
 
-> **Note**: release-please-action の公式 README は **PAT を推奨** している（2026-01 時点、[#1144](https://github.com/googleapis/release-please-action/issues/1144) で App 推奨化が "Out of scope" で却下）。Option A は GitHub / コミュニティ全般のベタープラクティスに基づく選択。kaji では将来の org 化や監査性を見据え Option A を第一候補としている（kamo2 Issue #958 と同方式）。
+> **Note**: The official release-please-action README **recommends a PAT** (as of 2026-01; making App the recommendation was rejected as "Out of scope" in [#1144](https://github.com/googleapis/release-please-action/issues/1144)). Option A is a choice based on general better practice across GitHub / the community. kaji makes Option A the first candidate with future org migration and auditability in mind (the same approach as kamo2 Issue #958).
 
-> **⚠️ 現行 workflow の制約**: `.github/workflows/release-please.yml` と `.github/workflows/release-please-lock.yml` は **Option A (GitHub App) 前提で実装**されている（`actions/create-github-app-token@v1` で installation token を発行し、`RELEASE_PLEASE_APP_ID` / `RELEASE_PLEASE_APP_PRIVATE_KEY` を必須参照）。Option B (PAT) を使いたい場合は、これら 2 つの workflow の `Generate GitHub App installation token` ステップを削除し、`token: ${{ secrets.RELEASE_PLEASE_TOKEN }}` を直接参照する形に書き換える必要がある。docs 上は両 Option を記載するが、workflow 切替は別作業。
+> **⚠️ Constraint of the current workflows**: `.github/workflows/release-please.yml` and `.github/workflows/release-please-lock.yml` are **implemented assuming Option A (GitHub App)** (they issue an installation token with `actions/create-github-app-token@v1` and require `RELEASE_PLEASE_APP_ID` / `RELEASE_PLEASE_APP_PRIVATE_KEY`). To use Option B (PAT), you must remove the `Generate GitHub App installation token` step from these 2 workflows and rewrite them to reference `token: ${{ secrets.RELEASE_PLEASE_TOKEN }}` directly. The docs describe both Options, but switching the workflows is separate work.
 
 ### Option A: GitHub App
 
-監査可能・ローテーション容易で organization 管理にも向く。
+Auditable, easy to rotate, and also suited to organization management.
 
-1. GitHub → **ユーザー Settings**（右上アバター → Settings）→ Developer settings → GitHub Apps → **New GitHub App**
-2. 入力項目:
-   - App name: `kaji-release-please`（任意）
-   - Homepage URL: リポジトリ URL
-   - Webhook: OFF（Active チェックを外す）
+1. GitHub → **user Settings** (top-right avatar → Settings) → Developer settings → GitHub Apps → **New GitHub App**
+2. Fields:
+   - App name: `kaji-release-please` (any name)
+   - Homepage URL: the repository URL
+   - Webhook: OFF (uncheck Active)
 3. Repository permissions:
    - **Contents: Read and write**
    - **Pull requests: Read and write**
    - **Issues: Read and write**
-4. 発行後、App ページで:
-   - **Generate a private key** → `.pem` をダウンロード
-   - **Install App** で対象リポジトリ（`apokamo/kaji`）にインストール
-5. Actions 内で token を取得するために、secret に 2 値を登録（Step 2 で実施）:
-   - `RELEASE_PLEASE_APP_ID`（App ID）
-   - `RELEASE_PLEASE_APP_PRIVATE_KEY`（`.pem` の内容）
-6. workflow で `actions/create-github-app-token@v1` を使って installation token を発行し、それを release-please-action に渡す（実装は `.github/workflows/release-please.yml` 参照）
+4. After creation, on the App page:
+   - **Generate a private key** → download the `.pem`
+   - **Install App** on the target repository (`apokamo/kaji`)
+5. To obtain the token inside Actions, register 2 values as secrets (done in Step 2):
+   - `RELEASE_PLEASE_APP_ID` (App ID)
+   - `RELEASE_PLEASE_APP_PRIVATE_KEY` (the contents of the `.pem`)
+6. In the workflow, issue an installation token with `actions/create-github-app-token@v1` and pass it to release-please-action (for the implementation, see `.github/workflows/release-please.yml`)
 
 ### Option B: fine-grained PAT
 
-release-please-action 公式推奨。単一ユーザー権限で簡易。90 日 rotation 必須。
+Officially recommended by release-please-action. Simple, with single-user permissions. 90-day rotation required.
 
-1. GitHub → **ユーザー Settings**（右上アバター → Settings）→ Developer settings → Personal access tokens → **Fine-grained tokens** → **Generate new token**
-2. 入力項目:
+1. GitHub → **user Settings** (top-right avatar → Settings) → Developer settings → Personal access tokens → **Fine-grained tokens** → **Generate new token**
+2. Fields:
    - Token name: `kaji-release-please`
-   - Expiration: 90 日以内（推奨。満了前に rotation）
+   - Expiration: within 90 days (recommended. Rotate before it expires)
    - Resource owner: `apokamo`
    - Repository access: **Only select repositories** → `apokamo/kaji`
 3. Repository permissions:
    - **Contents: Read and write**
    - **Pull requests: Read and write**
    - **Issues: Read and write**
-   - **Metadata: Read-only**（自動付与）
-4. Generate → 表示された `github_pat_...` をコピー（再表示不可）
+   - **Metadata: Read-only** (granted automatically)
+4. Generate → copy the displayed `github_pat_...` (it cannot be shown again)
 
-## Step 2: Repository secret への登録
+## Step 2: Registering the repository secret
 
 ```bash
-# Option A (GitHub App) の場合
+# For Option A (GitHub App)
 gh secret set RELEASE_PLEASE_APP_ID -R apokamo/kaji -b "<App ID>"
 gh secret set RELEASE_PLEASE_APP_PRIVATE_KEY -R apokamo/kaji < path/to/private-key.pem
 
-# Option B (PAT) の場合
+# For Option B (PAT)
 gh secret set RELEASE_PLEASE_TOKEN -R apokamo/kaji -b "<github_pat_...>"
 
-# 登録確認（値は見えないが名前は確認可能）
+# Check the registration (values are not visible, but names can be checked)
 gh secret list -R apokamo/kaji
 ```
 
-## Step 3: Actions permissions の有効化
+## Step 3: Enabling Actions permissions
 
-GitHub UI から設定する（`gh` CLI 未対応）:
+Configure this from the GitHub UI (not supported by the `gh` CLI):
 
-1. **リポジトリ Settings**（`apokamo/kaji` のページ上部 Settings タブ）→ Actions → **General**
+1. **Repository Settings** (the Settings tab at the top of the `apokamo/kaji` page) → Actions → **General**
 2. **Workflow permissions**:
-   - `Read and write permissions` を選択
-   - **Allow GitHub Actions to create and approve pull requests** にチェック
+   - Select `Read and write permissions`
+   - Check **Allow GitHub Actions to create and approve pull requests**
 
-両方とも release-please-action が Release PR を作成するために必須（[release-please-action README](https://github.com/googleapis/release-please-action#github-credentials)）。
+Both are required for release-please-action to create the Release PR ([release-please-action README](https://github.com/googleapis/release-please-action#github-credentials)).
 
-## Step 4: Dry-run の実施（post-merge / 初回リリース前）
+## Step 4: Running the dry-run (post-merge / before the first release)
 
-実機検証を本番 Release PR 生成より前に、main を汚さずに行う。**本 Issue (#153) の PR merge 後に main 上で workflow が利用可能になっていることを前提**とし、専用 branch (`chore/release-please-dryrun`) を target にして `workflow_dispatch` で起動する。
+Do the real-environment verification before the production Release PR is generated, without polluting main. **This assumes the workflow is available on main after the PR of this Issue (#153) is merged**; launch it with `workflow_dispatch`, targeting a dedicated branch (`chore/release-please-dryrun`).
 
-> **起動方式の選択理由（post-merge）**: 本 Issue merge 後は main に `release-please.yml` が存在するため、`workflow_dispatch` で `target-branch` input を `chore/release-please-dryrun` に指定して起動できる（[GitHub Docs: Manually run a workflow](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow)）。pre-merge dry-run は本 Issue 完了条件外（admin 権限 / secret 登録が前提のため）であり、AI フェーズの完了条件は静的検証（JSON schema validation + actionlint + 移植元 diff レビュー）で代替済み（[`docs/dev/workflow_completion_criteria.md`](../../dev/workflow_completion_criteria.md) §「admin 権限を要する検証の扱い」）。
+> **Why this launch method (post-merge)**: after this Issue is merged, `release-please.yml` exists on main, so it can be launched with `workflow_dispatch` with the `target-branch` input set to `chore/release-please-dryrun` ([GitHub Docs: Manually run a workflow](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow)). A pre-merge dry-run is outside the completion criteria of this Issue (because it requires admin permissions / secret registration), and the AI-phase completion criteria have already been substituted by static verification (JSON schema validation + actionlint + review of the diff against the porting source) ([`docs/dev/workflow_completion_criteria.md`](../../dev/workflow_completion_criteria.md) § "Handling verification that requires admin rights").
 
-> **タイミング**: Step 1-3 完了後、初回 Release PR を merge する**前**までに実施する。
+> **Timing**: run it after Steps 1-3 are complete and **before** the first Release PR is merged.
 >
-> **historical note**: 当時の運用では「dry-run 未実施で初回 Release PR を merge する場合は runbook.md §『初回リリース前チェックリスト』を参照」としていたが、現行 runbook.md は `/release` skill ベースに置換済みで該当 section は存在しない。GitHub 運用を再開する場合は本ドキュメントの記述から該当チェックリストを再構築すること。
+> **historical note**: the operation of that time said "if the first Release PR is merged without running the dry-run, see runbook.md § 'Pre-first-release checklist'", but the current runbook.md has been replaced with the `/release` skill-based process and that section does not exist. If GitHub-based operation is resumed, rebuild the relevant checklist from the content of this document.
 
-### 4-1. 検証用 branch の準備
+### 4-1. Preparing the verification branch
 
 ```bash
-# main を最新化
+# Update main to the latest
 git fetch origin main
 git checkout main && git pull --ff-only origin main
 
-# 検証用 branch を main から切る（main には #153 の workflow / config 一式が既に存在）
+# Cut the verification branch from main (main already has the full #153 workflow / config set)
 git checkout -b chore/release-please-dryrun
 git push -u origin chore/release-please-dryrun
 ```
 
-### 4-2. Workflow を target-branch 指定で起動
+### 4-2. Launching the workflow with target-branch
 
 ```bash
-# main 上の release-please.yml を、chore/release-please-dryrun を target として起動
+# Launch release-please.yml on main with chore/release-please-dryrun as the target
 gh workflow run release-please.yml -R apokamo/kaji \
   -f target-branch=chore/release-please-dryrun
 
-# 起動した run を確認
+# Check the launched run
 gh run list -R apokamo/kaji -w release-please.yml --limit 3
 gh run watch <run-id> -R apokamo/kaji --exit-status
 ```
 
-### 4-3. 期待結果（全て Issue / リリース準備記録に証跡として残す）
+### 4-3. Expected results (keep all of them as evidence in the Issue / release preparation record)
 
-| 確認項目 | 期待値 | 取得方法 |
+| Item to check | Expected value | How to obtain |
 |---------|--------|---------|
-| Release PR 生成 | `release-please--branches--chore-release-please-dryrun--components--kaji` 等の前方一致 branch で PR が作成 | `gh pr list -R apokamo/kaji --head 'release-please--branches--chore-release-please-dryrun'` URL |
-| 提案 version | feat 起因の minor bump で **0.10.0** が提案される（v0.9.1 manifest 起点） | Release PR タイトル / 更新後の `pyproject.toml` |
-| CHANGELOG.md 生成 | `v0.9.1..HEAD` の commits が `changelog-sections` で定義した section（✨ Features / 🐛 Bug Fixes / 📝 Documentation 等）に分類されて表示（commit 数は dryrun 時点の `git rev-list --count v0.9.1..HEAD` 実測値に従う） | Release PR の Files changed タブ diff 抜粋 |
-| `uv.lock` 追従 | `release-please-lock.yml` run が起動し、`uv sync --locked` 検証 → 必要時のみ `uv lock` の追加 commit を push、または `in_sync=true` でスキップ | `gh run list -R apokamo/kaji -w release-please-lock.yml` run log link |
+| Release PR generated | A PR is created on a prefix-matching branch such as `release-please--branches--chore-release-please-dryrun--components--kaji` | `gh pr list -R apokamo/kaji --head 'release-please--branches--chore-release-please-dryrun'` URL |
+| Proposed version | **0.10.0** is proposed as a minor bump caused by feat (starting from the v0.9.1 manifest) | Release PR title / the updated `pyproject.toml` |
+| CHANGELOG.md generated | The commits in `v0.9.1..HEAD` are shown classified into the sections defined in `changelog-sections` (✨ Features / 🐛 Bug Fixes / 📝 Documentation, etc.) (the number of commits follows the measured value of `git rev-list --count v0.9.1..HEAD` at dry-run time) | Diff excerpt from the Files changed tab of the Release PR |
+| `uv.lock` follow-up | The `release-please-lock.yml` run starts, verifies with `uv sync --locked` → pushes an additional `uv lock` commit only when needed, or skips with `in_sync=true` | `gh run list -R apokamo/kaji -w release-please-lock.yml` run log link |
 
-> **Note**: kaji リポジトリには現状 `verify-backend` 等の CI workflow が存在しないため、Release PR 上の追加 CI green 確認は対象外。dry-run の責務は「release-please mechanism の動作確認」までとする。
+> **Note**: the kaji repository currently has no CI workflow such as `verify-backend`, so checking for additional CI green on the Release PR is out of scope. The responsibility of the dry-run ends at "confirming that the release-please mechanism works".
 
-証跡が 1 件でも欠けた場合は、原因（secret 未登録 / Actions permissions 不足 / workflow 設定不備）を特定して修正 → 再 dry-run。workflow / config 自体の不備が見つかった場合は別 Issue を起票して対応する（本 Issue は merge 済みのため）。
+If even one piece of evidence is missing, identify the cause (secret not registered / insufficient Actions permissions / workflow misconfiguration), fix it, and run the dry-run again. If a defect in the workflow / config itself is found, file a separate Issue to address it (because this Issue is already merged).
 
 ## Step 5: Cleanup
 
-dry-run 完了後、**必ず以下を実施**（放置すると Release PR が誤って merge される危険 / branch ゴミが残る）:
+After the dry-run is complete, **always do the following** (if left as is, the Release PR risks being merged by mistake / leftover branches remain):
 
 ```bash
-# 5-1. 検証用 Release PR を close のみ（merge 厳禁 — tag が打たれてしまう）
+# 5-1. Only close the verification Release PR (never merge it — a tag would be created)
 PR_NUMBER=$(gh pr list -R apokamo/kaji --head 'release-please--branches--chore-release-please-dryrun' --json number -q '.[0].number')
-gh pr close "$PR_NUMBER" -R apokamo/kaji -c "dry-run 検証完了。#153 admin-setup.md §Step 5 に従い close"
+gh pr close "$PR_NUMBER" -R apokamo/kaji -c "dry-run verification complete. Closing per #153 admin-setup.md §Step 5"
 
-# 5-2. Release-Please が生成した branch を削除
+# 5-2. Delete the branch generated by Release-Please
 RELEASE_BRANCH=$(gh pr view "$PR_NUMBER" -R apokamo/kaji --json headRefName -q .headRefName)
 gh api -X DELETE "repos/apokamo/kaji/git/refs/heads/${RELEASE_BRANCH}"
 
-# 5-3. 検証用 branch を削除
+# 5-3. Delete the verification branch
 git push origin --delete chore/release-please-dryrun
 
-# 5-4. ローカル branch もクリーン
+# 5-4. Clean up the local branch too
 git branch -D chore/release-please-dryrun
 ```
 
-> **保持するもの**: dry-run で起動した release-please run と release-please-lock run（Actions history）は削除しない。後日のリリース運用 / 監査の参照資料として残す。
+> **What to keep**: do not delete the release-please run and release-please-lock run launched by the dry-run (Actions history). Keep them as reference material for later release operation / audits.
 
-## Step 6: 完了報告
+## Step 6: Completion report
 
-dry-run まで含む admin セットアップが完了したら、リリース準備完了として記録する（運用記録 / 引き継ぎ用）:
+When the admin setup, including the dry-run, is complete, record it as release preparation complete (for the operations record / handover):
 
-- Step 2 の `gh secret list` 出力（token 名のみ）
-- Step 3 の Actions permissions 確認文
-- Step 4-3 の証跡一式（Release PR URL / 提案 version / CHANGELOG / lock workflow run URL）
-- Step 5 の cleanup 完了確認
+- The `gh secret list` output from Step 2 (token names only)
+- A confirmation statement of the Actions permissions from Step 3
+- The full evidence set from Step 4-3 (Release PR URL / proposed version / CHANGELOG / lock workflow run URL)
+- Confirmation that the Step 5 cleanup is complete
 
-これらは Issue #153 が既に close 済みでも構わない。
+It does not matter if Issue #153 is already closed.
 
-> **historical note**: 当時は runbook.md §「初回リリース前チェックリスト」と突き合わせる運用だったが、現行 runbook は `/release` skill ベースで該当 section が存在しない。GitHub 運用を再開する場合は本ドキュメントの Step 4-3 期待結果表をチェックリストとして使うこと。
+> **historical note**: at the time, the operation was to cross-check against runbook.md § "Pre-first-release checklist", but the current runbook is `/release` skill-based and that section does not exist. If GitHub-based operation is resumed, use the expected results table in Step 4-3 of this document as the checklist.
 
-## トラブルシューティング
+## Troubleshooting
 
-| 症状 | 原因 | 対処 |
+| Symptom | Cause | Remedy |
 |------|------|------|
-| Release PR が作成されない | `RELEASE_PLEASE_APP_ID` / `RELEASE_PLEASE_APP_PRIVATE_KEY`（または PAT）未設定 / Actions permissions 不足 | Step 2, 3 を再確認 |
-| Release PR 上の後続 workflow が動かない | built-in `GITHUB_TOKEN` で Release PR が作られている | workflow が App token を渡しているか確認（`.github/workflows/release-please.yml`） |
-| `release-please-lock.yml` が起動しない | head_ref 前方一致条件にミス / token 不在 | workflow の `if: startsWith(github.event.pull_request.head.ref, 'release-please--branches--')` を確認 |
-| `uv sync --locked` が Release PR で失敗 | `pyproject.toml` の version 変更に `uv.lock` が追従していない | follow-up workflow が `uv lock` を実行して自動 commit する。2 分程度待つ |
+| The Release PR is not created | `RELEASE_PLEASE_APP_ID` / `RELEASE_PLEASE_APP_PRIVATE_KEY` (or the PAT) not set / insufficient Actions permissions | Recheck Steps 2 and 3 |
+| Subsequent workflows on the Release PR do not run | The Release PR was created with the built-in `GITHUB_TOKEN` | Check that the workflow passes the App token (`.github/workflows/release-please.yml`) |
+| `release-please-lock.yml` does not start | Mistake in the head_ref prefix-match condition / token missing | Check the workflow's `if: startsWith(github.event.pull_request.head.ref, 'release-please--branches--')` |
+| `uv sync --locked` fails on the Release PR | `uv.lock` has not followed the version change in `pyproject.toml` | The follow-up workflow runs `uv lock` and commits automatically. Wait about 2 minutes |
 
-## PAT の rotation
+## PAT rotation
 
-Option B を採用した場合、90 日ごとに以下を実施:
+If Option B is adopted, do the following every 90 days:
 
 ```bash
-# 新しい PAT を発行（Step 1 Option B を再実行）
-# 旧値を上書き
-gh secret set RELEASE_PLEASE_TOKEN -R apokamo/kaji -b "<新しい github_pat_...>"
-# 旧 PAT をユーザー Settings → Developer settings から revoke
+# Issue a new PAT (re-run Step 1 Option B)
+# Overwrite the old value
+gh secret set RELEASE_PLEASE_TOKEN -R apokamo/kaji -b "<new github_pat_...>"
+# Revoke the old PAT from user Settings → Developer settings
 ```
 
-Option A (GitHub App) ではプライベートキーの rotation のみで可（App ID は変わらない）。
+With Option A (GitHub App), only rotating the private key is needed (the App ID does not change).
