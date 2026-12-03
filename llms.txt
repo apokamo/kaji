@@ -92,7 +92,7 @@ Workflow files are run from `.kaji/wf/` in each repository and are split by
 ownership: `.kaji/wf/official/**` is provided/updated/regression-tested by kaji,
 `.kaji/wf/custom/**` is owned by the repository (copy official into custom instead
 of editing it in place). Canonical contract: docs/dev/workflow-authoring.md
-section "ファイル配置". This repository currently includes
+section "File layout". This repository currently includes
 `.kaji/wf/official/dev.yaml` and `.kaji/wf/official/docs.yaml` as official
 GitHub-backed workflows, plus custom variants such as
 `.kaji/wf/custom/dev/dev-thorough.yaml`. Template distribution
