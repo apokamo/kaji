@@ -26,6 +26,7 @@ A table of what each phase checks and where the overall result is settled.
 - `BACK` sends the work back to an earlier step (design / implement / docs) depending on the cause
   - The skill at the destination must not immediately return `ABORT`. The skill-side behavior when sent back to `design` follows the rule in [`.claude/skills/issue-design/SKILL.md`](../../.claude/skills/issue-design/SKILL.md) Step 1.6 / 1.7 (detecting a restart via BACK and branching / the design recheck flow), which brings it back to `PASS`
 
+<a id="separating-inworkflow-completion-criteria-from-postworkflow-checks"></a>
 ## Separating in-workflow completion criteria from post-workflow checks
 
 ### Decision criterion

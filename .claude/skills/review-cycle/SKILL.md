@@ -34,7 +34,7 @@ and you write the final verdict block from it in the output language (see "Verdi
 ```
 
 - `$ARGUMENTS = <issue_id>` (the Issue number only. The `review` skill inside the workflow looks up the PR ID from it)
-- Following the rules in [skill-authoring.md § Manual execution](../../../docs/dev/skill-authoring.md#manual-execution-slash-command),
+- Following the rules in [skill-authoring.md § Input section](../../../docs/dev/skill-authoring.md#input-section),
   take the slash command arguments from `$ARGUMENTS` (do not use shell positional parameters)
 - If it is not given (`$ARGUMENTS` is empty), the skill prints `usage: /review-cycle <issue_id>` to
   stderr and prints an ABORT verdict to stdout without running `kaji run`
