@@ -1,63 +1,65 @@
 # Documentation Update Criteria
 
-docs 更新要否を各フェーズで判断するための基準。
+[日本語版](documentation_update_criteria.ja.md)
 
-## 各フェーズで確認すること
+Criteria for deciding in each phase whether docs need to be updated.
 
-| フェーズ | 確認内容 |
+## What to check in each phase
+
+| Phase | What to check |
 |----------|----------|
-| design | 影響ドキュメント候補を設計書に列挙する |
-| review-design | 影響評価が過不足なく行われているか確認する |
-| implement | 実装差分に照らして docs 更新要否を再確認する |
-| review-code | 差分に対する docs 更新漏れがないか確認する |
-| final-check | PR に含める docs が揃っているか最終確定する |
+| design | List the candidate affected documents in the design document |
+| review-design | Check that the impact assessment is neither excessive nor missing anything |
+| implement | Re-check whether docs need updating against the implementation diff |
+| review-code | Check that no docs updates are missing for the diff |
+| final-check | Finalize that the docs to include in the PR are all present |
 
-## 更新が必要になりやすいケース
+## Cases that often require an update
 
-- workflow や運用手順が変わる
-- quality gate やコマンド（`make check` / `make verify-docs` 等）の正本が変わる
-- skill の責務や遷移が変わる
-- docs-only / dev workflow の使い分けが変わる
-- 設計書昇格ルールや恒久 docs の責務が変わる
-- CLI 引数・出力（`kaji run` / `kaji validate` 等）が変わる
-- アーキテクチャ・モジュール構成・依存関係が変わる
-- 規約（コーディング規約・コミット規約等）が変わる
+- A workflow or operating procedure changes
+- The source of truth for a quality gate or a command (`make check` / `make verify-docs`, etc.) changes
+- The responsibilities or transitions of a skill change
+- How docs-only / dev workflows are used changes
+- The design document promotion rules or the responsibilities of permanent docs change
+- CLI arguments or output (`kaji run` / `kaji validate`, etc.) change
+- The architecture, module structure, or dependencies change
+- Conventions (coding conventions, commit conventions, etc.) change
 
-## 更新対象ドキュメントの目安
+## Guide to documents to update
 
-| ドキュメント | 主な更新トリガー |
+| Document | Main update triggers |
 |-------------|----------------|
-| `AGENTS.md` | 常時適用ルール・agent 向け指示・ツール設定の変更 |
-| `docs/ARCHITECTURE.md` | モジュール構成・依存関係・データフローの変更 |
-| `docs/adr/` | 重要な技術選定・方針決定 |
-| `docs/cli-guides/` | CLI コマンドの追加・変更・削除 |
-| `docs/dev/` | 開発ワークフロー・手順・規約の変更 |
-| `docs/guides/` | 運用ガイド・手順の変更 |
-| `docs/reference/python/` | Python コーディング規約の変更 |
+| `AGENTS.md` | Changes to always-apply rules, instructions for agents, or tool settings |
+| `docs/ARCHITECTURE.md` | Changes to module structure, dependencies, or data flow |
+| `docs/adr/` | Important technology choices and policy decisions |
+| `docs/cli-guides/` | Adding, changing, or removing CLI commands |
+| `docs/dev/` | Changes to the development workflow, procedures, or conventions |
+| `docs/guides/` | Changes to operations guides or procedures |
+| `docs/reference/python/` | Changes to the Python coding conventions |
 
-## 更新不要と判断しやすいケース
+## Cases that are easy to judge as not requiring an update
 
-- 実装内部のみの軽微修正で外部仕様・運用が不変
-- テストコードのみの追加で参照手順に変更がない
-- 既存 docs が現状をすでに正確に表している
+- A minor fix only inside the implementation, with external specifications and operations unchanged
+- Only test code is added, with no change to referenced procedures
+- The existing docs already describe the current state accurately
 
-## docs-only で止めるべきケース
+## Cases where docs-only should stop
 
-- docs だけでは整合が取れず、コード・設定・テストの変更が必要
-- docs に書くと現行実装と矛盾する
-- workflow 定義と実体がずれており、skill / YAML の更新が不可欠
+- Consistency cannot be achieved with docs alone, and code, configuration, or test changes are needed
+- Writing it in docs would contradict the current implementation
+- The workflow definitions and the actual behavior have drifted apart, and updating skills / YAML is unavoidable
 
-## 設計書「影響ドキュメント」テーブルとの関係
+## Relation to the "Affected documents" table in the design document
 
-設計書に記載された「影響ドキュメント」テーブルは設計時点の予測。`/i-dev-final-check` では実装後の実際の変更内容に基づいて最終確定する。
+The "Affected documents" table in the design document is a prediction made at design time. `/i-dev-final-check` finalizes it based on the actual changes after implementation.
 
-## Quickref と正本の同期
+## Syncing quickrefs with the source of truth
 
-quickref は、毎回必要な最小規律と「状況 → 正本セクション」のポインタに限定し、詳細規則・例外・閾値の正本にしない。
+A quickref is limited to the minimum discipline needed every time and to pointers of the form "situation → source of truth section"; it is not the source of truth for detailed rules, exceptions, or thresholds.
 
-- 正本 docs の見出し、パス、規範、コマンドが変わる変更では、参照する quickref の pointer と最小規律も同じ変更で監査する
-- quickref の規範的記述を変更する場合は、対応する正本 docs を先に更新し、quickref を追従させる
-- 同じ規則本文を quickref と正本へ複製しない。短い不変条件と読込タイミングだけを quickref に置く
-- link check に加え、pointer が意図した正本セクションを指すことをレビューで確認する
+- For changes that alter the headings, paths, norms, or commands of source-of-truth docs, audit the pointers and minimum discipline of the quickrefs that refer to them in the same change
+- When changing a normative statement in a quickref, update the corresponding source-of-truth docs first and make the quickref follow
+- Do not duplicate the same rule text in a quickref and in the source of truth. Put only short invariants and when to read in the quickref
+- In addition to the link check, confirm in review that each pointer points to the intended source-of-truth section
 
-現行の実装用 quickref は [implement-quickref.md](./implement-quickref.md)。同期責務は `/issue-implement`、`/issue-review-code`、`/i-dev-final-check` に関わる docs または skill を変更する担当者が負う。
+The current quickref for implementation is [implement-quickref.md](./implement-quickref.md). The sync responsibility lies with whoever changes docs or skills involved in `/issue-implement`, `/issue-review-code`, or `/i-dev-final-check`.

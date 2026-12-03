@@ -177,7 +177,7 @@ When every row is `Rebuttal` and there is no diff, do not create a commit (write
 
 Comment on the Issue:
 
-**Always add the verdict marker (required)**: the judgment comment **always** gets `--verdict-step fix-design --verdict-status <STATUS>`. Replace `<STATUS>` with the status this skill returns in "Verdict output" (`PASS` / `ABORT`). The CLI adds `<!-- kaji-verdict: step=fix-design status=<STATUS> -->` as body line 1, and `kaji issue resolve-verdict --step fix-design` and the runner's comment fallback identify the issuing step by this marker. Do not omit it on PASS either (adding it only under conditions is forbidden; [docs/dev/shared_skill_rules.md § verdict marker contract](../../../docs/dev/shared_skill_rules.md#verdict-マーカー契約producer-consumer)). Settle the judgment before posting, then decide the status.
+**Always add the verdict marker (required)**: the judgment comment **always** gets `--verdict-step fix-design --verdict-status <STATUS>`. Replace `<STATUS>` with the status this skill returns in "Verdict output" (`PASS` / `ABORT`). The CLI adds `<!-- kaji-verdict: step=fix-design status=<STATUS> -->` as body line 1, and `kaji issue resolve-verdict --step fix-design` and the runner's comment fallback identify the issuing step by this marker. Do not omit it on PASS either (adding it only under conditions is forbidden; [docs/dev/shared_skill_rules.md § verdict marker contract](../../../docs/dev/shared_skill_rules.md#verdict-marker-contract-producer-consumer)). Settle the judgment before posting, then decide the status.
 
 ```bash
 kaji issue comment [issue_id] --commit \

@@ -1,53 +1,55 @@
-# ワークフローガイド
+# Workflow guide
 
-ワークフローの選択基準と各ワークフローへのポインター。
-ワークフロー全体の概要は [workflow_overview.md](workflow_overview.md) を参照。
+[日本語版](workflow_guide.ja.md)
 
-## 通常運用 workflow
+Criteria for choosing a workflow, and pointers to each workflow.
+For an overview of the workflows as a whole, see [workflow_overview.md](workflow_overview.md).
 
-workflow YAML は所有権で 2 系統に分かれる。契約の正本は
-[workflow-authoring.md](workflow-authoring.md) § ファイル配置。
+## Workflows for normal operation
 
-### official（kaji 公式提供・更新・テスト対象）
+Workflow YAML files fall into 2 groups by ownership. The source of truth for the contract is
+[workflow-authoring.md](workflow-authoring.md) § File layout.
 
-| ファイル | provider | 用途 |
+### official (provided, updated, and tested by kaji)
+
+| File | provider | Purpose |
 |----------|----------|------|
-| `.kaji/wf/official/dev.yaml` | github | 標準 dev workflow（設計 → 実装 → レビュー → PR → review-poll → close） |
+| `.kaji/wf/official/dev.yaml` | github | Standard dev workflow (design → implementation → review → PR → review-poll → close) |
 | `.kaji/wf/official/docs.yaml` | github | docs-only workflow |
-| `.kaji/wf/official/incident.yaml` | github | failure triage 第2層（手動起動・調査専用。§ 第2層: 調査・提案）。通常運用には含めない |
+| `.kaji/wf/official/incident.yaml` | github | Failure triage layer 2 (started by hand, investigation only; § Layer 2: investigation and proposals). Not part of normal operation |
 
-### custom（このリポジトリ固有・利用者管理）
+### custom (specific to this repository, managed by the user)
 
-kaji の pytest 回帰対象外。`make validate-workflows` の L1/L2/L3 静的検証のみが掛かる。
+Not covered by kaji's pytest regression tests. Only the L1/L2/L3 static validation of `make validate-workflows` applies.
 
-| ファイル | provider | 用途 |
+| File | provider | Purpose |
 |----------|----------|------|
-| `.kaji/wf/custom/dev/dev-thorough.yaml` | github | 丁寧版 dev workflow（dev.yaml と同じ骨格でモデル / effort を厚めに） |
-| `.kaji/wf/custom/dev/dev-thorough-codex.yaml` | github | dev-thorough の役割反転 variant（生成/修正を Codex、レビュー/検証を Claude） |
-| `.kaji/wf/custom/dev/dev-small.yaml` | github | 設計判断済み小修正向けの軽量 dev workflow（試験導入。§ dev-small） |
-| `.kaji/wf/custom/docs/docs-codex.yaml` | github | docs workflow の codex variant |
-| `.kaji/wf/custom/docs/docs-thorough-codex.yaml` | github | 丁寧版 docs workflow の codex variant |
-| `.kaji/wf/custom/operations/starter-sync.yaml` | github | managed starter 同期（`update-starter` → `review-starter-update` → `release-starter`）。通常運用には含めない（手動起動） |
+| `.kaji/wf/custom/dev/dev-thorough.yaml` | github | Thorough dev workflow (same skeleton as dev.yaml, with heavier model / effort) |
+| `.kaji/wf/custom/dev/dev-thorough-codex.yaml` | github | Role-reversed variant of dev-thorough (generation/fixes by Codex, review/verification by Claude) |
+| `.kaji/wf/custom/dev/dev-small.yaml` | github | Lightweight dev workflow for small fixes whose design decisions are already made (on trial; § dev-small) |
+| `.kaji/wf/custom/docs/docs-codex.yaml` | github | Codex variant of the docs workflow |
+| `.kaji/wf/custom/docs/docs-thorough-codex.yaml` | github | Codex variant of the thorough docs workflow |
+| `.kaji/wf/custom/operations/starter-sync.yaml` | github | Managed starter sync (`update-starter` → `review-starter-update` → `release-starter`). Not part of normal operation (started by hand) |
 
-- 各 YAML の `name:` はファイル名から `.yaml` を除いた値と一致する。
+- The `name:` of each YAML matches the file name without `.yaml`.
 
-## ワークフロー選択表
+## Workflow selection table
 
-| 作業種類 | workflow |
+| Kind of work | workflow |
 |----------|----------|
-| 機能追加・バグ修正・リファクタ | `official/dev.yaml` |
-| 丁寧に進めたいコード変更 | `custom/dev/dev-thorough.yaml`（このリポジトリ固有の custom variant） |
-| 設計判断が済んだ小修正（明示選択） | `custom/dev/dev-small.yaml`（試験導入の custom variant。§ dev-small の適用条件） |
-| スキルファイルの改善 | `official/dev.yaml` |
-| ドキュメント修正のみ | `official/docs.yaml` |
-| 既存 PR の review 収束のみ | `official/dev.yaml --from review-poll [--before close]` |
+| Feature additions, bug fixes, refactoring | `official/dev.yaml` |
+| Code changes you want to proceed with carefully | `custom/dev/dev-thorough.yaml` (custom variant specific to this repository) |
+| Small fixes whose design decisions are already made (explicit choice) | `custom/dev/dev-small.yaml` (custom variant on trial; § dev-small applicability conditions) |
+| Improving skill files | `official/dev.yaml` |
+| Documentation fixes only | `official/docs.yaml` |
+| Only converging the review of an existing PR | `official/dev.yaml --from review-poll [--before close]` |
 
-判断に迷うケースは [workflow_overview.md](workflow_overview.md) の判断テーブルを参照。
+For cases where the choice is unclear, see the decision table in [workflow_overview.md](workflow_overview.md).
 
-## 複数 Issue の sequential series
+## Sequential series of multiple Issues
 
-順序が確定した複数 Issue を前段完了後に一件ずつ進める場合は、単一 Issue workflow を
-変更せず上位の series runner を使う。定義は `.kaji/series/<id>.yaml` に置く。
+To advance multiple Issues in a fixed order, one at a time after the previous one completes, use the higher-level
+series runner without changing the single-Issue workflow. Put the definition in `.kaji/series/<id>.yaml`.
 
 ```yaml
 id: maintenance-2026-07
@@ -67,492 +69,510 @@ kaji run-series .kaji/series/maintenance-2026-07.yaml
 kaji run-series .kaji/series/maintenance-2026-07.yaml --resume
 ```
 
-`parent_issue` は任意のトレーサビリティ情報で、実行意味論を変えない。member は YAML の
-順序どおりに起動され、child `kaji run` の exit 0 と GitHub Issue の
-`closed/completed` が揃った場合だけ次へ進む。失敗・close reason 不一致・外部状態の巻き戻りは
-後続を起動せず停止する。
+`parent_issue` is optional traceability information and does not change the execution semantics. Members are started
+in YAML order, and the runner moves on to the next one only when the child `kaji run` exits 0 and the GitHub Issue is
+`closed/completed`. A failure, a mismatched close reason, or a rollback of the external state stops the series without
+starting the following members.
 
-`--resume` は failed / interrupted member を最初の step からではなく失敗 step から再開する
-（Issue #540）。再開前に `kaji recover --retry-failed-step` と同じ安全ゲートを通し、拒否されたら
-member を起動せず `stop_reason` に `gates=<名前>` を残して停止する。series の外で
-`closed/completed` になった member は完了として次へ進む。状態の確認は `kaji status --series <id>`
-（[Run Status](../cli-guides/run-status.ja.md)）。
+`--resume` resumes a failed / interrupted member from the failed step, not from the first step
+(Issue #540). Before resuming, it passes the same safety gates as `kaji recover --retry-failed-step`; if they refuse,
+it stops without starting the member and leaves `gates=<name>` in `stop_reason`. A member that became
+`closed/completed` outside the series counts as complete, and the runner moves on to the next one. To check the state, use `kaji status --series <id>`
+([Run Status](../cli-guides/run-status.ja.md)).
 
-`validate-series` と `--dry-run` は、現在の plan が参照する全 member workflow を読み取り、
-L1（parse/schema）/ L2（step・cycle の参照整合）/ L3（skill metadata）を完全検証する。
-通常実行も開始時に同じ検証を再実行し、過去の dry-run 成功を信用しない。invalid member が
-1 件でもあれば、member subprocess、series state、lock を作成せず停止する。`--dry-run` は
-provider API、Issue、artifact、state、lock、member workflow 実行への副作用を持たない。
+`validate-series` and `--dry-run` read every member workflow that the current plan references and fully validate
+L1 (parse/schema) / L2 (step and cycle reference consistency) / L3 (skill metadata).
+A normal run also re-runs the same validation at start and does not trust a past successful dry-run. If even one
+member is invalid, it stops without creating a member subprocess, series state, or lock. `--dry-run` has no side
+effects on the provider API, Issues, artifacts, state, locks, or member workflow execution.
 
-定義作成には `/series-create` を使う。skill は Issue の単一 `type:` label と各 workflow の
-`description` から標準 `dev.yaml` / `docs.yaml` を一意選択し、thorough / fable 等の variant
-は member 単位 `--workflow` override がある場合だけ採用する。生成後は validation と dry-run
-まで行い、本実行は開始しない。
+Use `/series-create` to create a definition. The skill uniquely selects the standard `dev.yaml` / `docs.yaml` from the
+Issue's single `type:` label and the `description` of each workflow, and adopts variants such as thorough / fable only
+when there is a per-member `--workflow` override. After generating, it runs validation and the dry-run,
+and does not start the real run.
 
-### 監視付きの起動（`/run-watched`・`/watch-triage`。Issue #543）
+### Starting with monitoring (`/run-watched`, `/watch-triage`; Issue #543)
 
-`[watch]` を宣言した repo では、保守者が Herdr の pane で「#101, #102 を dev で直列に」と依頼すると
-`/run-watched` が series YAML の生成・検証・main への commit / push・`state:planned` の付与・
-`kaji-series-<id>` タブでの `kaji run-series` 起動・`kaji watch start` までを決定的な script
-（`run_watched plan` / `execute`）で行う。`kaji watch` が停止（`aborted` / `pane_idle` / `log_stall`）を
-検知すると、`watch-triage-<issue>` タブで `/watch-triage` が起動する。決められた 5 種類の停止（一時エラー・
-usage limit・repo の中のダイアログ・分類 1・2 の質問・環境が原因の失敗。Issue #545）は上限付きで承認なしで戻し、
-それ以外は原因を Issue に報告して保守者に回す。一覧の外の復旧は保守者の承認後だけ行う。詳細: [docs/cli-guides/watch.md](../cli-guides/watch.md)
+In a repo that declares `[watch]`, when the maintainer asks in a Herdr pane to "run #101, #102 in series with dev",
+`/run-watched` uses a deterministic script (`run_watched plan` / `execute`) to generate and validate the series YAML,
+commit / push it to main, add `state:planned`, start `kaji run-series` in the `kaji-series-<id>` tab, and run
+`kaji watch start`. When `kaji watch` detects a stop (`aborted` / `pane_idle` / `log_stall`), `/watch-triage` starts in
+the `watch-triage-<issue>` tab. The 5 defined kinds of stop (transient errors, usage limits, dialogs inside the repo,
+questions of classes 1 and 2, and failures caused by the environment; Issue #545) are recovered without approval, within
+limits; anything else is reported to the Issue with its cause and handed to the maintainer. Recovery outside the list is
+done only after the maintainer approves it. Details: [docs/cli-guides/watch.md](../cli-guides/watch.md)
 
-## provider × workflow の対応表
+## provider × workflow mapping table
 
-各 builtin workflow が要求する provider type。`kaji run` 起動時に
-`config.provider.type` と突合し、不整合を exit 2 で fail-fast する。
+The provider type that each builtin workflow requires. When `kaji run` starts, it is matched against
+`config.provider.type`, and a mismatch fails fast with exit 2.
 
-| Workflow | 所有区分 | `requires_provider` | 末尾 step | 備考 |
+| Workflow | Ownership | `requires_provider` | Last step | Notes |
 |----------|----------|---------------------|-----------|------|
-| `official/dev.yaml` | official | `github` | `issue-close` | forge 必須。review-poll → close まで内包 |
-| `official/docs.yaml` | official | `github` | `issue-close` | forge 必須。docs-only |
-| `official/incident.yaml` | official | `github` | `report` | 通常運用ではない failure triage 第2層（手動起動）。調査 → 査読 → 修正 → 確認 → 最終提案。終端は「提案」で close step を持たない（§ 第2層: 調査・提案） |
-| `custom/dev/dev-thorough.yaml` | custom | `github` | `issue-close` | forge 必須。丁寧版。kaji の pytest 回帰対象外 |
-| `custom/dev/dev-small.yaml` | custom | `github` | `issue-close` | forge 必須。設計判断済み小修正向け（試験導入）。kaji の pytest 回帰対象外 |
-| `custom/operations/starter-sync.yaml` | custom | `github` | `release-starter` | 通常運用ではない managed starter 同期（手動起動）。終端は publish で close step を持たない。kaji の pytest 回帰対象外 |
+| `official/dev.yaml` | official | `github` | `issue-close` | Forge required. Includes review-poll → close |
+| `official/docs.yaml` | official | `github` | `issue-close` | Forge required. docs-only |
+| `official/incident.yaml` | official | `github` | `report` | Failure triage layer 2, not normal operation (started by hand). Investigation → review → fix → verification → final proposal. Ends in a "proposal" and has no close step (§ Layer 2: investigation and proposals) |
+| `custom/dev/dev-thorough.yaml` | custom | `github` | `issue-close` | Forge required. Thorough version. Not covered by kaji's pytest regression tests |
+| `custom/dev/dev-small.yaml` | custom | `github` | `issue-close` | Forge required. For small fixes whose design decisions are already made (on trial). Not covered by kaji's pytest regression tests |
+| `custom/operations/starter-sync.yaml` | custom | `github` | `release-starter` | Managed starter sync, not normal operation (started by hand). Ends in publish and has no close step. Not covered by kaji's pytest regression tests |
 
-custom workflow への `requires_provider` 追加は推奨（[workflow-authoring.md](workflow-authoring.md)
-§ `requires_provider` 参照）。
+Adding `requires_provider` to custom workflows is recommended (see [workflow-authoring.md](workflow-authoring.md)
+§ `requires_provider`).
 
-## PR レビュー後フェーズ（途中起動）
+## Post-PR-review phase (starting midway)
 
-official の `dev` / `docs` と custom の `dev-thorough` 系・`dev-small` は review 軸（`review-poll` step +
-PR review cycle: `entry: review-poll` / `loop: [pr-fix, pr-verify]` /
-`max_iterations: 3` / `on_exhaust: ABORT`。`dev-small` の cycle 名は `small-pr-review`）を内包している。PR review の収束だけを
-回したい場合は専用 workflow を増やさず、`official/dev.yaml` を `--from review-poll` で
-途中起動する。review 以降の step 列はこれらで同一のため、canonical には
-`official/dev.yaml` を使えばよい。
+The official `dev` / `docs` and the custom `dev-thorough` family and `dev-small` include the review axis (the `review-poll` step +
+the PR review cycle: `entry: review-poll` / `loop: [pr-fix, pr-verify]` /
+`max_iterations: 3` / `on_exhaust: ABORT`; in `dev-small` the cycle is named `small-pr-review`). When you want to run only
+the PR review convergence, do not add a dedicated workflow; start `official/dev.yaml` midway with `--from review-poll`.
+The sequence of steps from review onward is the same in all of these, so canonically you can just use
+`official/dev.yaml`.
 
-| 用途 | コマンド | close 実行 |
+| Purpose | Command | close runs |
 |------|---------|-----------|
-| review → 修正 → 確認ループのみ（close 手前で停止） | `kaji run .kaji/wf/official/dev.yaml <id> --from review-poll --before close` | ❌（手動 `/issue-close`） |
-| review から close まで全自動 | `kaji run .kaji/wf/official/dev.yaml <id> --from review-poll` | ✅（自動） |
-| PR 作成で停止（review に入らない） | `kaji run .kaji/wf/official/dev.yaml <id> --before review-poll` | ❌ |
-| `/review-cycle <id>` | review → 修正 → 確認ループを 1 コマンドで回す slash command wrapper（内部で `dev.yaml --from review-poll --before close` を起動）。終了後に `/issue-close` 案内を出力 | ❌（手動） |
+| Only the review → fix → verify loop (stops before close) | `kaji run .kaji/wf/official/dev.yaml <id> --from review-poll --before close` | ❌ (manual `/issue-close`) |
+| Fully automatic from review to close | `kaji run .kaji/wf/official/dev.yaml <id> --from review-poll` | ✅ (automatic) |
+| Stop at PR creation (do not enter review) | `kaji run .kaji/wf/official/dev.yaml <id> --before review-poll` | ❌ |
+| `/review-cycle <id>` | Slash command wrapper that runs the review → fix → verify loop with one command (internally starts `dev.yaml --from review-poll --before close`). After it ends, it prints guidance to run `/issue-close` | ❌ (manual) |
 
-> **review-poll の前提**: `official/dev.yaml` / `official/docs.yaml` と custom の dev-thorough 系・dev-small は `chatgpt-codex-connector[bot]` (id `199175422`) の auto-review が走っている GitHub 環境を前提に設計されている。`requires_provider: github` 固定。auto-review がクレジット不足等で走らない場合は、`review-poll` が `NO_REACTION_TIMEOUT_SEC` (60s) 経過で `BACK_FALLBACK` を返し、既存 `review` skill (codex agent による能動レビュー) に fallback する。review-poll の `PASS` は、bot の review summary comment が示す現在 head の完了（`codex-review-state:v1` の `completed`・指摘なし）と、その後の `+1` を組み合わせた場合だけで、`+1` 単独では承認にならない。2026-11 以降 bot が返す `security_review` の `completed`・`has_any_findings: null` は、head 向けで、未解決の head bot thread と bot の summary 以外の Issue comment がともにない場合に限って指摘なしとして受け入れ（Issue #557）、それ以外の null は `BACK_FALLBACK` になる。state があるのに解析できない場合は待たずに `BACK_FALLBACK` を返す。現在 head（full SHA 一致）の `code_review` / `security_review` が `failed`（bot がレビューを完了できなかった）なら、`eyes` が残っていても待たずに `BACK_FALLBACK` を返す（`completed`・指摘ありの `RETRY` が優先。Issue #572）。state がない summary では PASS / RETRY にならず、既存の timeout で `BACK_FALLBACK`（60s）か `ABORT`（`eyes` 観測後 1800s）になる。`PASS` 時は PR 番号・40 桁の head SHA・承認シグナルの ID を持つ構造化証跡 `review-poll-evidence.json` を step attempt に保存し、`issue-close` が現在の PR と照合したうえで `--match-head-commit` 付きで merge する。詳細は [`.claude/skills/review-poll/SKILL.md`](../../.claude/skills/review-poll/SKILL.md) と [`.claude/skills/issue-close/SKILL.md`](../../.claude/skills/issue-close/SKILL.md) を参照。
+> **review-poll prerequisites**: `official/dev.yaml` / `official/docs.yaml` and the custom dev-thorough family and dev-small are designed on the assumption of a GitHub environment where the auto-review of `chatgpt-codex-connector[bot]` (id `199175422`) runs. `requires_provider: github` is fixed. When the auto-review does not run because of insufficient credits or similar, `review-poll` returns `BACK_FALLBACK` after `NO_REACTION_TIMEOUT_SEC` (60s) and falls back to the existing `review` skill (active review by a codex agent). review-poll returns `PASS` only for the combination of completion for the current head shown by the bot's review summary comment (`completed` with no findings in `codex-review-state:v1`) and a subsequent `+1`; a `+1` alone is not an approval. A `security_review` that the bot has returned since 2026-11 with `completed` and `has_any_findings: null` is accepted as having no findings only when it is for the head and there is neither an unresolved head bot thread nor an Issue comment other than the bot's summary (Issue #557); any other null becomes `BACK_FALLBACK`. When a state exists but cannot be parsed, it returns `BACK_FALLBACK` without waiting. If the `code_review` / `security_review` for the current head (full SHA match) is `failed` (the bot could not complete the review), it returns `BACK_FALLBACK` without waiting even if `eyes` remains (`RETRY` for `completed` with findings takes precedence; Issue #572). A summary with no state does not lead to PASS / RETRY; it becomes `BACK_FALLBACK` (60s) or `ABORT` (1800s after `eyes` is observed) through the existing timeouts. On `PASS`, it saves structured evidence `review-poll-evidence.json` holding the PR number, the 40-character head SHA, and the IDs of the approval signals in the step attempt, and `issue-close` checks it against the current PR and then merges with `--match-head-commit`. For details, see [`.claude/skills/review-poll/SKILL.md`](../../.claude/skills/review-poll/SKILL.md) and [`.claude/skills/issue-close/SKILL.md`](../../.claude/skills/issue-close/SKILL.md).
 
-## 途中開始・途中終了・単発実行（`--from` / `--before` / `--step` / `--reset-cycle`）
+## Starting midway, stopping midway, single-step runs (`--from` / `--before` / `--step` / `--reset-cycle`)
 
-途中開始・途中終了・単発実行は専用 workflow YAML を増やさず、`kaji run` の flag で行う。
+Starting midway, stopping midway, and single-step runs are done with `kaji run` flags, without adding dedicated workflow YAML files.
 
 ```bash
-# 通常運用（GitHub）
-kaji run .kaji/wf/official/dev.yaml 247              # 標準 dev
-kaji run .kaji/wf/custom/dev/dev-thorough.yaml 247     # 丁寧版
-kaji run .kaji/wf/custom/dev/dev-small.yaml 247        # 設計判断済み小修正（試験導入。§ dev-small）
+# Normal operation (GitHub)
+kaji run .kaji/wf/official/dev.yaml 247              # standard dev
+kaji run .kaji/wf/custom/dev/dev-thorough.yaml 247     # thorough version
+kaji run .kaji/wf/custom/dev/dev-small.yaml 247        # small fix with design decisions already made (on trial; § dev-small)
 kaji run .kaji/wf/official/docs.yaml 247             # docs-only
 
-# 途中開始・途中終了・単発実行
-kaji run .kaji/wf/official/dev.yaml 247 --from review-poll               # PR review から close まで（旧 review-close 相当）
-kaji run .kaji/wf/official/dev.yaml 247 --from review-poll --before close # PR review ループのみ・close 手前で停止（旧 review-cycle 相当）
-kaji run .kaji/wf/official/dev.yaml 247 --step review-code               # 単発実行
-kaji run .kaji/wf/official/dev.yaml 247 --before review-poll             # PR 作成で停止
+# Starting midway, stopping midway, single-step runs
+kaji run .kaji/wf/official/dev.yaml 247 --from review-poll               # from PR review to close (equivalent to the old review-close)
+kaji run .kaji/wf/official/dev.yaml 247 --from review-poll --before close # PR review loop only, stops before close (equivalent to the old review-cycle)
+kaji run .kaji/wf/official/dev.yaml 247 --step review-code               # single-step run
+kaji run .kaji/wf/official/dev.yaml 247 --before review-poll             # stop at PR creation
 ```
 
-`--from` / `--step` / `--before` の意味論は
-[workflow-authoring.md § 実行コマンド](workflow-authoring.md) を参照。
+For the semantics of `--from` / `--step` / `--before`, see
+[workflow-authoring.md § Run commands](workflow-authoring.md).
 
-### cycle exhaust (`on_exhaust: ABORT`) からの復旧（Issue #189）
+### Recovering from cycle exhaust (`on_exhaust: ABORT`) (Issue #189)
 
-AI レビュアーが 3 連続 RETRY を返すなどして cycle が `max_iterations` に達すると、
-`on_exhaust: ABORT` で run が停止する。`cycle_counts` は `session-state.json` に
-永続化されるため、`--from` だけで再実行しても同じ cycle が即座に再度 exhaust する
-（`session-state.json` の手動編集なしに復旧する手段がなかった問題）。
+When a cycle reaches `max_iterations`, for example because the AI reviewer returns RETRY 3 times in a row,
+the run stops with `on_exhaust: ABORT`. Because `cycle_counts` is persisted in `session-state.json`,
+re-running with only `--from` makes the same cycle exhaust again immediately
+(the problem was that there was no way to recover without editing `session-state.json` by hand).
 
-Issue 本文や設計書を修正した上で、`--from <cycle 内 step>` に `--reset-cycle` を
-併用すると、その cycle の iteration count だけを `0` に戻して再開できる:
+After fixing the Issue body or the design document, combine `--from <step in the cycle>` with `--reset-cycle`
+to reset only that cycle's iteration count to `0` and resume:
 
 ```bash
-# ready-review cycle が exhaust した後、Issue 本文を修正してから再開する
+# After the ready-review cycle exhausts, fix the Issue body and then resume
 kaji run .kaji/wf/official/dev.yaml 184 --from review-ready --reset-cycle
 ```
 
-`--reset-cycle` は `--from` を必須の相棒とする（単独指定はエラー）。`--from` の
-step が cycle に属さない場合（linear step）も誤用としてエラーになる。詳細な意味論は
-[workflow-authoring.md § `--reset-cycle` の意味論](workflow-authoring.md) を参照。
+`--reset-cycle` requires `--from` as its companion (specifying it alone is an error). If the `--from`
+step does not belong to a cycle (a linear step), that is also treated as misuse and is an error. For the detailed semantics, see
+[workflow-authoring.md § `--reset-cycle` semantics](workflow-authoring.md).
 
-## failure triage と自動再開（Issue #288）
+## Failure triage and auto recovery (Issue #288)
 
-`kaji run` が `ERROR`、または triage 対象の `ABORT` で終了すると、run artifact を根拠に原因を
-機械分類し、証跡を固定する **failure triage** が走る。失敗対処は 2 層に分かれる。
+When `kaji run` ends with `ERROR`, or with an `ABORT` that is subject to triage, **failure triage** runs: it
+classifies the cause mechanically based on the run artifacts and pins down the evidence. Failure handling has 2 layers.
 
-| 層 | 対象 | 時間スケール | 挙動 |
+| Layer | Target | Time scale | Behavior |
 |----|------|-------------|------|
-| attempt retry | 1 step dispatch 内の transient CLI failure | 数十秒〜数分 | `execute_cli()` が in-process で最大 3 回リトライ |
-| run recovery | workflow process の `ERROR` / triage 対象 `ABORT` 終端 | 固定 10 分ウェイト + 新規 `kaji run` | 本節の handler。**1 recovery chain につき 1 回だけ** |
+| attempt retry | Transient CLI failure within 1 step dispatch | Tens of seconds to a few minutes | `execute_cli()` retries in-process up to 3 times |
+| run recovery | `ERROR` / triage-target `ABORT` termination of the workflow process | Fixed 10-minute wait + new `kaji run` | The handler in this section. **Only once per recovery chain** |
 
-### triage が残すもの
+### What triage leaves behind
 
-- Issue コメント: 機械生成の triage report（原因・根拠・次アクション。LLM は使わない）
-- `runs/<run_id>/recovery.json`: 判定結果（`decision` / `classification` / `resume_command` 等）
+- Issue comment: a machine-generated triage report (cause, evidence, next action; no LLM is used)
+- `runs/<run_id>/recovery.json`: the decision result (`decision` / `classification` / `resume_command`, etc.)
 - `run.log`: `failure_event` / `recovery_decision` / `recovery_scheduled` / `recovery_attempt_start` / `recovery_attempt_end`
-- stderr: 既存の `Error:` / `Workflow aborted:` 表示の直後に数行のサマリ
+- stderr: a few summary lines right after the existing `Error:` / `Workflow aborted:` output
 
-triage は default 有効（`[execution] failure_triage = true`）。証跡を残すだけで destructive な
-操作は行わない。無効化は `--no-failure-triage`。
+Triage is enabled by default (`[execution] failure_triage = true`). It only leaves evidence and performs no destructive
+operations. Disable it with `--no-failure-triage`.
 
-### 第1層: インシデント検知・集約（Issue #304）
+### Layer 1: incident detection and aggregation (Issue #304)
 
-triage コメント投稿の**直後**に、同じ失敗を「識別署名」で照合してインシデントイシューに
-集約する第1層が走る（完全純コード・LLM なし・fail-open）。triage が「1 回の失敗の証跡」を
-残すのに対し、第1層は「同一障害の再発を 1 本のイシューに束ね、回数を自動で数える」層。
+**Right after** the triage comment is posted, layer 1 runs: it matches the same failure by an "identity signature"
+and aggregates it into an incident issue (pure code only, no LLM, fail-open). Whereas triage leaves "the evidence of
+one failure", layer 1 is the layer that "bundles recurrences of the same fault into one issue and counts them automatically".
 
-- **識別署名** = `(failure_cause, exception_type, 正規化エラー指紋)`。run_id / タイムスタンプ /
-  絶対パス / issue 参照 / 可変 tail（`Last N chars:` 以降）などの occurrence 固有値は正規化で
-  除去し、HTTP status / exit code / errno などの識別的数値は allowlist で保持する。指紋 hash は
-  **redaction 後**のテキストから生成する（secrets を marker 経由で漏らさない）。
-- **照合と起票**（GitHub provider）:
-  種別キー（`[incident] kind_label`。既定 `kaji:incident`）のラベルで全件検索し、identity marker を厳格 parse して署名同値を探す。
-  - open 一致 → occurrence コメントを追記（回数 +1）
-  - closed かつ transient ラベル（`transient_label`。既定 `kaji:incident:cause:transient`）一致 → reopen せず occurrence 追記
-  - closed かつ人間 resolve 済み一致 → 新規起票し旧イシューへリンク（リグレッション検知）
-  - 一致なし → 種別キー + 初期 status ラベル（`initial_status_label`。既定 `kaji:incident:investigating`）で新規起票し、初回 occurrence コメントを投稿
-- **再発回数**は可変カウンタを持たず、イシュー全コメント中の occurrence marker の
-  **ユニーク `run_id` 件数**から導出する。crash window（remote 投稿成功 → ローカル保存前に中断）で
-  同一 run のコメントが二重投稿されても回数は汚れない（at-least-once + 読み取り時 dedupe）。
-- **transient 即クローズ**: `--auto-recover` の child run が `COMPLETE`（自己回復）し、かつ
-  この run が起票したインシデントなら、transient ラベル（`transient_label`）を付与して即クローズする。
-- **fail-open**: 起票・照合の失敗は triage コメント生成・recovery 判断・exit code を一切変えない。
-  失敗しても `<artifacts_dir>/incidents/occurrences.jsonl` にローカル記録が残り、次回の同一署名
-  失敗時に backfill で自然回復する。
-- **無効化**: 第1層は failure triage の内部ステップであり、`--no-failure-triage`
-  （`[execution] failure_triage = false`）で triage ごと無効になる。「全失敗を例外なく記録」は
-  triage が有効な失敗に対する契約。
-- **記録の対象外**（Issue #322 / #403 / #405 / #579）: 分類が `user_precondition_error` /
-  `user_interrupted` / `agent_pane_interrupted` / `agent_declared_abort` / `cycle_exhausted` の失敗は incident 記録を
-  行わない（新規起票・occurrence コメント・`incidents/occurrences.jsonl` 追記のいずれもしない）。
-  triage コメント・run artifact・console のエラー表示は従来どおり維持し、抑止した事実と理由は
-  `run.log` の `incident_suppressed` event で監査できる。該当するのは「interactive terminal
-  runner を Herdr セッション外から起動した」（`HerdrSessionRequiredError`。過去の tmux run の
-  artifact に残る `TmuxSessionRequiredError` も同じく分類する）、「利用者が Ctrl-C で
-  run を中断した」（`failure_event.kind = "interrupted"`）、「agent が正規の ABORT verdict を
-  返した」（`failure_event.kind = "agent_abort"`）、「cycle が `max_iterations` に到達した」
-  （`failure_event.kind = "cycle_exhausted"`）、「agent が中断された後に Herdr の agent pane が
-  消えた」（`failure_event.exception_type = "AgentPaneInterruptedError"`。手動再開は拒否しない）の
-  5 ケース。前 2 者と最後の 1 者は調査を要さない既知の原因による終了、`agent_declared_abort` /
-  `cycle_exhausted` は契約上の正常終端であり、かつ例外を伴わないため識別署名が
-  cause ごとの定数へ退化する（除外しないと無関係な安全停止が 1 incident へ誤って集約される）。
-  Herdr 未インストール・Herdr バージョン不足・その他の `CLINotFoundError` は従来どおり incident 記録の対象。
-- ラベル 2 軸の意味と遷移意図は [incident-labels.md](./incident-labels.md) を参照。
+- **Identity signature** = `(failure_cause, exception_type, normalized error fingerprint)`. Occurrence-specific values
+  such as run_id / timestamps / absolute paths / issue references / variable tails (after `Last N chars:`) are removed
+  by normalization, and identifying numbers such as HTTP status / exit code / errno are kept by an allowlist. The
+  fingerprint hash is generated from the text **after redaction** (so secrets do not leak through the marker).
+- **Matching and filing** (GitHub provider):
+  It searches all issues with the kind-key label (`[incident] kind_label`; default `kaji:incident`), strictly parses the identity marker, and looks for an equal signature.
+  - open match → append an occurrence comment (count +1)
+  - closed match with the transient label (`transient_label`; default `kaji:incident:cause:transient`) → append an occurrence without reopening
+  - closed match already resolved by a human → file a new issue and link it to the old issue (regression detection)
+  - no match → file a new issue with the kind key + initial status label (`initial_status_label`; default `kaji:incident:investigating`) and post the first occurrence comment
+- **The recurrence count** is not held as a mutable counter; it is derived from the **number of unique `run_id`s**
+  among the occurrence markers in all comments of the issue. Even if comments from the same run are posted twice in the
+  crash window (remote post succeeded → interrupted before saving locally), the count is not corrupted
+  (at-least-once + dedupe at read time).
+- **Immediate close for transient**: when a child run of `--auto-recover` reaches `COMPLETE` (self-recovery) and the
+  incident was filed by this run, it adds the transient label (`transient_label`) and closes the incident immediately.
+- **fail-open**: failures in filing or matching never change the triage comment generation, the recovery decision, or
+  the exit code. Even on failure, a local record remains in `<artifacts_dir>/incidents/occurrences.jsonl`, and it is
+  recovered naturally by backfill on the next failure with the same signature.
+- **Disabling**: layer 1 is an internal step of failure triage, and `--no-failure-triage`
+  (`[execution] failure_triage = false`) disables it together with triage. "Record every failure without exception" is
+  the contract for failures where triage is enabled.
+- **Not recorded** (Issue #322 / #403 / #405 / #579): failures classified as `user_precondition_error` /
+  `user_interrupted` / `agent_pane_interrupted` / `agent_declared_abort` / `cycle_exhausted` are not recorded as
+  incidents (no new filing, no occurrence comment, no append to `incidents/occurrences.jsonl`).
+  The triage comment, run artifacts, and console error output stay as before, and the fact and reason of the
+  suppression can be audited through the `incident_suppressed` event in `run.log`. The 5 cases are: "an interactive
+  terminal runner was started from outside a Herdr session" (`HerdrSessionRequiredError`; `TmuxSessionRequiredError`
+  left in the artifacts of past tmux runs is classified the same way), "the user interrupted the run with Ctrl-C"
+  (`failure_event.kind = "interrupted"`), "the agent returned a proper ABORT verdict"
+  (`failure_event.kind = "agent_abort"`), "a cycle reached `max_iterations`"
+  (`failure_event.kind = "cycle_exhausted"`), and "the Herdr agent pane disappeared after the agent was interrupted"
+  (`failure_event.exception_type = "AgentPaneInterruptedError"`; manual resume is not refused).
+  The first 2 and the last 1 are terminations with known causes that need no investigation; `agent_declared_abort` /
+  `cycle_exhausted` are normal terminations by contract, and because they carry no exception, their identity signature
+  degenerates to a per-cause constant (without the exclusion, unrelated safe stops would be wrongly aggregated into 1 incident).
+  Herdr not installed, an insufficient Herdr version, and other `CLINotFoundError`s are still recorded as incidents as before.
+- For the meaning of the 2 label axes and the intended transitions, see [incident-labels.md](./incident-labels.md).
 
-### 第2層: 調査・提案（Issue #305）
+### Layer 2: investigation and proposals (Issue #305)
 
-第1層が起票したインシデントイシューを入力に、**原因調査 → 査読 → 修正 → 確認 → 最終提案**の
-レビュー収束サイクルを回す第2層。第1層が完全純コード（LLM なし）なのに対し、第2層は LLM の付加価値
-（可読サマリ・意味的類似の指摘・統合提案）を担う。**手動起動・人間ゲート**であり、自動起動・自動昇格は
-しない（EPIC #303「自動化への移行条件」が未解消のため）。
+Layer 2 takes the incident issue filed by layer 1 as input and runs a review convergence cycle of
+**root-cause investigation → review → fix → verification → final proposal**. Whereas layer 1 is pure code only (no
+LLM), layer 2 provides the added value of an LLM (readable summary, pointing out semantic similarity, consolidation
+proposals). It is **started by hand with a human gate**; there is no automatic start or automatic promotion
+(because the "conditions for moving to automation" of EPIC #303 are not yet resolved).
 
-- **起動**: `/incident-cycle <incident_issue_id>`（slash wrapper）または
-  `kaji run .kaji/wf/official/incident.yaml <incident_issue_id>`。`requires_provider: github`。
-- **workflow**: `.kaji/wf/official/incident.yaml`。step 構成は investigate（調査・提案役 opus）→
-  review（実行型査読役。提案役と別モデルの codex gpt-6.1-sol。Codex では subagent を起動できないため
-  `incident-review` の経路 B（main-session self-review）で動く）→ cycle `incident-review`
-  （`loop: [fix, verify]` / `max_iterations: 3` / `on_exhaust: ABORT`）→ report（最終提案）。
-- **調査結論とレビュー verdict は別軸**（#303 決定 D）: 調査結論は
-  `internal-bug` / `upstream` / `environment` / `transient` / `duplicate` / `INCONCLUSIVE` の 6 値。
-  レビュー verdict（`PASS` / `RETRY` / `ABORT`）は調査品質のみを判定する。証拠不足のときは無理な断定を
-  せず `INCONCLUSIVE`（棄却済み仮説＋不足証拠）を返し、記述が十分ならレビュー verdict は PASS になり得る。
-- **受理基準は実証**（#303 決定 A）: 断定には実再現または実障害ログの引用（citation）が必須。
-  査読役は反証義務＋一次情報の独立検証（ログ再読・再現の再実行・独立検索）を課され、`gh` 書き込み系・
-  push・issue 操作は指示レベルで禁止される（機械的強制はスコープ外）。
-- **全終端は「提案」**: ラベル遷移・クローズ・バグイシュー化・統合の**実行は人間**。conclusion →
-  推奨ラベル・後続アクションの処遇メニューは [incident-labels.md](./incident-labels.md) § 調査フローと処遇判断（第2層）を参照。
-- **cycle exhaust からの復旧**: 査読 cycle が `max_iterations`（3）到達で ABORT した場合は、人間が
-  artifact を確認してから `kaji run .kaji/wf/official/incident.yaml <id> --from review --reset-cycle` で再開する。
-- skill 群: `incident-investigate` / `incident-review` / `incident-fix` / `incident-verify` /
-  `incident-report` / `incident-cycle`、実行型査読役 agent `kaji-incident-reviewer`。
+- **Starting**: `/incident-cycle <incident_issue_id>` (slash wrapper) or
+  `kaji run .kaji/wf/official/incident.yaml <incident_issue_id>`. `requires_provider: github`.
+- **workflow**: `.kaji/wf/official/incident.yaml`. The step layout is investigate (investigation and proposal role, opus) →
+  review (execution-based reviewer role; codex gpt-6.1-sol, a model different from the proposal role. Because Codex
+  cannot start subagents, it runs on route B of `incident-review` (main-session self-review)) → cycle `incident-review`
+  (`loop: [fix, verify]` / `max_iterations: 3` / `on_exhaust: ABORT`) → report (final proposal).
+- **The investigation conclusion and the review verdict are separate axes** (#303 decision D): the investigation
+  conclusion has 6 values: `internal-bug` / `upstream` / `environment` / `transient` / `duplicate` / `INCONCLUSIVE`.
+  The review verdict (`PASS` / `RETRY` / `ABORT`) judges only the quality of the investigation. When the evidence is
+  insufficient, it does not force a conclusion but returns `INCONCLUSIVE` (rejected hypotheses + missing evidence), and
+  if the write-up is sufficient the review verdict can be PASS.
+- **The acceptance criterion is proof** (#303 decision A): a definite conclusion requires an actual reproduction or a
+  citation of the actual fault log. The reviewer role is given the duty to try refutation + independent verification of
+  primary sources (re-reading logs, re-running reproductions, independent searches), and write-type `gh` operations,
+  push, and issue operations are forbidden at the instruction level (mechanical enforcement is out of scope).
+- **Every termination is a "proposal"**: **humans carry out** label transitions, closing, turning into a bug issue,
+  and consolidation. For the disposition menu from conclusion → recommended labels and follow-up actions, see
+  [incident-labels.md](./incident-labels.md) § Investigation flow and disposition decisions (layer 2).
+- **Recovering from cycle exhaust**: when the review cycle ABORTs on reaching `max_iterations` (3), a human checks the
+  artifact and then resumes with `kaji run .kaji/wf/official/incident.yaml <id> --from review --reset-cycle`.
+- Skills: `incident-investigate` / `incident-review` / `incident-fix` / `incident-verify` /
+  `incident-report` / `incident-cycle`, and the execution-based reviewer agent `kaji-incident-reviewer`.
 
-### 自動再開（opt-in）
+### Auto recovery (opt-in)
 
-自動再開は default 無効（`[execution] auto_recover = false`）。`--auto-recover` で有効にすると、
-`decision: resume` の場合のみ **固定 10 分ウェイト後に child run を 1 回だけ**起動する。
+Auto recovery is disabled by default (`[execution] auto_recover = false`). When enabled with `--auto-recover`, it
+starts a **child run only once, after a fixed 10-minute wait**, and only when `decision: resume`.
 
 ```bash
-kaji run .kaji/wf/official/dev.yaml 288                 # triage のみ（default）
-kaji run .kaji/wf/official/dev.yaml 288 --auto-recover  # 復旧可能なら 10 分後に 1 回だけ自動再開
+kaji run .kaji/wf/official/dev.yaml 288                 # triage only (default)
+kaji run .kaji/wf/official/dev.yaml 288 --auto-recover  # if recoverable, auto-resume only once after 10 minutes
 ```
 
-- **budget は recovery chain 単位で 1**。自動再開で作られた child run が再び失敗しても、
-  「別 run_id だからもう 1 回」は成立しない（`recovery-chain.json` の有無で機械的に決まる）。
-  手動で起動した独立 run は新しい chain の root になり、budget は復活する。
-- **10 分ウェイトの理由**: attempt retry が既にバックオフ込みで諦めた直後に即時再開すると、
-  同じ API / agent 障害を踏んで唯一の budget を消費しやすい。triage コメントはウェイト開始
-  **前**に投稿され、`resume_scheduled_at` で再開予定時刻が Issue 上に残る。
-- **並行実行は常に新しい run が優先される**。child 起動直前に `runs/` を再走査し、自 run より
-  新しい run dir があれば起動を中止して `decision: cancelled_newer_run_detected` に更新する
-  （再チェックと起動の間に手動 run が割り込む数百 ms の race は既知の許容範囲。child 側も
-  同一 Issue の state を追記型で扱うため破壊はしない）。
-- ウェイト中に中断（SIGINT）した場合は `decision: cancelled_interrupted` で停止する。
+- **The budget is 1 per recovery chain**. Even if the child run created by auto recovery fails again,
+  "it is a different run_id, so once more" does not hold (decided mechanically by whether `recovery-chain.json` exists).
+  An independent run started by hand becomes the root of a new chain, and the budget is restored.
+- **Why the 10-minute wait**: resuming immediately after attempt retry has already given up, backoff included, tends to
+  hit the same API / agent fault and consume the only budget. The triage comment is posted **before** the wait starts,
+  and `resume_scheduled_at` leaves the scheduled resume time on the Issue.
+- **With concurrent runs, the newer run always wins**. Right before starting the child, it rescans `runs/`, and if
+  there is a run dir newer than its own run, it cancels the start and updates to `decision: cancelled_newer_run_detected`
+  (the race of a few hundred ms in which a manual run cuts in between the recheck and the start is a known, accepted
+  risk. The child side also treats the state of the same Issue as append-only, so nothing is destroyed).
+- If interrupted (SIGINT) during the wait, it stops with `decision: cancelled_interrupted`.
 
-### 自動再開しないケース
+### Cases without auto recovery
 
-以下は再開せず、triage コメントに次アクションを残して停止する。
+In the following cases it does not resume; it leaves the next action in the triage comment and stops.
 
-- 正規の `ABORT` verdict（agent の安全停止・手動確認要求）→ `comment_only`
-- cycle exhaust → `not_resumable`。`--reset-cycle` は **自動付与しない**（安全弁の自動解除は
-  無制限 retry の実質的迂回になるため、手動の次アクション候補として提示するに留める）
-- config / workflow 定義 / workdir / resume session の不備 → `not_resumable`
-- worktree 不在 / branch 不一致 / provider 解決失敗 / auth・secret・permission 形跡 /
-  副作用 skill（`issue-start` / `i-pr` / `issue-close`。これらを実行する step は
-  step ID に依存せず対象になり、原因分類・`auto_recover` の設定より優先して常に
-  `not_resumable` になる）→ `not_resumable`
-  （`start` で止まった場合は main checkout で `kaji issue start <issue_id>` を再実行する。期待パス / branch の
-  worktree を検証して再利用し、NOTE と同一の start 報告を重複させない。完了後に後続 step から手動で再開する。Issue #569）
-- 既に自動再開済みの chain → `exhausted`
-- artifact と runner event の決定論的矛盾 → `bug_issue_created`（`type:bug` の Issue を起票）
-- triage コメントの投稿に失敗した場合も自動再開しない（handler が必要操作を完遂できていないため）
+- A proper `ABORT` verdict (a safe stop by the agent, a request for manual confirmation) → `comment_only`
+- cycle exhaust → `not_resumable`. `--reset-cycle` is **not added automatically** (automatically releasing a safety
+  valve would effectively bypass the limit on retries, so it is only presented as a candidate next action for a human)
+- Defects in config / workflow definition / workdir / resume session → `not_resumable`
+- Missing worktree / branch mismatch / provider resolution failure / signs of auth, secret, or permission problems /
+  side-effect skills (`issue-start` / `i-pr` / `issue-close`; steps that run these are covered regardless of the
+  step ID, and always become `not_resumable`, taking precedence over the cause classification and the `auto_recover`
+  setting) → `not_resumable`
+  (if it stopped at `start`, re-run `kaji issue start <issue_id>` in the main checkout. It verifies and reuses the
+  worktree at the expected path / branch and does not duplicate the same start report as the NOTE. After it completes,
+  resume by hand from the following step. Issue #569)
+- A chain that has already been auto-resumed → `exhausted`
+- A deterministic contradiction between the artifacts and runner events → `bug_issue_created` (files an Issue with `type:bug`)
+- It also does not auto-resume when posting the triage comment fails (because the handler could not complete the required operations)
 
-`resume:` step が失敗した場合は、異常セッションを引き継がず **session 生成元 step へ巻き戻して**
-再開する（`discarded_resume_session: true`）。
+When a `resume:` step fails, it does not take over the faulty session but **rolls back to the step that created the
+session** and resumes from there (`discarded_resume_session: true`).
 
-### 失敗 artifact からの手動 triage（`kaji recover`）
+### Manual triage from failure artifacts (`kaji recover`)
 
 ```bash
-kaji recover .kaji/wf/official/dev.yaml 288                      # 最新 run を対象に triage を再実行
+kaji recover .kaji/wf/official/dev.yaml 288                      # re-run triage on the latest run
 kaji recover .kaji/wf/official/dev.yaml 288 --run-id 260710120000
 ```
 
-対象 run に `workflow_end`（status `ERROR` / `ABORT`）が無い場合は、実行中 run への誤介入を
-防ぐため exit 2 で停止する。triage が完了すれば decision にかかわらず exit 0。
+If the target run has no `workflow_end` (status `ERROR` / `ABORT`), it stops with exit 2 to avoid wrongly interfering
+with a run in progress. Once triage completes, it exits 0 regardless of the decision.
 
-CLI 仕様の詳細は [Failure Triage / Recovery CLI](../cli-guides/failure-recovery.ja.md) を参照。
+For details of the CLI specification, see [Failure Triage / Recovery CLI](../cli-guides/failure-recovery.ja.md).
 
-## runner backend（headless / interactive-terminal）
+## runner backend (headless / interactive-terminal)
 
-agent step を headless CLI で起動するか Herdr pane 上の対話 CLI で起動するかは
-**workflow YAML ではなく repository config の `[execution].agent_runner`** で選ぶ。
-workflow YAML は runner backend を固定しない。
+Whether an agent step is started as a headless CLI or as an interactive CLI in a Herdr pane is chosen
+**not in the workflow YAML but by `[execution].agent_runner` in the repository config**.
+The workflow YAML does not fix the runner backend.
 
-- 通常運用: repository config の `[execution].agent_runner` で選択する。config TOML では
-  アンダースコア表記 `agent_runner = "interactive_terminal"` を使う。
-- 一時 override: `kaji run ... --agent-runner interactive-terminal` でその実行だけ上書きする。
-  CLI override ではハイフン表記を使う（`headless` / `interactive-terminal`）。
-- `claude -p` は headless runner の実装詳細であり、workflow 選択基準には含めない。
+- Normal operation: choose with `[execution].agent_runner` in the repository config. In the config TOML, use the
+  underscore form `agent_runner = "interactive_terminal"`.
+- Temporary override: `kaji run ... --agent-runner interactive-terminal` overrides it for that run only.
+  The CLI override uses the hyphen form (`headless` / `interactive-terminal`).
+- `claude -p` is an implementation detail of the headless runner and is not part of the workflow selection criteria.
 
 ```bash
-# config TOML（通常運用 / 恒久設定）
+# config TOML (normal operation / permanent setting)
 #   [execution]
-#   agent_runner = "interactive_terminal"   # アンダースコア
+#   agent_runner = "interactive_terminal"   # underscore
 
-# CLI override（この実行だけ一時上書き）
-kaji run .kaji/wf/official/dev.yaml 247 --agent-runner interactive-terminal   # ハイフン
+# CLI override (temporary override for this run only)
+kaji run .kaji/wf/official/dev.yaml 247 --agent-runner interactive-terminal   # hyphen
 kaji run .kaji/wf/official/dev.yaml 247 --agent-runner headless
 ```
 
-詳細は [Interactive Terminal Runner ガイド](../cli-guides/interactive-terminal-runner.md) を参照。
+For details, see the [Interactive Terminal Runner guide](../cli-guides/interactive-terminal-runner.md).
 
-## dev（official）/ dev-thorough（custom）
+## dev (official) / dev-thorough (custom)
 
-コード変更を伴う Issue のワークフロー。設計 → 設計レビュー → deterministic baseline → 実装 → コードレビュー →
-最終チェック → PR → review-poll → close。`custom/dev/dev-thorough.yaml` は同じ骨格を
-モデル / effort を厚めにした、このリポジトリ固有の custom variant（kaji の pytest 回帰対象外）。
-最終チェック（`i-dev-final-check` / `i-doc-final-check`）が前段へ戻す `BACK` 系は、2 回目以降は理由を
-[`_shared/rebuttal.md`](../../.claude/skills/_shared/rebuttal.md) § 6 の 3 つ（未充足の完了条件・閉じていない前回の指摘・直前の修正による退行）に限る。final-check 自身の `RETRY` は回数に数えない。
-各 step の割り当ては [§ モデル割り当てルール](#モデル割り当てルール) を参照。
+The workflow for Issues that involve code changes. Design → design review → deterministic baseline → implementation → code review →
+final check → PR → review-poll → close. `custom/dev/dev-thorough.yaml` is a custom variant specific to this
+repository that uses the same skeleton with heavier model / effort (not covered by kaji's pytest regression tests).
+For the `BACK` family that the final check (`i-dev-final-check` / `i-doc-final-check`) uses to send back to an earlier
+phase, from the 2nd time on the reason is limited to the 3 in [`_shared/rebuttal.md`](../../.claude/skills/_shared/rebuttal.md) § 6 (unmet completion criteria, findings from the previous round that are not closed, regressions caused by the latest fix). The final-check's own `RETRY` is not counted.
+For the assignment of each step, see [§ Model assignment rules](#model-assignment-rules).
 
-`official/dev.yaml` と custom の dev-thorough 系は
-設計承認直後に共通の
-`baseline-precheck` script step を 1 回実行する。artifact と既知 failure ポリシーは
-[baseline-check.md](baseline-check.md) を参照する。
+`official/dev.yaml` and the custom dev-thorough family
+run the shared
+`baseline-precheck` script step once, right after the design is approved. For the artifact and the known-failure policy, see
+[baseline-check.md](baseline-check.md).
 
-各 hand-off 直前（`design → review-design` / `implement → review-code`）には **pre-handoff review** が挟まる（capability-based: Claude Code は `kaji-code-reviewer` subagent、Codex / Antigravity は main-session self-check）。詳細は [development_workflow.md § Pre-Handoff Review](development_workflow.md#prehandoff-review) を参照。
+Right before each hand-off (`design → review-design` / `implement → review-code`), a **pre-handoff review** is inserted (capability-based: Claude Code uses the `kaji-code-reviewer` subagent, Codex / Antigravity use a main-session self-check). For details, see [development_workflow.md § Pre-Handoff Review](development_workflow.md#prehandoff-review).
 
-詳細: [development_workflow.md](development_workflow.md)
+Details: [development_workflow.md](development_workflow.md)
 
-## dev-small（custom・試験導入）
+## dev-small (custom, on trial)
 
-`custom/dev/dev-small.yaml` は、期待動作と修正範囲が Issue で確定し、大きな設計判断が残らない小修正を
-「方針確認・実装・検証」と「独立レビュー・最終確認」の 2 工程で進める軽量 dev workflow。
-起動者が明示的に選ぶ（series 自動選択・自動切替の対象外）。このリポジトリ固有の試験導入物で、
-kaji の pytest 回帰対象外・starter 非公開。
+`custom/dev/dev-small.yaml` is a lightweight dev workflow that advances small fixes, whose expected behavior and fix
+scope are settled in the Issue and that leave no major design decisions, in 2 phases: "policy check, implementation,
+and verification" and "independent review and final check".
+The person starting it chooses it explicitly (it is not subject to automatic selection in series or automatic switching).
+It is a trial specific to this repository, not covered by kaji's pytest regression tests, and not published in the starter.
 
 ```text
-review-ready → start → baseline（script step）→ change → review-change → pr → review-poll → close
-                                  修正ループ: review-change ─RETRY→ fix-change → verify-change ─RETRY→ fix-change
+review-ready → start → baseline (script step) → change → review-change → pr → review-poll → close
+                                  fix loop: review-change ─RETRY→ fix-change → verify-change ─RETRY→ fix-change
 ```
 
-| step | skill | 役割 |
+| step | skill | Role |
 |------|-------|------|
-| `change` / `fix-change` | `issue-small-change-execute` | 短い方針 → baseline scope 評価 → 実装・テスト・docs → 差分確認 → commit 前の必須検証 → commit → 報告 |
-| `review-change` / `verify-change` | `issue-small-change-review` | 実装 session と別 context で実 diff と受け入れ条件を確認、自身で品質検証、完了条件の `[x]` 更新、PR 前提確認、判定 |
+| `change` / `fix-change` | `issue-small-change-execute` | Short policy → baseline scope evaluation → implementation, tests, docs → diff check → required verification before commit → commit → report |
+| `review-change` / `verify-change` | `issue-small-change-review` | In a context separate from the implementation session, checks the actual diff against the acceptance conditions, runs quality verification itself, updates completion criteria to `[x]`, checks PR prerequisites, and decides |
 
-- 設計書・設計レビュー・Pre-Handoff Review・final-check の独立工程を持たない。要件の正本は Issue 本文と
-  人間の決定事項で、設計書は要求しない。方針は変更前に報告へ記録するが、承認待ち工程にはしない。
-- readiness・worktree・baseline・独立レビュー・PR review・close は維持する。通常成功経路の agent 起動は
-  6 回（`official/dev.yaml` は 9 回）。起動回数の差を token 削減率とはみなさない。
-- 独立レビューの条件は「実装した session と同じ context でレビューしない」ことだけで、review 系 step は
-  `resume:` を持たない別 session で起動する。agent / model の別指定は条件にしない。
-- 標準 dev の Pre-Handoff Review が見る Scope 混在・auto-close 規約は、`review-change` の観点に集約する。
-- baseline は start の直後に 1 回測定する（[baseline-check.md](baseline-check.md)）。`change` は編集前に確定した
-  変更対象 path、`review-change` は実 diff の path を `--evaluate --scope` に渡し、既存の停止基準を適用する。
-  commit 前（`change` / `fix-change`）とレビュー側（`review-change` / `verify-change`）の双方が品質検証を実行する:
-  `clean` は `make check`、`known_failures` は非 pytest gate 全 PASS と `--compare` の `verdict: ok` かつ `regressions: []`。
-- 完了条件のチェックボックスは `review-change` / `verify-change` の PASS 時に確認済み項目だけ `[x]` にする。
-  `### ワークフロー完了後の確認項目` は `issue-close` の follow-up 移管対象として残す。
-- PR 作成・PR review・close は標準 dev と同じ `i-pr` / `review-poll`（fallback `review`）/ `pr-fix` / `pr-verify` /
-  `issue-close` を使う。`review` は dev-small の review PASS marker がある場合に限り、設計書の代わりに Issue の
-  決定事項・完了条件で評価する。
+- It has no separate phases for a design document, design review, Pre-Handoff Review, or final-check. The source of
+  truth for requirements is the Issue body and the decisions made by humans; no design document is required. The policy
+  is recorded in the report before the change, but this is not a phase that waits for approval.
+- Readiness, worktree, baseline, independent review, PR review, and close are kept. On the normal success path, agents
+  are started 6 times (9 times for `official/dev.yaml`). The difference in the number of starts is not to be taken as a token reduction rate.
+- The only condition for independent review is "do not review in the same context as the session that implemented",
+  and the review steps are started in separate sessions without `resume:`. A different agent / model is not a condition.
+- The scope mixing and auto-close rules that the Pre-Handoff Review of the standard dev checks are folded into the viewpoints of `review-change`.
+- The baseline is measured once right after start ([baseline-check.md](baseline-check.md)). `change` passes the
+  target paths fixed before editing, and `review-change` passes the paths of the actual diff, to `--evaluate --scope`,
+  and the existing stop criteria apply.
+  Both the pre-commit side (`change` / `fix-change`) and the review side (`review-change` / `verify-change`) run quality verification:
+  for `clean`, `make check`; for `known_failures`, all non-pytest gates PASS and `--compare` gives `verdict: ok` and `regressions: []`.
+- The completion criteria checkboxes are set to `[x]` only for confirmed items, when `review-change` / `verify-change` PASS.
+  `### Post-workflow checks` is left as the target of the follow-up transfer by `issue-close`.
+- PR creation, PR review, and close use the same `i-pr` / `review-poll` (fallback `review`) / `pr-fix` / `pr-verify` /
+  `issue-close` as the standard dev. Only when there is a dev-small review PASS marker does `review` evaluate against the
+  Issue's decisions and completion criteria instead of a design document.
 
-### dev-small の適用条件
+### dev-small applicability conditions
 
-選択は差分の行数・ファイル数ではなく、残っている設計判断の大きさで行う。次をすべて満たす変更が候補。
+The choice is made not by the number of lines or files in the diff but by the size of the design decisions that remain. A change that meets all of the following is a candidate.
 
-- 期待動作・対象・受け入れ条件が Issue で明確
-- 大きな設計判断が残らない（公開互換性・権限境界・データ移行・再開処理・状態永続化・merge 条件等の判断を伴わない）
-- 影響範囲を説明できる
-- 既存検証または局所的な回帰テストで確認できる
-- 通常の revert で戻せる
-- `### ワークフロー完了後の確認項目` を除く完了条件に、dev-small で満たせない項目がない
+- The expected behavior, the target, and the acceptance conditions are clear in the Issue
+- No major design decisions remain (it does not involve decisions on public compatibility, permission boundaries, data migration, resume handling, state persistence, merge conditions, and so on)
+- The scope of impact can be explained
+- It can be checked with existing verification or a local regression test
+- It can be reverted with a normal revert
+- Among the completion criteria, excluding `### Post-workflow checks`, there is no item that dev-small cannot satisfy
 
-「dev-small で満たせない項目」は、充足の証拠または充足範囲の定義が、dev-small にない工程の成果物
-（設計書・設計レビュー結果・Pre-Handoff Review 報告・final-check 報告）を前提とする完了条件を指す。
-issue-create テンプレート（`issue-feat.md`）由来の「設計書作成」「テスト作成（設計書のテスト戦略に従い S/M/L を網羅）」や、
-「影響ドキュメントの更新（設計書『影響ドキュメント』セクション参照）」のように範囲を設計書で定める項目が該当する。
-「`make check` 通過」「〜のテストを追加」「特定 docs の同期」など、実 diff・dev-small 自身の検証で照合できる項目は該当しない。
-判定に迷う項目は ABORT 側に倒す。
+An "item that dev-small cannot satisfy" means a completion criterion whose evidence of fulfillment, or whose definition
+of the fulfilled scope, presupposes artifacts of a phase that dev-small does not have
+(design document, design review result, Pre-Handoff Review report, final-check report).
+This covers items from the issue-create template (`issue-feat.md`) such as "create the design document" and "write tests (cover S/M/L following the design document's test strategy)",
+and items whose scope is defined by the design document, such as "update affected documents (see the design document's 'affected documents' section)".
+Items that can be checked against the actual diff or by dev-small's own verification, such as "`make check` passes", "add tests for ...", or "sync specific docs", do not count.
+Items that are hard to judge are decided in favor of ABORT.
 
-| 区分 | 具体例 |
+| Category | Concrete examples |
 |------|--------|
-| dev-small 候補 | 原因と期待動作が明確な局所的 bug 修正（例: 特定入力での誤ったエラーメッセージ）、テスト修正（例: 環境依存で不安定な assertion の修正）、意味が限定された機械的変更（例: 設定値・定数の置換、決定済みの rename） |
-| 標準 dev | 調査後に要件・構成を決める機能開発、公開 CLI・永続化 schema の互換性判断、権限境界、データ移行、再開処理・状態永続化・merge 条件などの設計判断を伴う変更 |
-| docs workflow | docs-only の変更（軽量化目的で type を付け替えない） |
+| dev-small candidate | Local bug fixes with a clear cause and expected behavior (e.g. a wrong error message for a specific input), test fixes (e.g. fixing an assertion that is flaky because it depends on the environment), mechanical changes with limited meaning (e.g. replacing setting values or constants, an already-decided rename) |
+| Standard dev | Feature development whose requirements and structure are decided after investigation, compatibility decisions on the public CLI or persisted schemas, permission boundaries, data migration, and changes involving design decisions such as resume handling, state persistence, or merge conditions |
+| docs workflow | docs-only changes (do not change the type just to make the work lighter) |
 
-### 起動・レビュー前停止・再開
+### Starting, stopping before review, resuming
 
 ```bash
-# 起動（起動者が明示選択）
+# Start (the person starting it chooses explicitly)
 kaji run .kaji/wf/custom/dev/dev-small.yaml 431
 
-# 独立レビューの前で止める → 人間が差分を確認 → 独立レビュー・最終確認から通常再開
+# Stop before the independent review → a human checks the diff → resume normally from the independent review and final check
 kaji run .kaji/wf/custom/dev/dev-small.yaml 431 --before review-change
 kaji run .kaji/wf/custom/dev/dev-small.yaml 431 --from review-change
 ```
 
-- `--before review-change` での停止は Issue 完了やレビュー承認を意味しない。再開は `--from review-change` で行う。
-- 人間レビューを理由に `--from pr` で `review-change` を飛ばす運用、および人間のレビュー結果の自動取り込みは対象外
-  （`review-change` は品質検証・完了条件照合・PR 前提確認も担うため）。
-- 停止中に commit を追加した場合、`review-change` は HEAD の全体をレビューしたうえで報告 SHA との不一致を指摘して
-  RETRY し、`fix-change` が追加差分を確認・検証・報告する。未 commit のまま残した変更は、`review-change` が
-  path と原因を報告して RETRY し（品質検証は未実施と記録）、`fix-change` が報告に載った path だけを引き継いで commit する。
+- Stopping with `--before review-change` does not mean the Issue is complete or the review is approved. Resume with `--from review-change`.
+- Skipping `review-change` with `--from pr` on the grounds of a human review, and automatically importing the results of a human review, are out of scope
+  (because `review-change` also handles quality verification, checking completion criteria, and checking PR prerequisites).
+- If commits are added while stopped, `review-change` reviews the whole of HEAD, then points out the mismatch with the
+  reported SHA and returns RETRY, and `fix-change` checks, verifies, and reports the added diff. For changes left
+  uncommitted, `review-change` reports the paths and the cause and returns RETRY (recording that quality verification
+  was not run), and `fix-change` takes over only the paths listed in the report and commits them.
 
-### 適用外 ABORT とやり直し
+### ABORT when not applicable, and starting over
 
-途中で適用外と判明した場合、`change` / `fix-change` / `review-change` / `verify-change` は理由と未完了事項を Issue に
-残して ABORT する。worktree・branch・未 commit 変更は保全し、session-state の編集・label 変更・他 workflow の起動はしない。
-標準 dev への引継ぎや途中からの再開は仕様に含めない。再実行が必要なら、人間が判断したうえで worktree を含めて初めからやり直す。
+If it turns out midway that the change is not applicable, `change` / `fix-change` / `review-change` / `verify-change`
+leave the reason and the unfinished items on the Issue and ABORT. The worktree, branch, and uncommitted changes are
+preserved; they do not edit session-state, change labels, or start another workflow.
+Handing over to the standard dev or resuming midway is not part of the specification. If a re-run is needed, a human
+decides, and the work starts over from the beginning, including the worktree.
 
-1. ABORT 報告を確認し、再実行するか（標準 dev か、原因を解消した dev-small か）を人間が判断する
-2. 残す必要のある作業を確認したうえで、既存 worktree / branch を削除する
-   （[git-worktree.md § Worktree の削除](../guides/git-worktree.md)）
-3. `--from` なしで起動する
+1. A human checks the ABORT report and decides whether to re-run (with the standard dev, or with dev-small after resolving the cause)
+2. After checking which work needs to be kept, delete the existing worktree / branch
+   ([git-worktree.md § Removing a worktree](../guides/git-worktree.md))
+3. Start without `--from`
 
 ```bash
-kaji run .kaji/wf/official/dev.yaml 431              # 標準 dev で初めから
-kaji run .kaji/wf/custom/dev/dev-small.yaml 431      # 原因を解消して dev-small で初めから
+kaji run .kaji/wf/official/dev.yaml 431              # from the beginning with the standard dev
+kaji run .kaji/wf/custom/dev/dev-small.yaml 431      # resolve the cause and start dev-small from the beginning
 ```
 
-完了条件に dev-small で満たせない項目が残っている不整合（§ dev-small の適用条件）は、次のとおり検出して ABORT する。
+An inconsistency where the completion criteria still contain an item that dev-small cannot satisfy (§ dev-small applicability conditions) is detected and ABORTed as follows.
 
-- `change` は実装前の適用判定（Step 2）で検出し、方針・編集・commit に進まず ABORT する
-- `review-change` / `verify-change` は、他の blocking finding の有無に関係なく RETRY より優先して ABORT する
-  （同時に見つかった finding は ABORT 報告に併記する）。`verify-change` の確認範囲の限定はこの検査に適用しない
-- `verify-change` は fix-change の処置表の行ごとに [`_shared/rebuttal.md`](../../.claude/skills/_shared/rebuttal.md) の結果区分で採否を決め、
-  修正による退行を判定に含める。全体レビュー（全体レビュー済み SHA が無い・ancestor でない場合）と HEAD 時点の検査の範囲は変えない
-- いずれも Issue 本文の項目を書き換え・削除・チェックしない。人間が、該当項目を dev-small に合わせて本文から変更するか、
-  標準 dev に切り替えるかを決める
+- `change` detects it in the applicability check before implementation (Step 2), and ABORTs without moving on to policy, edits, or commit
+- `review-change` / `verify-change` ABORT with priority over RETRY, regardless of whether there are other blocking findings
+  (findings found at the same time are listed together in the ABORT report). The limited check scope of `verify-change` does not apply to this check
+- `verify-change` decides acceptance for each row of fix-change's disposition table using the result categories of [`_shared/rebuttal.md`](../../.claude/skills/_shared/rebuttal.md),
+  and includes regressions caused by the fix in its decision. The scope of the full review (when there is no fully reviewed SHA or it is not an ancestor) and of the checks at HEAD does not change
+- None of them rewrite, delete, or check items in the Issue body. A human decides whether to change the item in the body
+  to fit dev-small or to switch to the standard dev
 
-`session-state.json` の cycle 消費回数は Issue 単位で持ち越される。dev-small の cycle 名（`small-*`）は `official/dev.yaml` と
-重ならないため、標準 dev でのやり直しには影響しない。dev-small 自体を再実行した場合は exhaust 済み cycle が入口で再び停止する。
-その解除は人間判断で § cycle exhaust からの復旧 の `--reset-cycle` 手順に従う。
+The cycle consumption counts in `session-state.json` carry over per Issue. The dev-small cycle names (`small-*`) do not
+overlap with `official/dev.yaml`, so they do not affect starting over with the standard dev. If dev-small itself is
+re-run, an exhausted cycle stops again at its entry.
+Releasing it is a human decision, following the `--reset-cycle` procedure in § Recovering from cycle exhaust.
 
-### 効果評価
+### Evaluating the effect
 
-試験導入の効果は、比較可能な小修正を数件試し、モデル・effort・取得可能な cache 条件を添えて所要時間・取得できる token・
-差し戻し・重複確認を記録して判断する。未取得値は未取得とし、起動回数の削減や固定の削減率を token 削減の根拠にしない。
-継続・見直し・official 化は試験結果から別途判断する。
+The effect of the trial is judged by trying several comparable small fixes and recording the elapsed time, the tokens
+that can be obtained, send-backs, and duplicate checks, together with the model, effort, and the cache conditions that
+can be obtained. Values that could not be obtained are recorded as not obtained, and a reduction in the number of starts
+or a fixed reduction rate is not used as the basis for a token reduction.
+Whether to continue, revise, or make it official is decided separately from the trial results.
 
 ## docs
 
-ドキュメント修正のみの Issue のワークフロー。コード・設定・テストは変更せず、現行実装との整合性を監査しながら docs を更新する。
+The workflow for Issues that only fix documentation. It does not change code, settings, or tests, and updates docs while auditing consistency with the current implementation.
 
-詳細: [docs_maintenance_workflow.md](docs_maintenance_workflow.md)
+Details: [docs_maintenance_workflow.md](docs_maintenance_workflow.md)
 
-## モデル割り当てルール
+## Model assignment rules
 
-official workflow（`official/dev.yaml` / `official/docs.yaml` / `official/incident.yaml`）の agent / model / effort の正本。
-custom は利用者が自由に作る場所なので、本節の原則と基準表は出発点として
-参照すればよく、従う義務はない。ただし § 割り当てを変えるとき は custom を含む全 workflow に適用する。
+The source of truth for agent / model / effort of the official workflows (`official/dev.yaml` / `official/docs.yaml` / `official/incident.yaml`).
+custom is where users create workflows freely, so the principles and the reference table in this section can be used as
+a starting point, with no obligation to follow them. However, § When changing assignments applies to all workflows, including custom.
 
-### 原則
+### Principles
 
-1. **生成と検査で agent を分ける**: 成果物を作る・直す step は Claude、レビュー・確認は Codex に置き、
-   同じモデルが自分の出力を検査しないようにする。incident の提案役と査読役のモデル分離（#303 決定 B）もこれで満たす。
-2. **Claude の非定型 step は opus**: Opus 5.5 は公式に "For long-running agentic coding and knowledge work" と
-   位置づけられている。kaji では implement の失敗が review → fix → verify の周回に直結するため、
-   トークン単価ではなく完了 1 件あたりのコストで判断する（"Compare on cost per completed task, not per token"）。
-3. **Codex の検査は `gpt-6.1-sol`、定型 step（pr / close）は軽量モデル / medium**
-   （`codex / gpt-6-luna` または `claude / sonnet`）。start は agent を起動しない exec_script step
-   （`issue-start` → `kaji_harness.scripts.issue_start`。Issue #569）で、model を持たない。
-4. **長い step は timeout を明示する**: `.kaji/config.toml` の `default_timeout`（2400 秒）では opus / high の
-   implement が収まらない run がある（実測で平均 21.8 分・最大 46.4 分）。implement / fix-code は 3600 秒とする。
+1. **Separate agents for generation and checking**: steps that create or fix artifacts go to Claude, and review and
+   verification go to Codex, so that the same model does not check its own output. This also satisfies the model
+   separation between the incident proposal role and reviewer role (#303 decision B).
+2. **Non-routine Claude steps use opus**: Opus 5.5 is officially positioned as "For long-running agentic coding and knowledge work".
+   In kaji, a failure in implement leads directly to rounds of review → fix → verify, so the judgment is based not on
+   the price per token but on the cost per completed item ("Compare on cost per completed task, not per token").
+3. **Codex checks use `gpt-6.1-sol`; routine steps (pr / close) use a lightweight model / medium**
+   (`codex / gpt-6-luna` or `claude / sonnet`). start is an exec_script step that does not start an agent
+   (`issue-start` → `kaji_harness.scripts.issue_start`; Issue #569) and has no model.
+4. **Set an explicit timeout for long steps**: with `default_timeout` (2400 seconds) in `.kaji/config.toml`, some runs of
+   opus / high implement do not fit (measured average 21.8 minutes, maximum 46.4 minutes). implement / fix-code use 3600 seconds.
 
-### 基準表（official/dev.yaml）
+### Reference table (official/dev.yaml)
 
-dev-thorough（custom）は丁寧版の参考値として併記する。
+dev-thorough (custom) is listed alongside as reference values for the thorough version.
 
-| step | 役割 | dev | dev-thorough（参考） |
+| step | Role | dev | dev-thorough (reference) |
 |------|------|-----|----------------------|
-| review-ready | Issue レビュー | codex / gpt-6.1-sol / high | 同左 |
-| fix-ready | Issue 修正 | claude / opus / high | 同左 |
-| start | 定型（exec_script・agent なし） | なし（`skill: issue-start` のみ） | 同左 |
-| pr / close | 定型 | codex / gpt-6-luna / medium | 同左 |
-| design | 生成 | claude / opus / high | claude / opus / xhigh |
-| review-design | レビュー | codex / gpt-6.1-sol / high | codex / gpt-6-astra / high |
-| fix-design | 修正 | claude / opus / medium | claude / opus / xhigh |
-| verify-design | 確認 | codex / gpt-6.1-sol / medium | codex / gpt-6-astra / medium |
-| implement | 生成 | claude / opus / high（3600s） | claude / opus / xhigh（6000s） |
-| review-code | レビュー | codex / gpt-6.1-sol / high | codex / gpt-6-astra / high |
-| fix-code | 修正 | claude / opus / high（3600s） | 同左 |
-| verify-code | 確認（実装の最終ゲート） | codex / gpt-6.1-sol / high | 同左 |
-| final-check | 確認 | codex / gpt-6.1-sol / medium | 同左 |
-| review | レビュー（review-poll の fallback） | codex / gpt-6.1-sol / high | 同左 |
-| pr-fix | 修正 | claude / opus / high | 同左 |
-| pr-verify | 確認 | codex / gpt-6.1-sol / medium | codex / gpt-6.1-sol / high |
+| review-ready | Issue review | codex / gpt-6.1-sol / high | Same |
+| fix-ready | Issue fix | claude / opus / high | Same |
+| start | Routine (exec_script, no agent) | None (`skill: issue-start` only) | Same |
+| pr / close | Routine | codex / gpt-6-luna / medium | Same |
+| design | Generation | claude / opus / high | claude / opus / xhigh |
+| review-design | Review | codex / gpt-6.1-sol / high | codex / gpt-6-astra / high |
+| fix-design | Fix | claude / opus / medium | claude / opus / xhigh |
+| verify-design | Verification | codex / gpt-6.1-sol / medium | codex / gpt-6-astra / medium |
+| implement | Generation | claude / opus / high (3600s) | claude / opus / xhigh (6000s) |
+| review-code | Review | codex / gpt-6.1-sol / high | codex / gpt-6-astra / high |
+| fix-code | Fix | claude / opus / high (3600s) | Same |
+| verify-code | Verification (final gate of implementation) | codex / gpt-6.1-sol / high | Same |
+| final-check | Verification | codex / gpt-6.1-sol / medium | Same |
+| review | Review (fallback of review-poll) | codex / gpt-6.1-sol / high | Same |
+| pr-fix | Fix | claude / opus / high | Same |
+| pr-verify | Verification | codex / gpt-6.1-sol / medium | codex / gpt-6.1-sol / high |
 
-`official/docs.yaml` は doc-update / doc-review / doc-fix / doc-verify を design 系 4 step に対応させる。
-ただし doc-fix は成果物そのものを直す step なので high とする。定型 step は `claude / sonnet / medium`。
-`official/incident.yaml` は investigate / fix / report を Claude（opus）、review / verify を Codex（gpt-6.1-sol）に置く。
+`official/docs.yaml` maps doc-update / doc-review / doc-fix / doc-verify to the 4 design steps.
+However, doc-fix is a step that fixes the artifact itself, so it uses high. Routine steps use `claude / sonnet / medium`.
+`official/incident.yaml` puts investigate / fix / report on Claude (opus) and review / verify on Codex (gpt-6.1-sol).
 
-### 割り当てを変えるとき
+### When changing assignments
 
-- model / effort / timeout を変える commit は、本文に**変えた理由**を書く。AI agent に commit を依頼するときも
-  理由を伝える（Issue #480 の発端は、理由のない model 変更が `chore: update dev workflow agents` として
-  commit されたこと）。
-- official の値を本節と食い違う値にする場合は、同じ commit で本節も更新する。
-- model 名は `kaji validate` の検査対象外である（[workflow-authoring.md](workflow-authoring.md) § ステップフィールド）。
-  codex の model を変えたら `~/.codex/models_cache.json` の `slug` と一致することを確認する。
+- A commit that changes model / effort / timeout states **the reason for the change** in its body. When asking an AI
+  agent to commit, also tell it the reason (Issue #480 started because a model change without a reason was committed as
+  `chore: update dev workflow agents`).
+- If an official value is set to something that differs from this section, update this section in the same commit.
+- Model names are not checked by `kaji validate` ([workflow-authoring.md](workflow-authoring.md) § Step fields).
+  When you change a codex model, confirm that it matches a `slug` in `~/.codex/models_cache.json`.
 
-## step 種別（agent step / script step）
+## Step kinds (agent step / script step)
 
-workflow.yaml の step は、実行経路で 2 種類に分かれる。
+Steps in workflow.yaml fall into 2 kinds by execution path.
 
-| 種別 | 宣言 | 実行経路 | LLM コスト |
+| Kind | Declaration | Execution path | LLM cost |
 |------|------|---------|-----------|
-| **agent step** | `skill:` + `agent:` | skill を LLM agent で実行 | 発生する |
-| **script step (exec)** | `exec:`（`skill:` と相互排他） | 宣言した command を直接 subprocess 実行（決定論） | 発生しない |
+| **agent step** | `skill:` + `agent:` | Runs the skill with an LLM agent | Incurred |
+| **script step (exec)** | `exec:` (mutually exclusive with `skill:`) | Runs the declared command directly as a subprocess (deterministic) | Not incurred |
 
-- `exec:` step は skill ファイルを増やさず、その workflow に閉じた決定論処理（metrics 収集・
-  artifact dump・外部 CLI 呼び出し等）を workflow.yaml 1 箇所で宣言できる（Issue #205）。
-- exec-step は `agent:` を持てないため、**`agent:` の有無 = LLM コスト発生の有無** という
-  不変条件が workflow.yaml 単独で成立する。
-- 宣言方法・規約・`exec:` vs `exec_script:`（skill frontmatter）の使い分けは
-  [workflow-authoring.md § exec-step（script step）](workflow-authoring.md) を参照。
+- An `exec:` step lets you declare deterministic processing confined to that workflow (metrics collection,
+  artifact dumps, external CLI calls, etc.) in one place in workflow.yaml without adding skill files (Issue #205).
+- Because an exec-step cannot have `agent:`, the invariant **presence of `agent:` = whether LLM cost is incurred**
+  holds from workflow.yaml alone.
+- For how to declare it, the conventions, and when to use `exec:` vs `exec_script:` (skill frontmatter), see
+  [workflow-authoring.md § exec-step (script step)](workflow-authoring.md).
 
-## 関連ドキュメント
+## Related documents
 
-- [完了条件](workflow_completion_criteria.md) — フェーズ別の完了条件チェックリスト
-- [スキル横断ルール](shared_skill_rules.md) — スキル間の責務境界
-- [ドキュメント更新基準](documentation_update_criteria.md) — ドキュメント更新要否の判断
+- [Completion criteria](workflow_completion_criteria.md) — completion criteria checklist per phase
+- [Cross-skill rules](shared_skill_rules.md) — responsibility boundaries between skills
+- [Documentation update criteria](documentation_update_criteria.md) — deciding whether documentation needs updating

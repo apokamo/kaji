@@ -1,227 +1,239 @@
 # Workflow Completion Criteria
 
-各フェーズで何を確認し、どこで全体確定するかの対応表。
+[日本語版](workflow_completion_criteria.ja.md)
 
-## フェーズ別の確認項目
+A table of what each phase checks and where the overall result is settled.
 
-| 項目 | review-ready | design | review-design | implement | review-code | i-dev-final-check | i-doc-final-check |
+## Check items per phase
+
+| Item | review-ready | design | review-design | implement | review-code | i-dev-final-check | i-doc-final-check |
 |------|-------------|--------|---------------|-----------|-------------|-------------------|-------------------|
-| Issue 本文の記述品質 | ✅ | - | - | - | - | - | - |
-| テスト分類・実行面の記載 | - | ✅ | ✅ | - | - | ✅ | - |
-| docs 影響評価 | - | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| 実装・差分反映 | - | - | - | ✅ | ✅ | ✅ | - |
-| 最終品質ゲート（`make check`） | - | - | - | 参考実施可 | 参考確認可 | ✅ | - |
-| docs-only 最終整合確認（`make verify-docs`） | - | - | - | - | - | - | ✅ |
-| workflow 内完了条件の段階確認 | - | ✅ | ✅ | ✅ | ✅ | ✅（集約） | ✅（集約） |
-| Issue 本文更新 | - | - | - | - | - | ✅ | ✅ |
-| PR へ進める最終判定 | - | - | - | - | - | ✅ | ✅ |
+| Writing quality of the Issue body | ✅ | - | - | - | - | - | - |
+| Description of test classification and execution surface | - | ✅ | ✅ | - | - | ✅ | - |
+| docs impact assessment | - | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Implementation and reflection of the diff | - | - | - | ✅ | ✅ | ✅ | - |
+| Final quality gate (`make check`) | - | - | - | May run for reference | May check for reference | ✅ | - |
+| docs-only final consistency check (`make verify-docs`) | - | - | - | - | - | - | ✅ |
+| Staged check of in-workflow completion criteria | - | ✅ | ✅ | ✅ | ✅ | ✅ (aggregated) | ✅ (aggregated) |
+| Issue body update | - | - | - | - | - | ✅ | ✅ |
+| Final decision to proceed to the PR | - | - | - | - | - | ✅ | ✅ |
 
-## 判定原則
+## Decision principles
 
-- 前段で確認できる項目を final-check に先送りしない
-- final-check は前段の証跡を集約し、未充足なら `RETRY` または `BACK` を返す
-- `RETRY` は final-check 文脈で閉じる軽微修正に限定する（自己ループ）
-- `BACK` は原因に応じて design / implement / docs の前段に戻す
-  - 戻し先で skill が即 `ABORT` を返してはならない。`design` に戻された場合の skill 側挙動は [`.claude/skills/issue-design/SKILL.md`](../../.claude/skills/issue-design/SKILL.md) Step 1.6 / 1.7（BACK 経由再起動の検出と分岐 / 設計再確認フロー）で `PASS` 復帰させる規約に従う
+- Do not defer to final-check an item that an earlier step can check
+- final-check aggregates the evidence of earlier steps and returns `RETRY` or `BACK` if anything is unmet
+- `RETRY` is limited to minor fixes that close within the final-check context (self-loop)
+- `BACK` sends the work back to an earlier step (design / implement / docs) depending on the cause
+  - The skill at the destination must not immediately return `ABORT`. The skill-side behavior when sent back to `design` follows the rule in [`.claude/skills/issue-design/SKILL.md`](../../.claude/skills/issue-design/SKILL.md) Step 1.6 / 1.7 (detecting a restart via BACK and branching / the design recheck flow), which brings it back to `PASS`
 
-## workflow 内完了条件と事後確認の分離
+## Separating in-workflow completion criteria from post-workflow checks
 
-### 判定基準
+### Decision criterion
 
-`## 完了条件` の各項目は、次の問いで分類する。
+Classify each item of `## Completion criteria` with the following question.
 
-> workflow を RETRY して同じ入力から再実行したとき、環境に依存せず同じ結果を得られるか。
+> When the workflow is RETRYed and re-run from the same input, does it get the same result regardless of the environment?
 
-- **Yes**: workflow 内で再現可能な完了条件として扱い、final-check の PASS 判定と
-  チェックボックス更新の対象にする
-- **No**: `## 完了条件` の末尾に置く
-  `### ワークフロー完了後の確認項目` へ分離し、final-check の PASS 判定と
-  チェックボックス更新の対象外にする
+- **Yes**: treat it as a completion criterion reproducible within the workflow, and include it in the final-check PASS
+  decision and the checkbox update
+- **No**: move it to `### Post-workflow checks`, placed at the end of `## Completion criteria`,
+  and exclude it from the final-check PASS decision and
+  the checkbox update
 
-後者には、PR merge 後の状態、実機 host への適用やサービス再起動後の状態、
-production / staging 固有環境、外部サービスの非同期応答、admin 権限や未登録 secret を
-必要とする確認が含まれる。単に実行時間が長い、検証が難しい、agent が未実施という理由だけで
-事後確認へ移してはならない。workflow 内で再現可能なら通常の完了条件として残す。
+The latter includes checks that require the state after the PR is merged, the state after applying to a real host or
+restarting a service, production / staging specific environments, asynchronous responses of external services, admin
+rights, or unregistered secrets. Do not move an item to post-workflow checks only because it takes a long time to run,
+is hard to verify, or has not been done by the agent. If it is reproducible within the workflow, keep it as a normal completion criterion.
 
-### Issue 本文の形式
+### Issue body format
 
-事後確認がある場合は、`## 完了条件` 内の**末尾サブセクション**を次の名前に統一する。
+When there are post-workflow checks, use the following name for the **last subsection** inside `## Completion criteria`.
 
 ```markdown
-## 完了条件
+## Completion criteria
 
-- [ ] workflow 内で確認する条件
+- [ ] A condition checked within the workflow
 
-### ワークフロー完了後の確認項目
+### Post-workflow checks
 
-- [ ] merge 後に確認する具体的な状態
+- [ ] A concrete state to check after the merge
 
-#### 確認できる時期
+#### When it can be checked
 
 - release: v0.25.0 の後
 ```
 
-事後確認がない場合は、同サブセクションを省略するか、チェックボックスではない
-`- なし` を置く。通常完了条件と事後確認を同じ箇条書きへ混在させない。
+When there are no post-workflow checks, either omit the subsection or put `- None`, which is not a checkbox.
+Do not mix normal completion criteria and post-workflow checks in the same bullet list.
 
-事後確認を書く場合は、確認項目の後に小見出し `#### 確認できる時期` を置き、
-その確認がいつできるかを [§ 確認できる時期の書き方](#確認できる時期の書き方) の書式で書く。
-`issue-close` はこれを follow-up Issue の `## 確認できる時期` へ転記する。
+When writing post-workflow checks, put the subheading `#### When it can be checked` after the check items,
+and write when the check can be done in the format of [§ Check timing formats](#check-timing-formats).
+`issue-close` copies this into `## When it can be checked` of the follow-up Issue.
 
-### ライフサイクル
+### Existing Issues with Japanese headings
 
-1. `issue-create` が type 別 template に分離欄を用意する
-2. `issue-review-ready` が通常完了条件の workflow 内判定可能性と分離欄の配置を確認する
-3. `issue-fix-ready` / `issue-design` が誤分類を見つけた場合は項目を適切な側へ移す
-4. `i-dev-final-check` / `i-doc-final-check` は通常完了条件だけを照合・更新する
-5. `issue-close` が未チェックの事後確認を follow-up Issue へ移管してから親 Issue を close する
+Existing Issues written with the Japanese headings used before skills were translated are still read, and they are
+not rewritten. Their headings are:
 
-既存 open Issue の一括移行は行わない。新規作成時または各 workflow で当該 Issue を扱う際に
-適用する。
+```markdown
+## 完了条件
+### ワークフロー完了後の確認項目
+#### 確認できる時期
+```
 
-## admin 権限を要する検証の扱い
+### Lifecycle
 
-### 原則
+1. `issue-create` provides the separation section in the per-type template
+2. `issue-review-ready` checks that normal completion criteria can be decided within the workflow and that the separation section is placed correctly
+3. When `issue-fix-ready` / `issue-design` finds a misclassification, it moves the item to the correct side
+4. `i-dev-final-check` / `i-doc-final-check` match and update only normal completion criteria
+5. `issue-close` transfers unchecked post-workflow checks to a follow-up Issue before closing the parent Issue
 
-**AI 単独で達成不能な検証は通常の完了条件に含めない。** 手順を docs に残し、
-`### ワークフロー完了後の確認項目` の user 側運用タスクとして位置付ける。
+Existing open Issues are not migrated in bulk. The rule applies when an Issue is newly created or when each workflow
+handles that Issue.
 
-具体的には以下のいずれかに該当する検証は、Issue の完了条件（PR merge を阻害する条件）に含めず、merge 後 / 初回リリース前 / 初回利用前までに user が実施する運用タスクとして整理する:
+## Handling verification that requires admin rights
 
-- **admin 権限が必要な検証**: GitHub Repository Settings 変更、organization 設定変更、Branch Protection 変更などを伴う動作確認
-- **外部 secret / credential が必要な検証**: GitHub App secret、外部 SaaS の API token、本番相当の認証情報が事前登録されていなければ動作しない検証
-- **物理デバイス / 専用環境が必要な検証**: 特定の OS / GPU / モバイル端末 / 本番ネットワーク等を伴う検証
+### Principle
 
-### AI フェーズで担保する代替検証
+**Do not include verification that AI cannot achieve alone in the normal completion criteria.** Leave the procedure in docs,
+and position it as a user-side operational task under `### Post-workflow checks`.
 
-上記理由で動作検証を後回しにする場合、AI フェーズでは以下の **静的検証** で品質を担保する:
+Specifically, verification that falls under any of the following is not included in the Issue's completion criteria (conditions that block the PR merge), but is organized as an operational task that the user carries out after the merge / before the first release / before first use:
 
-- 設定ファイルの schema validation（公式 JSON schema 等）
-- workflow / 設定ファイルの lint（`actionlint`、`yamllint` など）
-- 移植元 / 既存実装との diff レビュー
-- 構文 / 値の妥当性確認（`python -c "import json; ..."` 等）
+- **Verification that requires admin rights**: behavior checks that involve changing GitHub Repository Settings, organization settings, Branch Protection, and so on
+- **Verification that requires external secrets / credentials**: verification that does not work unless a GitHub App secret, an external SaaS API token, or production-equivalent credentials are registered in advance
+- **Verification that requires a physical device / dedicated environment**: verification involving a specific OS / GPU / mobile device / production network, etc.
 
-### docs への反映義務
+### Alternative verification guaranteed in the AI phase
 
-- 動作検証を user に委ねる場合、**手順を docs に残すことを必須とする**（admin 向け setup 手順 + 初回利用前のチェックリスト等）
-- Issue 本文の `### ワークフロー完了後の確認項目` に対応タスクを明記し、merge 阻害条件ではないことを明示する
+When behavior verification is postponed for the reasons above, the AI phase guarantees quality with the following **static verification**:
 
-### 適用例
+- Schema validation of configuration files (official JSON schema, etc.)
+- Lint of workflow / configuration files (`actionlint`, `yamllint`, etc.)
+- Diff review against the porting source / existing implementation
+- Validity check of syntax / values (`python -c "import json; ..."`, etc.)
 
-- Issue #153（release-please 導入）: dry-run は GitHub App secret 登録（admin 権限要）が前提。AI フェーズでは JSON schema validation + actionlint + kamo2 移植元との diff レビューで代替し、dry-run は `docs/operations/release/admin-setup.md` および `docs/operations/release/runbook.md` の「初回リリース前チェックリスト」に従い user が post-merge / 初回リリース前に実施する。
+### Duty to reflect in docs
 
-## 各ステップの証跡責務
+- When behavior verification is left to the user, **leaving the procedure in docs is mandatory** (setup procedure for admins + a checklist before first use, etc.)
+- State the corresponding task in `### Post-workflow checks` of the Issue body, and make clear that it is not a merge-blocking condition
 
-各ステップは、自分の段階で確認可能な Issue 完了条件を確認し、後段が追跡可能な形で証跡を残す。
+### Example
 
-### 証跡の定義
+- Issue #153 (introducing release-please): the dry-run requires registering a GitHub App secret (requires admin rights). In the AI phase it was replaced by JSON schema validation + actionlint + a diff review against the kamo2 porting source, and the user carries out the dry-run post-merge / before the first release following the "pre-first-release checklist" in `docs/operations/release/admin-setup.md` and `docs/operations/release/runbook.md`.
 
-**証跡（evidence）** とは、あるステップが Issue の完了条件を確認した事実を示す記録である。以下のいずれかの形式で残す。
+## Evidence duties of each step
 
-| 証跡の形式 | 説明 | 例 |
+Each step checks the Issue completion criteria that can be checked at its stage, and leaves evidence in a form that later steps can trace.
+
+### Definition of evidence
+
+**Evidence** is a record showing the fact that a step checked an Issue completion criterion. Leave it in one of the following forms.
+
+| Form of evidence | Description | Example |
 |-----------|------|-----|
-| Issue コメント | ステップ完了時に投稿する構造化コメント | 設計レビュー結果、実装完了報告、コードレビュー結果 |
-| コミット内容 | Git に記録された成果物 | 設計書、テストコード、docs 更新 |
-| コマンド出力 / artifact | 実行結果と機械可読な正本 | pytest 出力、`make check`、`baseline.json` / `--compare` JSON |
+| Issue comment | A structured comment posted when a step completes | Design review result, implementation completion report, code review result |
+| Commit content | Artifacts recorded in Git | Design document, test code, docs update |
+| Command output / artifact | Execution results and the machine-readable source of truth | pytest output, `make check`, `baseline.json` / `--compare` JSON |
 
-### ステップ別の確認責務と証跡
+### Check duties and evidence per step
 
-| ステップ | Issue 完了条件のうち確認する範囲 | 確認の根拠 | 証跡の残し方 |
+| Step | Scope of the Issue completion criteria it checks | Basis of the check | How evidence is left |
 |----------|-------------------------------|-----------|-------------|
-| `issue-review-ready` | Issue 本文の記述品質（構造・具体性・根拠・検証可能性・整合性・スコープ推定・workflow 内判定可能性・重要判断の着手可能性） | 共通観点 1〜7・14・15 と type 別追加観点の充足 | Issue コメント（レディネスレビュー結果 + PASS/RETRY/ABORT 判定） |
-| `issue-design` | 設計書で対応可能な条件（テスト方針、docs 影響評価、技術制約、重要判断 provenance） | 設計書の各セクションが条件に対応し、人間決定と AI 仮定が分離されている | 設計書コミット + Issue コメント（設計完了報告 + Step 2.6 Self-Check 結果） |
-| `issue-review-design` | 設計書が完了条件を充足できる構造か | 設計書の S/M/L 網羅性、一次情報・重要判断 provenance の整合、source of truth の保持、影響評価 | Issue コメント（レビュー結果 + Approve/CR/ABORT 判定） |
-| `issue-implement` | 実装・テストで対応可能な条件（実装完了、テスト通過、品質ゲート、docs 更新） | baseline artifact、pytest / `--compare` 出力、`make check` または等価分離 gate | Issue コメント（実装完了報告 + テスト結果 + 品質チェック結果 + Step 8.5 Pre-Handoff Review 結果） |
-| `issue-review-code` | 実装が設計と整合し、テスト・docs が揃っているか | 独立テスト実行、差分レビュー | Issue コメント（レビュー結果 + Approve/CR 判定） |
-| `i-dev-final-check` | **workflow 内の全条件**（事後確認を除く前段証跡の集約 + 未確認条件の最終確認） | 前段コメント、baseline artifact + `--compare`、最終品質ゲート | Issue コメント（最終チェック結果）+ **Issue 本文更新** |
-| `i-doc-final-check` | **docs-only workflow 内の全条件**（事後確認を除く docs 整合 + Issue 状態） | docs 差分 + リンクチェック | Issue コメント + **Issue 本文更新** |
-| `issue-small-change-execute`（dev-small） | 実装・テスト・docs で対応可能な条件（方針、実装完了、テスト通過、品質ゲート、docs 更新） | baseline `--evaluate`、`make check` または等価分離 gate（`--compare`） | Issue コメント（方針または指摘対応表 + 対象 commit + 検証結果） |
-| `issue-small-change-review`（dev-small） | **dev-small workflow 内の全条件**（事後確認を除く。実 diff と受け入れ条件の照合 + 自身の品質検証 + PR 前提） | 実 diff、自身で実行した baseline `--evaluate` と `make check` または等価分離 gate | Issue コメント（レビュー結果）+ PASS 時の **Issue 本文更新** |
+| `issue-review-ready` | Writing quality of the Issue body (structure, specificity, grounds, verifiability, consistency, scope estimate, decidability within the workflow, readiness of key decisions) | Common aspects 1-7, 14, 15 and the per-type additional aspects are met | Issue comment (readiness review result + PASS/RETRY/ABORT verdict) |
+| `issue-design` | Conditions the design document can address (test policy, docs impact assessment, technical constraints, key decision provenance) | Each section of the design document addresses the conditions, and human decisions are separated from AI assumptions | Design document commit + Issue comment (design completion report + Step 2.6 Self-Check result) |
+| `issue-review-design` | Whether the design document has a structure that can meet the completion criteria | S/M/L coverage of the design document, consistency of primary sources and key decision provenance, preservation of the source of truth, impact assessment | Issue comment (review result + Approve/CR/ABORT verdict) |
+| `issue-implement` | Conditions implementation and tests can address (implementation complete, tests pass, quality gate, docs update) | baseline artifact, pytest / `--compare` output, `make check` or an equivalent separated gate | Issue comment (implementation completion report + test results + quality check results + Step 8.5 Pre-Handoff Review result) |
+| `issue-review-code` | Whether the implementation is consistent with the design and tests and docs are in place | Independent test run, diff review | Issue comment (review result + Approve/CR verdict) |
+| `i-dev-final-check` | **All conditions within the workflow** (aggregation of earlier evidence excluding post-workflow checks + final check of unchecked conditions) | Earlier comments, baseline artifact + `--compare`, final quality gate | Issue comment (final check result) + **Issue body update** |
+| `i-doc-final-check` | **All conditions within the docs-only workflow** (docs consistency excluding post-workflow checks + Issue state) | docs diff + link check | Issue comment + **Issue body update** |
+| `issue-small-change-execute` (dev-small) | Conditions implementation, tests, and docs can address (policy, implementation complete, tests pass, quality gate, docs update) | baseline `--evaluate`, `make check` or an equivalent separated gate (`--compare`) | Issue comment (policy or finding disposition table + target commit + verification results) |
+| `issue-small-change-review` (dev-small) | **All conditions within the dev-small workflow** (excluding post-workflow checks; matching the actual diff against the acceptance conditions + its own quality verification + PR prerequisites) | Actual diff, baseline `--evaluate` and `make check` or an equivalent separated gate that it ran itself | Issue comment (review result) + **Issue body update** on PASS |
 
-### type 別に追加で確認する項目
+### Items to check additionally per type
 
-Issue の `type:` ラベルに応じて、前段スキルが確認する完了条件の追加項目が変わる。final-check はこれらの type 別項目も集約して確認する。
+Depending on the Issue's `type:` label, the additional completion-criteria items that earlier skills check change. final-check also aggregates and checks these per-type items.
 
-| ステップ | feat 追加確認 | bug 追加確認 | refactor 追加確認 |
+| Step | feat additional check | bug additional check | refactor additional check |
 |----------|---------------|--------------|-------------------|
-| `issue-design` | 使用例・エラー挙動が設計書に含まれている | OB / EB / 再現手順 / 根本原因が設計書に含まれている | ベースライン計測コマンド・改善指標が設計書に含まれている |
-| `issue-implement` | 設計書のユースケースが受け入れテストでカバーされている | 再現テストが Red → Green に遷移したログが Issue コメントに含まれている（実ログ代替時は後述の escape clause を参照） | ベースライン値 / 改修後値が Issue コメントに含まれ、改善指標を達成 |
-| `issue-review-code` | IF 契約（型・命名・戻り値・エラー）が設計書と一致 | 同根欠陥の波及修正が行われている / 再現テストの Red→Green 証跡が確認できる（実ログ代替時は後述の escape clause を参照） | 既存テスト全件 PASS（振る舞い非変更） / safety net テストの追加 |
-| `i-dev-final-check` | 上記 3 段の type 別証跡を横断集約 | 同上 | 同上 |
+| `issue-design` | Usage examples and error behavior are included in the design document | OB / EB / steps to reproduce / root cause are included in the design document | Baseline measurement commands and improvement metrics are included in the design document |
+| `issue-implement` | The use cases of the design document are covered by acceptance tests | A log of the reproduction test going from Red → Green is included in an Issue comment (when substituting a real log, see the escape clause below) | The baseline value / post-change value are included in an Issue comment, and the improvement metric is achieved |
+| `issue-review-code` | The IF contract (types, naming, return values, errors) matches the design document | Fixes have been propagated to defects with the same root cause / Red→Green evidence of the reproduction test can be confirmed (when substituting a real log, see the escape clause below) | All existing tests PASS (no behavior change) / safety net tests added |
+| `i-dev-final-check` | Cross-aggregates the per-type evidence of the 3 steps above | Same as left | Same as left |
 
-**bug の Red→Green 証跡の escape clause（実ログによる実装前 Red 代替）**: bug Issue 本文またはリンク先に OB を直接示す実世界障害ログ（失敗コマンド・エラー文言・exit code・API 応答・関連 Issue/PR の実行ログ等）が存在し、恒久回帰テストがその OB に対応する EB を検証している場合、その実ログを **実装前 Red 証跡の代替**として扱ってよい。この場合、`issue-review-ready` は ABORT せず admissible とし、`issue-review-code` は合成再現の実装前 FAIL ログが無いことのみを理由に差し戻してはならない。ただしこの例外は実装前 Red ログの代替に限る。修正後の回帰テスト Green・影響範囲の品質ゲート・同根欠陥確認は免除しない。実ログが OB と対応しない場合、単なる省力化・実行時間短縮・後付け都合を理由とする場合は代替不可。
+**Escape clause for bug Red→Green evidence (substituting a real log for the pre-implementation Red)**: when the bug Issue body or a linked page contains a real-world failure log that directly shows the OB (failed command, error message, exit code, API response, execution log of a related Issue/PR, etc.), and the permanent regression test verifies the EB corresponding to that OB, that real log may be treated as **a substitute for the pre-implementation Red evidence**. In that case, `issue-review-ready` treats it as admissible without ABORT, and `issue-review-code` must not send the work back solely because there is no pre-implementation FAIL log of a synthetic reproduction. However, this exception only substitutes for the pre-implementation Red log. It does not exempt the Green of the regression test after the fix, the quality gate of the affected scope, or the check for defects with the same root cause. Substitution is not allowed when the real log does not correspond to the OB, or when the reason is merely saving effort, shortening run time, or after-the-fact convenience.
 
-**canonical 外 type（`type:test` / `type:chore` / `type:perf` / `type:security`）**: 上記 feat 列の追加確認を適用する（フォールバック規則）。
+**Non-canonical types (`type:test` / `type:chore` / `type:perf` / `type:security`)**: apply the additional checks of the feat column above (fallback rule).
 
-**type:docs の扱い**: dev workflow ではなく docs-only workflow（`/i-doc-*`）が担当する。dev workflow の各スキルでは対象外として処理を停止し、`/i-doc-update` に誘導する。
+**Handling of type:docs**: it is handled by the docs-only workflow (`/i-doc-*`), not the dev workflow. Each skill of the dev workflow treats it as out of scope, stops processing, and directs the user to `/i-doc-update`.
 
-**fix/verify 系スキル（`issue-fix-*` / `issue-verify-*` / `pr-fix` / `pr-verify` / `i-doc-fix` / `i-doc-verify`）では type 別追加確認を行わない**。レビューサイクルの収束保証のため、確認側の新規指摘は修正による退行に限るという [`_shared/rebuttal.md`](../../.claude/skills/_shared/rebuttal.md) の決まりに従う。
+**fix/verify skills (`issue-fix-*` / `issue-verify-*` / `pr-fix` / `pr-verify` / `i-doc-fix` / `i-doc-verify`) do not perform per-type additional checks**. To guarantee that the review cycle converges, they follow the rule in [`_shared/rebuttal.md`](../../.claude/skills/_shared/rebuttal.md) that new findings on the checking side are limited to regressions caused by the fix.
 
-### docs-only / metadata-only / packaging-only の追加確認
+### Additional checks for docs-only / metadata-only / packaging-only
 
-`docs/dev/testing-convention.md` の 4 条件に基づき、恒久テストの追加が不要と判断できるケース（docs-only / metadata-only / packaging-only）では、final-check は以下を追加で確認する:
+In cases where adding permanent tests can be judged unnecessary based on the 4 conditions of `docs/dev/testing-convention.md` (docs-only / metadata-only / packaging-only), final-check additionally checks the following:
 
-- 4 条件の充足が設計書または Issue コメントで明示されている
-- 代替検証（`make verify-docs` / `make verify-packaging` / grep 検証等）の実行ログが残っている
+- That the 4 conditions are met is stated explicitly in the design document or an Issue comment
+- Execution logs of the alternative verification (`make verify-docs` / `make verify-packaging` / grep verification, etc.) are left
 
-### 前段証跡の確認方法
+### How to check earlier evidence
 
-`i-dev-final-check` は以下の手順で前段の証跡を集約する。
+`i-dev-final-check` aggregates the evidence of earlier steps with the following procedure.
 
-1. `gh issue view [number] --comments` で Issue コメントを取得
-2. 各ステップの完了報告コメントが存在するか確認
-3. 各コメントの判定結果（Approve / CR）を確認
-4. Issue 本文の完了条件リストから `### ワークフロー完了後の確認項目` を除外して照合し、充足 / 未充足を判定
+1. Get the Issue comments with `gh issue view [number] --comments`
+2. Check that the completion report comment of each step exists
+3. Check the verdict of each comment (Approve / CR)
+4. Match against the completion criteria list of the Issue body, excluding `### Post-workflow checks`, and decide met / unmet
 
-## Issue 本文更新プロトコル
+## Issue body update protocol
 
-### コメントと本文の役割分担
+### Division of roles between comments and the body
 
-| 役割 | 格納先 | 説明 |
+| Role | Stored in | Description |
 |------|--------|------|
-| 各ステップの詳細報告 | Issue **コメント** | テスト結果、レビュー指摘、品質チェック出力など。ステップごとに投稿 |
-| workflow 内完了条件の充足状態 | Issue **本文** | 事後確認を除くチェックボックスの更新で「どの条件が確認済みか」を表現 |
-| workflow 完了後の確認項目 | follow-up Issue | 親 Issue close 前に未完了項目を移管し、人間が証跡を記録して手動 close |
-| 設計書アーカイブ | Issue **本文** | NOTE ブロック直下に `<details>` で添付（`/i-dev-final-check` Step 7.5） |
+| Detailed report of each step | Issue **comment** | Test results, review findings, quality check output, etc. Posted per step |
+| Fulfillment state of in-workflow completion criteria | Issue **body** | Expresses "which conditions have been checked" by updating checkboxes, excluding post-workflow checks |
+| Post-workflow checks | follow-up Issue | Unfinished items are transferred before the parent Issue is closed; a human records the evidence and closes it manually |
+| Design document archive | Issue **body** | Attached with `<details>` right below the NOTE block (`/i-dev-final-check` Step 7.5) |
 
-### 本文更新のタイミングと実行者
+### Timing and actor of body updates
 
-| タイミング | 実行者 | 更新内容 |
+| Timing | Actor | Update |
 |-----------|--------|---------|
-| `/issue-start` 時 | `issue-start` | 本文先頭の NOTE ブロックに Worktree / Branch を追記 |
-| final-check PASS 時 | `i-dev-final-check` / `i-doc-final-check` | 事後確認を除く完了条件のチェックボックスを `[x]` に更新、設計書を NOTE 直下に添付（dev のみ） |
-| dev-small の review-change / verify-change PASS 時 | `issue-small-change-review` | 事後確認を除く確認済み完了条件のチェックボックスを `[x]` に更新（設計書添付なし） |
-| Issue close 前 | `issue-close` | 未完了の事後確認を follow-up Issue へ移管し、親本文へ冪等マーカーを追記 |
-| final-check BACK 時 | `i-dev-final-check` / `i-doc-final-check` | 本文更新なし（コメントで未充足条件と戻し先を明示） |
-| final-check RETRY 時 | `i-dev-final-check` / `i-doc-final-check` | 本文更新なし（軽微修正後に再実行するため） |
-| PR 作成時 | `i-pr` | NOTE ブロックに `PR: #NNN` を追記 |
+| At `/issue-start` | `issue-start` | Adds Worktree / Branch to the NOTE block at the top of the body |
+| On final-check PASS | `i-dev-final-check` / `i-doc-final-check` | Updates the checkboxes of completion criteria, excluding post-workflow checks, to `[x]`, and attaches the design document right below the NOTE (dev only) |
+| On dev-small review-change / verify-change PASS | `issue-small-change-review` | Updates the checkboxes of checked completion criteria, excluding post-workflow checks, to `[x]` (no design document attachment) |
+| Before closing the Issue | `issue-close` | Transfers unfinished post-workflow checks to a follow-up Issue and appends an idempotency marker to the parent body |
+| On final-check BACK | `i-dev-final-check` / `i-doc-final-check` | No body update (the comment states the unmet conditions and the destination) |
+| On final-check RETRY | `i-dev-final-check` / `i-doc-final-check` | No body update (because it is re-run after a minor fix) |
+| At PR creation | `i-pr` | Adds `PR: #NNN` to the NOTE block |
 
-### チェックボックス更新の方法
+### How to update checkboxes
 
-Issue 本文に `## 完了条件` セクションがあり、チェックボックス形式（`- [ ]`）で条件が列挙されている場合、
-`### ワークフロー完了後の確認項目` より前にある確認済み条件だけを更新する。同サブセクション内の
-チェックボックスは `[ ]` のまま維持する。
+When the Issue body has a `## Completion criteria` section and the conditions are listed as checkboxes (`- [ ]`),
+update only the checked conditions that come before `### Post-workflow checks`. Checkboxes inside that subsection
+stay `[ ]`.
 
-一時ファイルは共有の固定パスではなく、`mktemp` で毎回一意に作る（同時に流れる別 Issue の作業と衝突しないため）。
-skill 内では [`_shared/skill-tmp-resolve.md`](../../.claude/skills/_shared/skill-tmp-resolve.md) で解決した
-`[skill_tmp_dir]` を使う。
+Create temporary files with `mktemp`, unique each time, instead of a shared fixed path (so that they do not collide with work on another Issue running at the same time).
+Inside a skill, use `[skill_tmp_dir]` resolved with [`_shared/skill-tmp-resolve.md`](../../.claude/skills/_shared/skill-tmp-resolve.md).
 
 ```bash
-# 現在の本文を取得
+# Get the current body
 BODY_FILE=$(mktemp "${TMPDIR:-/tmp}/issue-body.XXXXXX")
 gh issue view [number] --json body -q '.body' > "$BODY_FILE"
 
-# チェックボックスを更新（手動または sed）
-# - [ ] 条件A → - [x] 条件A
+# Update the checkboxes (by hand or with sed)
+# - [ ] Condition A → - [x] Condition A
 
-# 更新を反映
+# Apply the update
 gh issue edit [number] --body-file "$BODY_FILE"
 rm -f -- "$BODY_FILE"
 ```
 
-### 設計書の NOTE 直下添付
+### Attaching the design document right below the NOTE
 
-`/i-dev-final-check` の PASS 時に、設計書（`draft/design/issue-XXX-*.md`）を Issue 本文の NOTE ブロック直下に `<details>` タグで添付する。worktree 削除後も Issue から設計書を辿れるようにするため。
+On `/i-dev-final-check` PASS, attach the design document (`draft/design/issue-XXX-*.md`) with a `<details>` tag right below the NOTE block of the Issue body. This lets the design document be reached from the Issue even after the worktree is removed.
 
 ```markdown
 > [!NOTE]
@@ -230,100 +242,100 @@ rm -f -- "$BODY_FILE"
 > **PR**: #456
 
 <details>
-<summary>設計書: issue-123-xxx.md</summary>
+<summary>Design document: issue-123-xxx.md</summary>
 
-(設計書本文)
+(design document body)
 
 </details>
 
-(元の Issue 本文)
+(original Issue body)
 ```
 
-### 本文にチェックボックスがない場合
+### When the body has no checkboxes
 
-完了条件が自由記述の場合は、final-check コメントに充足状態を一覧し、本文末尾に注記を追加する。
+When the completion criteria are free text, list the fulfillment state in the final-check comment and add a note at the end of the body.
 
 ```markdown
-> **Final Check**: YYYY-MM-DD に workflow 内完了条件の充足を確認。事後確認は判定対象外。詳細は最終チェックコメント参照。
+> **Final Check**: On YYYY-MM-DD, confirmed that the in-workflow completion criteria are met. Post-workflow checks are not part of the decision. See the final check comment for details.
 ```
 
-### BACK 時の本文更新
+### Body update on BACK
 
-未充足条件がある場合、Issue 本文のチェックボックスは `[ ]` のまま残し、コメントで未充足理由と戻し先を明示する。
+When there are unmet conditions, leave the checkboxes of the Issue body as `[ ]`, and state the reason they are unmet and the destination in a comment.
 
 ```markdown
-## final-check 結果: BACK
+## final-check result: BACK
 
-### 未充足条件
+### Unmet conditions
 
-- `- [ ] 条件X` — 理由: ○○が不足。戻し先: `issue-implement`
-- `- [ ] 条件Y` — 理由: △△の整合が取れていない。戻し先: `issue-design`
+- `- [ ] Condition X` — Reason: ○○ is missing. Destination: `issue-implement`
+- `- [ ] Condition Y` — Reason: △△ is not consistent. Destination: `issue-design`
 ```
 
-## follow-up Issue への移管
+## Transfer to a follow-up Issue
 
-`issue-close` は親 Issue を close する前に、`### ワークフロー完了後の確認項目` を確認する。
+Before closing the parent Issue, `issue-close` checks `### Post-workflow checks`.
 
-- セクションなし、`- なし`、全項目 `[x]` の場合は follow-up を作成しない
-- 未チェック項目がある場合だけ、`.claude/skills/issue-close/templates/follow-up-issue.md`
-  を使って follow-up Issue を作成する。テンプレートはファイル全体が本文そのもの
-  （1 行目が `<!-- kaji-follow-up-parent: ... -->` マーカー）で、placeholder だけを実値へ置換する
-- follow-up 本文には親 Issue、未完了項目、確認できる時期、参照 docs、証跡記録先、
-  人間による手動 close 方針を含める。確認できる時期は親の `#### 確認できる時期` から
-  [§ 確認できる時期の書き方](#確認できる時期の書き方) の書式で転記する
-- 既存 open Issue の完全一致タイトルを検索して再利用し、親本文の
-  `<!-- kaji-follow-up-issue: <issue-id> -->` マーカーで再実行時の重複を防ぐ
-- マーカーは**行全体がマーカーだけの行**に限る。親本文は行全体が
-  `<!-- kaji-follow-up-issue: <数字> -->` の行、follow-up 本文は行全体が
-  `<!-- kaji-follow-up-parent: <親の issue_ref> -->` の行だけをマーカーとし、行の一部に同じ文字列を含む行
-  （表・インラインコード・説明文）、ID が数字でない行、行中に CR を含む行は数えない。比較の前に各行の
-  行末の CR だけを除く（CRLF の本文を受理する）
-- マーカーの参照先を再利用できるのは、その Issue が **open** かつタイトル・親マーカーが
-  一致する場合だけとする。close 済みの Issue は再利用しない
-- follow-up 作成後に親マーカー追記が失敗した場合、再実行時は既存 open Issue を再利用する
-- 同一タイトルが複数ある、follow-up 作成に失敗する、親マーカー追記に失敗する、または
-  マーカーの参照先が close 済みの場合は `ABORT` とし、親 Issue を close しない
-  （close 済み参照先は、親に未完了項目が残るのに追跡先が閉じている不整合であり、
-  人間が親本文の更新・follow-up の reopen・マーカー行の削除のいずれかで解消する）
+- When there is no section, it is `- None`, or all items are `[x]`, no follow-up is created
+- Only when there are unchecked items, create a follow-up Issue using `.claude/skills/issue-close/templates/follow-up-issue.md`.
+  The whole template file is the body itself
+  (line 1 is the `<!-- kaji-follow-up-parent: ... -->` marker), and only the placeholders are replaced with actual values
+- The follow-up body includes the parent Issue, the unfinished items, when they can be checked, the reference docs, where to record evidence,
+  and the policy of manual close by a human. When they can be checked is copied from the parent's `#### When it can be checked`
+  in the format of [§ Check timing formats](#check-timing-formats)
+- Search for an existing open Issue with an exactly matching title and reuse it, and prevent duplicates on re-runs with the
+  `<!-- kaji-follow-up-issue: <issue-id> -->` marker in the parent body
+- A marker is **only a line that is the marker and nothing else**. In the parent body only a line that is entirely
+  `<!-- kaji-follow-up-issue: <digits> -->`, and in the follow-up body only a line that is entirely
+  `<!-- kaji-follow-up-parent: <parent issue_ref> -->`, is a marker. Lines that contain the same string as part of the line
+  (tables, inline code, descriptive text), lines whose ID is not digits, and lines containing a CR inside the line are not counted. Before comparing,
+  remove only the CR at the end of each line (CRLF bodies are accepted)
+- The Issue a marker refers to can be reused only when that Issue is **open** and its title and parent marker
+  match. A closed Issue is not reused
+- If appending the parent marker fails after the follow-up is created, the re-run reuses the existing open Issue
+- When there are several Issues with the same title, creating the follow-up fails, appending the parent marker fails, or
+  the Issue a marker refers to is closed, return `ABORT` and do not close the parent Issue
+  (a closed referenced Issue is an inconsistency where unfinished items remain in the parent but the tracking Issue is closed;
+  a human resolves it by updating the parent body, reopening the follow-up, or deleting the marker line)
 
-移管は確認の完了を意味しない。follow-up Issue の各項目は、実施者が具体的証跡をコメントへ
-記録して `[x]` に更新し、全項目完了後に人間が手動で close する。
+A transfer does not mean the checks are complete. For each item of the follow-up Issue, the person carrying it out records concrete evidence in a comment
+and updates it to `[x]`, and after all items are complete a human closes it manually.
 
-## 確認できる時期の書き方
+## Check timing formats
 
-follow-up Issue の `## 確認できる時期`、または親 Issue の `### ワークフロー完了後の確認項目` 内に置く
-`#### 確認できる時期` の書式の正本。見回りの skill はこの書式を機械で読み、時期の来た follow-up だけを
-確認対象にする。issue-close・issue-create は表を複製せず、本節を参照する。
+The source of truth for the format of `## When it can be checked` in a follow-up Issue, or of `#### When it can be checked`
+placed inside `### Post-workflow checks` of the parent Issue. The watching skill reads this format by machine and checks only the follow-ups
+whose time has come. issue-close and issue-create do not duplicate the table; they refer to this section.
 
-見出しの直下に、箇条書きで 1 行 1 条件を書く。複数行はすべてを満たしたとき（AND）に時期が来たとする。
-行末の全角括弧 `（…）` は理由の注記で、判定には使わない。待つ条件がなければ `- 即時` を書く。
+Right below the heading, write one condition per line as bullets. With several lines, the time has come when all of them are met (AND).
+A full-width parenthesis `（…）` at the end of a line is a note on the reason and is not used in the decision. If there is no condition to wait for, write `- 即時`.
 
-| 書き方 | 時期が来た条件 |
+| Form | When the time has come |
 |---|---|
-| `- 即時` | 常に来た |
-| `- 日付: YYYY-MM-DD 以降` | 今日 ≥ 日付 |
-| `- close: #<n> の close の後` | Issue #n が closed |
-| `- release: vX.Y.Z の後` | GitHub Release vX.Y.Z が公開済み（draft ではない）。tag があるだけでは来ていない |
-| `- その他: <自由記述>` | 機械では判定しない（人か LLM が本文で判定する） |
+| `- 即時` | Always |
+| `- 日付: YYYY-MM-DD 以降` | Today ≥ the date |
+| `- close: #<n> の close の後` | Issue #n is closed |
+| `- release: vX.Y.Z の後` | GitHub Release vX.Y.Z is published (not a draft); a tag alone does not count |
+| `- その他: <自由記述>` | Not decided by machine (a person or an LLM decides from the body) |
 
-- **パラメータ**: `YYYY-MM-DD` は日付、`#<n>` は Issue 番号、`vX.Y.Z` は release の版、
-  `<自由記述>` は空でない任意の文に置き換える。これ以外の部分は表のとおりに書く
-- **`release:` の判定手段（参考）**: `gh release view vX.Y.Z --json isDraft --jq .isDraft` が成功し
-  `false` を返すこと。Release が存在しない（tag だけ、または未作成）ときは同コマンドが失敗し、
-  「来ていない」とする。prerelease は draft ではないため公開済みに含める
-- **AND と `その他:`**: `その他:` を含む場合、機械判定だけでは「来た」と確定しない。
-  他の行がすべて来た場合に、人か LLM が本文で判定する
-- **標準外の書き方**: 表にない書き方（例: 利用側 repo の `営業日:` / `deploy:`）は kaji の標準では使わない。
-  書く場合は `その他:` の自由記述にする
-- **親に記載がない場合**: `issue-close` は `- 即時` を既定にせず、`- その他:` で根拠を書く
-  （手順の正本は [`issue-close/SKILL.md`](../../.claude/skills/issue-close/SKILL.md)
-  「共通: ワークフロー完了後の確認項目の移管」）
+- **Parameters**: replace `YYYY-MM-DD` with a date, `#<n>` with an Issue number, `vX.Y.Z` with a release version,
+  and `<自由記述>` with any non-empty free text. Write every other part exactly as in the table
+- **How `release:` is decided (reference)**: `gh release view vX.Y.Z --json isDraft --jq .isDraft` succeeds and
+  returns `false`. When the Release does not exist (only a tag, or not created yet), the command fails,
+  and the time has not come. A prerelease is not a draft, so it counts as published
+- **AND and `その他:`**: when `その他:` is included, the machine decision alone does not settle that the time has come.
+  When all other lines have come, a person or an LLM decides from the body
+- **Non-standard forms**: forms not in the table (for example `営業日:` / `deploy:` in a consuming repo) are not used in kaji's standard.
+  If you write one, write it as free text of `その他:`
+- **When the parent has no entry**: `issue-close` does not default to `- 即時`; it writes the grounds with `- その他:`
+  (the source of truth for the procedure is [`issue-close/SKILL.md`](../../.claude/skills/issue-close/SKILL.md)
+  "Common: transfer of Post-workflow checks")
 
-例:
+Example:
 
 ```markdown
-## 確認できる時期
+## When it can be checked
 
 - release: v0.25.0 の後
-- close: #546 の close の後（見回りの skill の導入後に確かめる）
+- close: #546 の close の後（check after the watching skill is introduced）
 ```

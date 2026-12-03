@@ -133,7 +133,7 @@ Do **not include in the decision** discoveries that relate neither to the previo
 
 ### Step 3: Comment the confirmation result
 
-**Unconditionally add the verdict marker (required)**: **always** add `--verdict-step verify-code --verdict-status <STATUS>` to the decision comment. Replace `<STATUS>` with the status this skill returns in "Verdict output" (`PASS` / `RETRY` / `ABORT`). The CLI adds `<!-- kaji-verdict: step=verify-code status=<STATUS> -->` to line 1 of the body, and `kaji issue resolve-verdict --step verify-code` and the runner's comment fallback identify the issuing step by this marker. Do not omit it even for PASS (conditional adding is forbidden. [docs/dev/shared_skill_rules.md § verdict marker contract](../../../docs/dev/shared_skill_rules.md#verdict-マーカー契約producer-consumer)). Fix the decision before posting, then decide the status.
+**Unconditionally add the verdict marker (required)**: **always** add `--verdict-step verify-code --verdict-status <STATUS>` to the decision comment. Replace `<STATUS>` with the status this skill returns in "Verdict output" (`PASS` / `RETRY` / `ABORT`). The CLI adds `<!-- kaji-verdict: step=verify-code status=<STATUS> -->` to line 1 of the body, and `kaji issue resolve-verdict --step verify-code` and the runner's comment fallback identify the issuing step by this marker. Do not omit it even for PASS (conditional adding is forbidden. [docs/dev/shared_skill_rules.md § verdict marker contract](../../../docs/dev/shared_skill_rules.md#verdict-marker-contract-producer-consumer)). Fix the decision before posting, then decide the status.
 
 ```bash
 kaji issue comment [issue_id] --commit \

@@ -1,22 +1,24 @@
 # Development Workflow
 
-実装を伴う Issue 向けの開発ワークフロー。
-入口と共通原則は [workflow_overview.md](./workflow_overview.md) を参照し、本書では dev workflow に限定して扱う。
+[日本語版](development_workflow.ja.md)
 
-## 対象
+The development workflow for Issues that involve implementation.
+For the entry points and shared principles, see [workflow_overview.md](./workflow_overview.md); this document covers only the dev workflow.
 
-- コード変更を含む Issue
-- テスト追加や品質ゲート実行が必要な Issue
-- 設計書の昇格または既存 docs の更新が必要な Issue
+## Scope
 
-docs-only の Issue は [docs_maintenance_workflow.md](./docs_maintenance_workflow.md) を使用する。
+- Issues that include code changes
+- Issues that need added tests or a quality gate run
+- Issues that need design document promotion or updates to existing docs
 
-本書の規定（設計フェーズ、Pre-Handoff Review、設計書の扱い、final-check）は標準 dev（`official/dev.yaml`、
-custom の dev-thorough 系）に適用する。設計判断済み小修正向けの custom
-`dev-small`（試験導入）は設計書・Pre-Handoff Review・final-check の独立工程を持たず、
-[workflow_guide.md § dev-small](./workflow_guide.md) に従う。
+For docs-only Issues, use [docs_maintenance_workflow.md](./docs_maintenance_workflow.md).
 
-## フロー
+The rules in this document (design phase, Pre-Handoff Review, handling of design documents, final-check) apply to standard dev (`official/dev.yaml`,
+the custom dev-thorough family). The custom
+`dev-small` (on trial) for small fixes whose design decisions are already made has no separate design document, Pre-Handoff Review, or final-check steps,
+and follows [workflow_guide.md § dev-small](./workflow_guide.md).
+
+## Flow
 
 ```mermaid
 flowchart TB
@@ -31,8 +33,8 @@ flowchart TB
     d2 --> d2a{Approve?}
     d2a -->|No| d3["/issue-fix-design"]
     d3 --> d4["/issue-verify-design"]
-    d4 -->|未解消| d3
-    d4 -->|解消| d2a
+    d4 -->|unresolved| d3
+    d4 -->|resolved| d2a
     d2a -->|Yes| b["baseline-precheck (deterministic)"]
     b -->|PASS| d5["/issue-implement"]
     b -->|ABORT| abort
@@ -40,8 +42,8 @@ flowchart TB
     d6 --> d6a{Approve?}
     d6a -->|No| d7["/issue-fix-code"]
     d7 --> d8["/issue-verify-code"]
-    d8 -->|未解消| d7
-    d8 -->|解消| d6a
+    d8 -->|unresolved| d7
+    d8 -->|resolved| d6a
     d6a -->|Yes| d9["/i-dev-final-check"]
     d9 -->|PASS| pr["/i-pr"]
     d9 -->|RETRY| d9
@@ -51,192 +53,191 @@ flowchart TB
     close --> done([end])
 ```
 
-## フェーズ概要
+## Phase overview
 
-| フェーズ | コマンド | 主な責務 |
+| Phase | Command | Main responsibilities |
 |----------|----------|-----------|
-| 起票 | `/issue-create` | Issue 作成、ラベル付与 |
-| レディネスレビュー | `/issue-review-ready` → `/issue-fix-ready` ループ | Issue 本文の記述品質ゲート |
-| 着手 | `/issue-start` | worktree 作成、Issue 本文 NOTE ブロックに Worktree / Branch を追記 |
-| 設計 | `/issue-design` | 設計書作成（`draft/design/issue-XXX-*.md`）、影響ドキュメント整理、テスト方針整理、ハンドオフ前 **design self-check**（review-design rubric 単一情報源） |
-| 設計レビュー | `/issue-review-design` | 一次情報・設計整合性・影響評価の確認 |
-| Baseline | `baseline-precheck` | agent を起動せず変更前 pytest を構造化し、clean / known_failures / blocked / invalid を判定 |
-| 実装 | `/issue-implement` | 実装、docs 更新、品質ゲート（`make check`）実行、ハンドオフ前 **pre-handoff review**（Claude Code: `kaji-code-reviewer` subagent / 非対応 agent: main-session self-check） |
-| コードレビュー | `/issue-review-code` | 設計整合、テスト証跡、docs 更新漏れの確認 |
-| 最終チェック | `/i-dev-final-check` | PR 前の最終品質ゲート（`make check`）、docs 整合、設計書 NOTE 直下添付、Issue 本文更新 |
-| PR 作成 | `/i-pr` | branch/worktree 解決、push、`kaji pr create`（`--no-ff` merge 前提） |
-| 完了 | `/issue-close` | PR merge、worktree cleanup、Issue close、完了報告コメント（※手動実行） |
+| Filing | `/issue-create` | Create the Issue, add labels |
+| Readiness review | `/issue-review-ready` → `/issue-fix-ready` loop | Quality gate for how the Issue body is written |
+| Start | `/issue-start` | Create the worktree, add Worktree / Branch to the NOTE block in the Issue body |
+| Design | `/issue-design` | Write the design document (`draft/design/issue-XXX-*.md`), sort out affected documents, sort out the test policy, **design self-check** before hand-off (review-design rubric as the single source of truth) |
+| Design review | `/issue-review-design` | Check primary sources, design consistency, and impact assessment |
+| Baseline | `baseline-precheck` | Without starting an agent, structure the pre-change pytest run and judge clean / known_failures / blocked / invalid |
+| Implementation | `/issue-implement` | Implement, update docs, run the quality gate (`make check`), **pre-handoff review** before hand-off (Claude Code: `kaji-code-reviewer` subagent / agents without support: main-session self-check) |
+| Code review | `/issue-review-code` | Check design consistency, test evidence, and missed docs updates |
+| Final check | `/i-dev-final-check` | Final quality gate before the PR (`make check`), docs consistency, attaching the design document right under the NOTE, updating the Issue body |
+| PR creation | `/i-pr` | Resolve branch/worktree, push, `kaji pr create` (assumes `--no-ff` merge) |
+| Completion | `/issue-close` | PR merge, worktree cleanup, Issue close, completion report comment (*run by hand) |
 
-## type 別の差分
+## Differences by type
 
-dev workflow のフローそのものは type に依存しないが、各スキル内での処理は Issue の `type:` ラベルにより分岐する。
+The dev workflow flow itself does not depend on type, but the processing inside each skill branches on the Issue's `type:` label.
 
-| フェーズ | feat | bug | refactor |
+| Phase | feat | bug | refactor |
 |----------|------|-----|----------|
-| review-ready | ユーザーストーリー / スコープ境界を追加確認 | OB / EB / 再現手順が必須 | 測定可能な改善指標を追加確認 |
-| create | feat 用テンプレートを適用 | bug 用テンプレートを適用 | refactor 用テンプレートを適用 |
-| design | `_shared/design-by-type/feat.md` を適用（IF 設計・使用例中心） | `_shared/design-by-type/bug.md` を適用（OB/EB + 根本原因） | `_shared/design-by-type/refactor.md` を適用（ベースライン計測・改善指標） |
-| review-design | IF / 使用例に重み | OB/EB 整合・再現可能性に重み | 測定指標の定量性・振る舞い非変更に重み |
-| implement | `_shared/implement-by-type/feat.md` を適用（標準 TDD） | `_shared/implement-by-type/bug.md` を適用（再現テスト先行） | `_shared/implement-by-type/refactor.md` を適用（計測 → safety net → 改修 → 再計測） |
-| review-code | IF 契約の忠実性 | 再現テストの Red→Green 証跡・同根欠陥の波及修正 | 振る舞い非変更の保証・改善指標の達成 |
+| review-ready | Additionally check the user story / scope boundary | OB / EB / reproduction steps required | Additionally check measurable improvement metrics |
+| create | Apply the feat template | Apply the bug template | Apply the refactor template |
+| design | Apply `_shared/design-by-type/feat.md` (centered on IF design and usage examples) | Apply `_shared/design-by-type/bug.md` (OB/EB + root cause) | Apply `_shared/design-by-type/refactor.md` (baseline measurement, improvement metrics) |
+| review-design | Weight on IF / usage examples | Weight on OB/EB consistency and reproducibility | Weight on quantifiable metrics and unchanged behavior |
+| implement | Apply `_shared/implement-by-type/feat.md` (standard TDD) | Apply `_shared/implement-by-type/bug.md` (reproduction test first) | Apply `_shared/implement-by-type/refactor.md` (measure → safety net → change → measure again) |
+| review-code | Faithfulness to the IF contract | Red→Green evidence of the reproduction test, propagated fixes for defects with the same root | Guarantee of unchanged behavior, achievement of the improvement metrics |
 
-**fix/verify 系スキル（`issue-fix-*` / `issue-verify-*` / `pr-fix` / `pr-verify`）には type 分岐を入れない**。レビューサイクルの収束保証（[`_shared/rebuttal.md`](../../.claude/skills/_shared/rebuttal.md) の修正による退行の扱い）を損なうため。
+**Do not add type branching to the fix/verify skills (`issue-fix-*` / `issue-verify-*` / `pr-fix` / `pr-verify`)**. It would undermine the convergence guarantee of the review cycle (the handling of regressions caused by the fix in [`_shared/rebuttal.md`](../../.claude/skills/_shared/rebuttal.md)).
 
-**type:docs は dev workflow の対象外**。docs-only workflow（`/i-doc-update` 起点）を使用する。
+**type:docs is out of scope for the dev workflow**. Use the docs-only workflow (starting from `/i-doc-update`).
 
-**canonical 外 type（`type:test` / `type:chore` / `type:perf` / `type:security`）**は、上記分岐対象スキルでは `type:feature` と同等に扱う（フォールバック規則）。
+**Non-canonical types (`type:test` / `type:chore` / `type:perf` / `type:security`)** are treated the same as `type:feature` in the skills that branch above (fallback rule).
 
-## type → ラベル マッピング
+## Type → label mapping
 
-> **参照**: [docs/rfc/github-labels-standardization.md](../rfc/github-labels-standardization.md)（GitHub Labels 標準化）
+> **Reference**: [docs/rfc/github-labels-standardization.md](../rfc/github-labels-standardization.md) (GitHub Labels standardization)
 
-| type | ラベル | 用途 |
+| type | Label | Use |
 |------|--------|------|
-| `feat` | `type:feature` | 新機能追加 |
-| `fix` | `type:bug` | バグ修正 |
-| `refactor` | `type:refactor` | リファクタリング |
-| `docs` | `type:docs` | ドキュメント |
-| `test` | `type:test` | テスト追加・改善 |
-| `chore` | `type:chore` | 雑務・依存の掃除 |
-| `perf` | `type:perf` | パフォーマンス改善 |
-| `security` | `type:security` | セキュリティ対応 |
+| `feat` | `type:feature` | New features |
+| `fix` | `type:bug` | Bug fixes |
+| `refactor` | `type:refactor` | Refactoring |
+| `docs` | `type:docs` | Documentation |
+| `test` | `type:test` | Adding / improving tests |
+| `chore` | `type:chore` | Chores, dependency cleanup |
+| `perf` | `type:perf` | Performance improvements |
+| `security` | `type:security` | Security work |
 
-## 完了条件の考え方
+## How completion criteria work
 
-- 各フェーズは、その段階で確認可能な workflow 内完了条件を終盤で確認し、Issue コメントに証跡を残す
-- `i-dev-final-check` が前段の証跡を横断確認し、PR に進めるか最終判定する
-- docs 更新判断は design / implement / review-code / final-check の各段で確認する
-- `i-dev-final-check` の PASS 時に事後確認を除く完了条件チェックボックスを更新し、設計書を NOTE 直下に添付する
-- `issue-close` は未完了の `### ワークフロー完了後の確認項目` を follow-up Issue へ移管してから親 Issue を close する
+- Each phase checks, near its end, the in-workflow completion criteria that can be checked at that stage, and leaves evidence in an Issue comment
+- `i-dev-final-check` checks the evidence of the earlier stages across the board and makes the final judgment on whether to proceed to the PR
+- Whether docs need updating is checked at each of design / implement / review-code / final-check
+- On PASS, `i-dev-final-check` updates the completion criteria checkboxes except the post-workflow checks, and attaches the design document right under the NOTE
+- `issue-close` transfers the unfinished `### Post-workflow checks` to a follow-up Issue before closing the parent Issue
 
 ## Pre-Handoff Review
 
-`design / implement の hand-off 直前ゲート`。`design → review-design` および `implement → review-code` の hand-off 直前に、review 側 rubric と作業成果物を突き合わせる **pre-handoff review** を必須化する。重複チェックリストは作らず、`/issue-review-design` / `/issue-review-code` SKILL.md を **rubric の単一情報源** として参照する。
+`A gate right before the design / implement hand-off`. Right before the `design → review-design` and `implement → review-code` hand-offs, a **pre-handoff review** that compares the work products against the review side's rubric is mandatory. No duplicate checklist is created; the `/issue-review-design` / `/issue-review-code` SKILL.md files are referenced as **the single source of truth for the rubric**.
 
-| フェーズ | スキル内ステップ | 経路（capability-based） |
+| Phase | Step inside the skill | Path (capability-based) |
 |---------|------------------|------------------------|
-| design hand-off | `/issue-design` Step 2.6 (Self-Check) | main-session self-check（rubric: review-design SKILL.md Step 1.5 / Step 2 § type 重み付け / § 重要判断 audit / § レビュー基準 1〜5）|
-| implement hand-off | `/issue-implement` Step 8.5 (Pre-Handoff Review) | Claude Code: `kaji-code-reviewer` subagent / Codex・Antigravity 等: main-session self-check（同 rubric） |
+| design hand-off | `/issue-design` Step 2.6 (Self-Check) | main-session self-check (rubric: review-design SKILL.md Step 1.5 / Step 2 § type weighting / § critical decision audit / § review criteria 1 to 5) |
+| implement hand-off | `/issue-implement` Step 8.5 (Pre-Handoff Review) | Claude Code: `kaji-code-reviewer` subagent / Codex, Antigravity, etc.: main-session self-check (same rubric) |
 
-`/issue-implement` は開始時に [implement-quickref.md](./implement-quickref.md) を読み、正本規約を状況依存で部分 Read する。Baseline Check は [baseline-check.md](./baseline-check.md) と構造化 artifact、Pre-Handoff Review の詳細手順と実装完了報告 template は skill 配下を正本とする。
+At start, `/issue-implement` reads [implement-quickref.md](./implement-quickref.md) and partially reads the source-of-truth conventions depending on the situation. For the Baseline Check, [baseline-check.md](./baseline-check.md) and the structured artifact are the source of truth; for the detailed Pre-Handoff Review procedure and the implementation completion report template, the files under the skill are the source of truth.
 
-dev-small は Pre-Handoff Review の独立工程・報告を持たない。実装者の差分確認は `issue-small-change-execute` が行い、
-Scope 混在・auto-close 規約等の観点は `issue-small-change-review` の独立レビューに集約する。本節の必須化は標準 dev に適用する。
+dev-small has no separate Pre-Handoff Review step or report. `issue-small-change-execute` checks the implementer's diff,
+and viewpoints such as scope mixing and the auto-close rules are gathered in the independent review of `issue-small-change-review`. The mandate in this section applies to standard dev.
 
-**verdict 階層分離**: pre-handoff review が返すのは `Yes` / `No` / `With fixes` の **自己評価** であり、kaji workflow の正式 verdict（`PASS` / `RETRY` / `BACK` / `ABORT`）ではない。正式 verdict は `/issue-review-design` / `/issue-review-code` が後段で発行する。
+**Verdict layer separation**: what the pre-handoff review returns is a **self-assessment** of `Yes` / `No` / `With fixes`, not a formal kaji workflow verdict (`PASS` / `RETRY` / `BACK` / `ABORT`). The formal verdict is issued later by `/issue-review-design` / `/issue-review-code`.
 
-`kaji-code-reviewer` subagent の定義は `.claude/agents/kaji-code-reviewer.md`（tools: `Read` / `Grep` / `Glob` のみの hard boundary、`Bash` / `Edit` / `Write` / `WebFetch` 等は不付与）。Claude Code 以外の agent runtime では Agent tool 起動が失敗するため、main session が同 markdown 内の rubric を自セッションで適用する fallback ブランチを取る。
+The `kaji-code-reviewer` subagent is defined in `.claude/agents/kaji-code-reviewer.md` (a hard boundary of tools: `Read` / `Grep` / `Glob` only; `Bash` / `Edit` / `Write` / `WebFetch` and so on are not granted). In agent runtimes other than Claude Code, starting the Agent tool fails, so the main session takes the fallback branch of applying the rubric in the same markdown within its own session.
 
-詳細は以下を参照:
+For details, see:
 
-- [workflow_completion_criteria.md](./workflow_completion_criteria.md) — フェーズ別確認項目、証跡責務、Issue 本文更新プロトコル
+- [workflow_completion_criteria.md](./workflow_completion_criteria.md) — items to check per phase, evidence duties, Issue body update protocol
 - [documentation_update_criteria.md](./documentation_update_criteria.md)
 - [shared_skill_rules.md](./shared_skill_rules.md)
 
-## 重要判断と one-way door
+## Critical decisions and one-way doors
 
-`review-ready → design → review-design` では、人間が決めた重要方針と source of truth を
-弱化せずに伝播する。`issue-design` は意思決定フェーズではなく、決定済み方針を
-実装可能な粒度へ詳細化し、人間決定の出典と AI の仮定を provenance に分けて記録する。
+In `review-ready → design → review-design`, the critical policies and source of truth a human decided are propagated
+without weakening them. `issue-design` is not a decision-making phase; it details the decided policies to
+an implementable granularity, and records the sources of human decisions and the AI's assumptions separately in provenance.
 
-判定軸は「重要そうか」ではなく「誤ったとき後段で安く直せるか」。安く直せる
-two-way door は仮定と検査先を明記して進める。one-way door の代表軸と停止条件は
+The axis of judgment is not "does it seem important" but "can it be fixed cheaply later if it is wrong". A cheaply fixable
+two-way door proceeds with the assumption and where it will be checked written down. The representative axes and stop conditions of a one-way door use
 [`critical-decision-checklist.md`](../../.claude/skills/_shared/critical-decision-checklist.md)
-を正本とし、人間未決なら `ABORT` して決めるべき項目を返す。決定済みだが記述や
-provenance が不足しているだけなら `RETRY` で補完する。
+as the source of truth; if a human has not decided, `ABORT` and return the items that need deciding. If it has been decided and only the description or
+provenance is insufficient, supplement it with `RETRY`.
 
-## workflow 起動時の provider 整合 fail-fast（Phase 4 以降）
+## Provider consistency fail-fast at workflow start (Phase 4 on)
 
-`kaji run <workflow.yaml> <issue>` は workflow load 直後に
-`workflow.requires_provider` と `config.provider.type` を突合する。
-不整合は **exit 2** + 切替手順を stderr に出して dispatcher 起動前に止まる。
+Right after loading the workflow, `kaji run <workflow.yaml> <issue>` checks
+`workflow.requires_provider` against `config.provider.type`.
+A mismatch stops with **exit 2** + switching steps on stderr before the dispatcher starts.
 
-- official workflow（`.kaji/wf/official/**/*.yaml`）はすべて `requires_provider` を明示済
-  （[workflow_guide.md](workflow_guide.md) § provider × workflow の対応表）
-- `requires_provider: any` の workflow は provider を問わず通る（`design-only.yaml`）
+- All official workflows (`.kaji/wf/official/**/*.yaml`) state `requires_provider` explicitly
+  ([workflow_guide.md](workflow_guide.md) § provider × workflow mapping table)
+- A workflow with `requires_provider: any` passes regardless of provider (`design-only.yaml`)
 
-Skill 層（`pr-fix` / `pr-verify` / `i-pr` の Step 0 の provider 解決確認）と組み合わせて、
-forge 機能の誤起動を止める。
+Combined with the skill layer (the provider resolution check in Step 0 of `pr-fix` / `pr-verify` / `i-pr`),
+this stops forge features from being started by mistake.
 
-## GitHub CLI の最低 version 管理（Issue #372）
+## Managing the minimum GitHub CLI version (Issue #372)
 
-`GitHubProvider`（`kaji_harness/providers/github.py`）は `_MIN_GH_VERSION` 定数で
-kaji が要求する `gh` の最低 version を単一情報源として保持する。`_run_gh()` が
-最初の業務 `gh` 実行より前に `gh --version` を検査し、未満なら検出 version・
-必要 version・理由・公式インストール手順 URL を含む `GitHubProviderError` で
-mutation 前に停止する（`gh --version` の出力が解析できない場合は fail-open）。
+`GitHubProvider` (`kaji_harness/providers/github.py`) holds the minimum `gh` version kaji requires
+in the `_MIN_GH_VERSION` constant as the single source of truth. `_run_gh()` checks `gh --version` before
+the first business `gh` run, and if it is lower, stops before any mutation with a `GitHubProviderError`
+containing the detected version, the required version, the reason, and the official installation instructions URL (if the output of `gh --version` cannot be parsed, it fails open).
 
-新しい `gh --json` field や flag を採用する場合は、以下を同時に行う。
+When adopting a new `gh --json` field or flag, do the following at the same time.
 
-1. cli/cli の release note / compare（`https://github.com/cli/cli/compare/vX...vY`）で、
-   その機能が追加された version を確認する
-2. 既存の下限より新しければ `_MIN_GH_VERSION` を更新する
-3. `README.md` / `README.ja.md` の prerequisites と
-   [github-mode.md](../cli-guides/github-mode.md#11-required-tools) /
-   [github-mode.ja.md](../cli-guides/github-mode.ja.md#11-必須ツール) の
-   必須ツール表を同時に更新する
+1. In the cli/cli release notes / compare (`https://github.com/cli/cli/compare/vX...vY`),
+   confirm the version that added the feature
+2. If it is newer than the existing minimum, update `_MIN_GH_VERSION`
+3. Update the prerequisites in `README.md` / `README.ja.md` and the
+   required tools tables in [github-mode.md](../cli-guides/github-mode.md#11-required-tools) /
+   [github-mode.ja.md](../cli-guides/github-mode.ja.md) (its section 1.1)
+   at the same time
 
-## テストと品質ゲート
+## Tests and quality gates
 
-kaji は Python 単一スタックであり、通常の品質ゲートは `make check` に統一されている。
+kaji is a single Python stack, and the normal quality gate is unified as `make check`.
 
-- 日常開発・コミット前の統合ゲート: `make check`（`ruff check` → `ruff format --check` → `mypy` → `pytest`。非破壊。整形は `make fmt`）
-- docs-only 変更時のリンク整合性ゲート: `make verify-docs`
-- packaging-only 変更時の独立検証: `make verify-packaging`
-- マーカー別個別実行: `make test-small` / `make test-medium` / `make test-large` / `make test-large-local`
-- 既知 baseline failure がある場合: 非 pytest gate + `baseline_precheck --compare` の等価分離 gate
+- Integrated gate for daily development and before commits: `make check` (`ruff check` → `ruff format --check` → `mypy` → `pytest`. Non-destructive. Formatting is `make fmt`)
+- Link consistency gate for docs-only changes: `make verify-docs`
+- Independent verification for packaging-only changes: `make verify-packaging`
+- Running by marker: `make test-small` / `make test-medium` / `make test-large` / `make test-large-local`
+- When there are known baseline failures: an equivalent separated gate of the non-pytest gates + `baseline_precheck --compare`
 
-詳細は以下を参照:
+For details, see:
 
-- [testing-convention.md](./testing-convention.md) — テスト規約 + 恒久テスト追加不要の 4 条件（docs-only / metadata-only / packaging-only）
+- [testing-convention.md](./testing-convention.md) — test conventions + the 4 conditions under which no permanent tests need to be added (docs-only / metadata-only / packaging-only)
 - [../reference/testing-size-guide.md](../reference/testing-size-guide.md)
-- [../../AGENTS.md](../../AGENTS.md) — 常時適用ルール（pre-commit 契約等）。コマンド一覧の正本は Makefile（`make help`）
+- [../../AGENTS.md](../../AGENTS.md) — always-apply rules (the pre-commit contract and so on). The source of truth for the command list is the Makefile (`make help`)
 
-## コミットメッセージ規約（Conventional Commits）
+## Commit message conventions (Conventional Commits)
 
-kaji は Conventional Commits を採用する。Squash merge は禁止し、`--no-ff` merge を必須とする。詳細は [../guides/git-commit-flow.md](../guides/git-commit-flow.md) を参照。
+kaji adopts Conventional Commits. Squash merge is forbidden and `--no-ff` merge is required. For details, see [../guides/git-commit-flow.md](../guides/git-commit-flow.md).
 
-| prefix | 用途 |
+| prefix | Use |
 |--------|------|
-| `feat:` | 新機能 |
-| `fix:` | バグ修正 |
-| `refactor:` | リファクタリング |
-| `docs:` | ドキュメント変更 |
-| `test:` | テスト追加・改善 |
-| `chore:` | 雑務・依存の掃除 |
-| `perf:` | パフォーマンス改善 |
-| `build:` / `ci:` | ビルド / CI |
+| `feat:` | New features |
+| `fix:` | Bug fixes |
+| `refactor:` | Refactoring |
+| `docs:` | Documentation changes |
+| `test:` | Adding / improving tests |
+| `chore:` | Chores, dependency cleanup |
+| `perf:` | Performance improvements |
+| `build:` / `ci:` | Build / CI |
 
-PR title も Conventional Commits に揃える。`--no-ff` merge により merge commit が残るため、PR title が直接の commit message にはならないが、履歴可読性のために統一する。
+PR titles also follow Conventional Commits. Because `--no-ff` merge leaves a merge commit, the PR title does not become the commit message directly, but it is unified for history readability.
 
-## 設計書の扱い
+## Handling design documents
 
-- 作業中の設計書は `draft/design/issue-XXX-*.md`（worktree 内、コミット対象）
-- `/i-dev-final-check` の PASS 時に Issue 本文の NOTE ブロック直下に `<details>` で添付（worktree 削除後も Issue から辿れる）
-- アーキテクチャ決定は `docs/adr/` に ADR として永続化（従来通り）
-- 既存 docs の更新が必要な場合は `_shared/promote-design.md` を参照
-- dev-small は設計書を作成・要求しない（要件の正本は Issue 本文と人間の決定事項）。設計書の添付・昇格も行わない
+- The in-progress design document is `draft/design/issue-XXX-*.md` (inside the worktree, committed)
+- On PASS of `/i-dev-final-check`, it is attached with `<details>` right under the NOTE block of the Issue body (reachable from the Issue even after the worktree is removed)
+- Architecture decisions are persisted as ADRs in `docs/adr/` (as before)
+- When existing docs need updating, see `_shared/promote-design.md`
+- dev-small neither creates nor requires a design document (the source of truth for requirements is the Issue body and the human decisions). It does not attach or promote a design document either
 
 ```mermaid
 flowchart LR
-    A["draft/design/<br/>issue-XXX-*.md"] -->|作業中| B["worktree 内に存在"]
-    B -->|i-dev-final-check PASS| C["Issue 本文 NOTE 直下に<br/>&lt;details&gt; で添付"]
-    B -->|worktree 削除| D["(自然消滅)"]
+    A["draft/design/<br/>issue-XXX-*.md"] -->|in progress| B["exists in the worktree"]
+    B -->|i-dev-final-check PASS| C["attached with &lt;details&gt;<br/>right under the NOTE in the Issue body"]
+    B -->|worktree removed| D["(disappears naturally)"]
 ```
 
-## Issue 本文の構造
+## Structure of the Issue body
 
-`/issue-start` 実行後、Issue 本文の先頭に NOTE ブロックが追記される:
+After `/issue-start` runs, a NOTE block is added at the top of the Issue body:
 
 ```markdown
 > [!NOTE]
 > **Worktree**: `../kaji-feat-123`
 > **Branch**: `feat/123`
 
-(元の Issue 本文)
+(original Issue body)
 ```
 
-PR 作成後（`/i-pr` が PR 番号を追記）:
+After the PR is created (`/i-pr` adds the PR number):
 
 ```markdown
 > [!NOTE]
@@ -245,36 +246,36 @@ PR 作成後（`/i-pr` が PR 番号を追記）:
 > **PR**: #456
 ```
 
-`/i-dev-final-check` PASS 時、設計書が NOTE 直下に添付される（詳細は [workflow_completion_criteria.md](./workflow_completion_criteria.md) の「Issue 本文更新プロトコル」を参照）。
+On PASS of `/i-dev-final-check`, the design document is attached right under the NOTE (for details, see "Issue body update protocol" in [workflow_completion_criteria.md](./workflow_completion_criteria.md)).
 
-## コマンド一覧
+## Command list
 
-### ライフサイクル管理
+### Lifecycle management
 
-| コマンド | 説明 |
+| Command | Description |
 |----------|------|
-| `/issue-create` | Issue 作成 + ラベル付与 |
-| `/issue-review-ready` | Issue 本文レディネスレビュー（全 workflow 共通ゲート） |
-| `/issue-fix-ready` | レディネス RETRY 指摘への対応 |
-| `/issue-start` | worktree 構築 + Issue 本文 NOTE ブロックに Worktree/Branch 追記 |
-| `/i-dev-final-check` | エビデンス集約 + 品質チェック + 設計書 NOTE 直下添付 + Issue 本文更新 |
-| `/i-pr` | コミット整理 + push + PR 作成 |
-| `/issue-close` | PR merge + worktree 削除 + ブランチ安全削除 + Issue クローズ + Issue の一時作業ディレクトリ（`tmp/kaji/<issue_id>/`）削除（※手動実行） |
+| `/issue-create` | Create the Issue + add labels |
+| `/issue-review-ready` | Readiness review of the Issue body (gate shared by all workflows) |
+| `/issue-fix-ready` | Respond to readiness RETRY findings |
+| `/issue-start` | Build the worktree + add Worktree/Branch to the NOTE block in the Issue body |
+| `/i-dev-final-check` | Gather evidence + quality checks + attach the design document right under the NOTE + update the Issue body |
+| `/i-pr` | Tidy commits + push + create the PR |
+| `/issue-close` | PR merge + remove the worktree + safely delete branches + close the Issue + delete the Issue's temporary work directory (`tmp/kaji/<issue_id>/`) (*run by hand) |
 
-### 設計フェーズ
+### Design phase
 
-| コマンド | 説明 |
+| Command | Description |
 |----------|------|
-| `/issue-design` | `draft/design/` に設計書作成 |
-| `/issue-review-design` | 設計レビュー（新規指摘可） |
-| `/issue-fix-design` | 設計修正 |
-| `/issue-verify-design` | 設計再確認（新規指摘は修正による退行のみ判定に含める。`_shared/rebuttal.md`） |
+| `/issue-design` | Write the design document in `draft/design/` |
+| `/issue-review-design` | Design review (new findings allowed) |
+| `/issue-fix-design` | Fix the design |
+| `/issue-verify-design` | Re-check the design (only new findings that are regressions caused by the fix count toward the verdict. `_shared/rebuttal.md`) |
 
-### 実装フェーズ
+### Implementation phase
 
-| コマンド | 説明 |
+| Command | Description |
 |----------|------|
-| `/issue-implement` | TDD で実装 + `make check` |
-| `/issue-review-code` | コードレビュー（新規指摘可） |
-| `/issue-fix-code` | コード修正 |
-| `/issue-verify-code` | コード再確認（新規指摘なし。修正による退行は記録のみ。`_shared/rebuttal.md`） |
+| `/issue-implement` | Implement with TDD + `make check` |
+| `/issue-review-code` | Code review (new findings allowed) |
+| `/issue-fix-code` | Fix the code |
+| `/issue-verify-code` | Re-check the code (no new findings; regressions caused by the fix are only recorded. `_shared/rebuttal.md`) |

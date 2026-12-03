@@ -28,9 +28,9 @@ _OUTPUT_LANGUAGE = _SKILLS_DIR / "_shared/output-language.md"
 _ISSUE_BODY_TABLE = "### Issue body (issue-create templates)"
 _FOLLOW_UP_TABLE = "### Follow-up Issue body (issue-close template)"
 
-_CANONICAL_HEADING = "## 確認できる時期の書き方"
-_CANONICAL_NAME = "確認できる時期の書き方"
-_TABLE_HEADER = "| 書き方 | 時期が来た条件 |"
+_CANONICAL_HEADING = "## Check timing formats"
+_CANONICAL_NAME = "Check timing formats"
+_TABLE_HEADER = "| Form | When the time has come |"
 _INLINE_CODE_RE = re.compile(r"`([^`]+)`")
 
 # 正本表の「書き方」セルに現れるパラメータ部分と、その値に合う正規表現。
@@ -258,8 +258,8 @@ def test_canonical_table_lists_exactly_the_decided_forms() -> None:
 def test_canonical_release_condition_requires_published_release() -> None:
     section = _canonical_section()
     release_row = next(line for line in section.splitlines() if line.startswith("| `- release:"))
-    assert "draft ではない" in release_row
-    assert "tag があるだけでは来ていない" in release_row
+    assert "not a draft" in release_row
+    assert "a tag alone does not count" in release_row
 
 
 # --- 観点 3: 例が正本と一致（Medium。文書間照合） ---
@@ -276,7 +276,7 @@ def test_canonical_section_examples_match_canonical_forms() -> None:
 
 @pytest.mark.medium
 def test_issue_body_format_example_matches_canonical_forms() -> None:
-    section = _section(_read(_CRITERIA), "### Issue 本文の形式")
+    section = _section(_read(_CRITERIA), "### Issue body format")
     patterns = _canonical_patterns()
     blocks = _timing_block_lines(section)
     assert len(blocks) == 1, "Issue 本文の形式の例に #### 確認できる時期 が 1 つない"

@@ -61,8 +61,8 @@ From here on, `[worktree_dir]` is the injected value or the resolved absolute pa
 | Exception | `docs/dev/baseline-check.md` | `known_failures` / baseline mismatch |
 | Exception | The full related log of a failed verification | When a verification fails |
 | Exception | `docs/dev/testing-convention.md` / the relevant sections of `docs/reference/python/*.md` | When you need to judge whether tests are adequate or whether conventions are broken |
-| Exception | [shared_skill_rules.md § Avoiding auto close keywords](../../../docs/dev/shared_skill_rules.md#auto-close-keyword-回避) | When you are unsure how to judge a hazard pattern |
-| Exception | [workflow_completion_criteria.md § When the body has no checkboxes](../../../docs/dev/workflow_completion_criteria.md#本文にチェックボックスがない場合) | When the completion criteria are not in checkbox form |
+| Exception | [shared_skill_rules.md § Avoiding auto close keywords](../../../docs/dev/shared_skill_rules.md#autoclose-keyword-avoidance) | When you are unsure how to judge a hazard pattern |
+| Exception | [workflow_completion_criteria.md § When the body has no checkboxes](../../../docs/dev/workflow_completion_criteria.md#when-the-body-has-no-checkboxes) | When the completion criteria are not in checkbox form |
 | Normal | [_shared/rebuttal.md](../_shared/rebuttal.md) (the source of truth for the Disposition table, judging Rebuttals, result categories, and how regressions caused by a fix are handled) | verify-change |
 | Exception | [_shared/report-unrelated-issues.md](../_shared/report-unrelated-issues.md) | When you find an unrelated problem |
 

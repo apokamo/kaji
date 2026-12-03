@@ -57,10 +57,10 @@ From here on, `[worktree_dir]` is the injected value or the resolved absolute pa
 | Normal | The latest one review-side `RETRY` report | `fix-change` |
 | Normal | The latest one `RETRY` report of this step | RETRY re-entry of `change` |
 | Conditional | `docs/reference/python/*.md` | When writing Python code |
-| Conditional | [testing-convention.md § Test size definitions](../../../docs/dev/testing-convention.md#テストサイズ定義) / [§ Principles of test strategy](../../../docs/dev/testing-convention.md#テスト戦略の原則) | When adding or changing tests |
+| Conditional | [testing-convention.md § Test size definitions](../../../docs/dev/testing-convention.md#test-size-definitions) / [§ Test strategy principles](../../../docs/dev/testing-convention.md#test-strategy-principles) | When adding or changing tests |
 | Exception | `docs/dev/baseline-check.md` | `--evaluate` is not `clean`, or the artifact is inconsistent |
 | Exception | Human comments referenced by the Issue body | The body references them, or identifying the decisions is uncertain |
-| Exception | [workflow_completion_criteria.md § Items to check additionally per type](../../../docs/dev/workflow_completion_criteria.md#type-別に追加で確認する項目) | For a bug, when using a real log instead of the pre-fix Red |
+| Exception | [workflow_completion_criteria.md § Items to check additionally per type](../../../docs/dev/workflow_completion_criteria.md#items-to-check-additionally-per-type) | For a bug, when using a real log instead of the pre-fix Red |
 | Exception | The relevant section of `docs/dev/documentation_update_criteria.md` | When unsure about the docs impact |
 | Exception | The full related logs of a failed verification | When a verification fails |
 | Exception | [_shared/report-unrelated-issues.md](../_shared/report-unrelated-issues.md) | When you find an unrelated problem |

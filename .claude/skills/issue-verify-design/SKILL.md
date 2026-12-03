@@ -131,7 +131,7 @@ only report them, following [_shared/report-unrelated-issues.md](../_shared/repo
 
 ### Step 3: Comment the verification result
 
-**Always add the verdict marker (required)**: the judgment comment **always** gets `--verdict-step verify-design --verdict-status <STATUS>`. Replace `<STATUS>` with the status this skill returns in "Verdict output" (`PASS` / `RETRY` / `ABORT`). The CLI adds `<!-- kaji-verdict: step=verify-design status=<STATUS> -->` as body line 1, and `kaji issue resolve-verdict --step verify-design` and the runner's comment fallback identify the issuing step by this marker. Do not omit it on PASS either (adding it only under conditions is forbidden; [docs/dev/shared_skill_rules.md § verdict marker contract](../../../docs/dev/shared_skill_rules.md#verdict-マーカー契約producer-consumer)). Settle the judgment before posting, then decide the status.
+**Always add the verdict marker (required)**: the judgment comment **always** gets `--verdict-step verify-design --verdict-status <STATUS>`. Replace `<STATUS>` with the status this skill returns in "Verdict output" (`PASS` / `RETRY` / `ABORT`). The CLI adds `<!-- kaji-verdict: step=verify-design status=<STATUS> -->` as body line 1, and `kaji issue resolve-verdict --step verify-design` and the runner's comment fallback identify the issuing step by this marker. Do not omit it on PASS either (adding it only under conditions is forbidden; [docs/dev/shared_skill_rules.md § verdict marker contract](../../../docs/dev/shared_skill_rules.md#verdict-marker-contract-producer-consumer)). Settle the judgment before posting, then decide the status.
 
 ```bash
 kaji issue comment [issue_id] --commit \

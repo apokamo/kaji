@@ -141,7 +141,7 @@ kaji issue edit [issue_id] --commit --body "[updated-body]"
 
 Fix a finding that the normal completion criteria mix in checks outside the workflow with the following steps.
 
-1. Read [`docs/dev/workflow_completion_criteria.md` § Separating in-workflow completion criteria from post-workflow checks](../../../docs/dev/workflow_completion_criteria.md#workflow-内完了条件と事後確認の分離)
+1. Read [`docs/dev/workflow_completion_criteria.md` § Separating in-workflow completion criteria from post-workflow checks](../../../docs/dev/workflow_completion_criteria.md#separating-inworkflow-completion-criteria-from-postworkflow-checks)
 2. For each item, judge whether it gives the same result independent of the environment when the workflow is retried (RETRY)
 3. Move only the No items to the final subsection of `## Completion criteria`,
    `### Post-workflow checks`
@@ -156,7 +156,7 @@ Read headings by the reading rules of [_shared/output-language.md](../_shared/ou
 
 Record the Disposition table in an Issue comment.
 
-**Always add the verdict marker (required)**: **always** add `--verdict-step fix-ready --verdict-status <STATUS>` to the verdict comment. Replace `<STATUS>` with the status this skill returns in "Verdict output" (`PASS` / `ABORT`). The CLI adds `<!-- kaji-verdict: step=fix-ready status=<STATUS> -->` to the first line of the body, and `kaji issue resolve-verdict --step fix-ready` and the runner's comment fallback identify the issuing step by this marker. Do not omit it even for PASS (adding it conditionally is forbidden; [docs/dev/shared_skill_rules.md § verdict marker contract](../../../docs/dev/shared_skill_rules.md#verdict-マーカー契約producer-consumer)). Decide the verdict before posting, then choose the status.
+**Always add the verdict marker (required)**: **always** add `--verdict-step fix-ready --verdict-status <STATUS>` to the verdict comment. Replace `<STATUS>` with the status this skill returns in "Verdict output" (`PASS` / `ABORT`). The CLI adds `<!-- kaji-verdict: step=fix-ready status=<STATUS> -->` to the first line of the body, and `kaji issue resolve-verdict --step fix-ready` and the runner's comment fallback identify the issuing step by this marker. Do not omit it even for PASS (adding it conditionally is forbidden; [docs/dev/shared_skill_rules.md § verdict marker contract](../../../docs/dev/shared_skill_rules.md#verdict-marker-contract-producer-consumer)). Decide the verdict before posting, then choose the status.
 
 ```bash
 kaji issue comment [issue_id] --commit \

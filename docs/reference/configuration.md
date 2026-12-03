@@ -258,7 +258,7 @@ transient_label = "incident:cause:transient"
 ```
 
 To migrate existing labels to the default names instead, see the
-[migration guide](../dev/incident-labels.md#旧名からの移行手順).
+[migration guide](../dev/incident-labels.md#migrating-from-the-old-names).
 
 See [incident label guide](../dev/incident-labels.md) for the meaning of each label.
 

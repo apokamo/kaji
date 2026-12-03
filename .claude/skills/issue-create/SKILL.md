@@ -109,8 +109,8 @@ Besides the body skeleton, each template lists type-specific checkpoints (e.g. u
   environment when the workflow is retried (RETRY)
 - If there are no post-workflow checks, write `- None` in that subsection and leave no unchecked placeholder
 - When you write post-workflow checks, add `#### When it can be checked` after the check items and state when the
-  check can be done. The source of truth for the format is [`workflow_completion_criteria.md` § Check timing formats](../../../docs/dev/workflow_completion_criteria.md#確認できる時期の書き方)
-- The source of truth for the classification is [`docs/dev/workflow_completion_criteria.md` § Separating in-workflow completion criteria from post-workflow checks](../../../docs/dev/workflow_completion_criteria.md#workflow-内完了条件と事後確認の分離)
+  check can be done. The source of truth for the format is [`workflow_completion_criteria.md` § Check timing formats](../../../docs/dev/workflow_completion_criteria.md#check-timing-formats)
+- The source of truth for the classification is [`docs/dev/workflow_completion_criteria.md` § Separating in-workflow completion criteria from post-workflow checks](../../../docs/dev/workflow_completion_criteria.md#separating-inworkflow-completion-criteria-from-postworkflow-checks)
 
 ### Step 4: Create the Issue and add the label
 
