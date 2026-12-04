@@ -1946,14 +1946,30 @@ def list_panes(herdr: str) -> list[dict[str, object]]:
     return list(_list_all_herdr_panes(herdr).values())
 
 
-def create_tab(herdr: str, *, label: str, cwd: Path) -> tuple[str, str]:
+def create_tab(herdr: str, *, label: str, cwd: Path, workspace: str) -> tuple[str, str]:
     """Issue #543: focus を奪わずにタブを作り ``(tab_id, root_pane_id)`` を返す。
 
+    Issue #627: 作り先 ``workspace`` を必ず ``--workspace`` で渡す（省略すると Herdr は画面で
+    開いている workspace に作る）。
+
     Raises:
-        CLIExecutionError: 作成に失敗した、または応答を読めない場合。
+        CLIExecutionError: 作成に失敗した（``workspace_not_found`` を含む）、または応答を読めない場合。
     """
     result = _herdr_result_object(
-        _run_herdr_json(herdr, ["tab", "create", "--cwd", str(cwd), "--label", label, "--no-focus"])
+        _run_herdr_json(
+            herdr,
+            [
+                "tab",
+                "create",
+                "--workspace",
+                workspace,
+                "--cwd",
+                str(cwd),
+                "--label",
+                label,
+                "--no-focus",
+            ],
+        )
     )
     return _herdr_id(result.get("tab"), "tab_id"), _herdr_id(result.get("root_pane"), "pane_id")
 

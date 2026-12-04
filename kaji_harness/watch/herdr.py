@@ -29,11 +29,13 @@ class TabRef:
         tab_id: タブの ID。
         pane_id: root pane の ID（不明なら ``None``）。
         label: タブの label。
+        workspace_id: タブのある workspace（不明なら ``None``。#627）。
     """
 
     tab_id: str
     pane_id: str | None
     label: str
+    workspace_id: str | None = None
 
 
 class HerdrClient(Protocol):
@@ -43,8 +45,8 @@ class HerdrClient(Protocol):
         """label を持つタブの一覧。"""
         ...
 
-    def create_tab(self, label: str, cwd: Path) -> tuple[str, str]:
-        """タブを作り ``(tab_id, pane_id)`` を返す。"""
+    def create_tab(self, label: str, cwd: Path, workspace: str) -> tuple[str, str]:
+        """``workspace`` にタブを作り ``(tab_id, pane_id)`` を返す（#627）。"""
         ...
 
     def run_in_pane(self, pane_id: str, command: str) -> None:
@@ -105,7 +107,14 @@ def parse_tabs(
             pane_id = _str(tab.get("root_pane_id")) or _str(tab.get("pane_id"))
         if pane_id is None:
             pane_id = by_tab.get(tab_id)
-        tabs.append(TabRef(tab_id=tab_id, pane_id=pane_id, label=label))
+        tabs.append(
+            TabRef(
+                tab_id=tab_id,
+                pane_id=pane_id,
+                label=label,
+                workspace_id=_str(tab.get("workspace_id")),
+            )
+        )
     return tabs
 
 
@@ -119,9 +128,9 @@ class CliHerdrClient:
         """label を持つタブの一覧（pane ID は ``herdr pane list`` と結合して解決する）。"""
         return parse_tabs(herdr_cli.list_tabs(self.herdr_bin), herdr_cli.list_panes(self.herdr_bin))
 
-    def create_tab(self, label: str, cwd: Path) -> tuple[str, str]:
-        """タブを作り ``(tab_id, pane_id)`` を返す。"""
-        return herdr_cli.create_tab(self.herdr_bin, label=label, cwd=cwd)
+    def create_tab(self, label: str, cwd: Path, workspace: str) -> tuple[str, str]:
+        """``workspace`` にタブを作り ``(tab_id, pane_id)`` を返す（#627）。"""
+        return herdr_cli.create_tab(self.herdr_bin, label=label, cwd=cwd, workspace=workspace)
 
     def run_in_pane(self, pane_id: str, command: str) -> None:
         """pane で 1 行のコマンドを実行する。"""
@@ -158,6 +167,11 @@ def open_triage_tabs(tabs: Iterable[TabRef]) -> dict[int, TabRef]:
 def find_tab(tabs: Iterable[TabRef], label: str) -> TabRef | None:
     """label が一致する最初のタブ。"""
     return next((tab for tab in tabs if tab.label == label), None)
+
+
+def tabs_with_label(tabs: Iterable[TabRef], label: str) -> list[TabRef]:
+    """label が一致するタブをすべて返す（#627 D6: workspace ごとに判定するため）。"""
+    return [tab for tab in tabs if tab.label == label]
 
 
 def triage_command(event_file: Path) -> str:

@@ -43,8 +43,15 @@ from ..runstate.query import collect_status, list_series
 from ..self_command import SelfCommandError, kaji_argv, kaji_command_prefix
 from ..series.generator import generate_series_yaml
 from ..series.models import SeriesConfig, SeriesMember
-from ..watch.herdr import SERIES_TAB_PREFIX, CliHerdrClient, HerdrClient, find_tab, foreground_has
+from ..watch.herdr import (
+    SERIES_TAB_PREFIX,
+    CliHerdrClient,
+    HerdrClient,
+    foreground_has,
+    tabs_with_label,
+)
 from ..watch.preflight import check_watch_preconditions
+from ..watch.store import WatchStore
 from ..watch.workflows import WorkflowResolutionError, resolve_workflow_name, workflow_files
 
 ExclusionReason = Literal[
@@ -227,6 +234,8 @@ class Receipts(_Strict):
     launch_intent: bool = False
     series_pane: str | None = None
     watch: str | None = None
+    #: この draft の起動元 workspace（最初の ``execute`` で確定し、以後は変えない。#627 D7）
+    herdr_workspace_id: str | None = None
 
 
 class Draft(_Strict):
@@ -544,6 +553,7 @@ class ExecuteDeps:
         watch_start: ``kaji watch start`` 相当（出力する 1 行を返す）。
         kaji_prefix: 動いている kaji を起動する argv の先頭部分（``kaji_command_prefix()``。
             Issue #590）。validate と launch はこれにサブコマンド以降を足す。
+        herdr_workspace: 呼び出し元の pane の workspace（``HERDR_WORKSPACE_ID``。#627）。
     """
 
     preflight: Callable[[], None]
@@ -556,6 +566,7 @@ class ExecuteDeps:
     run_command: Callable[[list[str]], int]
     watch_start: Callable[[], str]
     kaji_prefix: Sequence[str]
+    herdr_workspace: str | None = None
 
 
 def _yaml_content(draft: Draft) -> str:
@@ -763,6 +774,39 @@ class _Executor:
         self.save()
         self.done.append("push")
 
+    def check_origin(self) -> str:
+        """draft の起動元を確定し、別 workspace からの再実行を副作用の前に拒否する（#627 D7）。"""
+        workspace = self.deps.herdr_workspace
+        if not workspace:
+            raise self.fail(
+                2, "run_watched execute requires HERDR_WORKSPACE_ID of the calling pane"
+            )
+        recorded = self.receipts.herdr_workspace_id
+        if recorded is not None and recorded != workspace:
+            raise self.fail(
+                2,
+                f"draft {self.draft.draft_id} was started from workspace {recorded}; "
+                f"run execute from a pane in {recorded}",
+            )
+        if recorded is None:
+            self.receipts.herdr_workspace_id = workspace
+            self.save()
+        return workspace
+
+    def record_member_origins(self, workspace: str) -> None:
+        """段 5 より前に、まだラベルを付けていない member の起動元を書く（#627 D3）。
+
+        同じ draft の再実行で、既に同じ series の記録があれば書き換えない。
+        """
+        store = WatchStore(self.deps.artifacts_dir)
+        for member in self.draft.members:
+            if member.issue in self.receipts.labels_done:
+                continue
+            existing = store.load_issue_origin_record(member.issue)
+            if existing is not None and existing.series_id == self.draft.series_id:
+                continue
+            store.save_issue_origin(member.issue, workspace, self.draft.series_id)
+
     # 段 5
     def label(self, launched: bool) -> None:
         receipts = self.receipts
@@ -781,31 +825,42 @@ class _Executor:
         self.done.append("labels")
 
     # 段 6
-    def launch(self, path: Path) -> None:
+    def launch(self, path: Path, workspace: str) -> None:
         herdr = self.deps.herdr
         label = f"{SERIES_TAB_PREFIX}{self.draft.series_id}"
         command = shlex.join(kaji_argv(self.deps.kaji_prefix, "run-series", self.draft.yaml_path))
-        tab = find_tab(herdr.list_tabs(), label)
-        pane_id: str | None = None
-        tab_pane = tab.pane_id if tab is not None else None
         receipt = self.receipts.tab
-        if tab is not None and tab_pane is None and receipt is not None:
-            # pane を一覧から解決できないときは、自分が作ったタブの receipt で補う
-            tab_pane = receipt.pane_id if receipt.tab_id == tab.tab_id else None
-        if tab is not None and tab_pane is None:
-            raise self.fail(3, f"cannot resolve the pane of tab {label}")
-        if tab_pane is not None:
+        pane_id: str | None = None
+        reusable: str | None = None
+        for tab in tabs_with_label(herdr.list_tabs(), label):
+            tab_pane = tab.pane_id
+            if tab_pane is None and receipt is not None and receipt.tab_id == tab.tab_id:
+                # pane を一覧から解決できないときは、自分が作ったタブの receipt で補う
+                tab_pane = receipt.pane_id
+            ours = tab.workspace_id == workspace or (
+                receipt is not None and receipt.tab_id == tab.tab_id
+            )
+            if tab_pane is None:
+                if ours:
+                    raise self.fail(3, f"cannot resolve the pane of tab {label}")
+                continue
             foreground, commands = herdr.pane_foreground(tab_pane)
             if foreground_has(commands, "run-series"):
+                # 起動済み（workspace に関係なく二重起動を防ぐ。#627 D6）
                 self.receipts.series_pane = tab_pane
                 self.save()
                 self.done.append("launch")
                 return
+            if not ours:
+                # 起動元の外にあるシェル待ちのタブは再利用しない（#627 D6）
+                continue
             if foreground != "shell_only":
                 raise self.fail(2, f"tab {label} is busy with another command")
-            pane_id = tab_pane
+            if reusable is None:
+                reusable = tab_pane
+        pane_id = reusable
         if pane_id is None:
-            tab_id, pane_id = herdr.create_tab(label, self.deps.repo_root)
+            tab_id, pane_id = herdr.create_tab(label, self.deps.repo_root, workspace)
             self.receipts.tab = TabReceipt(tab_id=tab_id, pane_id=pane_id)
             self.save()
         self.receipts.launch_intent = True
@@ -817,6 +872,7 @@ class _Executor:
 
     def run(self) -> JsonDict:
         self.deps.preflight()
+        workspace = self.check_origin()
         self.check_git()
         launched = self.series_launched()
         if not launched:
@@ -829,12 +885,13 @@ class _Executor:
         self.push(sha)
         if not launched:
             self.recheck()
+        self.record_member_origins(workspace)
         self.label(launched)
         if self.series_launched():
             self.done.append("launch")
         else:
             self.recheck()
-            self.launch(path)
+            self.launch(path, workspace)
         self.receipts.watch = self.deps.watch_start()
         self.save()
         return {
@@ -944,6 +1001,7 @@ def main(argv: list[str] | None = None) -> int:
             run_command=_run_command,
             watch_start=_watch_start,
             kaji_prefix=kaji_prefix,
+            herdr_workspace=context.herdr_workspace_id,
         )
         print(json.dumps(run_execute(deps, args.draft), ensure_ascii=False))
         return 0

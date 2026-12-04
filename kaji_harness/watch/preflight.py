@@ -28,6 +28,7 @@ class WatchContext:
         repo: provider の repo（``owner/name``）。
         herdr_bin: 解決した ``herdr``（Herdr を要求も観測もしなかった、または観測で満たさなかった場合は ``None``）。
         herdr_pane_id: 呼び出し元の pane（同上）。
+        herdr_workspace_id: 呼び出し元の pane の workspace（同上。#627）。
     """
 
     config: KajiConfig
@@ -36,30 +37,45 @@ class WatchContext:
     repo: str
     herdr_bin: str | None
     herdr_pane_id: str | None
+    herdr_workspace_id: str | None = None
 
 
 def check_herdr(
     env: Mapping[str, str] | None = None,
     resolver: Callable[[], str] = resolve_herdr_cli,
-) -> tuple[str, str]:
-    """Herdr の前提（``HERDR_ENV=1``・``HERDR_PANE_ID``・``herdr``）を検証する。
+    *,
+    require_workspace: bool = True,
+) -> tuple[str, str, str | None]:
+    """Herdr の前提（``HERDR_ENV=1``・``HERDR_PANE_ID``・``HERDR_WORKSPACE_ID``・``herdr``）を検証する。
+
+    Args:
+        env: 環境変数（テスト用）。
+        resolver: ``herdr`` の解決（テスト用）。
+        require_workspace: ``HERDR_WORKSPACE_ID`` を必須にするか（書き込みを行う入口。読み取りの
+            観測では偽にして、無ければ ``None`` を返す）。
 
     Returns:
-        ``(herdr の実行パス, 呼び出し元の pane_id)``。
+        ``(herdr の実行パス, 呼び出し元の pane_id, 呼び出し元の workspace_id)``。
 
     Raises:
-        WatchPreconditionError: Herdr の外、または ``herdr`` が解決できない場合。
+        WatchPreconditionError: Herdr の外、``HERDR_WORKSPACE_ID`` が無い（#627）、または
+            ``herdr`` が解決できない場合。
     """
     environ = os.environ if env is None else env
     if environ.get("HERDR_ENV") != "1" or not environ.get("HERDR_PANE_ID"):
         raise WatchPreconditionError(
             "herdr", "kaji watch must run inside a Herdr pane (HERDR_ENV=1 and HERDR_PANE_ID)"
         )
+    workspace = environ.get("HERDR_WORKSPACE_ID") or None
+    if workspace is None and require_workspace:
+        raise WatchPreconditionError(
+            "herdr", "kaji watch requires HERDR_WORKSPACE_ID of the calling Herdr pane"
+        )
     try:
         herdr = resolver()
     except CLINotFoundError as exc:
         raise WatchPreconditionError("herdr", str(exc)) from exc
-    return herdr, environ["HERDR_PANE_ID"]
+    return herdr, environ["HERDR_PANE_ID"], workspace
 
 
 def check_watch_preconditions(
@@ -96,13 +112,16 @@ def check_watch_preconditions(
         raise WatchPreconditionError("provider", "kaji watch requires provider.type = 'github'")
     herdr_bin: str | None = None
     herdr_pane: str | None = None
+    herdr_workspace: str | None = None
     if require_herdr:
-        herdr_bin, herdr_pane = check_herdr(env, herdr_resolver)
+        herdr_bin, herdr_pane, herdr_workspace = check_herdr(env, herdr_resolver)
     elif probe_herdr:
         try:
-            herdr_bin, herdr_pane = check_herdr(env, herdr_resolver)
+            herdr_bin, herdr_pane, herdr_workspace = check_herdr(
+                env, herdr_resolver, require_workspace=False
+            )
         except WatchPreconditionError:
-            herdr_bin, herdr_pane = None, None
+            herdr_bin, herdr_pane, herdr_workspace = None, None, None
     resolved = provider if provider is not None else get_provider(config)
     existing = {label.name for label in resolved.list_labels()}
     missing = [name for name in CONTRACT_LABELS if name not in existing]
@@ -118,4 +137,5 @@ def check_watch_preconditions(
         repo=config.provider.github.repo,
         herdr_bin=herdr_bin,
         herdr_pane_id=herdr_pane,
+        herdr_workspace_id=herdr_workspace,
     )

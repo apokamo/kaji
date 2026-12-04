@@ -63,7 +63,7 @@ from .models import (
     WatchState,
 )
 from .notify import build_payload, send_notification
-from .store import WatchStore
+from .store import OriginSource, WatchStore
 
 # 値は JSON の値（#540 schema v1 の文書）
 JsonDict = dict[str, Any]
@@ -116,6 +116,8 @@ class WatchDeps:
         notify_command: ``[watch].notify_command``。
         herdr: Herdr の操作（``None`` は Herdr の外の ``--dry-run``）。
         now: 現在時刻（テスト用）。
+        herdr_workspace: この watch の起動元 workspace（#627。member の起動元が無い Issue の
+            event の作り先。loop の間は変えない）。
     """
 
     provider: WatchProvider
@@ -125,6 +127,7 @@ class WatchDeps:
     notify_command: tuple[str, ...] | None
     herdr: HerdrClient | None
     now: Callable[[], datetime] = field(default=lambda: datetime.now(UTC))
+    herdr_workspace: str | None = None
 
     @property
     def store(self) -> WatchStore:
@@ -392,6 +395,7 @@ def build_event_file(
         progress=event.progress,
         anchor=anchor,
         waited_until=event.waited_until.astimezone(UTC).isoformat() if event.waited_until else None,
+        herdr_workspace_id=deps.store.load_issue_origin(event.issue) or deps.herdr_workspace,
     )
 
 
@@ -470,11 +474,10 @@ def run_once(deps: WatchDeps, *, dry_run: bool = False) -> PollResult:
             state.pending_labels.pop(str(issue.issue))
     for event in result.events:
         anchor = anchor_text(resolve_anchor(event.issue, facts.series, state.baselines))
-        path = store.write_event(
-            build_event_file(
-                event, issues_by_id[event.issue], deps, now, facts.generated_at, anchor
-            )
+        event_file = build_event_file(
+            event, issues_by_id[event.issue], deps, now, facts.generated_at, anchor
         )
+        path = store.write_event(event_file)
         state.events[event.key] = EventState(
             key=event.key,
             kind=event.kind,
@@ -482,6 +485,7 @@ def run_once(deps: WatchDeps, *, dry_run: bool = False) -> PollResult:
             run_id=event.run_id,
             detected_at=now.isoformat(),
             event_file=str(path),
+            herdr_workspace_id=event_file.herdr_workspace_id,
         )
         # ``wait`` の後の出し直し（``:w<n>``）は報告を出し直さない（報告は run ごとに 1 回。#545）
         if event.kind == "aborted" and event.waited_until is None:
@@ -621,15 +625,25 @@ def _launch_triage(
             current = [t for t in current if t.tab_id != tab.tab_id]
             event.triage_tab, event.triage_pane = None, None
             store.save_state(state)
+        workspace = _triage_workspace(deps, store, event)
+        if workspace is None:
+            # 起動元を解決できない（画面依存の作り先には戻さない。#627 D5）
+            _console.warning("triage launch skipped for %s: no recorded workspace", event.key)
+            continue
+        if event.herdr_workspace_id != workspace:
+            event.herdr_workspace_id = workspace
+            store.save_state(state)
         attempted.add(event.issue)
         event.launch_status = "launching"
         event.launch_attempts += 1
         store.save_state(state)
         try:
-            tab_id, pane_id = herdr.create_tab(label, deps.repo_root)
+            tab_id, pane_id = herdr.create_tab(label, deps.repo_root, workspace)
             event.triage_tab, event.triage_pane = tab_id, pane_id
             store.save_state(state)
-            current.append(TabRef(tab_id=tab_id, pane_id=pane_id, label=label))
+            current.append(
+                TabRef(tab_id=tab_id, pane_id=pane_id, label=label, workspace_id=workspace)
+            )
             herdr.run_in_pane(pane_id, triage_command(Path(event.event_file)))
         except Exception as exc:  # noqa: BLE001 — Herdr の失敗は次の周でやり直す
             _console.warning("triage launch failed for %s: %s", event.key, type(exc).__name__)
@@ -640,6 +654,27 @@ def _launch_triage(
             continue
         event.launch_status = "launched"
         store.save_state(state)
+
+
+def _triage_workspace(deps: WatchDeps, store: WatchStore, event: EventState) -> str | None:
+    """triage タブの作り先（#627 D4）。
+
+    event ファイルで確定した値を使う。旧 event（値が無い）は ``event-origins/`` に一度だけ確定する
+    （member の起動元 → この loop の起動元の順で解決。既にあればその値）。プロセスの環境変数も
+    ``origin.json`` も読まない。
+    """
+    if event.herdr_workspace_id:
+        return event.herdr_workspace_id
+
+    def resolve() -> tuple[str, OriginSource] | None:
+        member = store.load_issue_origin(event.issue)
+        if member is not None:
+            return member, "issue_origin"
+        if deps.herdr_workspace:
+            return deps.herdr_workspace, "loop_origin"
+        return None
+
+    return store.claim_event_origin(event.key, resolve)
 
 
 def _report_aborted(

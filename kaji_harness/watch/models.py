@@ -66,6 +66,8 @@ class WatchEventFile(_Strict):
     anchor: str | None = None
     #: ``wait`` の予定時刻を過ぎてから出し直した event のとき、その予定時刻（UTC。#545）
     waited_until: str | None = None
+    #: 検知した時点で確定した、この event のタブの作り先 workspace（#627。旧 event は ``None``）
+    herdr_workspace_id: str | None = None
 
 
 class EventState(_Strict):
@@ -81,6 +83,8 @@ class EventState(_Strict):
     launch_attempts: int = Field(default=0, ge=0)
     triage_tab: str | None = None
     triage_pane: str | None = None
+    #: triage タブの作り先 workspace（event ファイルの値、または旧 event で確定した値。#627）
+    herdr_workspace_id: str | None = None
 
 
 class ReportState(_Strict):
@@ -155,3 +159,38 @@ class WatchRecord(_Strict):
     unit: list[str | int | None] | None = None
     #: ``retry-sent`` で ``kaji recover`` に渡した workflow YAML の絶対パス（#545）
     workflow_path: str | None = None
+
+
+class WatchOrigin(_Strict):
+    """``_watch/origin.json``: 動いている watch の起動元（#627）。
+
+    監視 lock を保持したプロセスだけが書く。判断には使わない（``status`` や調査のための記録）。
+    """
+
+    schema_version: Literal[1] = WATCH_SCHEMA_VERSION
+    herdr_workspace_id: str = Field(min_length=1)
+    pane_id: str | None = None
+    recorded_at: str
+
+
+class IssueOrigin(_Strict):
+    """``_watch/origins/<issue>.json``: series の member の起動元（#627）。"""
+
+    schema_version: Literal[1] = WATCH_SCHEMA_VERSION
+    issue: int = Field(gt=0)
+    herdr_workspace_id: str = Field(min_length=1)
+    series_id: str | None = None
+    recorded_at: str
+
+
+class EventOrigin(_Strict):
+    """``_watch/event-origins/<event file 名>``: 作り先を持たない旧 event の作り先（#627）。
+
+    一度だけ書ける（``O_CREAT | O_EXCL``）。retry は読むだけ。
+    """
+
+    schema_version: Literal[1] = WATCH_SCHEMA_VERSION
+    event_key: str
+    herdr_workspace_id: str = Field(min_length=1)
+    source: Literal["issue_origin", "loop_origin"]
+    recorded_at: str

@@ -38,8 +38,32 @@ kaji watch recoveries [--issue N] [--json]    # 自動復旧の一覧（読む�
 ```
 
 すべて `--workdir DIR` を受け付ける。`stop` はない。`start` と `once`（`--dry-run` なし）と `retry` は Herdr の中
-（`HERDR_ENV=1` と `HERDR_PANE_ID`）でだけ動く。`OUTCOME` は `handoff` / `still-working`（`pane_idle` 専用）/
+（`HERDR_ENV=1` と `HERDR_PANE_ID` と `HERDR_WORKSPACE_ID`）でだけ動く。`OUTCOME` は `handoff` / `still-working`（`pane_idle` 専用）/
 `not-stalled`（`log_stall` 専用）/ `recovered` と、下の自動復旧の outcome（`retry-sent` は `kaji watch retry` だけが書く）。
+
+## タブの作り先 workspace（Issue #627）
+
+kaji が作るタブ（`kaji-series-<id>`・`kaji-watch`・`watch-triage-<issue>`・`kaji-retry-<issue>`）は、すべて
+`herdr tab create --workspace <id>` で、起動した pane の workspace に作る。Herdr の画面で開いている workspace には
+左右されない。書き込みを行う入口（`start`・`retry`・`--dry-run` なしの `once`・内部 loop・`run_watched execute`）は
+`HERDR_WORKSPACE_ID` が無ければ exit 2。読むだけの入口は求めない。起動元は対象ごとに記録し、確定後は変えない。
+
+| 起動元 | 結び付ける対象 | 確定する時点 |
+|---|---|---|
+| draft（`receipts.herdr_workspace_id`） | `run_watched execute` の 1 つの draft | 最初の `execute` の段 1 より前。別 workspace からの同じ draft の再実行は、副作用の前に exit 2 |
+| member（`_watch/origins/<issue>.json`） | series の member | `execute` で `state:planned` を付ける前（その Issue を含む別の draft が後で書き換える） |
+| watch（内部 loop の `--herdr-workspace`。記録は `_watch/origin.json`） | 動いている loop | `start` が呼び出し元の workspace を子の loop へ引数で渡す。lock を取った loop だけが記録する。別 workspace からの競合する `start` は書き換えない |
+| event（event ファイルと `state.json` の `herdr_workspace_id`） | 1 つの event とその triage・retry | 検知時。member の起動元があればそれ、無ければ loop の起動元 |
+| 旧 event（`_watch/event-origins/<event ファイル名>`） | #627 より前に書かれ、`herdr_workspace_id` を持たない event | 最初の triage 起動時に一度だけ書く（member の起動元、無ければ loop の起動元）。`retry` は読むだけ |
+
+- `start` 自身は状態を書かない。シェル待ちの `kaji-watch` / `kaji-series-<id>` タブは、起動元の workspace にあるときだけ
+  再利用する。前景が `run-series` の `kaji-series-<id>` タブは、どの workspace にあっても起動済みとして扱う。
+- `retry` は event の作り先（無ければ `event-origins/` の記録）にタブを作る。呼び出し元の workspace は使わない。
+  どちらも無ければ、記録（上限枠）を消費する前に exit 2。
+- 起動元の workspace が閉じられていると、Herdr が `workspace_not_found` で `tab create` を失敗させ、何も作らない。
+  triage は起動失敗として数え（3 回で `launch_failed`）、`retry` と `execute` は exit 3。画面の workspace には戻さない。
+  `aborted` の報告は triage の起動と独立に Issue へ届く。
+- 状態は `<artifacts>/_watch/` の `origin.json`・`origins/<issue>.json`・`event-origins/` に置く（内部形式）。
 
 ## 自動復旧（Issue #545）
 
@@ -78,7 +102,7 @@ kaji のソースの root で始まる（`<python> -P -c '<bootstrap>' <kaji の
 | 終了コード | 意味 |
 |------|---------|
 | 0 | 正常（2 周続けて対象が 0 件になって終えた場合、動作中の `start` を含む） |
-| 2 | 引数の誤り・config がない・`[watch]` がない・ラベルがない・github 以外の provider・Herdr の外での `start` / `once` / `retry`・lock 保持中の `once`・不正な event ファイルや outcome・outcome と event の kind の不一致・`--reason` / `--until` / `--path` の不足や不正・`retry` の workflow を解決できない |
+| 2 | 引数の誤り・config がない・`[watch]` がない・ラベルがない・github 以外の provider・Herdr の外（`HERDR_WORKSPACE_ID` が無い場合を含む）での `start` / `once` / `retry`・`retry` の event に作り先の記録が無い・lock 保持中の `once`・不正な event ファイルや outcome・outcome と event の kind の不一致・`--reason` / `--until` / `--path` の不足や不正・`retry` の workflow を解決できない |
 | 3 | 予期しないエラー（`retry` で記録の後にタブの起動に失敗した場合を含む。記録は残る） |
 | 5 | 自動復旧の上限に達した。追記しない（`retry` はタブも起動しない）。stderr に単位と上限を 1 行出す |
 
@@ -95,8 +119,10 @@ python -m kaji_harness.scripts.run_watched execute --draft <draft-id>
 - `plan`: Issue・`kaji status`・worktree・open の PR を読んで分類し、draft を
   `<artifacts>/_watch/run-watched/<draft-id>.json` に保存する。GitHub には書かない。series に入る Issue が
   0 件なら exit 2。
-- `execute`: 前提の検証 → series YAML → `validate-series` / `run-series --dry-run` → YAML だけの commit と
-  push（force なし）→ `state:planned` → `kaji-series-<id>` タブでの `kaji run-series` → `kaji watch start`。
+- `execute`: 前提の検証（`HERDR_WORKSPACE_ID` と、draft に記録した起動元との一致を含む）→ series YAML →
+  `validate-series` / `run-series --dry-run` → YAML だけの commit と push（force なし）→ member の起動元の記録と
+  `state:planned` → 呼び出し元の workspace の `kaji-series-<id>` タブでの `kaji run-series` → `kaji watch start`
+  （上の「タブの作り先 workspace」）。
   検証の 2 コマンドとタブで流すコマンドは、PATH 上の `kaji` ではなく `execute` 自身と同じ Python・同じ kaji のソースで起動する
   （タブのコマンドはその Python の絶対パスで始まる。特定できなければ段 1 より前に exit 2）。
   各副作用の直前に、Issue の open/closed と `plan` 時点の `state:*`・`wf:*` ラベルを再検査し、自分の
