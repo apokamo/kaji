@@ -17,7 +17,7 @@ from tests.runstate_helpers import write_config
 
 pytestmark = pytest.mark.medium
 
-HERDR_ENV = {"HERDR_ENV": "1", "HERDR_PANE_ID": "p_1"}
+HERDR_ENV = {"HERDR_ENV": "1", "HERDR_PANE_ID": "p_1", "HERDR_WORKSPACE_ID": "w1"}
 
 
 class FakeProvider:
@@ -112,7 +112,39 @@ def test_preconditions_ok(repo: Path) -> None:
     )
     assert context.herdr_bin == "/usr/bin/herdr"
     assert context.herdr_pane_id == "p_1"
+    assert context.herdr_workspace_id == "w1"
     assert context.watch.notify_command == ("notify.sh",)
+
+
+def test_preconditions_require_herdr_workspace(repo: Path) -> None:
+    """#627 D2: 書き込みの入口は ``HERDR_WORKSPACE_ID`` が無ければ前提違反（画面依存に戻さない）。"""
+    _declare(repo)
+    env = {"HERDR_ENV": "1", "HERDR_PANE_ID": "p_1"}
+    with pytest.raises(WatchPreconditionError) as exc:
+        check_watch_preconditions(
+            _config(repo),
+            require_herdr=True,
+            provider=FakeProvider(),
+            env=env,
+            herdr_resolver=lambda: "/usr/bin/herdr",
+        )
+    assert exc.value.reason == "herdr"
+    assert "HERDR_WORKSPACE_ID" in str(exc.value)
+
+
+def test_preconditions_probe_without_workspace_keeps_herdr(repo: Path) -> None:
+    """#627 D2: 読み取りの入口は ``HERDR_WORKSPACE_ID`` が無くてもエラーにせず ``None`` のまま。"""
+    _declare(repo)
+    context = check_watch_preconditions(
+        _config(repo),
+        require_herdr=False,
+        probe_herdr=True,
+        provider=FakeProvider(),
+        env={"HERDR_ENV": "1", "HERDR_PANE_ID": "p_1"},
+        herdr_resolver=lambda: "/usr/bin/herdr",
+    )
+    assert context.herdr_bin == "/usr/bin/herdr"
+    assert context.herdr_workspace_id is None
 
 
 def test_preconditions_probe_herdr_inside_herdr(repo: Path) -> None:

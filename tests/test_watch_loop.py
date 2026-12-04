@@ -102,13 +102,19 @@ class FakeHerdr:
         self.runs: list[tuple[str, str]] = []
         self.closed: list[str] = []
         self.foreground: dict[str, tuple[str, list[str]]] = {}
+        #: create_tab が受け取った ``(label, workspace)``（#627）
+        self.created_in: list[tuple[str, str]] = []
+        self.create_error: Exception | None = None
 
     def list_tabs(self) -> list[TabRef]:
         return list(self.tabs)
 
-    def create_tab(self, label: str, cwd: Path) -> tuple[str, str]:
+    def create_tab(self, label: str, cwd: Path, workspace: str) -> tuple[str, str]:
+        self.created_in.append((label, workspace))
+        if self.create_error is not None:
+            raise self.create_error
         number = len(self.tabs) + 1
-        self.tabs.append(TabRef(f"t{number}", f"p_{number}", label))
+        self.tabs.append(TabRef(f"t{number}", f"p_{number}", label, workspace))
         return f"t{number}", f"p_{number}"
 
     def run_in_pane(self, pane_id: str, command: str) -> None:
@@ -126,7 +132,11 @@ class FakeHerdr:
 
 
 def _deps(
-    tmp_path: Path, provider: FakeProvider, herdr: FakeHerdr | None, notify: Path | None = None
+    tmp_path: Path,
+    provider: FakeProvider,
+    herdr: FakeHerdr | None,
+    notify: Path | None = None,
+    workspace: str | None = "wA",
 ) -> WatchDeps:
     return WatchDeps(
         provider=provider,
@@ -136,6 +146,7 @@ def _deps(
         notify_command=(str(notify),) if notify else None,
         herdr=herdr,
         now=lambda: NOW,
+        herdr_workspace=workspace,
     )
 
 
@@ -279,6 +290,7 @@ def _context(tmp_path: Path) -> object:
         repo="o/r",
         herdr_bin="/usr/bin/herdr",
         herdr_pane_id="p_1",
+        herdr_workspace_id="wA",
     )
 
 
@@ -362,7 +374,7 @@ def test_launching_with_shell_only_tab_closes_and_relaunches(tmp_path: Path) -> 
 def test_launch_failures_reach_launch_failed(tmp_path: Path) -> None:
     provider, herdr, deps = _aborted_setup(tmp_path)
 
-    def fail(label: str, cwd: Path) -> tuple[str, str]:
+    def fail(label: str, cwd: Path, workspace: str) -> tuple[str, str]:
         raise RuntimeError("herdr down")
 
     herdr.create_tab = fail  # type: ignore[method-assign]
@@ -622,8 +634,8 @@ def test_r5_lost_create_tab_response_is_reconciled(tmp_path: Path) -> None:
     provider, herdr, deps = _aborted_setup(tmp_path)
     original = herdr.create_tab
 
-    def lost(label: str, cwd: Path) -> tuple[str, str]:
-        original(label, cwd)
+    def lost(label: str, cwd: Path, workspace: str) -> tuple[str, str]:
+        original(label, cwd, workspace)
         raise RuntimeError("response lost")
 
     herdr.create_tab = lost  # type: ignore[method-assign]

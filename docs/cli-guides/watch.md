@@ -49,11 +49,11 @@ All subcommands accept `--workdir DIR`. There is no `stop`.
 
 | Subcommand | Requires Herdr | Behaviour |
 |---|---|---|
-| `start` | yes | Exits 0 with `watch already running (pane <id>)` when the lock is held. Otherwise reuses the `kaji-watch` tab when its pane is back at a shell, or creates it with `herdr tab create --label kaji-watch --no-focus`, and runs the internal loop `python -m kaji_harness.watch` there. |
+| `start` | yes | Exits 0 with `watch already running (pane <id>)` when the lock is held. Otherwise reuses a `kaji-watch` tab in the caller's workspace when its pane is back at a shell, or creates it with `herdr tab create --workspace <HERDR_WORKSPACE_ID> --label kaji-watch --no-focus`, and runs the internal loop `python -m kaji_harness.watch --herdr-workspace <id>` there. `start` itself writes no state; see [Tab workspace](#tab-workspace). |
 | `status` | no | Facts, current label, target, hold reason, triage tab and suppression per Issue. Writes nothing to GitHub or artifacts. |
-| `once` | yes (not with `--dry-run`) | One poll under the lock (exit 2 `watch is running` when held). `--dry-run` computes targets, diffs and events and prints JSON without writing anything (GitHub, state files, Herdr, notifications). Outside Herdr `--dry-run` reports `"herdr": "unavailable"` and omits `pane_idle` candidates. |
+| `once` | yes (not with `--dry-run`) | One poll under the lock (exit 2 `watch is running` when held); after taking the lock it records the caller's workspace in `origin.json`. `--dry-run` computes targets, diffs and events and prints JSON without writing anything (GitHub, state files, Herdr, notifications). Outside Herdr `--dry-run` reports `"herdr": "unavailable"` and omits `pane_idle` candidates. |
 | `record` | no | Appends a triage outcome to `records.jsonl`. `--outcome handoff` also sends a `handoff` notification. Automatic recovery outcomes are counted against their limit under the `records.jsonl` lock and print the recorded line as JSON. |
-| `retry` | yes | `aborted` events only. Resolves the event `workflow` (the YAML `name:`) to the single `.kaji/wf/**.yaml` whose top-level `name:` matches exactly (0 or several matches: exit 2, nothing recorded), records `retry-sent` under the limit, then opens the Herdr tab `kaji-retry-<issue>` running `kaji recover <workflow.yaml> <issue> --retry-failed-step --run-id <run_id>` and sends a `retry` notification. The tab does not inherit the caller's `PATH` or venv, so the command does not start with a bare `kaji`: it starts with the running Python's absolute path and the source root of the running kaji (`<python> -P -c '<bootstrap>' <kaji source root> recover ...`), and the arguments from `recover` onward are as shown. If the running Python cannot be determined, it exits 2 before recording anything. Prints `{"record", "tab_id", "pane_id", "command"}`. The safety gates are decided by `kaji recover` ([failure recovery](failure-recovery.md)). |
+| `retry` | yes | `aborted` events only. Resolves the event `workflow` (the YAML `name:`) to the single `.kaji/wf/**.yaml` whose top-level `name:` matches exactly (0 or several matches: exit 2, nothing recorded), records `retry-sent` under the limit, then opens the Herdr tab `kaji-retry-<issue>` in the event's recorded workspace (not the caller's; an event with no recorded workspace is exit 2 before anything is recorded) running `kaji recover <workflow.yaml> <issue> --retry-failed-step --run-id <run_id>` and sends a `retry` notification. The tab does not inherit the caller's `PATH` or venv, so the command does not start with a bare `kaji`: it starts with the running Python's absolute path and the source root of the running kaji (`<python> -P -c '<bootstrap>' <kaji source root> recover ...`), and the arguments from `recover` onward are as shown. If the running Python cannot be determined, it exits 2 before recording anything. Prints `{"record", "tab_id", "pane_id", "command"}`. The safety gates are decided by `kaji recover` ([failure recovery](failure-recovery.md)). |
 | `events` | no | Lists events and records. |
 | `recoveries` | no | Lists automatic recovery records in record order (`--issue` filters). |
 
@@ -74,7 +74,7 @@ outcomes below (`retry-sent` is written only by `kaji watch retry`).
 | Code | Meaning |
 |------|---------|
 | 0 | Success (including the loop ending after two empty polls, and `start` when already running). |
-| 2 | Argument error, no `.kaji/config.toml`, no `[watch]`, missing contract labels, non-github provider, `start` / `once` (without `--dry-run`) / `retry` outside Herdr, lock held by `once`, invalid event file or outcome, outcome and event kind mismatch, missing or invalid `--reason` / `--until` / `--path`, `retry` workflow not resolvable. |
+| 2 | Argument error, no `.kaji/config.toml`, no `[watch]`, missing contract labels, non-github provider, `start` / `once` (without `--dry-run`) / `retry` outside Herdr (including a missing `HERDR_WORKSPACE_ID`), `retry` of an event with no recorded workspace, lock held by `once`, invalid event file or outcome, outcome and event kind mismatch, missing or invalid `--reason` / `--until` / `--path`, `retry` workflow not resolvable. |
 | 3 | Unexpected error (including a `retry` whose tab failed to start after recording; the record stays). |
 | 5 | Automatic recovery limit reached. Nothing is appended (`retry` opens no tab); stderr has one line with the unit and the limit. |
 
@@ -117,6 +117,31 @@ are not raised, but a new failed run is still recorded as an `aborted` event and
 its triage tab is launched after the open tab is closed. At most one triage tab is launched
 per Issue per poll. Tab panes are resolved by joining `herdr tab list` with `herdr pane list`
 (Herdr's tab rows carry no pane ID).
+
+### Tab workspace
+
+Every tab kaji creates (`kaji-series-<id>`, `kaji-watch`, `watch-triage-<issue>`,
+`kaji-retry-<issue>`) is created with `herdr tab create --workspace <id>` in the workspace of
+the pane that started it, never in the workspace the Herdr UI happens to show (Issue #627).
+Entry points that write (`start`, `retry`, `once` without `--dry-run`, the internal loop and
+`run_watched execute`) require `HERDR_WORKSPACE_ID` (exit 2 when missing); read-only entry
+points do not. The origin is recorded per object and never changed afterwards:
+
+| Origin | Bound to | Fixed when |
+|---|---|---|
+| draft (`receipts.herdr_workspace_id`) | one `run_watched execute` draft | the first `execute`, before stage 1. Re-running the draft from another workspace is exit 2 before any side effect |
+| member (`_watch/origins/<issue>.json`) | a series member | `execute`, before `state:planned` is added (a later draft containing the Issue overwrites it) |
+| watch (`--herdr-workspace` of the internal loop; recorded in `_watch/origin.json`) | the running loop | `start` passes the caller's workspace to the loop it launches; only the loop that takes the lock records it. A concurrent `start` from another workspace never changes it |
+| event (`herdr_workspace_id` in the event file and `state.json`) | one event, its triage and its retry | detection: the member origin if any, else the loop's origin. An event file is never overwritten, so a re-detected event (for example after a stop between writing the event file and saving `state.json`) keeps the value in its file |
+| legacy event (`_watch/event-origins/<event file>`) | an event written before #627 (no `herdr_workspace_id`) | the first triage launch, written once (member origin, else the loop's origin); `retry` only reads it |
+
+Existing shell-only `kaji-watch` / `kaji-series-<id>` tabs are reused only when they are in the
+origin workspace (a tab recorded in the draft receipt is not reused either when Herdr reports it in
+another workspace); a `kaji-series-<id>` tab already running `run-series` counts as launched in
+any workspace. If the recorded workspace has been closed, Herdr rejects `tab create` with
+`workspace_not_found` and creates nothing: triage counts it as a failed launch (`launch_failed`
+after 3 attempts), `retry` and `execute` exit 3. kaji never falls back to the focused workspace.
+The `aborted` report is independent of the triage launch and still reaches the Issue.
 
 ## Automatic recovery
 
@@ -163,7 +188,8 @@ For each `aborted` event the Issue gets one comment whose first line is
 `aborted` notification.
 
 State lives under `<artifacts>/_watch/` (`state.json`, `events/`, `records.jsonl`,
-`labels.jsonl`, `lock`). These are internal formats; the event file carries
+`labels.jsonl`, `lock`, and the workspace records `origin.json`, `origins/<issue>.json`,
+`event-origins/`). These are internal formats; the event file carries
 `schema_version: 1` because `/watch-triage` reads it.
 
 ## JSON
@@ -246,13 +272,15 @@ python -m kaji_harness.scripts.run_watched execute --draft <draft-id>
   `workflow_mismatch`, `wf_unresolvable`, `wf_ambiguous`, `run_alive_or_unknown`,
   `worktree_or_pr`). `approval_required` is true with `--chosen-by-skill`,
   `--order-ambiguous` or any exclusion. No member → exit 2.
-- `execute` runs, in order: preconditions (`[watch]`, labels, github provider, Herdr; main
+- `execute` runs, in order: preconditions (`[watch]`, labels, github provider, Herdr including
+  `HERDR_WORKSPACE_ID`; the caller's workspace must match the draft's recorded origin; main
   checkout on the default branch, no staged change other than the series YAML, `HEAD` equal to
   the fetched remote) → series YAML (`.kaji/series/rw-<first>-<last>-<YYMMDDHHMM>.yaml`, never
   overwriting a file with different content) → `kaji validate-series` and
   `kaji run-series --dry-run` → commit of the YAML only and `git push <remote> <sha>:refs/heads/<default>`
-  (no force) → `state:planned` on each member → the `kaji-series-<id>` Herdr tab running
-  `kaji run-series <yaml>` → `kaji watch start`. The validation commands and the tab command use the
+  (no force) → the member origins and `state:planned` on each member → the `kaji-series-<id>`
+  Herdr tab in the caller's workspace running `kaji run-series <yaml>` → `kaji watch start`
+  (see [Tab workspace](#tab-workspace)). The validation commands and the tab command use the
   same Python and kaji source as `execute` itself, not the `kaji` on `PATH` (the tab command starts
   with that Python's absolute path; if it cannot be determined, `execute` exits 2 before stage 1).
   Issue state (open/closed and the `state:*`

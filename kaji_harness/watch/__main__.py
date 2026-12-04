@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 from kaji_harness.config import KajiConfig
@@ -17,18 +18,29 @@ from kaji_harness.watch.service import default_herdr, make_deps, run_loop
 
 
 def main(argv: list[str] | None = None) -> int:
-    """監視の loop を実行し、exit code を返す（0 = 終了・重複起動、2 = 前提違反）。"""
+    """監視の loop を実行し、exit code を返す（0 = 終了・重複起動、2 = 前提違反）。
+
+    ``--herdr-workspace`` はこの loop の起動元（#627）。lock を取った後で ``origin.json`` に記録し、
+    loop の間はメモリ上のこの値だけを使う。
+    """
     parser = argparse.ArgumentParser(prog="python -m kaji_harness.watch")
     parser.add_argument("--workdir", type=Path, default=Path.cwd())
+    parser.add_argument("--herdr-workspace", default="")
     args = parser.parse_args(argv)
     configure_console_logging()
     try:
+        # 起動元は ``kaji watch start`` が引数で渡す（#627 D5。lock を取る前に検査する）
+        if not args.herdr_workspace:
+            raise WatchPreconditionError(
+                "origin", "watch loop requires --herdr-workspace; run kaji watch start"
+            )
         config = KajiConfig.discover(start_dir=args.workdir.resolve())
         context = check_watch_preconditions(config, require_herdr=True)
     except (ConfigNotFoundError, ConfigLoadError, WatchPreconditionError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 2
-    print(run_loop(make_deps(context, default_herdr(context)), pane_id=context.herdr_pane_id))
+    deps = replace(make_deps(context, default_herdr(context)), herdr_workspace=args.herdr_workspace)
+    print(run_loop(deps, pane_id=context.herdr_pane_id))
     return 0
 
 

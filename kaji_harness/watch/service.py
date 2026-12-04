@@ -19,7 +19,7 @@ from ..artifacts import resolve_artifacts_dir
 from ..errors import AutoRecoveryLimitReached, WatchPreconditionError
 from ..self_command import SelfCommandError, kaji_argv, kaji_command_prefix
 from .constants import AUTO_RECOVERY_LIMITS, POLL_INTERVAL_SECONDS, RETRY_TAB_PREFIX
-from .herdr import WATCH_TAB_LABEL, CliHerdrClient, HerdrClient, find_tab
+from .herdr import WATCH_TAB_LABEL, CliHerdrClient, HerdrClient, tabs_with_label
 from .loop import WatchDeps, WatchProvider, _peek_state, run_once
 from .models import OutcomeName, WatchEventFile, WatchRecord
 from .notify import build_payload, send_notification
@@ -55,6 +55,7 @@ def make_deps(context: WatchContext, herdr: HerdrClient | None) -> WatchDeps:
         repo=context.repo or None,
         notify_command=context.watch.notify_command,
         herdr=herdr,
+        herdr_workspace=context.herdr_workspace_id,
     )
 
 
@@ -63,29 +64,53 @@ def default_herdr(context: WatchContext) -> HerdrClient | None:
     return CliHerdrClient(context.herdr_bin) if context.herdr_bin else None
 
 
-def loop_command(repo_root: Path) -> str:
-    """監視の loop を起動する 1 行のコマンド。"""
-    return shlex.join([sys.executable, "-m", "kaji_harness.watch", "--workdir", str(repo_root)])
+def loop_command(repo_root: Path, *, herdr_workspace: str) -> str:
+    """監視の loop を起動する 1 行のコマンド（起動元 workspace を引数で焼き込む。#627）。"""
+    return shlex.join(
+        [
+            sys.executable,
+            "-m",
+            "kaji_harness.watch",
+            "--workdir",
+            str(repo_root),
+            "--herdr-workspace",
+            herdr_workspace,
+        ]
+    )
 
 
 def start(context: WatchContext, herdr: HerdrClient) -> str:
     """監視の loop を ``kaji-watch`` タブで起動する（冪等）。
 
+    タブは呼び出し元の workspace に作り、その値を子の loop へ引数で渡す（#627 D3）。
+    ``start`` 自身は ``origin.json`` を書かない（lock を取った loop だけが書く）。
+    シェル待ちの ``kaji-watch`` タブは、呼び出し元の workspace にあるときだけ再利用する（D6）。
+
     Returns:
         出力する 1 行（``watch already running (pane <id>)`` または ``watch started (pane <id>)``）。
+
+    Raises:
+        WatchPreconditionError: 呼び出し元の workspace が分からない場合。
     """
     store = WatchStore(resolve_artifacts_dir(context.config))
     if store.is_locked():
         return f"watch already running (pane {store.lock_holder_pane() or 'unknown'})"
-    tab = find_tab(herdr.list_tabs(), WATCH_TAB_LABEL)
+    workspace = context.herdr_workspace_id
+    if not workspace:
+        raise WatchPreconditionError(
+            "herdr", "kaji watch start requires HERDR_WORKSPACE_ID of the calling Herdr pane"
+        )
     pane_id: str | None = None
-    if tab is not None and tab.pane_id is not None:
+    for tab in tabs_with_label(herdr.list_tabs(), WATCH_TAB_LABEL):
+        if tab.workspace_id != workspace or tab.pane_id is None:
+            continue
         foreground, _ = herdr.pane_foreground(tab.pane_id)
         if foreground == "shell_only":
             pane_id = tab.pane_id
+            break
     if pane_id is None:
-        _, pane_id = herdr.create_tab(WATCH_TAB_LABEL, context.config.repo_root)
-    herdr.run_in_pane(pane_id, loop_command(context.config.repo_root))
+        _, pane_id = herdr.create_tab(WATCH_TAB_LABEL, context.config.repo_root, workspace)
+    herdr.run_in_pane(pane_id, loop_command(context.config.repo_root, herdr_workspace=workspace))
     return f"watch started (pane {pane_id})"
 
 
@@ -103,6 +128,8 @@ def once(deps: WatchDeps, *, dry_run: bool, pane_id: str | None) -> JsonDict:
     except WatchLockHeld as exc:
         raise WatchPreconditionError("lock", "watch is running") from exc
     try:
+        if deps.herdr_workspace:
+            store.save_origin(deps.herdr_workspace, pane_id)
         return run_once(deps).plan
     finally:
         store.release_lock()
@@ -120,6 +147,9 @@ def run_loop(deps: WatchDeps, *, pane_id: str | None, sleep: Any = time.sleep) -
     except WatchLockHeld as exc:
         return str(exc)
     try:
+        # lock を保持したこのプロセスだけが起動元を記録する（#627 D3）
+        if deps.herdr_workspace:
+            store.save_origin(deps.herdr_workspace, pane_id)
         while True:
             if run_once(deps).exit:
                 return "watch finished"
@@ -257,7 +287,8 @@ def retry(deps: WatchDeps, event_file: Path, reason: str) -> JsonDict:
 
     Raises:
         WatchPreconditionError: Herdr の外・event が不正・workflow を解決できない・
-            実行中の Python を特定できない場合（記録しない。上限を消費しない）。
+            実行中の Python を特定できない・作り先の workspace が記録されていない（#627）場合
+            （記録しない。上限を消費しない）。
         AutoRecoveryLimitReached: 上限に達した場合（タブを起動しない）。
     """
     if deps.herdr is None:
@@ -279,6 +310,15 @@ def retry(deps: WatchDeps, event_file: Path, reason: str) -> JsonDict:
         command = retry_command(workflow_path, event.issue, event.run_id, kaji_command_prefix())
     except SelfCommandError as exc:
         raise WatchPreconditionError("python", str(exc)) from exc
+    # 作り先は event で確定した値か、triage が確定した旧 event の記録だけを使う（#627 D4・D5）。
+    # 上限枠を消費する記録より前に検査する
+    workspace = event.herdr_workspace_id or store.load_event_origin(event.key)
+    if not workspace:
+        raise WatchPreconditionError(
+            "origin",
+            f"event {event.key} has no recorded workspace; "
+            "its triage has not been launched by this kaji",
+        )
     unit = unit_of(event, "retry-sent")
     _, limit = AUTO_RECOVERY_LIMITS["retry-sent"]
     entry = WatchRecord(
@@ -292,7 +332,9 @@ def retry(deps: WatchDeps, event_file: Path, reason: str) -> JsonDict:
     )
     if not store.append_record_limited(entry, unit=unit, limit=limit):
         raise AutoRecoveryLimitReached("retry-sent", unit, limit)
-    tab_id, pane_id = deps.herdr.create_tab(f"{RETRY_TAB_PREFIX}{event.issue}", deps.repo_root)
+    tab_id, pane_id = deps.herdr.create_tab(
+        f"{RETRY_TAB_PREFIX}{event.issue}", deps.repo_root, workspace
+    )
     deps.herdr.run_in_pane(pane_id, command)
     send_notification(
         deps.notify_command,

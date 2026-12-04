@@ -12,13 +12,14 @@ import json
 import logging
 import os
 import socket
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import IO
+from typing import IO, Literal, TypeVar
 
 from pydantic import ValidationError
 
-from .models import WatchEventFile, WatchRecord, WatchState
+from .models import EventOrigin, IssueOrigin, WatchEventFile, WatchOrigin, WatchRecord, WatchState
 
 WATCH_DIR_NAME = "_watch"
 STATE_FILE = "state.json"
@@ -26,8 +27,15 @@ EVENTS_DIR = "events"
 RECORDS_FILE = "records.jsonl"
 LABELS_LOG_FILE = "labels.jsonl"
 LOCK_FILE = "lock"
+ORIGIN_FILE = "origin.json"
+ISSUE_ORIGINS_DIR = "origins"
+EVENT_ORIGINS_DIR = "event-origins"
+
+#: 旧 event の作り先をどこから解決したか（``EventOrigin.source``）
+OriginSource = Literal["issue_origin", "loop_origin"]
 
 _console = logging.getLogger("kaji.watch")
+_ModelT = TypeVar("_ModelT", WatchOrigin, IssueOrigin, EventOrigin)
 
 
 def judge_id() -> str:
@@ -187,6 +195,93 @@ class WatchStore:
         }
         self._append(self.root / LABELS_LOG_FILE, json.dumps(entry, ensure_ascii=False))
 
+    # ---- origins (#627) ----
+
+    def save_origin(self, workspace_id: str, pane_id: str | None) -> None:
+        """動いている watch の起動元を ``origin.json`` に書く（lock を保持したプロセスだけが呼ぶ）。"""
+        origin = WatchOrigin(
+            herdr_workspace_id=workspace_id,
+            pane_id=pane_id,
+            recorded_at=datetime.now(UTC).isoformat(),
+        )
+        self._write_atomic(self.root / ORIGIN_FILE, origin.model_dump_json(indent=2))
+
+    def load_origin(self) -> WatchOrigin | None:
+        """``origin.json`` を読む（無い・壊れていれば ``None``）。"""
+        return _load_model(self.root / ORIGIN_FILE, WatchOrigin)
+
+    def issue_origin_path(self, issue: int) -> Path:
+        """member の起動元ファイルのパス。"""
+        return self.root / ISSUE_ORIGINS_DIR / f"{issue}.json"
+
+    def save_issue_origin(self, issue: int, workspace_id: str, series_id: str | None) -> None:
+        """series の member の起動元を ``origins/<issue>.json`` に書く。"""
+        origin = IssueOrigin(
+            issue=issue,
+            herdr_workspace_id=workspace_id,
+            series_id=series_id,
+            recorded_at=datetime.now(UTC).isoformat(),
+        )
+        self._write_atomic(self.issue_origin_path(issue), origin.model_dump_json(indent=2))
+
+    def load_issue_origin_record(self, issue: int) -> IssueOrigin | None:
+        """``origins/<issue>.json`` を読む（無い・壊れていれば ``None``）。"""
+        return _load_model(self.issue_origin_path(issue), IssueOrigin)
+
+    def load_issue_origin(self, issue: int) -> str | None:
+        """member の起動元 workspace（無ければ ``None``）。"""
+        record = self.load_issue_origin_record(issue)
+        return record.herdr_workspace_id if record is not None else None
+
+    def event_origin_path(self, key: str) -> Path:
+        """旧 event の作り先ファイルのパス。"""
+        return self.root / EVENT_ORIGINS_DIR / event_file_name(key)
+
+    def load_event_origin(self, key: str) -> str | None:
+        """旧 event の確定済みの作り先（無ければ ``None``。retry は読むだけ）。"""
+        record = _load_model(self.event_origin_path(key), EventOrigin)
+        return record.herdr_workspace_id if record is not None else None
+
+    def claim_event_origin(
+        self, key: str, resolve: Callable[[], tuple[str, OriginSource] | None]
+    ) -> str | None:
+        """旧 event の作り先を一度だけ確定する（既にあればその値を返し、上書きしない）。
+
+        ファイルは完成した内容の一時ファイルを ``os.link`` で置く（``O_CREAT | O_EXCL`` と同じく、
+        既にあれば失敗する）。読み手は書きかけの内容を見ない。
+
+        Args:
+            key: event key。
+            resolve: 未確定のときだけ呼ぶ解決関数（``(workspace, source)``、解決できなければ ``None``）。
+
+        Returns:
+            確定した作り先（解決できなければ ``None``。何も書かない）。
+        """
+        existing = self.load_event_origin(key)
+        if existing is not None:
+            return existing
+        resolved = resolve()
+        if resolved is None:
+            return None
+        workspace_id, source = resolved
+        origin = EventOrigin(
+            event_key=key,
+            herdr_workspace_id=workspace_id,
+            source=source,
+            recorded_at=datetime.now(UTC).isoformat(),
+        )
+        path = self.event_origin_path(key)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+        tmp.write_text(origin.model_dump_json(indent=2), encoding="utf-8")
+        try:
+            os.link(tmp, path)
+        except FileExistsError:
+            return self.load_event_origin(key)
+        finally:
+            tmp.unlink(missing_ok=True)
+        return workspace_id
+
     # ---- lock ----
 
     def acquire_lock(self, pane_id: str | None) -> None:
@@ -254,3 +349,14 @@ class WatchStore:
         with path.open("a", encoding="utf-8") as f:
             f.write(line + "\n")
             f.flush()
+
+
+def _load_model(path: Path, model: type[_ModelT]) -> _ModelT | None:
+    """Pydantic で検証して読む（無い・壊れていれば ``None``。壊れていれば警告する）。"""
+    if not path.is_file():
+        return None
+    try:
+        return model.model_validate_json(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, ValidationError) as exc:
+        _console.warning("ignoring unreadable %s (%s)", path, type(exc).__name__)
+        return None

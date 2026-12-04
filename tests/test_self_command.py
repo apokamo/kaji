@@ -95,13 +95,15 @@ class _RecordingHerdr:
 
     def __init__(self) -> None:
         self.created: list[str] = []
+        self.workspaces: list[str] = []
         self.runs: list[tuple[str, str]] = []
 
     def list_tabs(self) -> list[TabRef]:
         return []
 
-    def create_tab(self, label: str, cwd: Path) -> tuple[str, str]:
+    def create_tab(self, label: str, cwd: Path, workspace: str) -> tuple[str, str]:
         self.created.append(label)
+        self.workspaces.append(workspace)
         return "t_1", "p_1"
 
     def run_in_pane(self, pane_id: str, command: str) -> None:
@@ -135,6 +137,7 @@ def _executor(
         run_command=_run_command,
         watch_start=lambda: "unused",
         kaji_prefix=kaji_command_prefix(),
+        herdr_workspace="wA",
     )
     draft = Draft(
         draft_id="d-1",
@@ -174,8 +177,9 @@ def test_run_watched_launch_runs_running_kaji_line_in_new_tab(
 ) -> None:
     herdr = _RecordingHerdr()
     executor = _executor(herdr, [], monkeypatch)
-    executor.launch(REPO_ROOT / SERIES_YAML)
+    executor.launch(REPO_ROOT / SERIES_YAML, "wA")
     assert herdr.created == ["kaji-series-rw-101-102-2611150301"]
+    assert herdr.workspaces == ["wA"]
     assert len(herdr.runs) == 1
     pane_id, line = herdr.runs[0]
     assert pane_id == "p_1"

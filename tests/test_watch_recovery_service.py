@@ -102,6 +102,7 @@ def _event(tmp_path: Path, kind: str, **overrides: object) -> Path:
         "attempt": 1,
         "failed_step": "implement",
         "anchor": "member:261115000000",
+        "herdr_workspace_id": "wA",
     }
     data.update(overrides)
     return WatchStore(tmp_path / ".kaji-artifacts").write_event(WatchEventFile.model_validate(data))

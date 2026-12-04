@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import shlex
 import subprocess
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -22,12 +22,15 @@ from kaji_harness.scripts.run_watched import (
     Git,
     PlanDeps,
     RunWatchedError,
+    TabReceipt,
     load_draft,
     run_execute,
     run_plan,
+    save_draft,
 )
 from kaji_harness.self_command import SelfCommandError, kaji_command_prefix
 from kaji_harness.watch.herdr import TabRef
+from kaji_harness.watch.store import WatchStore
 from tests.self_command_helpers import kaji_tail
 
 pytestmark = pytest.mark.medium
@@ -102,6 +105,8 @@ class FakeHerdr:
     def __init__(self) -> None:
         self.tabs: list[TabRef] = []
         self.created: list[str] = []
+        #: create_tab が受け取った作り先 workspace（#627）
+        self.workspaces: list[str] = []
         self.runs: list[tuple[str, str]] = []
         self.fail_after_create = False
         self.fail_after_run = False
@@ -109,10 +114,13 @@ class FakeHerdr:
     def list_tabs(self) -> list[TabRef]:
         return list(self.tabs)
 
-    def create_tab(self, label: str, cwd: Path) -> tuple[str, str]:
+    def create_tab(self, label: str, cwd: Path, workspace: str) -> tuple[str, str]:
         n = len(self.created) + 1
         self.created.append(label)
-        self.tabs.append(TabRef(tab_id=f"t_{n}", pane_id=f"p_{n}", label=label))
+        self.workspaces.append(workspace)
+        self.tabs.append(
+            TabRef(tab_id=f"t_{n}", pane_id=f"p_{n}", label=label, workspace_id=workspace)
+        )
         if self.fail_after_create:
             self.fail_after_create = False
             raise RuntimeError("injected: after tab create")
@@ -146,6 +154,8 @@ class Env:
     watch_calls: int = 0
     preflight_error: Exception | None = None
     commands: list[list[str]] = field(default_factory=list)
+    #: 呼び出し元の pane の workspace（HERDR_WORKSPACE_ID。#627）
+    workspace: str | None = "wA"
 
     def deps(self) -> ExecuteDeps:
         def _preflight() -> None:
@@ -171,6 +181,7 @@ class Env:
             run_command=_run_command,
             watch_start=_watch,
             kaji_prefix=kaji_command_prefix(),
+            herdr_workspace=self.workspace,
         )
 
     def plan(self) -> str:
@@ -597,7 +608,7 @@ def test_rerun_reuses_own_tab_when_pane_list_lacks_pane(env: Env) -> None:
     with pytest.raises(RuntimeError, match="after tab create"):
         run_execute(env.deps(), draft_id)
     # 応答を失ったので receipt はない。タブは pane 不明で残る → 人手の解決（exit 3）
-    env.herdr.tabs = [TabRef(t.tab_id, None, t.label) for t in env.herdr.tabs]
+    env.herdr.tabs = [TabRef(t.tab_id, None, t.label, t.workspace_id) for t in env.herdr.tabs]
     with pytest.raises(RunWatchedError) as exc:
         run_execute(env.deps(), draft_id)
     assert exc.value.exit_code == 3
@@ -610,7 +621,7 @@ def test_rerun_after_pane_run_failure_uses_receipt_pane(env: Env) -> None:
     env.herdr.fail_after_run = True
     with pytest.raises(RuntimeError, match="after pane run"):
         run_execute(env.deps(), draft_id)
-    env.herdr.tabs = [TabRef(t.tab_id, None, t.label) for t in env.herdr.tabs]
+    env.herdr.tabs = [TabRef(t.tab_id, None, t.label, t.workspace_id) for t in env.herdr.tabs]
     result = run_execute(env.deps(), draft_id)
     assert result["series_pane"] == "p_1"
     assert env.herdr.created == ["kaji-series-rw-101-102-2611150301"]
@@ -746,3 +757,145 @@ def test_plan_twice_in_same_second_does_not_overwrite_draft(env: Env) -> None:
     assert first != second
     assert load_draft(env.artifacts, first).draft_id == first
     assert load_draft(env.artifacts, second).draft_id == second
+
+
+# ---------------------------------------------------------------------------
+# 起動元 workspace（Issue #627）
+# ---------------------------------------------------------------------------
+
+
+def _origin(env: Env, issue: int) -> Any:
+    return WatchStore(env.artifacts).load_issue_origin_record(issue)
+
+
+def test_execute_records_caller_workspace_and_creates_tabs_there(
+    env: Env, outside_project_tmp_path: Path
+) -> None:
+    """#627: series タブと ``kaji-watch`` タブを、呼び出し元の pane の workspace に作る。"""
+    from kaji_harness.watch import service
+    from tests.test_watch_loop import _context
+
+    draft_id = env.plan()
+    context = replace(_context(outside_project_tmp_path), herdr_workspace_id="wA")
+    deps = replace(env.deps(), watch_start=lambda: service.start(context, env.herdr))
+    run_execute(deps, draft_id)
+    assert load_draft(env.artifacts, draft_id).receipts.herdr_workspace_id == "wA"
+    assert list(zip(env.herdr.created, env.herdr.workspaces, strict=True)) == [
+        ("kaji-series-rw-101-102-2611150301", "wA"),
+        ("kaji-watch", "wA"),
+    ]
+    assert "--herdr-workspace wA" in env.herdr.runs[-1][1]
+    assert [_origin(env, issue).herdr_workspace_id for issue in (101, 102)] == ["wA", "wA"]
+
+
+def test_member_origin_is_written_before_label_stage(env: Env) -> None:
+    draft_id = env.plan()
+    seen: list[tuple[str, str | None]] = []
+    original = env.provider.edit_issue
+
+    def edit_issue(issue_id: str, **kwargs: Any) -> Issue:
+        seen.append((issue_id, WatchStore(env.artifacts).load_issue_origin(int(issue_id))))
+        return original(issue_id, **kwargs)
+
+    env.provider.edit_issue = edit_issue  # type: ignore[method-assign]
+    run_execute(env.deps(), draft_id)
+    assert seen == [("101", "wA"), ("102", "wA")]
+
+
+def test_rerun_from_same_workspace_keeps_member_origin(env: Env) -> None:
+    draft_id = env.plan()
+    env.provider.fail_after_edit = True
+    with pytest.raises(RuntimeError, match="after label"):
+        run_execute(env.deps(), draft_id)
+    before = _origin(env, 102)
+    assert before is not None
+    run_execute(env.deps(), draft_id)
+    after = _origin(env, 102)
+    assert after is not None and after.recorded_at == before.recorded_at
+    assert env.herdr.workspaces == ["wA"]
+
+
+def test_rerun_from_other_workspace_is_rejected_before_side_effects(env: Env) -> None:
+    draft_id = env.plan()
+    env.provider.fail_after_edit = True
+    with pytest.raises(RuntimeError, match="after label"):
+        run_execute(env.deps(), draft_id)
+    receipts_before = load_draft(env.artifacts, draft_id).receipts.model_dump()
+    remote_before = env.remote_head()
+    labels_before = list(env.provider.add_calls)
+    env.workspace = "wB"
+    with pytest.raises(RunWatchedError) as exc:
+        run_execute(env.deps(), draft_id)
+    assert exc.value.exit_code == 2
+    assert "started from workspace wA" in str(exc.value)
+    assert load_draft(env.artifacts, draft_id).receipts.model_dump() == receipts_before
+    assert env.remote_head() == remote_before
+    assert env.provider.add_calls == labels_before
+    assert env.herdr.created == [] and env.herdr.runs == []
+    assert _origin(env, 101).herdr_workspace_id == "wA"
+
+
+def test_execute_without_workspace_is_rejected(env: Env) -> None:
+    draft_id = env.plan()
+    env.workspace = None
+    with pytest.raises(RunWatchedError) as exc:
+        run_execute(env.deps(), draft_id)
+    assert exc.value.exit_code == 2
+    assert load_draft(env.artifacts, draft_id).receipts.herdr_workspace_id is None
+    assert env.herdr.created == []
+
+
+def test_execute_while_watch_runs_elsewhere_keeps_watch_origin(env: Env) -> None:
+    """A で watch が動いている間に B で execute: series・member は B、``origin.json`` は A のまま。"""
+    store = WatchStore(env.artifacts)
+    store.acquire_lock("wA:p9")
+    store.save_origin("wA", "wA:p9")
+    try:
+        draft_id = env.plan()
+        env.workspace = "wB"
+        run_execute(env.deps(), draft_id)
+    finally:
+        store.release_lock()
+    assert env.herdr.workspaces == ["wB"]
+    assert _origin(env, 101).herdr_workspace_id == "wB"
+    origin = store.load_origin()
+    assert origin is not None and origin.herdr_workspace_id == "wA"
+
+
+def test_series_shell_tab_in_other_workspace_is_not_reused(env: Env) -> None:
+    """#627 D6: 別 workspace のシェル待ち series タブは再利用せず、起動元に作る。"""
+    draft_id = env.plan()
+    env.herdr.tabs = [TabRef("w4:t1", "w4:p1", "kaji-series-rw-101-102-2611150301", "w4")]
+    run_execute(env.deps(), draft_id)
+    assert env.herdr.workspaces == ["wA"]
+    assert all(pane != "w4:p1" for pane, _ in env.herdr.runs)
+
+
+def test_series_running_in_other_workspace_is_not_launched_twice(env: Env) -> None:
+    """#627 D6: 前景が ``run-series`` のタブは workspace に関係なく起動済みとして扱う。"""
+    draft_id = env.plan()
+    env.herdr.tabs = [TabRef("w4:t1", "w4:p1", "kaji-series-rw-101-102-2611150301", "w4")]
+    env.herdr.runs.append(("w4:p1", "kaji run-series .kaji/series/x.yaml"))
+    result = run_execute(env.deps(), draft_id)
+    assert result["series_pane"] == "w4:p1"
+    assert env.herdr.created == []
+
+
+def test_stale_receipt_tab_in_other_workspace_is_not_reused(env: Env) -> None:
+    """#627 D6: receipt が指すタブでも、別 workspace のシェル待ちタブは再利用しない。
+
+    修正前の execute が画面の workspace（wB）にタブを作り、receipt 保存後・``pane run`` 前に
+    止まった draft を、起動元 wA から再実行する。
+    """
+    draft_id = env.plan()
+    draft = load_draft(env.artifacts, draft_id)
+    draft.receipts.tab = TabReceipt(tab_id="wB:t1", pane_id="wB:p1")
+    save_draft(env.artifacts, draft)
+    env.herdr.tabs = [TabRef("wB:t1", "wB:p1", "kaji-series-" + draft.series_id, "wB")]
+    result = run_execute(env.deps(), draft_id)
+    assert env.herdr.workspaces == ["wA"]
+    assert result["series_pane"] == "p_1"
+    assert all(pane != "wB:p1" for pane, _ in env.herdr.runs)
+    assert load_draft(env.artifacts, draft_id).receipts.tab == TabReceipt(
+        tab_id="t_1", pane_id="p_1"
+    )
