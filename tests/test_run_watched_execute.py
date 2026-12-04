@@ -22,9 +22,11 @@ from kaji_harness.scripts.run_watched import (
     Git,
     PlanDeps,
     RunWatchedError,
+    TabReceipt,
     load_draft,
     run_execute,
     run_plan,
+    save_draft,
 )
 from kaji_harness.self_command import SelfCommandError, kaji_command_prefix
 from kaji_harness.watch.herdr import TabRef
@@ -877,3 +879,23 @@ def test_series_running_in_other_workspace_is_not_launched_twice(env: Env) -> No
     result = run_execute(env.deps(), draft_id)
     assert result["series_pane"] == "w4:p1"
     assert env.herdr.created == []
+
+
+def test_stale_receipt_tab_in_other_workspace_is_not_reused(env: Env) -> None:
+    """#627 D6: receipt が指すタブでも、別 workspace のシェル待ちタブは再利用しない。
+
+    修正前の execute が画面の workspace（wB）にタブを作り、receipt 保存後・``pane run`` 前に
+    止まった draft を、起動元 wA から再実行する。
+    """
+    draft_id = env.plan()
+    draft = load_draft(env.artifacts, draft_id)
+    draft.receipts.tab = TabReceipt(tab_id="wB:t1", pane_id="wB:p1")
+    save_draft(env.artifacts, draft)
+    env.herdr.tabs = [TabRef("wB:t1", "wB:p1", "kaji-series-" + draft.series_id, "wB")]
+    result = run_execute(env.deps(), draft_id)
+    assert env.herdr.workspaces == ["wA"]
+    assert result["series_pane"] == "p_1"
+    assert all(pane != "wB:p1" for pane, _ in env.herdr.runs)
+    assert load_draft(env.artifacts, draft_id).receipts.tab == TabReceipt(
+        tab_id="t_1", pane_id="p_1"
+    )

@@ -837,8 +837,10 @@ class _Executor:
             if tab_pane is None and receipt is not None and receipt.tab_id == tab.tab_id:
                 # pane を一覧から解決できないときは、自分が作ったタブの receipt で補う
                 tab_pane = receipt.pane_id
+            # 起動元にあるタブだけを自分のものとする（#627 D6）。receipt の一致は、Herdr が
+            # workspace を返さないタブに限って補う（別 workspace と分かるタブの再利用根拠にしない）
             ours = tab.workspace_id == workspace or (
-                receipt is not None and receipt.tab_id == tab.tab_id
+                tab.workspace_id is None and receipt is not None and receipt.tab_id == tab.tab_id
             )
             if tab_pane is None:
                 if ours:

@@ -53,11 +53,11 @@ kaji が作るタブ（`kaji-series-<id>`・`kaji-watch`・`watch-triage-<issue>
 | draft（`receipts.herdr_workspace_id`） | `run_watched execute` の 1 つの draft | 最初の `execute` の段 1 より前。別 workspace からの同じ draft の再実行は、副作用の前に exit 2 |
 | member（`_watch/origins/<issue>.json`） | series の member | `execute` で `state:planned` を付ける前（その Issue を含む別の draft が後で書き換える） |
 | watch（内部 loop の `--herdr-workspace`。記録は `_watch/origin.json`） | 動いている loop | `start` が呼び出し元の workspace を子の loop へ引数で渡す。lock を取った loop だけが記録する。別 workspace からの競合する `start` は書き換えない |
-| event（event ファイルと `state.json` の `herdr_workspace_id`） | 1 つの event とその triage・retry | 検知時。member の起動元があればそれ、無ければ loop の起動元 |
+| event（event ファイルと `state.json` の `herdr_workspace_id`） | 1 つの event とその triage・retry | 検知時。member の起動元があればそれ、無ければ loop の起動元。event ファイルは上書きしないので、再検知した event（event ファイルの書込み後・`state.json` 保存前の停止からの再開など）はファイルの値を使う |
 | 旧 event（`_watch/event-origins/<event ファイル名>`） | #627 より前に書かれ、`herdr_workspace_id` を持たない event | 最初の triage 起動時に一度だけ書く（member の起動元、無ければ loop の起動元）。`retry` は読むだけ |
 
 - `start` 自身は状態を書かない。シェル待ちの `kaji-watch` / `kaji-series-<id>` タブは、起動元の workspace にあるときだけ
-  再利用する。前景が `run-series` の `kaji-series-<id>` タブは、どの workspace にあっても起動済みとして扱う。
+  再利用する（draft の receipt が指すタブでも、Herdr が別 workspace と返すものは再利用しない）。前景が `run-series` の `kaji-series-<id>` タブは、どの workspace にあっても起動済みとして扱う。
 - `retry` は event の作り先（無ければ `event-origins/` の記録）にタブを作る。呼び出し元の workspace は使わない。
   どちらも無ければ、記録（上限枠）を消費する前に exit 2。
 - 起動元の workspace が閉じられていると、Herdr が `workspace_not_found` で `tab create` を失敗させ、何も作らない。

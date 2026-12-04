@@ -392,6 +392,51 @@ def test_legacy_event_triage_claims_origin_once_and_retry_reads_it(
     assert result["record"]["outcome"] == "retry-sent"
 
 
+@pytest.mark.medium
+def test_redetected_event_after_crash_keeps_stored_event_workspace(tmp_path: Path) -> None:
+    """event file 保存後・state 保存前に止まり、別 workspace の loop で再検知しても作り先は file の値。"""
+    from unittest.mock import patch
+
+    _workflow(tmp_path)
+    herdr, deps = _aborted(tmp_path, workspace="wA")
+    with (
+        patch.object(WatchStore, "save_state", side_effect=RuntimeError("crash")),
+        pytest.raises(RuntimeError, match="crash"),
+    ):
+        run_once(deps)
+    path = deps.store.events_dir / "101-aborted-261115000000.json"
+    assert deps.store.read_event(path).herdr_workspace_id == "wA"
+    assert EVENT_KEY not in deps.store.load_state().events
+    run_once(replace(deps, herdr_workspace="wB"))
+    assert deps.store.read_event(path).herdr_workspace_id == "wA"
+    assert deps.store.load_state().events[EVENT_KEY].herdr_workspace_id == "wA"
+    assert herdr.created_in == [("watch-triage-101", "wA")]
+    assert deps.store.load_event_origin(EVENT_KEY) is None
+    retry_herdr = FakeHerdr()
+    service.retry(replace(deps, herdr=retry_herdr), path, "provider at capacity")
+    assert retry_herdr.created_in == [("kaji-retry-101", "wA")]
+
+
+@pytest.mark.medium
+def test_redetected_legacy_event_claims_origin_and_retry_uses_it(tmp_path: Path) -> None:
+    """旧 event file を新しい loop(wB) が再検知: state は値なし → sidecar を一度だけ確定し retry も同じ。"""
+    _workflow(tmp_path)
+    path = _legacy_event(tmp_path)
+    herdr, deps = _aborted(tmp_path, workspace="wB")
+    run_once(deps)
+    # event file は不変（旧 event のまま）
+    assert deps.store.read_event(path).herdr_workspace_id is None
+    assert deps.store.load_event_origin(EVENT_KEY) == "wB"
+    assert herdr.created_in == [("watch-triage-101", "wB")]
+    # 確定後に別の起動元の loop が来ても sidecar は変わらない
+    run_once(replace(deps, herdr_workspace="wC"))
+    assert deps.store.load_event_origin(EVENT_KEY) == "wB"
+    retry_herdr = FakeHerdr()
+    result = service.retry(replace(deps, herdr=retry_herdr), path, "provider at capacity")
+    assert retry_herdr.created_in == [("kaji-retry-101", "wB")]
+    assert result["record"]["outcome"] == "retry-sent"
+
+
 # ---------------------------------------------------------------------------
 # Medium: kaji watch retry
 # ---------------------------------------------------------------------------

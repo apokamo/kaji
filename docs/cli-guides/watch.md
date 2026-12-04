@@ -132,11 +132,12 @@ points do not. The origin is recorded per object and never changed afterwards:
 | draft (`receipts.herdr_workspace_id`) | one `run_watched execute` draft | the first `execute`, before stage 1. Re-running the draft from another workspace is exit 2 before any side effect |
 | member (`_watch/origins/<issue>.json`) | a series member | `execute`, before `state:planned` is added (a later draft containing the Issue overwrites it) |
 | watch (`--herdr-workspace` of the internal loop; recorded in `_watch/origin.json`) | the running loop | `start` passes the caller's workspace to the loop it launches; only the loop that takes the lock records it. A concurrent `start` from another workspace never changes it |
-| event (`herdr_workspace_id` in the event file and `state.json`) | one event, its triage and its retry | detection: the member origin if any, else the loop's origin |
+| event (`herdr_workspace_id` in the event file and `state.json`) | one event, its triage and its retry | detection: the member origin if any, else the loop's origin. An event file is never overwritten, so a re-detected event (for example after a stop between writing the event file and saving `state.json`) keeps the value in its file |
 | legacy event (`_watch/event-origins/<event file>`) | an event written before #627 (no `herdr_workspace_id`) | the first triage launch, written once (member origin, else the loop's origin); `retry` only reads it |
 
 Existing shell-only `kaji-watch` / `kaji-series-<id>` tabs are reused only when they are in the
-origin workspace; a `kaji-series-<id>` tab already running `run-series` counts as launched in
+origin workspace (a tab recorded in the draft receipt is not reused either when Herdr reports it in
+another workspace); a `kaji-series-<id>` tab already running `run-series` counts as launched in
 any workspace. If the recorded workspace has been closed, Herdr rejects `tab create` with
 `workspace_not_found` and creates nothing: triage counts it as a failed launch (`launch_failed`
 after 3 attempts), `retry` and `execute` exit 3. kaji never falls back to the focused workspace.

@@ -485,7 +485,7 @@ def run_once(deps: WatchDeps, *, dry_run: bool = False) -> PollResult:
             run_id=event.run_id,
             detected_at=now.isoformat(),
             event_file=str(path),
-            herdr_workspace_id=event_file.herdr_workspace_id,
+            herdr_workspace_id=_stored_event_workspace(store, path),
         )
         # ``wait`` の後の出し直し（``:w<n>``）は報告を出し直さない（報告は run ごとに 1 回。#545）
         if event.kind == "aborted" and event.waited_until is None:
@@ -654,6 +654,21 @@ def _launch_triage(
             continue
         event.launch_status = "launched"
         store.save_state(state)
+
+
+def _stored_event_workspace(store: WatchStore, path: Path) -> str | None:
+    """保存済み event file の作り先（#627 D4）。
+
+    ``write_event`` は既存の event file を上書きしないので、再検知（event file を書いた後・
+    ``state.json`` 保存前の中断からの再開や、旧 event の再検知）では今回組み立てた値ではなく
+    ファイルの値が正本になる。値の無い旧 event や読めない event file は ``None`` を返し、
+    triage が ``event-origins/`` に一度だけ確定する（retry と同じ記録を使う）。
+    """
+    try:
+        return store.read_event(path).herdr_workspace_id
+    except (OSError, ValueError) as exc:
+        _console.warning("failed to read event file %s: %s", path, type(exc).__name__)
+        return None
 
 
 def _triage_workspace(deps: WatchDeps, store: WatchStore, event: EventState) -> str | None:
