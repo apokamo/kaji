@@ -97,13 +97,17 @@ kamo2の `lane_watch`（`scripts/ops/lane_watch/triage.py:75`、同じ書き方�
 ### 出力
 
 - 新しい永続ファイル（いずれも Pydantic、`extra="forbid"`、`_write_atomic` で原子的に置き換え）
-  - `<artifacts>/_watch/origin.json`（`WatchOrigin`）: **watchの起動元**。loopを実際に起動した呼び出し元のworkspace
+  - `<artifacts>/_watch/origin.json`（`WatchOrigin`）: **動いているwatchの起動元の記録**。**監視lockを保持したプロセスだけ**が、lockを取った直後に書く（内部loop・`once`）。判断には使わず、`status` や調査のための記録（判断に使う値は、loopのメモリ上の値と event の値）
   - `<artifacts>/_watch/origins/<issue>.json`（`IssueOrigin`）: **seriesのmemberの起動元**。`run_watched execute` を実行したpaneのworkspace。Issueごとに1ファイル（別々の `execute` が同時に書いても読み書きの競合が起きない）
+  - `<artifacts>/_watch/event-origins/<event file名>.json`（`EventOrigin`）: **作り先を持たない旧event（この修正より前に書かれたevent file）の作り先を、一度だけ確定した記録**。`O_CREAT | O_EXCL` で作る**一度だけ書けるファイル**で、既にあれば上書きせずその値を読む。event file自体は書き換えない（既存の不変契約を保つ）
 
 ```json
 {"schema_version": 1, "herdr_workspace_id": "w1", "pane_id": "w1:pJ8", "recorded_at": "2026-12-05T...Z"}
 {"schema_version": 1, "issue": 101, "herdr_workspace_id": "w1", "series_id": "s101-102", "recorded_at": "2026-12-05T...Z"}
+{"schema_version": 1, "event_key": "...", "herdr_workspace_id": "w1", "source": "issue_origin|loop_origin", "recorded_at": "2026-12-05T...Z"}
 ```
+
+- 内部loopのコマンド（`service.loop_command`、内部用で公開CLIではない）に `--herdr-workspace <id>` を追加: **`start` が子のloopへ、起動ごとに不変の起動元を引数で渡す**
 
 - `WatchEventFile` と `EventState` に `herdr_workspace_id: str | None = None` を追加: **検知した時点で確定した、そのeventのタブの作り先**（event fileは検知時点の事実を固定し以後書き換えない、という既存の契約に乗せる）
 - `run_watched execute` の receipt（`Receipts`）に `herdr_workspace_id: str | None = None` を追加（そのdraftの起動元。最初の `execute` で確定する）
@@ -112,18 +116,27 @@ kamo2の `lane_watch`（`scripts/ops/lane_watch/triage.py:75`、同じ書き方�
 ### 使用例
 
 ```python
-# kaji_harness/watch/service.py（start）: lockを取れる＝loopが動いていないときだけ記録して起動する
+# kaji_harness/watch/service.py（start）: 起動元はファイルに書かず、子のloopへ引数で渡す
 if store.is_locked():
-    return f"watch already running (pane ...)"      # 記録は変えない（既存の冪等契約）
-store.save_origin(WatchOrigin(herdr_workspace_id=context.herdr_workspace_id, ...))
-_, pane_id = herdr.create_tab(WATCH_TAB_LABEL, repo_root, context.herdr_workspace_id)
+    return f"watch already running (pane ...)"      # 既存の冪等契約。何も書かない
+ws = context.herdr_workspace_id
+_, pane_id = herdr.create_tab(WATCH_TAB_LABEL, repo_root, ws)
+herdr.run_in_pane(pane_id, loop_command(repo_root, herdr_workspace=ws))
+
+# kaji_harness/watch/__main__.py → service.run_loop（子のloop）: lockを取った後で、自分の引数の値を記録する
+store.acquire_lock(pane_id)                        # 取れなければ既存どおり "watch is running" で終わる
+store.save_origin(WatchOrigin(herdr_workspace_id=args.herdr_workspace, ...))
+loop_origin = args.herdr_workspace                 # 以後はメモリ上のこの値だけを使う（ファイルは読み直さない）
 
 # kaji_harness/watch/loop.py（検知）: eventを作るときに作り先を確定する
-workspace = store.load_issue_origin(issue) or loop_origin   # loop_origin は loop起動時に読んだ origin.json
+workspace = store.load_issue_origin(issue) or loop_origin
 event = WatchEventFile(..., herdr_workspace_id=workspace)
 
-# triage / retry: eventに確定した値だけを使う（プロセスの環境変数も、最新の origin.json も読まない）
-herdr.create_tab(label, repo_root, event.herdr_workspace_id)
+# triage（loop）: event → 旧eventなら一度だけ確定（無ければ作る、あれば読む）
+ws = event.herdr_workspace_id or store.claim_event_origin(event.key, resolve=lambda: issue_origin or loop_origin)
+# retry（別プロセス）: event → 確定済みの記録を読むだけ。どちらも無ければ副作用の前に exit 2
+ws = event.herdr_workspace_id or store.load_event_origin(event.key)
+herdr.create_tab(label, repo_root, ws)
 ```
 
 ## 制約と前提
@@ -143,25 +156,27 @@ herdr.create_tab(label, repo_root, event.herdr_workspace_id)
 |---|---|---|---|
 | draftの起動元（`Receipts.herdr_workspace_id`） | `run_watched execute` の1つのdraft | 最初の `execute` の、段1より前 | 変えない。別workspaceからの再実行は副作用の前に拒否する（D7） |
 | memberの起動元（`_watch/origins/<issue>.json`） | seriesのmember（Issue） | draftの `execute` の段5（`label`）より前 | そのIssueを含む**別のdraft**の `execute` が段5の前に書くときだけ（新しい起動）。同じdraftの再実行では書き換えない |
-| watchの起動元（`_watch/origin.json`） | 動いているwatch（loop）1つ | `kaji watch start` / `kaji watch once`（dry-runでない）がlockを取れた（＝loopが動いていない）とき、loopを起動する前 | loopが動いている間は変えない。`start` は既存どおり `watch already running` を返すだけ |
-| eventの作り先（`WatchEventFile.herdr_workspace_id`） | 1つのevent（triageとそこからのretry） | loopがeventを検知して event file を書くとき。memberの起動元があればそれ、無ければloopの起動時に読んだwatchの起動元 | 変えない（event fileは書き換えない既存契約） |
+| watchの起動元（子のloopの引数 `--herdr-workspace`。記録は `_watch/origin.json`） | 動いているwatch（loop）1つ | `kaji watch start` が子のloopのコマンドに引数として焼き込んだ時点（＝その呼び出し元のworkspace）。`once`（dry-runでない）は自分の呼び出し元。記録ファイルはlockを取ったプロセスだけが書く | loopが動いている間は変えない（値はloopのメモリにあり、ファイルは読み直さない）。`start` は既存どおり `watch already running` を返すだけ |
+| eventの作り先（`WatchEventFile.herdr_workspace_id`） | 1つのevent（triageとそこからのretry） | loopがeventを検知して event file を書くとき。memberの起動元があればそれ、無ければloopのメモリ上の起動元 | 変えない（event fileは書き換えない既存契約） |
+| 旧eventの作り先（`_watch/event-origins/<event file名>.json`） | 作り先を持たない旧event 1つ（triageとそこからのretry） | そのeventのtriageを最初に起動するloopが、タブを作る前に一度だけ作る（`O_EXCL`。既にあればその値） | 変えない（一度だけ書ける。retryは読むだけ） |
 
 - **D1 `create_tab` がworkspaceを受け取る**: `create_tab(herdr, *, label, cwd, workspace)` が `["tab", "create", "--workspace", workspace, "--cwd", str(cwd), "--label", label, "--no-focus"]` を組み立てる。`workspace` は必須（省略して画面依存に戻る道を型で塞ぐ）。`HerdrClient` Protocol・`CliHerdrClient`・テストの偽物（`tests/test_run_watched_execute.py:112`、`tests/test_watch_loop.py:109`、`tests/test_self_command.py:103`）も同じ引数に揃える
 - **D2 起動元を読む**: `check_herdr` が `HERDR_WORKSPACE_ID` も読み、`WatchContext.herdr_workspace_id` に入れる。Herdrを要求する入口（`start` / `retry` / `once`（dry-runでない）/ 内部loop / `run_watched execute`）で `HERDR_WORKSPACE_ID` が空なら、既存の `HERDR_PANE_ID` 欠落と同じく `WatchPreconditionError("herdr", ...)`（exit 2）。`probe_herdr` の読み取り入口では従来どおりエラーにしない
 - **D3 起動元を記録する**:
   - `run_watched execute`: 段1より前に、`Receipts.herdr_workspace_id` が空なら呼び出し元のworkspaceを記録して保存する（D7の検査の後）。段5（`label`）の前に、まだ `labels_done` に入っていないmemberごとに `_watch/origins/<issue>.json` を書く（`series_id` 付き。同じdraftの再実行で既に同じ `series_id` の記録があれば書かない）。これで、watchが新しいmemberを観測できるようになる前に起動元が確定する
-  - `kaji watch start`（`run_watched execute` の `watch_start` も同じ経路）: lockが取られていなければ `origin.json` を書いてからloopのタブを作る。lockが取られていれば何も書かず `watch already running` を返す（既存の冪等契約のまま）
-  - `kaji watch once`（dry-runでない）: lockを取った後に `origin.json` を書く（その1周の間のwatchの起動元）
-  - 内部loop（`python -m kaji_harness.watch`）: 起動時に `origin.json` を1回読み、loopが終わるまでその値を使う（周ごとに読み直さない）
+  - `kaji watch start`（`run_watched execute` の `watch_start` も同じ経路）: **ファイルには書かない**。lockが取られていなければ、呼び出し元のworkspaceにloopのタブを作り、`loop_command(repo_root, herdr_workspace=<呼び出し元>)` を実行する。lockが取られていれば何も書かず `watch already running` を返す（既存の冪等契約のまま）
+  - 内部loop（`python -m kaji_harness.watch --workdir <repo> --herdr-workspace <id>`）: 監視lockを取った**後で** `origin.json` に自分の引数の値を書き、loopが終わるまでメモリ上のその値を使う。lockを取れなければ既存どおり何も書かずに終わる。これで、起動元の確定（引数）→ 記録 → 監視が、lockを保持した1つのプロセスの中で完結する
+  - 競合する `start`: AとBの `start` がどちらも未lockを見て、それぞれ自分のworkspaceにタブを作り、それぞれの子loopに自分の値を渡す。lockを取れた方の子loopだけが監視し、その起動元は**そのloopのタブがあるworkspaceと必ず一致する**。負けた子loopは既存どおり `watch is running` で終わり、何も書かない（そのタブはシェル待ちで残る。既存の挙動と同じ）。他方の `start` が勝者の起動元を書き換える経路は無い
+  - `kaji watch once`（dry-runでない）: lockを取った後に、自分の呼び出し元のworkspaceを `origin.json` に書き、その1周のwatchの起動元とする
 - **D4 記録を使う**:
   - seriesタブ（`run_watched.py` `launch`）: `Receipts.herdr_workspace_id` へ作る
   - `kaji-watch` タブ（`service.start`）: 書いたwatchの起動元（＝呼び出し元）へ作る
   - eventの検知（`loop.py` で `WatchEventFile` を作る所）: `origins/<issue>.json` があればその値、無ければloopの起動元を `herdr_workspace_id` に入れ、`EventState` にも写す
-  - triageタブ（`loop._launch_triage`）: `event.herdr_workspace_id` へ作る。プロセスの環境変数も、その時点の `origin.json` も読まない
-  - 再試行タブ（`service.retry`）: 引数のevent fileの `herdr_workspace_id` へ作る。プロセスの環境変数は使わない
+  - triageタブ（`loop._launch_triage`）: `event.herdr_workspace_id` へ作る。旧eventで値が無ければ、`WatchStore.claim_event_origin(key)` で `event-origins/<event file名>.json` を一度だけ確定し（無ければ `origins/<issue>.json` → loopのメモリ上の起動元の順で解決して `O_EXCL` で作る、あれば読む）、`EventState.herdr_workspace_id` にも写してからタブを作る。プロセスの環境変数も、`origin.json` も読まない
+  - 再試行タブ（`service.retry`）: 引数のevent fileの `herdr_workspace_id`、無ければ `event-origins/<event file名>.json` の値へ作る。retryは別プロセスなので**自分では解決しない**（その時点の `origin.json` や `origins/<issue>.json` は、triageが作られた後に変わっている可能性がある）。プロセスの環境変数は使わない
 - **D5 起動元が無い・閉じられていたとき**: 止める（今の動き＝画面依存には戻さない）
-  - `origin.json` が無い・壊れている: 内部loopの起動時に `WatchPreconditionError("origin", "watch origin workspace is not recorded; run kaji watch start")`（exit 2）
-  - event fileに `herdr_workspace_id` が無い（この修正より前に書かれたevent）: triageは、`origins/<issue>.json` → loopの起動元の順で補う（新しいloopは必ず起動元を持つので補える）。`retry` は同じ順で補い、どちらも無ければ `WatchPreconditionError("origin")`（exit 2）。この検査は `retry-sent` の追記（`append_record_limited`）**より前**に行い、前提違反で自動復旧の上限枠を消費しない（既存の「タブで流すコマンドまで組み立ててから枠を消費する」#590の順序に揃える）
+  - 内部loopに `--herdr-workspace` が無い・空（古い `start` が書いたコマンドなど）: 内部loopの起動時、lockを取る前に `WatchPreconditionError("origin", "watch loop requires --herdr-workspace; run kaji watch start")`（exit 2）
+  - event fileに `herdr_workspace_id` が無い（この修正より前に書かれたevent）: triageは上のD4のとおり `event-origins/` に一度だけ確定する（新しいloopは必ずメモリ上に起動元を持つので必ず確定できる）。`retry` は確定済みの記録を読むだけで、event fileにも `event-origins/` にも値が無ければ `WatchPreconditionError("origin", "event <key> has no recorded workspace; its triage has not been launched by this kaji")`（exit 2）。この検査は `retry-sent` の追記（`append_record_limited`）**より前**に行い、前提違反で自動復旧の上限枠を消費しない（既存の「タブで流すコマンドまで組み立ててから枠を消費する」#590の順序に揃える）
   - 起動元workspaceが閉じられていた: Herdrが `workspace_not_found` で失敗し、何も作らない。triageは既存の起動失敗の扱い（警告を出し `launch_attempts` を数え、`MAX_LAUNCH_ATTEMPTS=3` 回で `launch_failed`）、`retry` と `execute` は既存の予期しない失敗（exit 3）で、エラーメッセージに `workspace_not_found` が出る。`retry` のこの失敗は枠の追記の後に起きる（既存の「タブ作成の失敗」と同じ扱い）。事前の `herdr workspace get` 照会は足さない（`tab create` 自体が確定的に失敗し、作り損ねが起きないため）
   - `aborted` の報告（Issueへのコメントと通知）はtriageの起動と独立に動く（`loop._report_aborted`）ので、triageが起動できなくても停止は人に届く
 - **D6 既存タブの再利用を起動元に限る**: `TabRef.workspace_id` を `herdr tab list` から読む。seriesタブ（`launch`）と `kaji-watch` タブ（`start`）で、labelの一致したタブを**シェル待ちとして再利用する**のは、そのタブが起動元workspaceにある場合だけ。起動元に無いシェル待ちのタブは無視して、起動元に新しく作る。seriesタブで前景が `run-series`（既に起動済み）の判定は、workspaceに関係なく従来どおり行う（二重起動を防ぐため）。triageの照合は変えない
@@ -189,6 +204,9 @@ pane_id = reusable.pane_id if reusable else herdr.create_tab(label, repo_root, o
 | Aでwatchが動いている間に、Bで別のdraftを `execute` | memberの起動元＝B（段5の前）。seriesタブはB。`watch_start` は `watch already running` で `origin.json` はAのまま。新memberのevent・triage・retryはB、既存のAのseriesのevent・triage・retryはA |
 | Aでseriesとwatchが動いている間に、Bで `kaji watch start` | `watch already running`。何も変えない。Aのseriesのtriage・retryはAのまま |
 | Aのwatchが終わった後（または落ちた後）、Bで `kaji watch start` | watchの起動元＝B。Aのseriesのmemberは `origins/<issue>.json`（A）で、検知済みeventは event file（A）で、Aのまま。series外のIssueの新しいeventだけがB |
+| AとBで `kaji watch start` がほぼ同時（どちらも未lockを見た） | A・Bそれぞれにタブができ、子loopはそれぞれ自分の値を持つ。lockを取った方（例 A）だけが `origin.json` にAを書いて監視する。Bの子loopは `watch is running` で終わり何も書かない。監視中の起動元はA＝監視タブのworkspace |
+| 旧event E（作り先なし、member記録なし）が残っている → Aのloopが Eのtriageを起動 → watchが終わり、Bでwatchを再起動 → triageから `retry --event E` | triage起動時に `event-origins/E` へAを一度だけ確定済み。retryはそれを読んでAに作る。Bのloopが後でEを扱っても、既存の記録を読むのでA |
+| 旧event Eのtriageがこの修正のkajiで一度も起動されていないのに `retry --event E` | `event-origins/E` が無いので、枠を消費する前に exit 2。タブを作らない |
 
 ## 重要判断の出所
 
@@ -196,8 +214,8 @@ pane_id = reusable.pane_id if reusable else herdr.create_tab(label, repo_root, o
 |---|---|---|---|
 | タブを作るworkspace | 起動したpaneのworkspaceに作る | 人の決定（Issue本文「決定事項」、利用側の保守者、2026-12-04） | 4種すべてのタブに `--workspace` を渡す（D1・D4）。`workspace` 引数を必須にして画面依存に戻れなくする |
 | triage・再試行は記録された起動元を使う | プロセスの `HERDR_WORKSPACE_ID` ではなく記録を使う | Issue本文「完了条件」（人が書いた受け入れ条件） | 検知時にevent fileへ確定した作り先を使う（D3・D4） |
-| 起動元を持つ場所 | watchの起動元は `_watch/origin.json`、memberの起動元は `_watch/origins/<issue>.json`、eventの作り先は event file と `EventState`、draftの起動元は `Receipts`（series YAMLにも `WatchState` の新しいトップレベル項目にも置かない） | AI仮定。根拠: `WatchState` はloopが丸ごと書き戻すので別プロセス（`start` / `execute`）の書き込みと競合し、`extra="forbid"` + 壊れたら空から始める挙動のため古いkajiが読むと状態を失う。series YAMLはtrackedの保存形式で、series外のIssue（baseline）には使えない。別ファイルなら古いkajiは単に無視する（ファイルを消せば元に戻せる、two-way door）。event file・`EventState` への追加は既定値付きの任意項目で、loop自身だけが書く。verify-designで確認 | `WatchOrigin` / `IssueOrigin` モデル、`WatchStore` の保存・読み込み（D3） |
-| 起動元の寿命と変更 | 起動元をwatch・member・event・draftのそれぞれに結び付け、確定後は変えない。watchの起動元はloopが動いている間は変えず、`start` は既存の冪等契約のまま何も書かない。memberの起動元はwatchが観測できるようになる段5より前に確定する。別workspaceからの同じdraftの再実行は副作用の前に拒否する | Issue本文「決定事項」（起動したpaneのworkspaceに作る）を、同じrepositoryを複数のworkspaceから操作する場合にも守るための具体化。review-designの Finding 1（https://github.com/apokamo/kaji/issues/627#issuecomment-7417888810）の反例を受けて定義した。拒否とexit 2は既存の前提違反の契約に乗せる（AI仮定。two-way door）。verify-designとimplementのMedium・large_localテストで確認 | 「方針」の表、D3・D4・D7、「起動の組み合わせごとの結果」 |
+| 起動元を持つ場所 | watchの起動元は子のloopの引数（記録は `_watch/origin.json`）、旧eventの作り先は一度だけ書ける `_watch/event-origins/`、memberの起動元は `_watch/origins/<issue>.json`、eventの作り先は event file と `EventState`、draftの起動元は `Receipts`（series YAMLにも `WatchState` の新しいトップレベル項目にも置かない） | AI仮定。根拠: `WatchState` はloopが丸ごと書き戻すので別プロセス（`start` / `execute`）の書き込みと競合し、`extra="forbid"` + 壊れたら空から始める挙動のため古いkajiが読むと状態を失う。series YAMLはtrackedの保存形式で、series外のIssue（baseline）には使えない。別ファイルなら古いkajiは単に無視する（ファイルを消せば元に戻せる、two-way door）。event file・`EventState` への追加は既定値付きの任意項目で、loop自身だけが書く。verify-designで確認 | `WatchOrigin` / `IssueOrigin` / `EventOrigin` モデル、`WatchStore` の保存・読み込み・`claim_event_origin`（D3・D4） |
+| 起動元の寿命と変更 | 起動元をwatch・member・event・draftのそれぞれに結び付け、確定後は変えない。watchの起動元はloopが動いている間は変えず、`start` は既存の冪等契約のまま何も書かない。memberの起動元はwatchが観測できるようになる段5より前に確定する。別workspaceからの同じdraftの再実行は副作用の前に拒否する。watchの起動元は `start` から子のloopへ引数で渡し、lockを取ったプロセスだけが記録する（競合する `start` が勝者の起動元を書き換えない）。旧eventの作り先はtriageが一度だけ確定し、別プロセスのretryはそれを読むだけで、無ければ副作用の前に拒否する | Issue本文「決定事項」（起動したpaneのworkspaceに作る）を、同じrepositoryを複数のworkspaceから操作する場合にも守るための具体化。review-designの Finding 1（https://github.com/apokamo/kaji/issues/627#issuecomment-7417888810）の反例、およびverify-designの指摘（https://github.com/apokamo/kaji/issues/627#issuecomment-7418050177 の、旧eventのretry先と競合startの反例）を受けて定義した。拒否とexit 2は既存の前提違反の契約に乗せる（AI仮定。two-way door）。verify-designとimplementのMedium・large_localテストで確認 | 「方針」の表、D3・D4・D7、「起動の組み合わせごとの結果」 |
 | 起動元が無い・閉じられていたとき | 止める（画面依存に戻さない） | AI仮定（Issue本文「重要判断」で「設計で決める。戻せない判断ではない」とされた two-way door）。根拠: 戻すと本Issueの不具合が黙って再発する。Herdrは存在しないworkspaceへの `tab create` を何も作らずに失敗させる（上の「制約と前提」の確認ログ）。`aborted` の報告はtriageと独立に人へ届く。review-designとimplementのテストで確認 | D5 |
 | `HERDR_WORKSPACE_ID` が無い環境 | 書き込みの入口は前提違反（exit 2） | AI仮定。根拠: herdr 0.9.5 は設定する（Issue本文の実ログ）。無いときに画面依存へ戻すと不具合が再発する。review-designで確認 | D2 |
 | 既存タブの再利用 | series・`kaji-watch` のシェル待ちタブは起動元にあるときだけ再利用 | AI仮定（同根の調査の結果。Issueの「範囲」の「同じworkspaceに作る」を満たすための具体化）。根拠: `kaji-watch` のlabelはrepository固有でなく、別repositoryのシェル待ちタブを再利用すると起動元の外でloopが動く。triageの照合は抑止の判定なので変えない。review-designで範囲の妥当性を確認 | D6 |
@@ -227,17 +245,21 @@ Issue本文「Observed Behavior（OB）」の実ログ（`--workspace` なしで
 Herdrを偽物に差し替え（既存の `FakeHerdr` に、`create_tab` が受け取ったworkspaceを記録させる）、artifactsは `tmp_path`。
 
 - `WatchStore` の `save_origin` / `load_origin` / `save_issue_origin` / `load_issue_origin` の往復、無い・壊れているときの扱い（`tests/test_watch_store.py`）
+- `WatchStore.claim_event_origin` / `load_event_origin`（`tests/test_watch_store.py`）: 無ければ解決関数の値で作る、既にあれば解決関数を呼ばずに既存の値を返し上書きしない（2回目に別の値を渡しても最初の値のまま）。`load_event_origin` は無ければ `None`
 - `run_watched execute`（`tests/test_run_watched_execute.py`）:
   - 呼び出し元 `wA` を `Receipts.herdr_workspace_id` に記録し、seriesタブと `kaji-watch` タブをどちらも `wA` に作る
   - memberの `origins/<issue>.json` が `label` 段の `edit_issue` より**前**に書かれている（偽の provider の `edit_issue` の時点でファイルがあることを確かめる）
   - 同じworkspace `wA` からの再実行: 冪等に続きを行い、memberの起動元を書き換えない
   - 別workspace `wB` からの再実行: exit 2 相当の `RunWatchedError`。YAML・commit・ラベル・タブ・receiptの変化が無い
   - watchが既に動いている（lockを保持）ときの `execute`（`wB`）: seriesタブは `wB`、memberの起動元は `wB`、`origin.json` は元の `wA` のまま
-- `kaji watch start`（`tests/test_watch_loop.py` の service 部分）: lockが無ければ `origin.json` を書いてから `kaji-watch` タブを起動元に作る。lockが取られていれば `origin.json` を変えずに `watch already running` を返す
+- `kaji watch start`（`tests/test_watch_loop.py` の service 部分）: lockが無ければ `kaji-watch` タブを起動元に作り、`pane run` に渡すloopのコマンドに `--herdr-workspace <起動元>` が入る。`start` 自身は `origin.json` を書かない。lockが取られていれば何も書かず `watch already running` を返す
+- 子のloop（`service.run_loop` と `__main__.main`）: lockを取った後に引数の値を `origin.json` に書く。lockを取れなければ `origin.json` を変えない
+- 競合する `start`（`tests/test_watch_loop.py`）: Aの `start`（未lock）→ Bの `start`（未lock）→ Aの子loopがlockを取る → Bの子loopが起動する、の順に交互に進める。Aの子loopの起動元とtriageの作り先は `wA` のまま、`origin.json` は `wA`、Bの子loopは `watch is running` で終わり `origin.json` を書かない。逆順（Bが先にlock）でも、勝ったloopの起動元＝そのloopのタブのworkspace
 - eventの作り先（`tests/test_watch_loop.py`）: memberの起動元 `wB` があるIssueのeventは `wB`、無いIssueはloopの起動元 `wA`。triageタブは、loopのプロセスの環境が `wC` でも、eventの値へ作る。周の途中で `origin.json` を書き換えても、検知済みeventの作り先は変わらない
-- 再試行（`tests/test_watch_recovery_service.py`）: プロセスの環境は `wC`、event fileは `wA` のとき、再試行タブを `wA` に作る。event fileに値が無く補えないときは `WatchPreconditionError("origin")` で、`records.jsonl` に `retry-sent` が追記されない
+- 再試行（`tests/test_watch_recovery_service.py`）: プロセスの環境は `wC`、event fileは `wA` のとき、再試行タブを `wA` に作る。event fileにも `event-origins/` にも値が無いときは `WatchPreconditionError("origin")` で、`records.jsonl` に `retry-sent` が追記されず、タブも作らない。`origin.json` や `origins/<issue>.json` があっても、retryはそれで補わない
+- 旧eventの再起動後retry（`tests/test_watch_loop.py` と `tests/test_watch_recovery_service.py` を組み合わせる）: 作り先もmember記録も無い旧event Eを置く → loop（起動元 `wA`）の周でEのtriageを `wA` に作り、`event-origins/E` が `wA` → loopを終え、起動元 `wB` の新しいloopで周を回す（`origin.json` は `wB`）→ プロセスの環境 `wC` で `retry --event E` → 再試行タブは `wA`。新しいloopがEを再び扱っても `event-origins/E` は `wA` のまま
 - 起動元が閉じられていた: 偽物の `create_tab` が `CLIExecutionError`（`workspace_not_found`）を投げるとき、triageは画面依存で作り直さず `launch_attempts` を数えて最後は `launch_failed`、`retry` は失敗を返しタブを作らない。どの経路でも workspace 無しの `create_tab` 呼び出しが起きない
-- `origin.json` が無い: 内部loopの入口（`kaji_harness/watch/__main__.py` の `main`）が exit 2
+- `--herdr-workspace` が無い: 内部loopの入口（`kaji_harness/watch/__main__.py` の `main`）が lockを取らずに exit 2
 - 再利用（D6）: 別workspaceにある `kaji-watch` / series のシェル待ちタブは再利用せず起動元に作る。起動元にあれば再利用する。別workspaceで `run-series` が前景のseriesタブは起動済みとして扱い、新たに作らない
 - 既存の `tests/test_watch_*.py`、`tests/test_run_watched_*.py`、`tests/test_self_command.py` がすべてgreen（偽物の引数を揃えたうえで回帰なし）
 
@@ -246,9 +268,10 @@ Herdrを偽物に差し替え（既存の `FakeHerdr` に、`create_tab` が受�
 実HerdrのUI確認と、実CLIのプロセス境界の検証（`large_local`）を分ける。
 
 - **`large_local`（追加する）**: `tests/test_watch_cli_large_local.py` と同じ方式（実 `kaji` CLI を subprocess で起動、`outside_project_tmp_path` のrepository・artifacts、PATH先頭の fake `gh`、`HERDR_*` を除いた環境から必要な値だけを入れる）に、PATH先頭の fake `herdr` を足す。fake `herdr` は受け取ったargvを `tmp` のログ（JSON Lines）に追記し、`tab list` / `pane list` / `tab create` / `pane run` / `pane process-info` に固定のJSONを返す。`tab create` は `--workspace` の値をそのまま応答の `workspace_id` に入れ、未知のworkspace（例 `wGONE`）には `workspace_not_found` と exit 1 を返す。検証する経路:
-  - `HERDR_ENV=1 HERDR_PANE_ID=wA:p1 HERDR_WORKSPACE_ID=wA kaji watch start` → `_watch/origin.json` に `wA`、fakeのログの `tab create` に `--workspace wA`
+  - `HERDR_ENV=1 HERDR_PANE_ID=wA:p1 HERDR_WORKSPACE_ID=wA kaji watch start` → fakeのログの `tab create` に `--workspace wA`、`pane run` のコマンドに `--herdr-workspace wA`。続けてそのコマンドの内部loopを `--herdr-workspace wA` 付きで1周だけ動かす代わりに、`kaji watch once`（`HERDR_WORKSPACE_ID=wA`）でlock取得後に `_watch/origin.json` が `wA` になることを確かめる
   - 続けて別プロセス `HERDR_WORKSPACE_ID=wC` で `kaji watch retry --event <wAを持つevent file> --reason ...` → fakeのログの `tab create` に `--workspace wA`（プロセスの `wC` ではない）
-  - `herdr_workspace_id` を持たず補えないevent fileでの `kaji watch retry` → exit 2、`records.jsonl` に追記なし、fakeのログに `tab create` なし
+  - `herdr_workspace_id` を持たず `event-origins/` も無い旧event fileでの `kaji watch retry` → exit 2、`records.jsonl` に追記なし、fakeのログに `tab create` なし
+  - 同じ旧event fileに `event-origins/<名>.json`（`wA`）を置き、`origin.json` を `wB` にした状態で `HERDR_WORKSPACE_ID=wC` の `kaji watch retry` → fakeのログの `tab create` に `--workspace wA`
   - `HERDR_WORKSPACE_ID` の無い環境での `kaji watch start` → exit 2、`origin.json` なし、fakeのログに `tab create` なし
   - `wGONE` を持つevent fileでの `kaji watch retry` → exit 3、fakeのログに `--workspace` 無しの `tab create` が無い
   - 内部loopの起動（`python -m kaji_harness.watch`）は `start` が `pane run` に渡すコマンドとしてログに残ることまでを確かめ、loop自体の周は Medium に任せる（長く動くプロセスをsubprocessで待たない）
@@ -267,7 +290,7 @@ Herdrを偽物に差し替え（既存の `FakeHerdr` に、`create_tab` が受�
 | docs/ARCHITECTURE.md | なし | 構成は変わらない |
 | docs/dev/ | なし | 開発手順は変わらない |
 | docs/reference/ | なし | 規約は変わらない |
-| docs/cli-guides/watch.md / watch.ja.md | あり | `start` の説明（`herdr tab create --label kaji-watch --no-focus`）に `--workspace` と、loopが動いていないときだけ起動元を記録することを足す。状態ファイルの一覧（`<artifacts>/_watch/`）に `origin.json` と `origins/<issue>.json` を足し、eventの `herdr_workspace_id` を説明する。起動元の寿命（「方針」の表と「起動の組み合わせごとの結果」の要約）を書く。`run_watched execute` の段の説明に、段5の前のmember起動元の記録、seriesタブの作り先、別workspaceからの再実行の拒否（exit 2）を足す。`HERDR_WORKSPACE_ID` の前提と、`retry` の起動元欠落の exit 2 を足す |
+| docs/cli-guides/watch.md / watch.ja.md | あり | `start` の説明（`herdr tab create --label kaji-watch --no-focus`）に `--workspace` と、起動元を子のloopへ渡し、lockを取ったloopだけが記録すること（競合する `start` の結果）を足す。状態ファイルの一覧（`<artifacts>/_watch/`）に `origin.json`・`origins/<issue>.json`・`event-origins/` を足し、旧eventの作り先がtriage起動時に一度だけ確定し、retryはそれを読むだけであること、eventの `herdr_workspace_id` を説明する。起動元の寿命（「方針」の表と「起動の組み合わせごとの結果」の要約）を書く。`run_watched execute` の段の説明に、段5の前のmember起動元の記録、seriesタブの作り先、別workspaceからの再実行の拒否（exit 2）を足す。`HERDR_WORKSPACE_ID` の前提と、`retry` の起動元欠落の exit 2 を足す |
 | `.claude/skills/run-watched` / `watch-triage` | 確認のみ | 公開CLIの引数・出力は変えないので、手順の変更は不要の見込み。implementで記述を確認する |
 | AGENTS.md | なし | 規約は変わらない |
 
