@@ -1,39 +1,41 @@
 # Architecture: kaji_harness (V7)
 
+[日本語版](ARCHITECTURE.ja.md)
+
 **Version**: 7.0.0
 **Last Updated**: 2026-03-09
-**ADR**: [ADR 003: CLI スキルハーネスへの転換](adr/003-skill-harness-architecture.md)
+**ADR**: [ADR 003: Shift to a CLI skill harness](adr/003-skill-harness-architecture.md)
 
 ---
 
-## 概要
+## Overview
 
-**kaji_harness** は、Claude Code / Codex / Antigravity CLI のスキルをワークフロー YAML に従って実行する軽量ハーネス。
+**kaji_harness** is a lightweight harness that runs Claude Code / Codex / Antigravity CLI skills according to a workflow YAML.
 
 ```
 ┌─────────────────────────────────────────────────┐
-│  ハーネス (kaji_harness/)                         │
-│  ワークフロー YAML を解釈し、CLI を順次呼び出す  │
+│  Harness (kaji_harness/)                         │
+│  Interprets the workflow YAML, calls CLIs in turn│
 ├─────────────────────────────────────────────────┤
-│  スキル (.claude/skills/, .agents/skills/)       │
-│  各ステップの実作業プロンプト。CLI がロード      │
+│  Skills (.claude/skills/, .agents/skills/)       │
+│  The working prompt of each step. Loaded by CLI  │
 ├─────────────────────────────────────────────────┤
 │  CLI (Claude Code / Codex / Antigravity)         │
-│  スキルをロードし、PJ コンテキストで実行         │
+│  Loads the skill and runs it in project context  │
 └─────────────────────────────────────────────────┘
 ```
 
-**設計原則**: ハーネスは「何をどの順で実行するか」だけを制御する。スキルのロード・PJ ドキュメント参照・ツール呼び出しは CLI に委譲。
+**Design principle**: the harness controls only "what to run, and in what order". Loading skills, reading project documents, and calling tools are delegated to the CLI.
 
 ---
 
-## 3層アーキテクチャ
+## Three-layer architecture
 
-### Layer 1: ワークフロー定義（YAML）
+### Layer 1: Workflow definition (YAML)
 
-`.kaji/wf/official/**/*.yaml`（kaji 公式提供）と `.kaji/wf/custom/**/*.yaml`（リポジトリ固有）に宣言的に記述。ステップ・遷移条件・サイクル・execution policy を定義する。
+Written declaratively in `.kaji/wf/official/**/*.yaml` (provided officially by kaji) and `.kaji/wf/custom/**/*.yaml` (repository-specific). Defines steps, transition conditions, cycles, and the execution policy.
 
-実例: `.kaji/wf/official/dev.yaml` の step 列は次のとおり（design / code 双方が review → fix → verify の cycle を持ち、PR 作成後も review-poll → pr-fix / pr-verify cycle で収束させる。各 cycle は `max_iterations` 超過で ABORT）。
+Example: the step sequence of `.kaji/wf/official/dev.yaml` is as follows (both design and code have a review → fix → verify cycle, and after the PR is created it still converges through the review-poll → pr-fix / pr-verify cycle. Each cycle ends in ABORT when `max_iterations` is exceeded).
 
 ```
 design → review-design → (fix-design → verify-design) → baseline → implement
@@ -41,728 +43,726 @@ design → review-design → (fix-design → verify-design) → baseline → imp
        → review-poll → (pr-fix → pr-verify) → close → end
 ```
 
-PR 作成後は `review-poll` が codex auto-review を監視し、指摘があれば `pr-fix` / `pr-verify` cycle（`max_iterations: 3` / `on_exhaust: ABORT`）で収束させてから `close`（merge + cleanup）まで自動で進む。auto-review が走らない環境では `review` skill（codex agent）への fallback、または `/pr-fix` / `/pr-verify` の手動起動で収束させる。
+After the PR is created, `review-poll` watches the codex auto-review; if there are findings, it converges them through the `pr-fix` / `pr-verify` cycle (`max_iterations: 3` / `on_exhaust: ABORT`) and then proceeds automatically to `close` (merge + cleanup). In environments where the auto-review does not run, convergence is reached through the fallback to the `review` skill (codex agent), or by starting `/pr-fix` / `/pr-verify` by hand.
 
-参考: [ワークフロー定義マニュアル](dev/workflow-authoring.md)
+Reference: [Workflow definition manual](dev/workflow-authoring.md)
 
-### Layer 2: スキル入出力契約
+### Layer 2: Skill input/output contract
 
-ハーネスとスキル間のインターフェース。
+The interface between the harness and the skills.
 
-- **入力**: ハーネスがプロンプトに注入するコンテキスト変数（issue_id, issue_ref, step_id, previous_verdict など）
-- **出力**: verdict ブロック（`---VERDICT---` / `---END_VERDICT---` で囲まれた YAML）。strict な出力契約であり、ハーネス側のフォールバックは後述の「Verdict 判定機構」を参照
+- **Input**: context variables the harness injects into the prompt (issue_id, issue_ref, step_id, previous_verdict, and so on)
+- **Output**: a verdict block (YAML enclosed in `---VERDICT---` / `---END_VERDICT---`). This is a strict output contract; for the fallback on the harness side, see "Verdict resolution mechanism" below
 
-参考: [スキル作成マニュアル](dev/skill-authoring.md)
+Reference: [Skill authoring manual](dev/skill-authoring.md)
 
-### Layer 3: スキル本体
+### Layer 3: Skill body
 
-`.kaji/config.toml` の `paths.skill_dir` で設定されたカノニカルディレクトリ配下の `<name>/SKILL.md`。CLI が `cwd=workdir` で実行する際にネイティブにロードされる。他エージェント用ディレクトリ（例: `.agents/skills/`）はカノニカルディレクトリへのシンボリックリンクとして構成する。codex step では、workdir から Git repo root まで（両端を含む。Git repo 外では workdir 直下のみ）のいずれかの階層に `.agents/skills/<skill>/SKILL.md` があることを preflight が必須検証し、欠けていれば Codex を起動する前にエラーで止める（#408 / #489）。
+`<name>/SKILL.md` under the canonical directory set by `paths.skill_dir` in `.kaji/config.toml`. It is loaded natively when the CLI runs with `cwd=workdir`. Directories for other agents (for example `.agents/skills/`) are set up as symbolic links to the canonical directory. For a codex step, preflight requires that `.agents/skills/<skill>/SKILL.md` exists at one of the levels from workdir up to the Git repo root (both ends included; outside a Git repo, only directly under workdir), and if it is missing it stops with an error before starting Codex (#408 / #489).
 
-kaji 標準スキルセット（`.claude/skills/` 実体、計 23 種）はライフサイクル順に次の category に整理される。
+The kaji standard skill set (the real files in `.claude/skills/`, 23 in total) is organized into the following categories in lifecycle order.
 
-| Category | スキル |
+| Category | Skills |
 |----------|--------|
 | Lifecycle | `issue-create`, `issue-start`, `issue-close` |
-| Ready gate（全 workflow 共通） | `issue-review-ready`, `issue-fix-ready` |
+| Ready gate (shared by all workflows) | `issue-review-ready`, `issue-fix-ready` |
 | Design cycle | `issue-design`, `issue-review-design`, `issue-fix-design`, `issue-verify-design` |
 | Implement cycle | `issue-implement`, `issue-review-code`, `issue-fix-code`, `issue-verify-code` |
 | Docs cycle | `i-doc-update`, `i-doc-review`, `i-doc-fix`, `i-doc-verify` |
 | Final check | `i-dev-final-check`, `i-doc-final-check` |
 | PR | `i-pr` |
-| PR レビュー後サイクル | `pr-fix`, `pr-verify` |
-| その他 | `kaji-run-verify` |
+| Post-PR-review cycle | `pr-fix`, `pr-verify` |
+| Other | `kaji-run-verify` |
 
 ---
 
-## パッケージ構成
+## Package layout
 
 ```
 kaji_harness/
   __init__.py
-  errors.py       # エラー階層 (ConfigNotFoundError / SyncError 等) — foundation
+  errors.py       # Error hierarchy (ConfigNotFoundError / SyncError, etc.) — foundation
   fsio.py         # atomic write helper (atomic_write / atomic_write_new / atomic_publish_new) — foundation
-  design_dir.py   # [paths].design_dir の規約 (LEGACY_DESIGN_DIR) と lexical 検証 — foundation (#397)
+  design_dir.py   # Convention for [paths].design_dir (LEGACY_DESIGN_DIR) and lexical validation — foundation (#397)
   agents.py       # agent capability registry — foundation
-  deadline.py     # attempt の hard deadline (AttemptDeadline)。prompt 表示と runner backend の単一計算元 — foundation (#421)
-  baseline.py     # pytest baseline artifact schema・分類・3タプル比較・scope 評価
-  pytest_baseline_plugin.py  # lossless pytest report を生成する内部 plugin
-  config.py       # .kaji/config.toml 探索・パース (KajiConfig, PathsConfig, ExecutionConfig)
-  models.py       # データクラス: Workflow, Step, CycleDefinition, Verdict, CLIResult
-  workflow.py     # YAML パーサ & バリデータ
-  verdict.py      # Verdict パーサ (3段階フォールバック) と round-trip 保証付き直列化 (dump_verdict_yaml)
-  verdict_publish.py  # agent step の verdict 公開契約と `kaji verdict publish` 本体 (#568)
-  adapters.py     # CLI イベントアダプタ (Claude/Codex/Antigravity)
-  cli.py          # CLI 引数構築 & サブプロセス実行
-  prompt.py       # プロンプトビルダー
-  skill.py        # スキル存在確認 & パストラバーサル防御 (config.paths.skill_dir ベース)
-  state.py        # セッション状態永続化 (artifacts_dir ベース)
-  artifacts.py    # artifacts_dir 解決
-  worktree_discovery.py  # worktree / branch 探索
-  logger.py       # JSONL 構造化ログ
-  runner.py       # WorkflowRunner (自動遷移・サイクル管理)
+  deadline.py     # Hard deadline of an attempt (AttemptDeadline). Single source of computation for the prompt display and the runner backend — foundation (#421)
+  baseline.py     # pytest baseline artifact schema, classification, 3-tuple comparison, scope evaluation
+  pytest_baseline_plugin.py  # Internal plugin that produces a lossless pytest report
+  config.py       # Discovery and parsing of .kaji/config.toml (KajiConfig, PathsConfig, ExecutionConfig)
+  models.py       # Data classes: Workflow, Step, CycleDefinition, Verdict, CLIResult
+  workflow.py     # YAML parser & validator
+  verdict.py      # Verdict parser (3-stage fallback) and serialization with a round-trip guarantee (dump_verdict_yaml)
+  verdict_publish.py  # Verdict publication contract for agent steps and the body of `kaji verdict publish` (#568)
+  adapters.py     # CLI event adapters (Claude/Codex/Antigravity)
+  cli.py          # CLI argument building & subprocess execution
+  prompt.py       # Prompt builder
+  skill.py        # Skill existence check & path traversal defense (based on config.paths.skill_dir)
+  state.py        # Session state persistence (based on artifacts_dir)
+  artifacts.py    # artifacts_dir resolution
+  worktree_discovery.py  # worktree / branch discovery
+  logger.py       # JSONL structured logging
+  runner.py       # WorkflowRunner (automatic transitions, cycle management)
   scripts/baseline_precheck.py  # agentless baseline measure / evaluate / compare entrypoint
-  issue_start.py  # issue-start の worktree 構築本体（fetch / 照合 / 作成・再利用判定 / symlink / NOTE / 報告）(#569)
-  scripts/issue_start.py  # issue-start の exec_script / `kaji issue start` 共通 entry (#569)
-  series/         # ordered Issue series の schema / state / lock / runner / generator
-  providers/      # Issue provider 抽象 (GitHub) — foundation のみに依存
-    __init__.py   # facade。__all__ が package の public API を宣言する
+  issue_start.py  # Body of issue-start worktree construction (fetch / matching / create-or-reuse decision / symlink / NOTE / report) (#569)
+  scripts/issue_start.py  # Shared entry for the issue-start exec_script / `kaji issue start` (#569)
+  series/         # schema / state / lock / runner / generator of ordered Issue series
+  providers/      # Issue provider abstraction (GitHub) — depends only on foundation
+    __init__.py   # facade. __all__ declares the package's public API
     base.py       # IssueProvider Protocol
     models.py     # Issue / Comment / Label / IssueContext / PRContext
-    github.py     # GitHubProvider (gh CLI 委譲)
-    context.py    # branch / worktree / design path / issue ref / NOTE 本文の決定的合成
-    markers.py    # kaji-verdict marker の生成 / optional flag 解決
-    _mappings.py  # label → branch_prefix mapping (private。facade 経由で公開)
-    _worktree.py  # main worktree 解決 (private。facade 経由で公開)
-  commands/       # kaji CLI subcommand dispatcher の実体 (Issue #283/#286 で分割・分離。verdict.py は #568)
-  cli_main.py     # console entry point `kaji` / `python -m` 専用 (#284 で互換 shim 撤去)
-  runstate/       # run の生存・最新 run・失敗 step・必須 artifact の事実 (Issue #540)
-  watch/          # series の監視 `kaji watch`（opt-in の `[watch]`。runstate は query だけを使う。Issue #543）
+    github.py     # GitHubProvider (delegates to the gh CLI)
+    context.py    # Deterministic composition of branch / worktree / design path / issue ref / NOTE body
+    markers.py    # Generation of the kaji-verdict marker / optional flag resolution
+    _mappings.py  # label → branch_prefix mapping (private. Exposed through the facade)
+    _worktree.py  # main worktree resolution (private. Exposed through the facade)
+  commands/       # Implementation of the kaji CLI subcommand dispatcher (split and separated in Issue #283/#286. verdict.py in #568)
+  cli_main.py     # Only for the console entry point `kaji` / `python -m` (compatibility shim removed in #284)
+  runstate/       # Facts about run liveness, the latest run, the failed step, required artifacts (Issue #540)
+  watch/          # Series monitoring `kaji watch` (opt-in `[watch]`. Uses only query from runstate. Issue #543)
   recovery/       # failure triage / recovery handler (Issue #288)
-    models.py     # RecoveryDecision / FailureClassification / 定数 (budget, wait, denylist)
-    snapshot.py   # 失敗 run の artifact / state / git state 収集
-    classify.py   # cause 軸の分類 (純関数)
-    gates.py      # retry / series resume の安全ゲート・RetryPlanner・RetryRecorder (Issue #540)
-    report.py     # triage コメント / stderr サマリ生成 (純関数)
-    handler.py    # decision planner (純関数) + orchestrator
-    target.py     # recover 対象 IssueContext / run の選択・検証
+    models.py     # RecoveryDecision / FailureClassification / constants (budget, wait, denylist)
+    snapshot.py   # Collects artifact / state / git state of a failed run
+    classify.py   # Classification along the cause axis (pure functions)
+    gates.py      # Safety gates for retry / series resume, RetryPlanner, RetryRecorder (Issue #540)
+    report.py     # Generation of the triage comment / stderr summary (pure functions)
+    handler.py    # decision planner (pure functions) + orchestrator
+    target.py     # Selection and validation of the IssueContext / run targeted by recover
 ```
 
-### 層の依存方向（Issue #285 / ADR 009）
+### Layer dependency direction (Issue #285 / ADR 009)
 
-依存は下位層から上位層へ向かってはならない。
+Dependencies must never point from a lower layer to an upper layer.
 
 ```
-[foundation]  errors.py / fsio.py / design_dir.py / deadline.py ← kaji_harness 内部依存ゼロ
+[foundation]  errors.py / fsio.py / design_dir.py / deadline.py ← zero internal kaji_harness dependencies
       ▲
-[provider]    providers/                     ← foundation のみに依存
+[provider]    providers/                     ← depends only on foundation
       ▲
 [application] state.py / artifacts.py / worktree_discovery.py / runner.py / series/ …
       ▲
 [command]     commands/
       ▲
-[shim]        cli_main.py                    （entrypoint のみ。#284 で re-export 撤去）
+[shim]        cli_main.py                    (entrypoint only. re-exports removed in #284)
 ```
 
-private module（`_*.py`）を package 外から読むことは禁止し、外部公開が必要なら `__init__.py`
-facade の `__all__` に必要最小限のシンボルだけを載せる。private 境界は
-[`tests/test_private_imports.py`](../tests/test_private_imports.py)、runtime 層方向と module 分類の
-完全性は [`tests/test_layer_imports.py`](../tests/test_layer_imports.py) が `make check` で
-機械的に強制する。規則の全文は [ADR 009](adr/009-module-boundary-private-import.md) を参照。
+Reading a private module (`_*.py`) from outside its package is forbidden; when something must be exposed, put only the
+minimum necessary symbols in `__all__` of the `__init__.py` facade. The private boundary is enforced mechanically
+in `make check` by [`tests/test_private_imports.py`](../tests/test_private_imports.py), and the runtime layer direction and the
+completeness of module classification by [`tests/test_layer_imports.py`](../tests/test_layer_imports.py).
+For the full rules, see [ADR 009](adr/009-module-boundary-private-import.md).
 
-### 失敗リカバリの層構造（Issue #288）
+### Layered structure of failure recovery (Issue #288)
 
-失敗への対処は 2 層に分離され、時間スケールと責務が重ならない。
+Handling of failures is separated into 2 layers whose time scales and responsibilities do not overlap.
 
-| 層 | 対象 | 時間スケール | 実装 |
+| Layer | Target | Time scale | Implementation |
 |----|------|-------------|------|
-| **attempt retry** | 1 step dispatch 内の transient CLI failure | 数十秒〜数分、in-process | `cli.py` `execute_cli()`（`_MAX_RETRIES` / `_TRANSIENT_PATTERNS`） |
-| **run recovery** | workflow process の `ERROR` / triage 対象 `ABORT` 終端 | 固定 10 分ウェイト + 新規 `kaji run`、1 chain 1 回 | `recovery/` package（`cmd_run` 終端 / `kaji recover` から起動） |
+| **attempt retry** | transient CLI failure within one step dispatch | tens of seconds to minutes, in-process | `cli.py` `execute_cli()` (`_MAX_RETRIES` / `_TRANSIENT_PATTERNS`) |
+| **run recovery** | `ERROR` / triage-target `ABORT` termination of the workflow process | fixed 10-minute wait + new `kaji run`, once per chain | `recovery/` package (started at `cmd_run` termination / from `kaji recover`) |
 
-transient 判定は `cli.is_transient_error_text()` を単一情報源として両層が共有する。
-runner は失敗の構造化記録（`run.log` の `failure_event` / `result.json` の `synthetic`）だけを担い、
-分類・判定・副作用は CLI 層の handler が持つ。運用ルールは
-[`docs/dev/workflow_guide.md`](dev/workflow_guide.md) を参照。
+Both layers share `cli.is_transient_error_text()` as the single source of truth for the transient decision.
+The runner only takes care of the structured record of the failure (`failure_event` in `run.log` / `synthetic` in `result.json`);
+classification, decisions, and side effects belong to the handler in the CLI layer. For operational rules, see
+[`docs/dev/workflow_guide.md`](dev/workflow_guide.md).
 
 ---
 
-## データフロー
+## Data flow
 
 ```
 WorkflowRunner.run()
   │
-  ├─ preflight_workflow(workflow)        # 共通 L2/L3 validation + skill metadata 解決
+  ├─ preflight_workflow(workflow)        # shared L2/L3 validation + skill metadata resolution
   │
-  ├─ SessionState.load_or_create()      # issue-scoped な状態をロード
+  ├─ SessionState.load_or_create()      # load the issue-scoped state
   │
   └─ while current_step != "end":
        │
-       ├─ load_skill_metadata(step.skill)  # skill-step のみ。exec-step は skip
-       │                                   # （frontmatter `exec_script` を解決）
+       ├─ load_skill_metadata(step.skill)  # skill-step only. skipped for exec-step
+       │                                   # (resolves frontmatter `exec_script`)
        │
-       ├─ if step.exec:                    # ── exec 経路（決定論的 dispatch・Issue #205） ──
+       ├─ if step.exec:                    # ── exec path (deterministic dispatch, Issue #205) ──
        │   │
-       │   ├─ execute_exec(argv=step.exec) # 任意 argv を shell=False で subprocess 実行
-       │   │   └─ context env 注入 (KAJI_ISSUE_ID 等)
+       │   ├─ execute_exec(argv=step.exec) # runs an arbitrary argv as a subprocess with shell=False
+       │   │   └─ context env injection (KAJI_ISSUE_ID, etc.)
        │   │
-       │   └─ parse_verdict(stdout, ai_formatter=None)  # AI fallback を使わない
+       │   └─ parse_verdict(stdout, ai_formatter=None)  # does not use the AI fallback
        │
-       │  elif metadata.exec_script:        # ── exec_script 経路（決定論的 dispatch） ──
+       │  elif metadata.exec_script:        # ── exec_script path (deterministic dispatch) ──
        │   │
-       │   ├─ execute_script(module=...)  # `python -m <module>` を subprocess 実行
-       │   │   └─ context env 注入 (KAJI_ISSUE_ID 等)
+       │   ├─ execute_script(module=...)  # runs `python -m <module>` as a subprocess
+       │   │   └─ context env injection (KAJI_ISSUE_ID, etc.)
        │   │
-       │   └─ parse_verdict(stdout, ai_formatter=None)  # AI fallback を使わない
+       │   └─ parse_verdict(stdout, ai_formatter=None)  # does not use the AI fallback
        │
-       │  else:                            # ── agent 経路（既存・LLM dispatch） ──
+       │  else:                            # ── agent path (existing, LLM dispatch) ──
        │   │
-       │   ├─ build_prompt(step, state)   # コンテキスト変数を注入
+       │   ├─ build_prompt(step, state)   # injects context variables
        │   │
        │   ├─ if config.execution.agent_runner == "interactive_terminal":
        │   │     execute_interactive_terminal(step, prompt_path, verdict_path, ...)
-       │   │       # Herdr pane 上で通常 CLI を起動し verdict.yaml を polling（Issue #224 / #396 / #515）
+       │   │       # starts the normal CLI in a Herdr pane and polls verdict.yaml (Issue #224 / #396 / #515)
        │   │   else:
-       │   │     execute_cli(step, prompt)   # 既存 headless CLI をサブプロセスで実行
-       │   │       └─ CLIEventAdapter         # stream-json → text/session_id/cost に変換
+       │   │     execute_cli(step, prompt)   # runs the existing headless CLI as a subprocess
+       │   │       └─ CLIEventAdapter         # converts stream-json → text/session_id/cost
        │   │
-       │   └─ parse_verdict(output)       # 3段階フォールバック（AI Formatter 含む）
+       │   └─ parse_verdict(output)       # 3-stage fallback (including the AI Formatter)
        │
        ├─ logger.log_step_{start,end}(..., dispatch="exec"|"exec_script"|"agent")
        │
-       ├─ state.record_step()             # 状態を永続化
+       ├─ state.record_step()             # persists the state
        │
-       └─ next_step = step.on[verdict]    # 遷移先を決定
+       └─ next_step = step.on[verdict]    # decides the transition target
 ```
 
-決定論 dispatch は 2 経路ある。workflow.yaml の `exec:` step（任意 argv・Issue #205）と、
-`exec_script` frontmatter を持つ skill（`python -m <module>`・Issue #204。例: `review-poll`、
-`issue-start` → `kaji_harness.scripts.issue_start`・Issue #569）。どちらも LLM を
-起動せず subprocess で実行され、AI formatter fallback を呼ばない。RunLogger は agent / exec /
-exec_script の 3 経路を `dispatch` field で区別する。詳細は
-[ロギング規約](./reference/python/logging.md) を参照。
+There are 2 deterministic dispatch paths: the `exec:` step in workflow.yaml (arbitrary argv, Issue #205), and
+skills that have the `exec_script` frontmatter (`python -m <module>`, Issue #204. Examples: `review-poll`,
+`issue-start` → `kaji_harness.scripts.issue_start`, Issue #569). Neither starts an LLM; both run as a
+subprocess and do not call the AI formatter fallback. RunLogger distinguishes the 3 paths agent / exec /
+exec_script with the `dispatch` field. For details, see
+[Logging conventions](./reference/python/logging.md).
 
-#### observability 2 層（機械可読ログ ↔ 起動コンソール progress）
+#### Two observability layers (machine-readable log ↔ launch console progress)
 
-kaji のログは責務の異なる 2 層に分かれる（Issue #235）。**機械可読ログ** は `RunLogger`
-（`logger.py`）が `run.log` へ JSONL で書く実行記録で、プログラムが解析する正本。一方
-**起動コンソール progress** は `console_log.py` が設定する stdlib `logging`（`kaji.*` 名前空間）で、
-`kaji run` を叩いた起動コンソールに日時付き `[kaji]` 行（workflow / step / verdict / transition、
-および exec step の `[review-poll]` heartbeat）を人間向けに時系列表示する（`INFO` 以下 stdout /
-`WARNING` 以上 stderr、`--log-level` で閾値制御）。後者は `RunLogger` の JSONL 契約に影響しない
-別系統であり、`run.log` には混入しない。
+kaji's logs are split into 2 layers with different responsibilities (Issue #235). The **machine-readable log** is the
+execution record that `RunLogger` (`logger.py`) writes to `run.log` as JSONL, and it is the source of truth that programs parse.
+The **launch console progress**, on the other hand, is stdlib `logging` (the `kaji.*` namespace) configured by `console_log.py`;
+it shows timestamped `[kaji]` lines (workflow / step / verdict / transition, plus the `[review-poll]` heartbeat of the exec step)
+in chronological order for humans on the launch console where `kaji run` was invoked (`INFO` and below to stdout /
+`WARNING` and above to stderr; the threshold is controlled with `--log-level`). The latter is a separate channel that does not
+affect the JSONL contract of `RunLogger`, and it never gets mixed into `run.log`.
 
-### Runner backend dispatch（headless ↔ interactive_terminal）
+### Runner backend dispatch (headless ↔ interactive_terminal)
 
-agent 経路の起動 backend は repository config の `[execution] agent_runner`（または
-`kaji run --agent-runner`）で選ぶ（Issue #224）。
+The launch backend of the agent path is chosen with `[execution] agent_runner` in the repository config (or
+`kaji run --agent-runner`) (Issue #224).
 
-- **`headless`（既定）**: `execute_cli()` が `claude -p --output-format stream-json` /
-  `codex exec --json` / `agy -p` を起動する。prompt は argv で渡し、子 CLI の stdin は
-  `/dev/null` に固定する（kaji の stdin を継承しない。Issue #494）。
-  Antigravity の stdout は JSONL decode せず plain text 全行を保持する。
-- **`interactive_terminal`**: `execute_interactive_terminal()` が Herdr pane 上で通常の対話 `claude` /
-  `codex` / `agy -i` を起動する（`[execution].interactive_terminal_backend` は `herdr` のみ受理。tmux backend は
-  Issue #515 で削除）。初回は origin の右、2枚目以降は右列内で下方向に分割し、kaji 管理 agent pane を右列に
-  最大2枚まで維持し（Issue #238）、stdout を読まずに attempt directory の `verdict.yaml` を polling する。
-  完了判定は artifact-primary 経路（Issue #220）に完全に乗る。`HERDR_ENV=1` / `HERDR_PANE_ID` と
-  Herdr >= 0.8.2 を必須にし、CLI JSON response 由来 pane ID と source-scoped ownership token を使う。
-  `interactive_terminal_close_on_verdict` は verdict 後の所有 pane cleanup を制御する。agent は kaji 所有の
-  PTY recorder（`interactive_terminal_recorder.py`）経由で起動し、`terminal.log` に raw PTY byte を記録する。
-  記録方式と記録状態（`transcript_kind` / `transcript_recorder_state` / `transcript_truncated` など）は
-  `pane-metadata.json` へ記録する（[ADR 007](./adr/007-interactive-terminal-runner.md) v5）。
+- **`headless` (default)**: `execute_cli()` starts `claude -p --output-format stream-json` /
+  `codex exec --json` / `agy -p`. The prompt is passed in argv, and the child CLI's stdin is fixed
+  to `/dev/null` (it does not inherit kaji's stdin. Issue #494).
+  Antigravity's stdout is not JSONL-decoded; all lines are kept as plain text.
+- **`interactive_terminal`**: `execute_interactive_terminal()` starts the normal interactive `claude` /
+  `codex` / `agy -i` in a Herdr pane (`[execution].interactive_terminal_backend` accepts only `herdr`. The tmux backend was
+  removed in Issue #515). The first pane is split to the right of the origin, and later ones are split downward within the right
+  column, keeping at most 2 kaji-managed agent panes in the right column (Issue #238); without reading stdout, it polls
+  `verdict.yaml` in the attempt directory. Completion detection rides entirely on the artifact-primary path (Issue #220).
+  It requires `HERDR_ENV=1` / `HERDR_PANE_ID` and Herdr >= 0.8.2, and uses the pane ID from the CLI JSON response and a
+  source-scoped ownership token. `interactive_terminal_close_on_verdict` controls cleanup of owned panes after the verdict.
+  The agent is started through the kaji-owned PTY recorder (`interactive_terminal_recorder.py`), which records raw PTY bytes in
+  `terminal.log`. The recording method and recording state (`transcript_kind` / `transcript_recorder_state` / `transcript_truncated`,
+  etc.) are recorded in `pane-metadata.json` ([ADR 007](./adr/007-interactive-terminal-runner.md) v5).
 
-`interactive_terminal` のモジュール構成（Issue #474 / #515）: 公開入口 `execute_interactive_terminal()` は
-`interactive_terminal.py` に置き、`deadline_monotonic` を含む引数をそのまま `interactive_terminal_herdr.py`
-（Herdr 実装）へ渡す。wrapper の引数・環境変数組み立て、Codex session 解決、異常終了時の session 解決、
-terminal 診断は `interactive_terminal_common.py` に集約する（依存方向は `interactive_terminal` → `_herdr` →
-`_common`）。`interactive_terminal_recorder.py` は pane 内で `python -I <path>` として path 起動されるため
-標準ライブラリだけに依存し、kaji の module を import しない。
+Module layout of `interactive_terminal` (Issue #474 / #515): the public entry `execute_interactive_terminal()` lives
+in `interactive_terminal.py` and passes its arguments, including `deadline_monotonic`, unchanged to `interactive_terminal_herdr.py`
+(the Herdr implementation). Building the wrapper's arguments and environment variables, Codex session resolution, session
+resolution on abnormal exit, and terminal diagnostics are consolidated in `interactive_terminal_common.py` (dependency direction is
+`interactive_terminal` → `_herdr` → `_common`). Because `interactive_terminal_recorder.py` is started by path inside the pane as
+`python -I <path>`, it depends only on the standard library and does not import kaji modules.
 
-設定方法と手動検証手順は
-[Interactive Terminal Runner ガイド](./cli-guides/interactive-terminal-runner.md) を参照。
-技術選定の経緯は [ADR 007](./adr/007-interactive-terminal-runner.md)。
+For configuration and manual verification steps, see the
+[Interactive Terminal Runner guide](./cli-guides/interactive-terminal-runner.md).
+For the background of the technology choice, see [ADR 007](./adr/007-interactive-terminal-runner.md).
 
-#### pane 早期終了時の transient error 診断（Issue #296）
+#### Transient error diagnosis on early pane exit (Issue #296)
 
-pane が `verdict.yaml` を書かずに終了した場合、`_terminal_exit_detail()` は
-`extract_terminal_diagnostic()` で transcript **全文**（tail 2000 文字に限らない）を
-ANSI/制御除去した上で `cli.find_transient_pattern()`（`_TRANSIENT_PATTERNS` 単一情報源、
-attempt retry / run recovery と共有）を走査する。TUI redraw で肥大した transcript でも
-中盤〜先頭にある provider エラー（例: `"at capacity"`）を取りこぼさない。
+When a pane exits without writing `verdict.yaml`, `_terminal_exit_detail()` uses
+`extract_terminal_diagnostic()` to strip ANSI/control characters from the **entire** transcript (not just the 2000-character tail)
+and then scans it with `cli.find_transient_pattern()` (the single source of truth `_TRANSIENT_PATTERNS`,
+shared with attempt retry / run recovery). Even when a transcript is bloated by TUI redraws, provider errors
+in the middle or near the start (for example `"at capacity"`) are not missed.
 
-`CLIExecutionError` / `result.json.error` に載せるのは **一致した pattern literal のみ**
-（例: `"...transient provider error detected (pattern: 'at capacity')"`）で、transcript の
-部分文字列は一切載せない。これにより `recovery/handler.py` の sensitive gate
-（`\btoken\b` 等）が同一物理行にある `Token usage:` のようなノイズへ誤発火することを
-構造的に避ける。ANSI 除去済みの人間向け抜粋・末尾（`Token usage` を含みうる）は
-classifier / sensitive gate が読まない `pane-metadata.json` の `terminal_diagnostic`
-キーにのみ保存される。`kind` は `"provider_error"` / `"no_pattern"` / `"no_log"` /
-`"empty"` の4値で、provider 側の一時障害と kaji 側の診断抽出失敗を区別する。
-`recovery/classify.py` / `recovery/handler.py` はこの焦点化により無改修で
-`recoverability_hint: candidate` を成立させる。
+`CLIExecutionError` / `result.json.error` carry **only the matched pattern literal**
+(for example `"...transient provider error detected (pattern: 'at capacity')"`), and never any substring of the
+transcript. This structurally prevents the sensitive gate in `recovery/handler.py`
+(`\btoken\b`, etc.) from misfiring on noise such as `Token usage:` on the same physical line. The ANSI-stripped
+human-readable excerpt and tail (which may contain `Token usage`) are stored only under the `terminal_diagnostic`
+key of `pane-metadata.json`, which the classifier / sensitive gate does not read. `kind` has 4 values, `"provider_error"` / `"no_pattern"` / `"no_log"` /
+`"empty"`, distinguishing a temporary failure on the provider side from a failure of diagnostic extraction on the kaji side.
+Thanks to this focusing, `recovery/classify.py` / `recovery/handler.py` establish
+`recoverability_hint: candidate` without modification.
 
 ---
 
-## Verdict 判定機構
+## Verdict resolution mechanism
 
-### verdict source 解決順（artifact → comment → stdout）
+### Verdict source resolution order (artifact → comment → stdout)
 
-Issue #220 以降、runner は各 step dispatch ごとに verdict を以下の順で解決する（`resolve_verdict()`）。
+Since Issue #220, the runner resolves the verdict for each step dispatch in the following order (`resolve_verdict()`).
 
 ```
 resolve_verdict(attempt_dir, full_output, valid_statuses, attempt_started_at, step_id, comment_loader, ai_formatter)
   │
-  ├─ 1. artifact: attempt_dir/verdict.yaml が存在 → load_verdict_yaml（pure YAML）
-  │       存在するが壊れている → fail-loud（comment / stdout へ落ちない）。source="artifact"
+  ├─ 1. artifact: attempt_dir/verdict.yaml exists → load_verdict_yaml (pure YAML)
+  │       exists but is broken → fail-loud (does not fall through to comment / stdout). source="artifact"
   │
-  ├─ 2. comment: artifact 不在時のみ comment_loader() を遅延呼び出し
-  │       created_at >= attempt_started_at かつ 1 行目 marker が別 step を指さない
-  │       作業報告コメントのみを newest-first で走査し、
-  │       末尾の ---VERDICT--- block を採用。source="comment"
-  │       provider 取得失敗は WARN して stdout へ fallthrough
+  ├─ 2. comment: only when the artifact is absent, comment_loader() is called lazily
+  │       scans newest-first only the work report comments with created_at >= attempt_started_at
+  │       whose line-1 marker does not point to another step,
+  │       and adopts the trailing ---VERDICT--- block. source="comment"
+  │       a provider fetch failure is WARNed and falls through to stdout
   │
-  └─ 3. stdout: full_output に対する 3 段階フォールバック（後述）。source="stdout"
+  └─ 3. stdout: the 3-stage fallback on full_output (described below). source="stdout"
 ```
 
-- **artifact primary**: 解決対象は常に「今 dispatch した attempt の dir」であり、`verdict.yaml` が存在すれば comment / stdout は **見ない**。stale comment が fresh artifact を上書きしない核心の不変条件。
-- **comment fallback の attempt scoping**: `attempt_started_at`（dispatch 直前に harness が記録するローカル時刻）を下限に、`created_at >= attempt_started_at` のコメントのみ対象にする。retry / resume で当該 attempt が verdict を出さなかった場合に、前 attempt の作業報告コメントを誤採用しない。下限を満たすコメントが無ければ古いコメントを拾わず stdout / `VerdictNotFound` へ落とす（false verdict より解決失敗を優先する fail-safe）。
-- **comment fallback の step scoping（Issue #449）**: 時刻条件を満たすコメントのうち、body 1 行目の `<!-- kaji-verdict: step=... -->` marker が別 step を指すもの、および marker 風だが文法外のものは候補から除外する（フィルタは newest-first 走査の前に適用）。marker 無しのコメントは後方互換で候補に残す。秒精度の `created_at` では同一秒の前 step コメントと自 step コメントを時刻だけでは区別できないため、この step scoping で補う。
-- **exec / exec_script step は comment fallback を行わない（Issue #449）**: runner は script-like step に `comment_loader=None` を渡す。verdict の正本は stdout と `KAJI_VERDICT_PATH`（artifact）のみで、他 step の作業報告コメントが採用されることはない。
-- **source != "artifact" の正規化保存**: comment / stdout で解決した場合、harness は同じ verdict を `attempt_dir/verdict.yaml` へ正規化保存する（`dump_verdict_yaml` + `fsio.atomic_write`。Issue #568）。未移行スキルが stdout しか出さなくても attempt 単位の `verdict.yaml` が必ず残る。解決経路は `run.log` の `verdict_source` イベントに記録される。
-- **agent 側の書き込み順**: 上記は harness の解決順であり、agent / script の書き込み順とは別概念。interactive terminal runner では `verdict.yaml` の出現が次 step への完了トリガになるため、作業報告 Issue comment など当該 step の外部副作用を完了してから最後に `verdict.yaml` を公開する。
-- **agent step の公開経路（Issue #568）**: agent は `verdict.yaml` を手書きせず、`kaji verdict publish --status= --reason= --evidence= [--suggestion=]` で公開する。runner は agent 起動前に `attempt_dir/verdict-contract.json`（`schema_version` / `issue_id` / `run_id` / `step_id` / `attempt` / `verdict_path` / `valid_statuses` = `step.on` のキー）を `fsio.atomic_write` で書き、その絶対パスを env `KAJI_VERDICT_CONTRACT` で agent プロセスへ渡す（headless は `execute_cli(env=...)`、Herdr は wrapper の `env K=V` prefix。exec / exec_script には渡さない）。`verdict_publish.publish_agent_verdict` は (1) 契約の Pydantic 検証・`verdict_path` が契約と同じ dir・`result.json` 不在・`verdict.yaml` 不在を確認し（違反は exit 2）、(2) strip と YAML 禁止制御文字の `U+FFFD` 置換で正規化し、(3) status ∈ `valid_statuses`・reason / evidence 非空・ABORT / BACK* の suggestion 非空を検証し（違反は exit 1。`verdict.yaml` は作らず同じ attempt で訂正できる）、(4) `dump_verdict_yaml` で既存 parser に読み戻して一致する pure YAML を作り（可読形式 → 不一致なら `allow_unicode=False` → それでも不一致なら exit 3）、(5) `fsio.atomic_publish_new`（同じ dir の `.verdict.yaml.<random>.tmp` に write + fsync → `os.link` → 一時ファイル削除）で上書きせず公開する。`os.link` の成功が確定点で、以降の一時ファイル削除失敗は警告（exit 0）にとどめる。`verdict.yaml` の schema・解決順・壊れた artifact の fail-loud は変えず、手書き artifact もこれまでどおり読む。
+- **artifact primary**: the resolution target is always "the dir of the attempt just dispatched", and if `verdict.yaml` exists, comment / stdout are **not looked at**. This is the core invariant that keeps a stale comment from overriding a fresh artifact.
+- **Attempt scoping of the comment fallback**: with `attempt_started_at` (local time recorded by the harness right before dispatch) as the lower bound, only comments with `created_at >= attempt_started_at` are considered. When the attempt did not produce a verdict on retry / resume, this avoids wrongly adopting the work report comment of a previous attempt. If no comment meets the lower bound, old comments are not picked up, and resolution falls through to stdout / `VerdictNotFound` (a fail-safe that prefers resolution failure over a false verdict).
+- **Step scoping of the comment fallback (Issue #449)**: among the comments that meet the time condition, those whose body line 1 `<!-- kaji-verdict: step=... -->` marker points to another step, and those that look like a marker but are outside the grammar, are excluded from the candidates (the filter is applied before the newest-first scan). Comments without a marker remain candidates for backward compatibility. With second-precision `created_at`, a previous step's comment and this step's comment in the same second cannot be distinguished by time alone, so this step scoping fills the gap.
+- **exec / exec_script steps do not use the comment fallback (Issue #449)**: the runner passes `comment_loader=None` to script-like steps. The verdict's source of truth is only stdout and `KAJI_VERDICT_PATH` (artifact), and another step's work report comment is never adopted.
+- **Normalized save when source != "artifact"**: when the verdict is resolved from comment / stdout, the harness saves the same verdict in normalized form to `attempt_dir/verdict.yaml` (`dump_verdict_yaml` + `fsio.atomic_write`. Issue #568). Even if an unmigrated skill outputs only to stdout, a per-attempt `verdict.yaml` always remains. The resolution path is recorded in the `verdict_source` event of `run.log`.
+- **Write order on the agent side**: the above is the harness's resolution order, a separate concept from the write order of the agent / script. In the interactive terminal runner, the appearance of `verdict.yaml` is the completion trigger for the next step, so the step's external side effects, such as the work report Issue comment, are completed first, and `verdict.yaml` is published last.
+- **Publication path of agent steps (Issue #568)**: the agent does not hand-write `verdict.yaml`; it publishes with `kaji verdict publish --status= --reason= --evidence= [--suggestion=]`. Before starting the agent, the runner writes `attempt_dir/verdict-contract.json` (`schema_version` / `issue_id` / `run_id` / `step_id` / `attempt` / `verdict_path` / `valid_statuses` = the keys of `step.on`) with `fsio.atomic_write`, and passes its absolute path to the agent process in the env `KAJI_VERDICT_CONTRACT` (headless via `execute_cli(env=...)`, Herdr via the wrapper's `env K=V` prefix. Not passed to exec / exec_script). `verdict_publish.publish_agent_verdict` (1) validates the contract with Pydantic and checks that `verdict_path` is in the same dir as the contract, that `result.json` is absent, and that `verdict.yaml` is absent (violation is exit 2), (2) normalizes by stripping and replacing YAML-forbidden control characters with `U+FFFD`, (3) validates that status ∈ `valid_statuses`, that reason / evidence are non-empty, and that the suggestion of ABORT / BACK* is non-empty (violation is exit 1. `verdict.yaml` is not created, so it can be corrected in the same attempt), (4) uses `dump_verdict_yaml` to produce pure YAML that reads back through the existing parser identically (readable form → if mismatched, `allow_unicode=False` → if still mismatched, exit 3), and (5) publishes without overwriting via `fsio.atomic_publish_new` (write + fsync to `.verdict.yaml.<random>.tmp` in the same dir → `os.link` → delete the temporary file). The success of `os.link` is the commit point; a failure to delete the temporary file after that only produces a warning (exit 0). The schema of `verdict.yaml`, the resolution order, and fail-loud on a broken artifact are unchanged, and hand-written artifacts are still read as before.
 
-artifact / log の layout は attempt 単位（`runs/<run_id>/steps/<step_id>/attempt-NNN/`、詳細は § 実行アーティファクトの layout）。
+The artifact / log layout is per attempt (`runs/<run_id>/steps/<step_id>/attempt-NNN/`; for details, see § Layout of execution artifacts).
 
-### stdout フォールバック戦略
+### stdout fallback strategy
 
-エージェント stdout から verdict を抽出する 3 段階フォールバック。V5/V6 の運用知見に基づく設計であり、V7 で復元（#77）。上記解決順の Step 3（stdout 経路）にあたる。
+A 3-stage fallback that extracts the verdict from agent stdout. It is a design based on operational experience from V5/V6, restored in V7 (#77). It corresponds to Step 3 (the stdout path) of the resolution order above.
 
-### フォールバック戦略
+### Fallback strategy
 
 ```
 parse_verdict(output, valid_statuses, ai_formatter)
   │
   ├─ Step 1: Strict Parse
-  │   └─ ---VERDICT--- / ---END_VERDICT--- 厳密一致 + YAML パース
+  │   └─ exact match of ---VERDICT--- / ---END_VERDICT--- + YAML parse
   │
   ├─ Step 2a: Relaxed Delimiter + YAML
-  │   └─ 大文字小文字・空白・アンダースコア揺れを許容した delimiter + YAML パース
+  │   └─ delimiter tolerating variations in case, whitespace, and underscores + YAML parse
   │
   ├─ Step 2b: Key-Value Pattern Extraction
-  │   └─ delimiter なしの KV 形式（Result: PASS, Status: PASS, ステータス: PASS 等）
-  │   └─ status は valid_statuses で動的に制約（誤検出防止）
-  │   └─ reason + evidence が両方取れない場合は Step 3 へ
+  │   └─ KV form without delimiter (Result: PASS, Status: PASS, Japanese-key "status": PASS, etc.)
+  │   └─ status is dynamically constrained by valid_statuses (prevents false detection)
+  │   └─ if reason + evidence cannot both be obtained, go to Step 3
   │
-  └─ Step 3: AI Formatter Retry（ai_formatter 提供 **かつ** delimiter 抽出済み時のみ）
-      └─ 入力ゲート: Step 1 / 2a で `---VERDICT---` delimiter（strict / relaxed）が
-         一切抽出できなかった場合は Step 3 を起動せず `VerdictNotFound` を raise
-         （AI が自然言語進捗報告から PASS を捏造する経路を構造的に閉じる。Issue #193）
-      └─ raw output を 8000 文字に head+tail 切り詰め
-      └─ エージェント CLI で正規フォーマットへ再整形
-      └─ 再整形結果を Step 1 → 2a → 2b で再パース
-      └─ 最大 2 回リトライ（各リトライでエージェント API コスト発生）
-      └─ formatter が `---NO_VERDICT_FOUND---` sentinel を返したら即 `VerdictNotFound`
-         （delimiter は存在するが内部が進捗報告のみ等のケース。リトライしない）
+  └─ Step 3: AI Formatter Retry (only when ai_formatter is provided **and** a delimiter was extracted)
+      └─ input gate: if no `---VERDICT---` delimiter (strict / relaxed) at all was extracted
+         in Step 1 / 2a, Step 3 is not started and `VerdictNotFound` is raised
+         (structurally closes the path where the AI fabricates PASS from a natural-language progress report. Issue #193)
+      └─ truncates raw output to 8000 characters head+tail
+      └─ reformats into the canonical format with the agent CLI
+      └─ re-parses the reformatted result with Step 1 → 2a → 2b
+      └─ at most 2 retries (each retry incurs agent API cost)
+      └─ if the formatter returns the `---NO_VERDICT_FOUND---` sentinel, immediately `VerdictNotFound`
+         (cases such as a delimiter existing but containing only a progress report. No retry)
 ```
 
-runner は step ごとに `create_verdict_formatter(agent, valid_statuses, model, workdir)` で formatter を生成し、`parse_verdict()` に渡す。formatter は同じエージェント CLI を plain text モードで起動する。
+For each step, the runner creates a formatter with `create_verdict_formatter(agent, valid_statuses, model, workdir)` and passes it to `parse_verdict()`. The formatter starts the same agent CLI in plain text mode.
 
-通常の well-formed な出力は Step 1-2 で処理され、Step 3 が起動されるのは delimiter / KV 回復でも扱えない場合に限られる。追加の API コストと遅延は常時ではなく、この最終手段に到達したときだけ発生する。
+Normal well-formed output is handled in Steps 1-2, and Step 3 is started only when even delimiter / KV recovery cannot handle it. The additional API cost and latency are not constant; they occur only when this last resort is reached.
 
-delimiter-presence-only gate により、verdict 不在の agent セッション（Issue #184 のように `ScheduleWakeup` 待ちでメインセッションが終了したケース等）は AI 捏造で穴埋めされず、`VerdictNotFound` が `HarnessError` 経由で `EXIT_RUNTIME_ERROR (= 3)` にマップされる。
+Thanks to the delimiter-presence-only gate, an agent session without a verdict (such as the case in Issue #184 where the main session ended while waiting on `ScheduleWakeup`) is not filled in by AI fabrication, and `VerdictNotFound` is mapped through `HarnessError` to `EXIT_RUNTIME_ERROR (= 3)`.
 
-### 出力収集を含めた判定経路
+### Resolution path including output collection
 
-Verdict 判定機構は parser 単体ではなく、`full_output` を組み立てる収集層まで含めて成立する。
+The verdict resolution mechanism is not the parser alone; it holds only together with the collection layer that assembles `full_output`.
 
-- `stream_and_log()` は JSONL の decode に失敗した行も捨てず、plain text として `full_output` に保持する
-- `AntigravityAdapter` は stdout を JSONL として解釈せず、JSON 風行・空行・前後空白を
-  plain text のまま保持する。session ID / token / cost / terminal event は生成しない
-- `CodexAdapter` は `agent_message` / `reasoning` に加えて `mcp_tool_call` の `result.content[].text` からもテキストを抽出する
-- `parse_verdict()` は、この収集済み `full_output` を入力として初めて strict / relaxed / formatter retry を適用できる
+- `stream_and_log()` does not discard lines that fail JSONL decoding either; it keeps them in `full_output` as plain text
+- `AntigravityAdapter` does not interpret stdout as JSONL; it keeps JSON-like lines, empty lines, and leading/trailing whitespace
+  as plain text. It produces no session ID / token / cost / terminal event
+- `CodexAdapter` extracts text not only from `agent_message` / `reasoning` but also from `result.content[].text` of `mcp_tool_call`
+- Only with this collected `full_output` as input can `parse_verdict()` apply strict / relaxed / formatter retry
 
-この前提が必要なのは、Codex `mcp_tool_call` モードでは verdict が非 JSON テキストや `result.content` 側に現れ得るため。parser だけを強化しても、収集段階で verdict テキストを落とすと回復できない。
+This premise is needed because in Codex `mcp_tool_call` mode the verdict can appear in non-JSON text or on the `result.content` side. Strengthening only the parser cannot recover a verdict whose text was dropped at the collection stage.
 
-### parser と runner の責務分離
+### Separation of parser and runner responsibilities
 
-`parse_verdict()` の責務は、`output` から `Verdict` dataclass を抽出し妥当性を検証すること。`ABORT` も parse 可能な status の 1 つであり、parser 自体はワークフロー終了を決めない。
+The responsibility of `parse_verdict()` is to extract a `Verdict` dataclass from `output` and validate it. `ABORT` is one of the parseable statuses, and the parser itself does not decide to end the workflow.
 
-終了判定と遷移決定は runner 側の責務であり、`verdict.status` を `step.on` に当てて次ステップを選び、最終的に `ABORT` を workflow end status に反映する。
+Deciding termination and transitions is the runner's responsibility: it matches `verdict.status` against `step.on` to choose the next step, and finally reflects `ABORT` in the workflow end status.
 
-### Relaxed Parse の許容パターン
+### Patterns tolerated by Relaxed Parse
 
-Step 2 で回復対象とする代表的な出力揺れの一覧。
+A list of the typical output variations that Step 2 recovers.
 
-**Delimiter 揺れ（Step 2a）:**
+**Delimiter variations (Step 2a):**
 
-| パターン | 例 |
+| Pattern | Example |
 |----------|-----|
-| アンダースコア → スペース | `---END VERDICT---`（#73 で発生） |
-| 大文字小文字混在 | `---verdict---`, `---Verdict---` |
-| 前後の余分な空白 | `--- VERDICT ---` |
+| underscore → space | `---END VERDICT---` (occurred in #73) |
+| mixed case | `---verdict---`, `---Verdict---` |
+| extra surrounding whitespace | `--- VERDICT ---` |
 
-**KV パターン揺れ（Step 2b）:**
+**KV pattern variations (Step 2b):**
 
-| パターン | 例 |
+| Pattern | Example |
 |----------|-----|
 | `Result:` / `Status:` | `- Result: PASS` |
-| Markdown 太字 | `**Status**: PASS` |
-| 等号区切り | `Status = PASS`, `Result = ABORT` |
-| 日本語キー | `ステータス: PASS` |
+| Markdown bold | `**Status**: PASS` |
+| equals-sign separator | `Status = PASS`, `Result = ABORT` |
+| Japanese key | the Japanese word for "status" (`\u30b9\u30c6\u30fc\u30bf\u30b9`) followed by `: PASS` |
 
-### 失敗境界（フォールバック対象外）
+### Failure boundary (not covered by the fallback)
 
-以下はフォーマット揺れではなく意味的な誤りであり、フォールバックで回復すべきでない。
+The following are semantic errors, not format variations, and must not be recovered by the fallback.
 
-- **`InvalidVerdictValue`（未定義の status 値）**: 即失敗。全段階で共通。`valid_statuses` 以外の値は prompt 違反
-- **`ABORT`/`BACK` verdict の suggestion 空欄**: 即失敗。次ステップへの情報が欠落しているため
+- **`InvalidVerdictValue` (undefined status value)**: fails immediately. Common to all stages. A value outside `valid_statuses` is a prompt violation
+- **Empty suggestion in an `ABORT`/`BACK` verdict**: fails immediately, because the information for the next step is missing
 
-### なぜ strict parse だけでは不十分か
+### Why strict parse alone is not enough
 
-以下は稀なエッジケースではなく通常運用で頻発する。strict parse のみでは workflow が不安定になる。
+The following are not rare edge cases; they occur frequently in normal operation. With strict parse alone the workflow becomes unstable.
 
-- `---END VERDICT---`（アンダースコア → スペース、#73 で発生）
-- `Result: PASS` / `Status: PASS`（delimiter なしの KV 形式）
-- verdict ブロック前後に思考トレース・ログが混入
-- Codex `mcp_tool_call` モードでの非 JSON テキスト混在
+- `---END VERDICT---` (underscore → space, occurred in #73)
+- `Result: PASS` / `Status: PASS` (KV form without delimiter)
+- thinking traces and logs mixed in before or after the verdict block
+- non-JSON text mixed in under Codex `mcp_tool_call` mode
 
-V6→V7 移行時にこの仕組みを strict parse のみに単純化した結果、#73 で workflow 全体が停止した。この経緯が復元の直接的な理由。
+When this mechanism was simplified to strict parse only during the V6→V7 migration, the whole workflow stopped in #73. That history is the direct reason for restoring it.
 
 ### Troubleshooting
 
-Verdict 解析に失敗した場合は、まず parser ではなく収集済み出力の欠落有無から確認する。
+When verdict parsing fails, first check whether the collected output is missing anything, rather than the parser.
 
-- `stdout.log`: 生の CLI 出力。verdict ブロックや `Result:` / `Status:`、非 JSON 行由来のテキストが実際に出ているかを見る
-- `console.log`: adapter が decode / extract できたテキストと非 JSON 行の両方を含む人間可読出力。`full_output` と同等の内容
-- `stderr.log`: CLI 自体のエラー出力。formatter subprocess や本体 CLI の失敗切り分けに使う
-- `run.log`: workflow 全体の実行ログ。`VerdictNotFound` / `VerdictParseError` / `InvalidVerdictValue` のどれで落ちたかを確認する
+- `stdout.log`: raw CLI output. Check whether the verdict block, `Result:` / `Status:`, or text from non-JSON lines actually appears
+- `console.log`: human-readable output containing both the text the adapter could decode / extract and the non-JSON lines. Equivalent in content to `full_output`
+- `stderr.log`: the CLI's own error output. Use it to isolate failures of the formatter subprocess or the main CLI
+- `run.log`: execution log of the whole workflow. Check whether it failed with `VerdictNotFound` / `VerdictParseError` / `InvalidVerdictValue`
 
 ---
 
-## セッション管理と再開
+## Session management and resume
 
 **session-state.json** (`<artifacts_dir>/<issue>/session-state.json`):
 
-- `artifacts_dir` は `.kaji/config.toml` の `paths.artifacts_dir`（必須設定項目）で決まる
-- 相対パス指定の場合、`kaji run` は **main worktree（`provider.<type>.default_branch` を checkout している worktree）** 基準で解決する（Issue #177）。feature worktree 内で `kaji run` を実行しても artifacts は main worktree 配下に集約され、`/issue-close` で feature worktree を削除してもログが残る。絶対パス指定はそのまま。非 git / main worktree 未構成 / `provider` 未設定では legacy fallback として `repo_root` 基準に解決する
-- 上記の main worktree 解決は `kaji run` 経路のみで発生する（`kaji validate` / `kaji issue` / `kaji pr` 等は従来通り `repo_root` 基準で `KajiConfig.artifacts_dir` を読む）
-- issue 単位で1ファイル。クラッシュ後の再開基盤
-- `session_id`: CLI resume 用のセッション ID をステップごとに保存
-- `cycle_counts`: サイクルのイテレーション数
-- `step_history`: ステップ実行履歴と verdict
+- `artifacts_dir` is determined by `paths.artifacts_dir` in `.kaji/config.toml` (a required setting)
+- When a relative path is given, `kaji run` resolves it relative to the **main worktree (the worktree that has `provider.<type>.default_branch` checked out)** (Issue #177). Even when `kaji run` is run inside a feature worktree, artifacts are gathered under the main worktree, and the logs remain after `/issue-close` deletes the feature worktree. An absolute path is used as is. When not in git / no main worktree is set up / `provider` is not configured, it is resolved relative to `repo_root` as a legacy fallback
+- The main worktree resolution above happens only on the `kaji run` path (`kaji validate` / `kaji issue` / `kaji pr`, etc. read `KajiConfig.artifacts_dir` relative to `repo_root` as before)
+- One file per issue. The foundation for resuming after a crash
+- `session_id`: session ID for CLI resume, saved per step
+- `cycle_counts`: iteration count of each cycle
+- `step_history`: step execution history and verdicts
 
-**再開コマンド**:
+**Resume command**:
 
 ```bash
 kaji run .kaji/wf/official/dev.yaml 57 --from fix-code
 ```
 
-`--from` で指定したステップから再開し、`session-state.json` の `session_id` を使って CLI セッションを復元する。
+Resumes from the step given with `--from`, restoring the CLI session using `session_id` in `session-state.json`.
 
-**cycle exhaust (`on_exhaust: ABORT`) 後の復旧**（Issue #189）:
+**Recovery after cycle exhaust (`on_exhaust: ABORT`)** (Issue #189):
 
-`--from` は開始ステップを選ぶだけで `cycle_counts` には触れない。そのため cycle が
-`max_iterations` に達して `on_exhaust: ABORT` で停止した後、`--from <cycle 内 step>`
-だけで再実行すると同じ step で即座に合成 ABORT verdict が再発する。復旧するには
-`--reset-cycle` を併用する:
+`--from` only chooses the starting step and does not touch `cycle_counts`. Therefore, after a cycle reaches
+`max_iterations` and stops with `on_exhaust: ABORT`, re-running with only `--from <step in the cycle>`
+immediately produces a synthetic ABORT verdict again at the same step. To recover, also use
+`--reset-cycle`:
 
 ```bash
 kaji run .kaji/wf/official/dev.yaml 184 --from review-ready --reset-cycle
 ```
 
-`--reset-cycle` は `--from` が指す step の属する cycle を `workflow.find_cycle_for_step()`
-で解決し、workflow 起動前にその cycle の `cycle_counts[<cycle>]` だけを `0` に戻す
-（他 cycle の counts / `step_history` / `last_transition_verdict` は変更しない）。
-`--from` なしでの単独指定や、cycle に属さない linear step との併用はエラー終了する
-（誤用時は state を書き換えない）。
+`--reset-cycle` resolves the cycle that the step pointed to by `--from` belongs to with `workflow.find_cycle_for_step()`,
+and before the workflow starts resets only that cycle's `cycle_counts[<cycle>]` to `0`
+(other cycles' counts / `step_history` / `last_transition_verdict` are not changed).
+Using it alone without `--from`, or together with a linear step that does not belong to a cycle, ends with an error
+(on misuse, the state is not rewritten).
 
-### 実行アーティファクトの layout
+### Layout of execution artifacts
 
-run / step / attempt の成果物は attempt 単位で分離される（Issue #220）。
+The outputs of run / step / attempt are separated per attempt (Issue #220).
 
-`kaji run-series` は Issue 単位の session state と分離した series state を main worktree
-基準の `<artifacts_dir>/_series/<series-id>/` に保存する。`state.json` は series fingerprint、
-member ごとの workflow / child PID / run ID / exit code / 成功ゲートを保持し、`lock` は
-`fcntl.flock` による同一 series ID の非ブロック排他に使う。series 定義そのものは
-`.kaji/series/<series-id>.yaml` に残り、state と混在しない。
+`kaji run-series` stores the series state, separate from the per-Issue session state, in `<artifacts_dir>/_series/<series-id>/`
+relative to the main worktree. `state.json` holds the series fingerprint and, per member, the
+workflow / child PID / run ID / exit code / success gate; `lock` is used for non-blocking exclusion of the same series ID
+via `fcntl.flock`. The series definition itself stays in `.kaji/series/<series-id>.yaml` and is not mixed with the state.
 
-`load_series()` は state / lock の作成前に、現在の plan が参照する全 member workflow を
-`preflight_workflow_path()` で L1（parse/schema）/ L2（参照整合）/ L3（skill metadata）まで
-検証する。`validate-series`、dry-run、通常実行は同じ入口を使うため、invalid member が 1 件でも
-あれば member subprocess を起動せず、通常実行も過去の dry-run 結果には依存しない。
+Before creating the state / lock, `load_series()` validates every member workflow referenced by the current plan
+with `preflight_workflow_path()` through L1 (parse/schema) / L2 (reference consistency) / L3 (skill metadata).
+`validate-series`, dry-run, and normal execution use the same entry point, so if even one member is invalid,
+no member subprocess is started, and normal execution does not depend on past dry-run results.
 
 ```text
 <artifacts_dir>/<issue>/
   session-state.json
   progress.md
-  launches/                       # 起動中 process の launch record と .lock（Issue #540）
+  launches/                       # launch records and .lock of running processes (Issue #540)
   runs/<run_id>/
-    run.log                       # workflow 全体ログ
-    recovery.json                 # failure triage の判定結果（失敗 run のみ。Issue #288）
-    recovery-chain.json           # recovery child run の chain identity（自動再開・retry・series resume で作られた run のみ）
-    process.json                  # run の生存記録（pid・開始 ticks・boot id・hostname。Issue #540）
+    run.log                       # log of the whole workflow
+    recovery.json                 # failure triage decision result (failed runs only. Issue #288)
+    recovery-chain.json           # chain identity of a recovery child run (only runs created by auto recovery, retry, series resume)
+    process.json                  # liveness record of the run (pid, start ticks, boot id, hostname. Issue #540)
     steps/<step_id>/
       attempt-001/
-        prompt.txt                # agent step の build_prompt 結果（再現用）
+        prompt.txt                # build_prompt result of an agent step (for reproduction)
         stdout.log / console.log / stderr.log
-        terminal.log              # PTY recorder による raw PTY byte の記録（Issue #515。旧 tmux run は pipe-pane の記録）
-        terminal.log.state        # recorder の記録状態（recording / complete / incomplete <ERRNO>。内部契約）
-        pane-metadata.json        # interactive_terminal runner の pane 状態 snapshot（診断用。Issue #230）
-        verdict.yaml              # resolve 後に harness が正規化保存
-        result.json               # attempt 終了情報（Issue #222。下記参照）
-      attempt-002/ ...            # cycle / retry / resume の再 dispatch ごとに採番
-      latest -> attempt-002       # 最新 attempt への convenience symlink（best-effort）
+        terminal.log              # record of raw PTY bytes by the PTY recorder (Issue #515. Old tmux runs: record by pipe-pane)
+        terminal.log.state        # recording state of the recorder (recording / complete / incomplete <ERRNO>. Internal contract)
+        pane-metadata.json        # pane state snapshot of the interactive_terminal runner (for diagnosis. Issue #230)
+        verdict.yaml              # saved in normalized form by the harness after resolution
+        result.json               # attempt end information (Issue #222. See below)
+      attempt-002/ ...            # numbered per re-dispatch by cycle / retry / resume
+      latest -> attempt-002       # convenience symlink to the latest attempt (best-effort)
 ```
 
-- `run_id` は秒（second）精度（`%y%m%d%H%M%S`）を基本形とし、同一秒内に衝突した場合は `-002` / `-003` ... suffix を付けて一意化する。同一 step が同一 run 内で複数回 dispatch されても `attempt-NNN` で prompt / logs / verdict / result の対応が一意になる。
-- `latest` symlink は人間 / 外部ツール向けの利便性。harness の verdict 解決は in-memory で保持した attempt path を使い `latest` に依存しない（symlink 非対応 FS でも壊れない）。
-- 新規 run は新 layout を正とする。旧 `runs/<run_id>/<step_id>/`（attempt なしの flat 構造）が残っていても新 run はそれを温存したまま新 layout で完了する（migration は必須としない）。
+- `run_id` is basically second precision (`%y%m%d%H%M%S`); on a collision within the same second, a `-002` / `-003` ... suffix makes it unique. Even if the same step is dispatched several times in the same run, `attempt-NNN` keeps the correspondence of prompt / logs / verdict / result unique.
+- The `latest` symlink is a convenience for humans / external tools. The harness's verdict resolution uses the attempt path held in memory and does not depend on `latest` (so it does not break on file systems without symlink support).
+- New runs treat the new layout as canonical. Even if an old `runs/<run_id>/<step_id>/` (flat structure without attempts) remains, a new run leaves it intact and completes with the new layout (migration is not required).
 
-#### attempt 固有の一時作業ディレクトリ（Issue #407 / #508）
+#### Attempt-specific temporary working directory (Issue #407 / #508)
 
-runner は各 attempt の dispatch 前に、project root（`kaji run` では `config.repo_root`。issue worktree ではない）直下の
-`tmp/` 配下へ attempt 固有の一時作業ディレクトリを作成し、その正規化済み絶対パスを 4 つの環境変数
-`KAJI_TMP_DIR` / `TMPDIR` / `TMP` / `TEMP`（常に同一値）として起動プロセスへ渡す。
+Before dispatching each attempt, the runner creates an attempt-specific temporary working directory under `tmp/` directly
+under the project root (`config.repo_root` for `kaji run`; not the issue worktree), and passes its normalized absolute path
+to the launched process as 4 environment variables, `KAJI_TMP_DIR` / `TMPDIR` / `TMP` / `TEMP` (always the same value).
 
 ```text
 <project_root>/tmp/kaji/
-  .gitignore     # 内容 "*"。tmp/kaji 配下全体を git から隠す（初回のみ作成）
+  .gitignore     # content "*". Hides everything under tmp/kaji from git (created only the first time)
   <issue_id>/
-    0001/        # = KAJI_TMP_DIR（1 回目の dispatch）
-    0002/        # 2 回目の dispatch（run や step が変わっても Issue 内の通番で続く）
+    0001/        # = KAJI_TMP_DIR (1st dispatch)
+    0002/        # 2nd dispatch (continues the Issue-wide sequence even when the run or step changes)
 ```
 
-- 採番（Issue #508）: path に run_id / step_id / attempt 番号を含めず、Issue 内の通し番号（4 桁ゼロ埋め。
-  9999 を超えたら桁が増える）にする。次の番号は `<issue_id>/` 直下で名前が `^[0-9]{4,6}$` に合う
-  ディレクトリの最大値 + 1。並行実行で `mkdir` が `FileExistsError` になったら次の番号で再試行する。
-  旧構成の run_id ディレクトリ（`<issue_id>/<run_id>/<step_id>/attempt-NNN/`）は正規表現に合わないため
-  採番に影響せず、移行もしない。同じ attempt の中の headless 一時的再試行は同じディレクトリを使う。
-- どの step のディレクトリかは記録から辿る: `run.log` の `step_start.tmp_dir`（dispatch 前に書く）と
-  attempt の `result.json` の `tmp_dir`（下記）。
+- Numbering (Issue #508): the path does not include run_id / step_id / attempt number; it uses a sequence number within the Issue
+  (zero-padded to 4 digits; more digits after 9999). The next number is the maximum + 1 among directories directly under
+  `<issue_id>/` whose names match `^[0-9]{4,6}$`. If `mkdir` hits `FileExistsError` due to concurrent execution, it retries with the next number.
+  The old-layout run_id directories (`<issue_id>/<run_id>/<step_id>/attempt-NNN/`) do not match the regular expression, so they
+  do not affect numbering, and they are not migrated. Transient headless retries within the same attempt use the same directory.
+- Which step a directory belongs to is traced from the records: `step_start.tmp_dir` in `run.log` (written before dispatch) and
+  `tmp_dir` in the attempt's `result.json` (below).
 
-- 注入経路: `exec` / `exec_script` は context env に merge（`script_exec._run_argv` が親 env を上書き）、
-  headless agent は `execute_cli(env=...)`（`Popen(env={**os.environ, **env})`）、interactive terminal は
-  wrapper command に `env K=V ... <wrapper> <10 args>` を前置する（pane は kaji ではなく terminal 側の
-  environment を継承するため。Herdr はこの command を recorder 経由で launcher の `exec env PATH=... <command>` に埋める）。
-  親環境から継承した同名変数は attempt 固有値で上書きされる。agent 経路へ渡すのはこの 4 変数のみ。
-- 作成に失敗した場合（`OSError`・不正な path component）は `TmpDirPreparationError` で
-  dispatch せずに失敗する。
-- 削除（Issue #509）: runner は作成した dir を削除しない。Issue 単位の `tmp/kaji/<issue_id>/` は
-  `issue-close` が Issue close 後に削除する（harness 経由では close step 自身の attempt dir とそこへ至る
-  親 dir を残す）。それ以外の契機や保持期間による削除はない。手順と安全条件の正本は
-  `.claude/skills/issue-close/SKILL.md` § Step 5.6。
-- 強制力はない。標準 temp API（`tempfile` / `mktemp` / Node `os.tmpdir()` 等）を誘導するだけで、明示的な
-  `/tmp` 書き込みや環境変数を参照しないツールは対象外。
-- 注意: 一時ディレクトリがリポジトリ内になるため、そこを起点に親方向を探索する処理（`.kaji/config.toml` /
-  `.git` の探索）は実リポジトリを見つける。
-- path 長（Issue #508）: AF_UNIX socket の pathname は `sun_path` から終端 NUL を除いた Linux 107 /
-  macOS 103 byte まで。Chrome（Playwright 等）は `TMPDIR` の後ろに
-  `/com.google.Chrome.XXXXXX/SingletonSocket`（41 byte）を足すため、一般条件は
-  `len(os.fsencode(tmp_dir)) + 41 <= limit`、すなわち `KAJI_TMP_DIR` は Linux 66 / macOS 62 byte までに
-  収める必要がある。root より後ろは `/tmp/kaji/<issue_id>/<NNNN>` で step / run_id / attempt 番号に
-  依存しない。issue 番号 4 桁かつ通番 4 桁（`9999` 以下）なら 19 byte のため、project root に使える長さは
-  Linux 47 / macOS 43 byte となる（issue 番号の桁数や通番 `10000` 以降の桁増加分だけ予算は減る）。作成時にこの suffix を足した byte 長が上限を
-  超えると `run.log` の `tmp_dir_path_warning` と console に警告を出し、dispatch は続ける（警告は Chrome
-  基準の目安で、より長い suffix を足すツールは対象外）。
+- Injection paths: `exec` / `exec_script` merge into the context env (`script_exec._run_argv` overrides the parent env),
+  headless agents use `execute_cli(env=...)` (`Popen(env={**os.environ, **env})`), and interactive terminal prefixes
+  the wrapper command with `env K=V ... <wrapper> <10 args>` (because the pane inherits the environment of the terminal side,
+  not of kaji. Herdr embeds this command through the recorder into the launcher's `exec env PATH=... <command>`).
+  Variables of the same name inherited from the parent environment are overridden with the attempt-specific values. Only these 4 variables are passed to the agent path.
+- If creation fails (`OSError`, an invalid path component), the attempt fails with `TmpDirPreparationError`
+  without dispatching.
+- Deletion (Issue #509): the runner does not delete the dirs it created. The per-Issue `tmp/kaji/<issue_id>/` is deleted by
+  `issue-close` after the Issue is closed (via the harness, the close step's own attempt dir and the parent dirs leading to it
+  are kept). There is no deletion on other triggers or by retention period. The source of truth for the procedure and safety conditions is
+  `.claude/skills/issue-close/SKILL.md` § Step 5.6.
+- It is not enforced. It only steers the standard temp APIs (`tempfile` / `mktemp` / Node `os.tmpdir()`, etc.); explicit
+  writes to `/tmp` and tools that do not read the environment variables are out of scope.
+- Note: because the temporary directory is inside the repository, processing that searches upward from it (searching for
+  `.kaji/config.toml` / `.git`) finds the real repository.
+- Path length (Issue #508): the pathname of an AF_UNIX socket is limited to `sun_path` minus the terminating NUL, i.e. Linux 107 /
+  macOS 103 bytes. Chrome (Playwright, etc.) appends `/com.google.Chrome.XXXXXX/SingletonSocket` (41 bytes) after `TMPDIR`,
+  so the general condition is `len(os.fsencode(tmp_dir)) + 41 <= limit`; that is, `KAJI_TMP_DIR` must fit within
+  Linux 66 / macOS 62 bytes. The part after the root is `/tmp/kaji/<issue_id>/<NNNN>` and does not depend on the
+  step / run_id / attempt number. With a 4-digit issue number and a 4-digit sequence number (`9999` or less) it is 19 bytes, so the length available for the project root is
+  Linux 47 / macOS 43 bytes (the budget shrinks by the extra digits of the issue number and of sequence numbers from `10000` on). If, at creation, the byte length with this suffix added
+  exceeds the limit, a warning is emitted as `tmp_dir_path_warning` in `run.log` and on the console, and dispatch continues (the warning is a
+  guideline based on Chrome; tools that append a longer suffix are out of scope).
 
-#### `result.json`（attempt 終了情報, Issue #222）
+#### `result.json` (attempt end information, Issue #222)
 
-各 attempt の終了情報を構造化保存する pure JSON（`kaji_harness/result.py` の `AttemptResult`）。dispatch を伴う step で正常終了・異常終了の両方に書かれる。143 / SIGTERM / timeout / interruption のような異常終了でも best-effort で `status` / `exit_code` / `signal` / `error` を残す（書き出し失敗は元例外を握り潰さない）。
+Pure JSON (`AttemptResult` in `kaji_harness/result.py`) that stores the end information of each attempt in structured form. It is written for steps that involve dispatch, on both normal and abnormal termination. Even on abnormal termination such as 143 / SIGTERM / timeout / interruption, `status` / `exit_code` / `signal` / `error` are kept on a best-effort basis (a write failure does not swallow the original exception).
 
-| フィールド | 型 | 説明 |
+| Field | Type | Description |
 |-----------|-----|------|
 | `step_id` | `str` | step ID |
-| `attempt` | `int` | 1 始まりの attempt 番号 |
-| `status` | `str` | 正常終了は解決済み verdict.status、異常終了は `"ABORT"` |
-| `exit_code` | `int \| null` | subprocess の `returncode`（取得不能なら null） |
-| `signal` | `str \| null` | `exit_code` から導出した signal 名（clean exit / signal 由来でなければ null） |
-| `started_at` / `ended_at` | `str` | dispatch 直前 / 終了時の UTC ISO 8601 |
-| `duration_ms` | `int` | `ended_at - started_at` の ms |
-| `session_id` | `str \| null` | agent session id（exec / exec_script / 未取得は null） |
-| `dispatch` | `str` | `"agent"` / `"exec_script"` / `"exec"`（exec-step・Issue #205） |
-| `error` | `str \| null` | 異常終了時の例外クラス名 + 短いメッセージ（正常時 null） |
-| `synthetic` | `bool` | 合成 ABORT record（dispatch / verdict の except 経路）なら `true`、agent が返した verdict なら `false`（Issue #288） |
-| `tmp_dir` | `str \| null` | attempt 固有の一時作業ディレクトリ（`KAJI_TMP_DIR`）の絶対パス（Issue #508） |
+| `attempt` | `int` | attempt number starting at 1 |
+| `status` | `str` | the resolved verdict.status on normal termination, `"ABORT"` on abnormal termination |
+| `exit_code` | `int \| null` | the subprocess `returncode` (null if unavailable) |
+| `signal` | `str \| null` | signal name derived from `exit_code` (null on clean exit / if not caused by a signal) |
+| `started_at` / `ended_at` | `str` | UTC ISO 8601 right before dispatch / at the end |
+| `duration_ms` | `int` | `ended_at - started_at` in ms |
+| `session_id` | `str \| null` | agent session id (null for exec / exec_script / when not obtained) |
+| `dispatch` | `str` | `"agent"` / `"exec_script"` / `"exec"` (exec-step, Issue #205) |
+| `error` | `str \| null` | exception class name + short message on abnormal termination (null when normal) |
+| `synthetic` | `bool` | `true` for a synthetic ABORT record (except path of dispatch / verdict), `false` for a verdict returned by the agent (Issue #288) |
+| `tmp_dir` | `str \| null` | absolute path of the attempt-specific temporary working directory (`KAJI_TMP_DIR`) (Issue #508) |
 
-- 読み手は `result.json` の **欠落を許容**する（旧 run / best-effort 書き出し前に死んだ attempt）。verdict 解決（`resolve_verdict`）は `result.json` に依存しないため、旧 run に無くても影響しない（migration 不要）。
-- `synthetic` は末尾に default 付きで追加されたフィールド。旧 `result.json`（キーなし）は `false` として読める。
-- `tmp_dir` も末尾に default 付きで追加されたフィールド（Issue #508）。旧 `result.json`（キーなし）は `null` として読める。
-- `ended_at` は attempt 終了時刻であり、判定時刻・`verdict.yaml` 保存時刻ではない（正常経路では verdict 解決後に記録されるため判定の上界になる）。`verdict.yaml` 自体は時刻を持たず、artifact 由来の判定の新旧比較は `kaji issue resolve-verdict` が出力する `ended_at` で行う。時刻追加を見送る理由と再検討条件は [ADR 012](adr/012-verdict-yaml-no-timestamp.md)。
-- `run.log` の `step_start` / `step_end` には `attempt` が付与され、`step_end` は `exit_code` / `signal` も持つ（異常終了経路でも合成 `ABORT` verdict で発火）。詳細は [`docs/reference/python/logging.md`](reference/python/logging.md)。
+- Readers **tolerate a missing** `result.json` (old runs / attempts that died before the best-effort write). Verdict resolution (`resolve_verdict`) does not depend on `result.json`, so its absence in old runs has no effect (no migration needed).
+- `synthetic` is a field added at the end with a default. An old `result.json` (without the key) reads as `false`.
+- `tmp_dir` is also a field added at the end with a default (Issue #508). An old `result.json` (without the key) reads as `null`.
+- `ended_at` is the attempt end time, not the decision time or the time `verdict.yaml` was saved (on the normal path it is recorded after verdict resolution, so it is an upper bound of the decision). `verdict.yaml` itself has no timestamp; comparing the age of artifact-derived decisions is done with the `ended_at` output by `kaji issue resolve-verdict`. For why adding a timestamp was deferred and the conditions for reconsidering it, see [ADR 012](adr/012-verdict-yaml-no-timestamp.md).
+- `step_start` / `step_end` in `run.log` carry `attempt`, and `step_end` also has `exit_code` / `signal` (it fires with a synthetic `ABORT` verdict on the abnormal termination path too). For details, see [`docs/reference/python/logging.md`](reference/python/logging.md).
 
-#### `recovery.json` / `recovery-chain.json`（failure triage, Issue #288）
+#### `recovery.json` / `recovery-chain.json` (failure triage, Issue #288)
 
-`recovery.json` は失敗 run の triage 結果（`kaji_harness/recovery/models.py` の `RecoveryDecision`）を
-`schema_version: 1` の pure JSON で保存する。decision が更新されるたびに上書きされ、`run.log` には
+`recovery.json` stores the triage result of a failed run (`RecoveryDecision` in `kaji_harness/recovery/models.py`) as
+pure JSON with `schema_version: 1`. It is overwritten each time the decision is updated, and
 `failure_event` / `recovery_decision` / `recovery_scheduled` / `recovery_attempt_start` /
-`recovery_attempt_end` が追記される（append-only なので decision の変遷は run.log 側に残る）。
+`recovery_attempt_end` are appended to `run.log` (it is append-only, so the history of the decision remains in run.log).
 
-主なフィールド: `decision`（`resume` / `not_resumable` / `exhausted` / `comment_only` /
-`bug_issue_created` / `cancelled_newer_run_detected` / `cancelled_interrupted`）、
-`classification`（`cause` と直交属性 `synthetic`）、`resume_command`、`resume_scheduled_at` /
-`resume_started_at`、`recovery_root_run_id` / `recovery_parent_run_id` /
-`recovery_child_run_id` / `recovery_child_final_status`、`triage_comment_ref`、`bug_issue`。
+Main fields: `decision` (`resume` / `not_resumable` / `exhausted` / `comment_only` /
+`bug_issue_created` / `cancelled_newer_run_detected` / `cancelled_interrupted`),
+`classification` (`cause` and the orthogonal attribute `synthetic`), `resume_command`, `resume_scheduled_at` /
+`resume_started_at`, `recovery_root_run_id` / `recovery_parent_run_id` /
+`recovery_child_run_id` / `recovery_child_final_status`, `triage_comment_ref`, `bug_issue`.
 
-`recovery-chain.json` は自動再開で作られた child run が起動直後に書く `{root_run_id, parent_run_id}`。
-そのファイルの存在だけで「この run は recovery child である」= budget 消費済みが決まるため、
-chain をまたいだ retry storm が構造的に起きない。
-Issue #540 以降は `chain_index`（chain 内の通番）と `trigger`（`auto_recover` /
-`retry_failed_step` / `series_resume`）も持つ。`--retry-failed-step` / series resume の要求と結果は
-`recovery.json` の `retries` と run.log の `retry_requested` / `retry_refused` / `retry_child_end` に残る。
+`recovery-chain.json` is `{root_run_id, parent_run_id}`, written right after startup by a child run created by auto recovery.
+The mere existence of that file decides that "this run is a recovery child" = the budget is already consumed, so
+a retry storm across chains structurally cannot happen.
+Since Issue #540 it also has `chain_index` (sequence number within the chain) and `trigger` (`auto_recover` /
+`retry_failed_step` / `series_resume`). Requests and results of `--retry-failed-step` / series resume remain in
+`retries` of `recovery.json` and in `retry_requested` / `retry_refused` / `retry_child_end` of run.log.
 
-#### run の状態の事実と安全ゲート（Issue #540）
+#### Facts about run state and safety gates (Issue #540)
 
-`kaji_harness/runstate/` は「run の生存・最新の run・失敗 step・必須 artifact」の判定の唯一の実装で、
-`kaji status`（読み取り専用）、`kaji recover --retry-failed-step`、`kaji run-series --resume` が共有する。
+`kaji_harness/runstate/` is the only implementation of the decisions about "run liveness, the latest run, the failed step, required artifacts",
+shared by `kaji status` (read-only), `kaji recover --retry-failed-step`, and `kaji run-series --resume`.
 
-- `runstate.process`: 生存記録 `ProcessRecord`（pid・`/proc/<pid>/stat` 第 22 欄の開始 ticks・boot id・
-  hostname）と `probe_liveness`（pid 再利用・zombie・reboot を判定し、判定不能は `None`）。記録で判定
-  できない run は run.log の終端条件で補完する（`finished_by_log`）
-- `runstate.launch`: Issue 単位の launch record（`<artifacts>/<issue>/launches/`）と `LaunchLock`（`flock`）。
-  `kaji run` は provider による Issue 解決の前に、launcher（retry / series）は child 起動の前に書く
-- `runstate.runlog`: run.log の解釈（未終了 step）と必須 artifact の判定。recovery の snapshot からも使う
-- `runstate.facts`: `collect_issue_facts` / `collect_run_facts`（読めない項目は `read_errors`）
-- `runstate.schema`: `kaji status --json` の schema v1
-- `runstate.query`: 監視用の読み取り境界（`collect_status` / `list_series` / `locate_step_artifacts`）。
-  既存の収集器の再利用だけで、`kaji status` の Issue 指定の経路もここを通る。`kaji_harness/watch/` は runstate から
-  これだけを import する（`tests/test_watch_runstate_contract.py` が AST で検査。Issue #543）
-- `recovery.gates`: triage と共有する安全ゲート（`GateHit`）、`RetryPlanner`、`prepare_retry`
-  （LaunchLock の中でゲート判定 → launcher record）、`RetryRecorder`（`recovery.json` の `retries` と run.log）
+- `runstate.process`: the liveness record `ProcessRecord` (pid, start ticks from field 22 of `/proc/<pid>/stat`, boot id,
+  hostname) and `probe_liveness` (judges pid reuse, zombie, reboot; `None` when undecidable). Runs that cannot be judged
+  from the record are supplemented by the termination conditions of run.log (`finished_by_log`)
+- `runstate.launch`: per-Issue launch records (`<artifacts>/<issue>/launches/`) and `LaunchLock` (`flock`).
+  `kaji run` writes them before Issue resolution by the provider, and launchers (retry / series) before starting a child
+- `runstate.runlog`: interpretation of run.log (unfinished steps) and the judgment of required artifacts. Also used by the recovery snapshot
+- `runstate.facts`: `collect_issue_facts` / `collect_run_facts` (unreadable items go into `read_errors`)
+- `runstate.schema`: schema v1 of `kaji status --json`
+- `runstate.query`: the read boundary for monitoring (`collect_status` / `list_series` / `locate_step_artifacts`).
+  It only reuses existing collectors, and the Issue-specified path of `kaji status` also goes through here. `kaji_harness/watch/` imports
+  only this from runstate (checked by AST in `tests/test_watch_runstate_contract.py`. Issue #543)
+- `recovery.gates`: safety gates shared with triage (`GateHit`), `RetryPlanner`, `prepare_retry`
+  (gate decision inside the LaunchLock → launcher record), `RetryRecorder` (`retries` of `recovery.json` and run.log)
 
-triage（`kaji run` 終了時の handler と `--retry-failed-step` なしの `kaji recover`）の判定順・decision は
-変えていない。
+The decision order and decisions of triage (the handler at `kaji run` termination and `kaji recover` without `--retry-failed-step`) are
+unchanged.
 
-#### `kaji issue resolve-verdict` の解決規則（Issue #426）
+#### Resolution rules of `kaji issue resolve-verdict` (Issue #426)
 
-`resolve-verdict` は provenance を返す読み取り専用 CLI で、runner の `resolve_verdict()` とは独立している。
+`resolve-verdict` is a read-only CLI that returns provenance, and it is independent of the runner's `resolve_verdict()`.
 
-- **marker 優先**: Issue コメントの verdict marker が存在すれば従来どおり解決し、artifact は一切読まない。
-  出力は `{step, status, meta, created_at}` で不変。最新 marker 不正（exit 5）・必須 meta 欠落（exit 6）も
-  artifact では救済しない。コメント取得失敗も artifact で迂回しない
-- **artifact fallback**: marker が無く run コンテキストがある場合だけ、その run の
-  `steps/<step>/attempt-NNN/verdict.yaml` を読む。run コンテキストは `--run <run_id>`（main worktree 基準の
-  artifacts dir を遅延解決）、`--current-verdict-path <verdict_path>`、環境変数 `KAJI_VERDICT_PATH` の順で
-  特定する（env が不正なら「特定不能」扱いで exit 4）
-- **run / attempt の選択**: 対象 step の `attempt-NNN` が 1 つも無い場合だけ、`recovery-chain.json` の
-  `parent_run_id` を辿る（同じ runs dir の他 run は探索しない。不正・循環は exit 4）。attempt があれば
-  数値最大の 1 件のみ採用し、`latest` symlink にも過去 attempt にも依存しない
-- **採用不能（exit 7）**: 最新 attempt の `verdict.yaml` が欠落・parse 不能・status 語彙外、または
-  `result.json` が読めない・異常終了（`synthetic: true` / `error` 非 null）・`verdict.yaml` と status 矛盾。
-  `result.json` の欠落は許容（`ended_at` は `null`）
-- **出力**: `{step, status, meta: {}, source: "artifact", run_id, requested_run_id, attempt, verdict_path,
-  ended_at}`。`ended_at` は `result.json` の記録値（tz 付き ISO 8601）で、取得できなければ `null`
-  （mtime や現在時刻で補完しない）。`--require-meta` 指定時は meta を推測せず exit 6
+- **marker first**: if a verdict marker exists in the Issue comments, it is resolved as before and the artifact is not read at all.
+  The output is `{step, status, meta, created_at}`, unchanged. An invalid latest marker (exit 5) and missing required meta (exit 6) are
+  not rescued by the artifact either. A comment fetch failure is not bypassed through the artifact either
+- **artifact fallback**: only when there is no marker and there is a run context, the run's
+  `steps/<step>/attempt-NNN/verdict.yaml` is read. The run context is identified, in order, from `--run <run_id>` (lazily resolving the
+  artifacts dir relative to the main worktree), `--current-verdict-path <verdict_path>`, and the environment variable `KAJI_VERDICT_PATH`
+  (if the env is invalid, it is treated as "unidentifiable" and exits 4)
+- **Choosing run / attempt**: only when the target step has no `attempt-NNN` at all, `parent_run_id` in
+  `recovery-chain.json` is followed (other runs in the same runs dir are not searched. Invalid entries / cycles exit 4). If attempts exist,
+  only the single one with the highest number is adopted, depending neither on the `latest` symlink nor on past attempts
+- **Not adoptable (exit 7)**: the latest attempt's `verdict.yaml` is missing, unparsable, or has a status outside the vocabulary, or
+  `result.json` is unreadable, shows abnormal termination (`synthetic: true` / non-null `error`), or contradicts the status in `verdict.yaml`.
+  A missing `result.json` is tolerated (`ended_at` is `null`)
+- **Output**: `{step, status, meta: {}, source: "artifact", run_id, requested_run_id, attempt, verdict_path,
+  ended_at}`. `ended_at` is the value recorded in `result.json` (ISO 8601 with tz), and `null` if it cannot be obtained
+  (not supplemented with mtime or the current time). With `--require-meta`, meta is not guessed and it exits 6
 
-#### review-poll の承認証跡（`review-poll-evidence.json`, Issue #429 / #473 / #557 / #572）
+#### review-poll approval evidence (`review-poll-evidence.json`, Issue #429 / #473 / #557 / #572)
 
-`review-poll`（`exec: [kaji, pr, review-poll]` → `review_poll_entry` → `codex_review_poll`）が `PASS` を返すとき、
-承認した PR・完全な head SHA・承認シグナルを schema version 付きの JSON として
-`steps/review-poll/attempt-NNN/review-poll-evidence.json`（`verdict.yaml` の隣）に保存する。
-実装は `kaji_harness/review_poll_evidence.py`（`ReviewPollEvidenceV3` / `ReviewPollEvidenceV2`, `extra="forbid"` +
-不変条件の検証）。producer は `schema_version: 3` だけを書く。`load_evidence()` と consumer は `2` と `3` を受け付ける
-（`2` は Issue #557 以前に作られた attempt の証跡を close するため。v2 は security_review の null 経路を受け入れない）。
+When `review-poll` (`exec: [kaji, pr, review-poll]` → `review_poll_entry` → `codex_review_poll`) returns `PASS`,
+it saves the approved PR, the full head SHA, and the approval signals as schema-versioned JSON in
+`steps/review-poll/attempt-NNN/review-poll-evidence.json` (next to `verdict.yaml`).
+The implementation is `kaji_harness/review_poll_evidence.py` (`ReviewPollEvidenceV3` / `ReviewPollEvidenceV2`, `extra="forbid"` +
+validation of invariants). The producer writes only `schema_version: 3`. `load_evidence()` and the consumer accept `2` and `3`
+(`2` is to close evidence of attempts created before Issue #557. v2 does not accept the null path of security_review).
 
-- **承認の根拠**: `+1` reaction は commit SHA を持たないため単独では承認にしない。SHA を持つ bot シグナルと
-  その後の `+1` の 2 シグナルが揃った場合だけ `PASS` 候補にする。SHA を持つシグナルは、trusted bot の
-  review summary comment（`<!-- codex-pull-request-review-summary -->` で始まる最新の 1 件）にある
-  `<!-- codex-review-state:v1 {JSON} -->`。`code_review` が現在 head の full SHA で
-  `status: "completed"`・`has_any_findings: false`、head 向けの `security_review` があればそれも完了・指摘なし、
-  head 上に bot review がなく、`+1` が summary comment の `updated_at` より後の秒（かつ head commit 以降）に
-  付いている場合（Issue #473）
-  - **security_review の null 経路（Issue #557）**: 2026-11 以降 bot は `security_review` を `completed`・
-    `has_any_findings: null` で返す。null の意味は公式に定義されていないため、保守者決定（2026-11-09 / 11-12）に従い、
-    head 向けの null に限って、上記の条件に加えて (a) 未解決の head bot thread がない（確定時に GraphQL `reviewThreads` を
-    全ページ取得し、`isResolved == false` で trusted bot（`Bot.databaseId == 199175422`）の comment の `commit` /
-    `originalCommit` が head に当たる、または head でないと証明できない thread、および thread 内の comment を全件見られない
-    thread を数える）、(b) trusted bot による summary 以外の PR Issue comment がない（文面では判定しない）、をすべて満たす
-    ときだけ「security の指摘なし」として扱う。(b) は poll 時と確定時に評価する。`commit_sha` が null（#519 型）・head 以外の
-    null、(a)(b) の違反は即時 `BACK_FALLBACK`。`has_any_findings: true` は従来どおり `RETRY`（code の `true` は security の
-    null より先に判定する）。この受け入れは文書化されていない bot 挙動（👍 の意味、指摘時に `true` と inline review が出ること）に
-    依存するので、上流が null の意味を定義・修正したら見直す
-  - state があるのに解析できない（版が未知・複数・JSON 破損・検証失敗。code_review の `completed`・`has_any_findings: null`
-    や、`completed` なのに `commit_sha` が null の review を含む）場合は判定せず、即時 `BACK_FALLBACK` にする
-  - 現在 head（full SHA 一致）の `code_review` / `security_review` が `status: "failed"`（bot がレビューを完了できなかった）
-    場合は、`completed`・指摘ありの `RETRY` 判定の後に即時 `BACK_FALLBACK` にする。`eyes` が残っていても
-    `IN_PROGRESS_TIMEOUT_SEC` を待たない。`failed` は PASS 候補にも RETRY にもならず、`has_any_findings` は見ない。
-    `commit_sha` が null の security の `failed` は承認保留のまま待つ（Issue #572）
-  - summary に state がない場合は PASS / RETRY を判定しない（terminal シグナルなし）。`eyes` を観測しなければ
-    `NO_REACTION_TIMEOUT_SEC`（60s）で `BACK_FALLBACK`、観測後は `IN_PROGRESS_TIMEOUT_SEC`（1800s）で `ABORT` になる
-    （Issue #478）
-- **確定確認**: PASS 候補の確定時に `pulls/{n}` を再取得して head を確認する（判定の直前・直後）。
-  承認は full SHA の完全一致なので PR commits は引かない。head が動いた場合は `ABORT`（fail-closed）。
-  security_review の null 経路では、この 2 回の head 確認の間で Issue comment の再取得と GraphQL `reviewThreads` の
-  全ページ取得を行い、(a)(b) の件数を `checks.security_null_checks` に記録する（どちらかが 1 以上なら `BACK_FALLBACK`。
-  取得失敗・形状違反（GraphQL thread は Pydantic strict model で検証）は API 失敗として連続失敗カウンタに数え、3 回連続で
-  `ABORT`）。再取得した summary の state が PASS 候補と異なれば古い候補では確定せず、判定し直して `RETRY` /
-  `BACK_FALLBACK` を返すか次の poll で再評価する。close はこの追加確認を再取得しない
-- **書き込み順序**: 証跡の atomic write → stdout へ `PASS` verdict → runner が `verdict.yaml` を書く。
-  `verdict.yaml` が PASS なら同じ attempt に証跡が必ず存在する。`PASS` 以外では証跡を書かない
-- **consumer**: `issue-close`（GitHub 経路）が `kaji issue resolve-verdict --step review-poll --current-verdict-path ...`
-  で得た `verdict_path` から証跡を辿り、整合不変条件（I1〜I9）を jq で検証したうえで現在の PR（番号・URL・
-  `headRefOid`・`OPEN`）と照合し、`kaji pr merge --match-head-commit <reviewed_head.sha>` を実行する。
-  証跡の欠落・不一致は PR の現状から補わず停止する。Issue verdict marker の有無は判定に使わない
+- **Basis for approval**: a `+1` reaction carries no commit SHA, so it alone is not approval. Only when the 2 signals, a bot signal
+  carrying the SHA and a subsequent `+1`, are both present does it become a `PASS` candidate. The signal carrying the SHA is
+  `<!-- codex-review-state:v1 {JSON} -->` in the trusted bot's review summary comment (the latest one starting with
+  `<!-- codex-pull-request-review-summary -->`). The conditions: `code_review` is `status: "completed"`, `has_any_findings: false`
+  with the full SHA of the current head; if there is a `security_review` for the head, it too is completed with no findings;
+  there is no bot review on the head; and the `+1` was added in a second later than the summary comment's `updated_at`
+  (and at or after the head commit) (Issue #473)
+  - **Null path of security_review (Issue #557)**: since 2026-11 the bot returns `security_review` as `completed` with
+    `has_any_findings: null`. The meaning of null is not officially defined, so following the maintainer decision (2026-11-09 / 11-12),
+    only for a null aimed at the head, it is treated as "no security findings" only when, in addition to the conditions above, all of the following hold:
+    (a) there is no unresolved head bot thread (at confirmation, fetch all pages of GraphQL `reviewThreads`, and count threads with
+    `isResolved == false` where a comment by the trusted bot (`Bot.databaseId == 199175422`) has a `commit` /
+    `originalCommit` that hits the head or cannot be proven not to be the head, as well as threads whose comments cannot all be seen),
+    and (b) there is no PR Issue comment by the trusted bot other than the summary (not judged by wording). (b) is evaluated at poll time and at
+    confirmation. A null `commit_sha` (#519 type), a null not aimed at the head, and violations of (a)(b) are immediately
+    `BACK_FALLBACK`. `has_any_findings: true` is `RETRY` as before (code's `true` is judged before security's
+    null). This acceptance depends on undocumented bot behavior (the meaning of 👍, that `true` and an inline review appear when there are findings),
+    so revisit it when upstream defines or fixes the meaning of null
+  - When a state exists but cannot be parsed (unknown version, multiple, broken JSON, validation failure; including a review with code_review
+    `completed` and `has_any_findings: null`, or one that is `completed` but whose `commit_sha` is null), no decision is made and it is immediately `BACK_FALLBACK`
+  - When the `code_review` / `security_review` of the current head (full SHA match) is `status: "failed"` (the bot could not complete the review),
+    it becomes `BACK_FALLBACK` immediately, after the `RETRY` decision for `completed` with findings. Even if `eyes` remains, it does not wait for
+    `IN_PROGRESS_TIMEOUT_SEC`. `failed` becomes neither a PASS candidate nor RETRY, and `has_any_findings` is not looked at.
+    A security `failed` with a null `commit_sha` keeps waiting with approval pending (Issue #572)
+  - When the summary has no state, PASS / RETRY is not decided (no terminal signal). If `eyes` is not observed,
+    it becomes `BACK_FALLBACK` at `NO_REACTION_TIMEOUT_SEC` (60s); after it is observed, `ABORT` at `IN_PROGRESS_TIMEOUT_SEC` (1800s)
+    (Issue #478)
+- **Confirmation check**: when confirming a PASS candidate, `pulls/{n}` is re-fetched to check the head (right before and right after the decision).
+  Approval requires an exact full SHA match, so PR commits are not fetched. If the head has moved, `ABORT` (fail-closed).
+  On the null path of security_review, between these 2 head checks, the Issue comments are re-fetched and all pages of GraphQL `reviewThreads`
+  are fetched, and the counts of (a)(b) are recorded in `checks.security_null_checks` (if either is 1 or more, `BACK_FALLBACK`.
+  Fetch failures and shape violations (GraphQL threads are validated with a Pydantic strict model) are counted as API failures in the consecutive-failure counter, and 3 in a row give
+  `ABORT`). If the state of the re-fetched summary differs from the PASS candidate, it does not confirm with the old candidate; it decides again and returns `RETRY` /
+  `BACK_FALLBACK`, or re-evaluates on the next poll. close does not re-fetch these additional checks
+- **Write order**: atomic write of the evidence → `PASS` verdict to stdout → the runner writes `verdict.yaml`.
+  If `verdict.yaml` is PASS, the evidence always exists in the same attempt. Evidence is not written for anything other than `PASS`
+- **consumer**: `issue-close` (GitHub path) follows the evidence from the `verdict_path` obtained with `kaji issue resolve-verdict --step review-poll --current-verdict-path ...`,
+  validates the consistency invariants (I1 to I9) with jq, matches it against the current PR (number, URL,
+  `headRefOid`, `OPEN`), and runs `kaji pr merge --match-head-commit <reviewed_head.sha>`.
+  Missing or mismatched evidence is not filled in from the current state of the PR; it stops. The presence of an Issue verdict marker is not used in the decision
 
-**整合不変条件（producer の Pydantic と consumer の jq の共通契約）**: 1 つでも欠落・型違い・不一致があれば、
-producer は PASS を出さず `ABORT`（`evidence unavailable`）、consumer は merge せず停止する。
+**Consistency invariants (a common contract between the producer's Pydantic and the consumer's jq)**: if even one is missing, has the wrong type, or mismatches,
+the producer does not output PASS but `ABORT` (`evidence unavailable`), and the consumer stops without merging.
 
-| ID | 不変条件 |
+| ID | Invariant |
 |----|----------|
-| I1 | top-level と各 section のキー集合が完全一致（余分も欠落も不可）。top-level は `schema_version` / `kind` / `result` / `provider` / `repository` / `pull_request` / `reviewed_head` / `approval` / `checks` / `fetched_at` / `decided_at`、`approval` は `bot` / `reaction` / `review_state`、`review_state` は `comment_id` / `url` / `comment_updated_at` / `state_version` / `code_review` / `security_review`、各 review は `commit_sha` / `status` / `has_any_findings`、`checks` は v2 が `head_sha_at_start` / `head_sha_before_decision` / `head_sha_after_decision` / `current_head_bot_reviews`、v3 はこれに `security_null_checks` を足したもの。各 review の値は `commit_sha` が 40 桁 hex か null、`status` が空でない文字列か null、`has_any_findings` が bool か null。v3 の `security_null_checks` は null か、キー集合 `unresolved_head_bot_threads` / `bot_non_summary_issue_comments` で値が 0 以上の整数の object。`schema_version` は `2` か `3`（consumer はそれ以外なら I1 違反）、`kind == "kaji.review-poll.approval"`、`result == "PASS"`、`provider == "github"` |
-| I2 | `repository.owner` / `name` は空でない文字列。`pull_request.number` は正の整数、`url` は `https://github.com/` で始まり `/pull/<number>` で終わる |
-| I3 | `reviewed_head.sha` は `^[0-9a-f]{40}$`、`committed_at` は解析可能な ISO 8601 UTC |
-| I4 | `approval.bot.id == 199175422`、`login` は `chatgpt-codex-connector` で始まる |
-| I5 | `approval.reaction`: `id` は正の整数、`content == "+1"`、`created_at` は解析可能、`api_path == "repos/<owner>/<name>/issues/<number>/reactions"` |
-| I6 | `review_state.comment_id` は正の整数、`url` は `#issuecomment-<comment_id>` で終わる、`state_version == "v1"`、`comment_updated_at` は解析可能。`code_review.commit_sha == reviewed_head.sha`・`status == "completed"`・`has_any_findings == false`。`security_review` は v2 では「`status == null`」「`commit_sha` が head と異なる 40 桁 SHA」「head の `commit_sha` で `status == "completed"`・`has_any_findings == false`」のいずれか。v3 では「`status == null`」「`commit_sha` が head と異なる 40 桁 SHA で、`status == "completed"`・`has_any_findings == null` ではない」「head の `commit_sha` で `status == "completed"`・`has_any_findings == false`」のいずれかで `checks.security_null_checks == null`、または「head の `commit_sha` で `status == "completed"`・`has_any_findings == null`」で `checks.security_null_checks` の 2 件数がともに 0（Issue #557） |
-| I7 | `reaction.created_at >= floor(review_state.comment_updated_at) + 1s`、`reaction.created_at >= reviewed_head.committed_at` |
-| I8 | 3 つの head SHA（`head_sha_at_start` / `head_sha_before_decision` / `head_sha_after_decision`）がすべて `reviewed_head.sha`、`current_head_bot_reviews == 0` |
-| I9 | `fetched_at` / `decided_at` は解析可能で `reaction.created_at <= fetched_at <= decided_at` |
+| I1 | The key sets of the top level and of each section match exactly (no extra and no missing keys). Top level is `schema_version` / `kind` / `result` / `provider` / `repository` / `pull_request` / `reviewed_head` / `approval` / `checks` / `fetched_at` / `decided_at`; `approval` is `bot` / `reaction` / `review_state`; `review_state` is `comment_id` / `url` / `comment_updated_at` / `state_version` / `code_review` / `security_review`; each review is `commit_sha` / `status` / `has_any_findings`; `checks` is `head_sha_at_start` / `head_sha_before_decision` / `head_sha_after_decision` / `current_head_bot_reviews` in v2, and v3 adds `security_null_checks` to that. The values of each review: `commit_sha` is 40-digit hex or null, `status` is a non-empty string or null, `has_any_findings` is bool or null. In v3, `security_null_checks` is null or an object with the key set `unresolved_head_bot_threads` / `bot_non_summary_issue_comments` whose values are integers of 0 or more. `schema_version` is `2` or `3` (the consumer treats anything else as an I1 violation), `kind == "kaji.review-poll.approval"`, `result == "PASS"`, `provider == "github"` |
+| I2 | `repository.owner` / `name` are non-empty strings. `pull_request.number` is a positive integer; `url` starts with `https://github.com/` and ends with `/pull/<number>` |
+| I3 | `reviewed_head.sha` is `^[0-9a-f]{40}$`; `committed_at` is a parsable ISO 8601 UTC |
+| I4 | `approval.bot.id == 199175422`; `login` starts with `chatgpt-codex-connector` |
+| I5 | `approval.reaction`: `id` is a positive integer, `content == "+1"`, `created_at` is parsable, `api_path == "repos/<owner>/<name>/issues/<number>/reactions"` |
+| I6 | `review_state.comment_id` is a positive integer, `url` ends with `#issuecomment-<comment_id>`, `state_version == "v1"`, `comment_updated_at` is parsable. `code_review.commit_sha == reviewed_head.sha`, `status == "completed"`, `has_any_findings == false`. In v2, `security_review` is one of "`status == null`", "a 40-digit SHA `commit_sha` different from the head", or "`status == "completed"` and `has_any_findings == false` with the head's `commit_sha`". In v3, either it is one of "`status == null`", "a 40-digit SHA `commit_sha` different from the head, and not `status == "completed"` with `has_any_findings == null`", or "`status == "completed"` and `has_any_findings == false` with the head's `commit_sha`", with `checks.security_null_checks == null`; or it is "`status == "completed"` and `has_any_findings == null` with the head's `commit_sha`", with both counts of `checks.security_null_checks` equal to 0 (Issue #557) |
+| I7 | `reaction.created_at >= floor(review_state.comment_updated_at) + 1s`, `reaction.created_at >= reviewed_head.committed_at` |
+| I8 | All 3 head SHAs (`head_sha_at_start` / `head_sha_before_decision` / `head_sha_after_decision`) are `reviewed_head.sha`; `current_head_bot_reviews == 0` |
+| I9 | `fetched_at` / `decided_at` are parsable, and `reaction.created_at <= fetched_at <= decided_at` |
 
 ---
 
-## CLI 対応マトリクス
+## CLI support matrix
 
-| 機能 | Claude Code | Codex | Antigravity |
+| Feature | Claude Code | Codex | Antigravity |
 |------|-------------|-------|-------------|
-| 非インタラクティブ実行 | `-p` | `exec --json` | `agy -p` |
-| ストリーミング | `--output-format stream-json --verbose` | `--json` | plain stdout |
-| セッション resume | `--resume <session_id>` | `resume <thread_id>` | 非対応（validation で拒否） |
-| 承認バイパス (auto) | `--permission-mode bypassPermissions` | `--dangerously-bypass-approvals-and-sandbox` | `--dangerously-skip-permissions` |
-| sandbox | agent default | 新規: `-s workspace-write` / resume: `-c sandbox_mode="workspace-write"` | `--sandbox` |
-| モデル指定 | `--model` | `-m` | `--model` |
-| token / cost | 対応 | token 対応 | 非対応 |
+| Non-interactive execution | `-p` | `exec --json` | `agy -p` |
+| Streaming | `--output-format stream-json --verbose` | `--json` | plain stdout |
+| Session resume | `--resume <session_id>` | `resume <thread_id>` | not supported (rejected by validation) |
+| Approval bypass (auto) | `--permission-mode bypassPermissions` | `--dangerously-bypass-approvals-and-sandbox` | `--dangerously-skip-permissions` |
+| sandbox | agent default | new: `-s workspace-write` / resume: `-c sandbox_mode="workspace-write"` | `--sandbox` |
+| Model selection | `--model` | `-m` | `--model` |
+| token / cost | supported | token supported | not supported |
 
 ---
 
-## エラー階層
+## Error hierarchy
 
 ```
 HarnessError
-├── WorkflowValidationError    # YAML 定義エラー
-├── SeriesValidationError      # series YAML / state schema エラー
-├── SeriesInputError           # lock / fingerprint / resume 起動条件エラー
-├── SeriesAbortedError         # member failure / 外部状態不整合による停止
-├── SeriesRuntimeError         # child 起動等の runtime error
-├── MissingResumeSessionError  # resume 先セッションなし
-├── InvalidTransition          # 未定義の verdict 遷移
-├── VerdictNotFound            # verdict ブロックなし
-├── VerdictParseError          # verdict YAML 解析エラー
-├── InvalidVerdictValue        # 未定義の verdict 値
-├── ConfigNotFoundError         # .kaji/config.toml が見つからない
-├── CLINotFoundError           # CLI コマンドが見つからない
-├── CLIExecutionError          # CLI 実行エラー
-├── StepTimeoutError           # タイムアウト
-├── SkillNotFoundError         # スキルファイルなし
-├── PathTraversalError         # パストラバーサル防御
-└── CycleLimitExhausted        # サイクル上限到達
+├── WorkflowValidationError    # YAML definition error
+├── SeriesValidationError      # series YAML / state schema error
+├── SeriesInputError           # lock / fingerprint / resume launch condition error
+├── SeriesAbortedError         # stop due to member failure / inconsistent external state
+├── SeriesRuntimeError         # runtime error such as child launch
+├── MissingResumeSessionError  # no session to resume
+├── InvalidTransition          # undefined verdict transition
+├── VerdictNotFound            # no verdict block
+├── VerdictParseError          # verdict YAML parse error
+├── InvalidVerdictValue        # undefined verdict value
+├── ConfigNotFoundError         # .kaji/config.toml not found
+├── CLINotFoundError           # CLI command not found
+├── CLIExecutionError          # CLI execution error
+├── StepTimeoutError           # timeout
+├── SkillNotFoundError         # no skill file
+├── PathTraversalError         # path traversal defense
+└── CycleLimitExhausted        # cycle limit reached
 ```
 
 ---
 
-## 記憶構造
+## Memory structure
 
-| 層 | 媒体 | 用途 | 寿命 |
+| Layer | Medium | Purpose | Lifetime |
 |---|------|------|------|
-| 短期 | CLI resume セッション | 同一 agent 内のコンテキスト継続 | セッション内 |
-| 中期 | `session-state.json`, run ログ | 状態確認・`--from` 再実行 | ワークフロー実行中 |
-| 長期 | GitHub Issue（本文・コメント） | agent 間・セッション間の知識共有 | 永続 |
+| Short-term | CLI resume session | Context continuity within the same agent | Within the session |
+| Mid-term | `session-state.json`, run logs | State checks, re-running with `--from` | While the workflow runs |
+| Long-term | GitHub Issue (body, comments) | Knowledge sharing across agents and sessions | Permanent |
 
 ---
 
-## V6 → V7 移行
+## V6 → V7 migration
 
-- V5/V6 ファイルは `legacy/` に移動済み（#59 で実施）
+- V5/V6 files have been moved to `legacy/` (done in #59)
 
 ---
 
-## 関連ドキュメント
+## Related documents
 
-| ドキュメント | 内容 |
+| Document | Contents |
 |-------------|------|
-| [ADR 003](adr/003-skill-harness-architecture.md) | アーキテクチャ決定記録 |
-| [ワークフロー定義マニュアル](dev/workflow-authoring.md) | YAML 定義の書き方 |
-| [スキル作成マニュアル](dev/skill-authoring.md) | スキルの書き方・verdict 規約 |
-| [テスト規約](dev/testing-convention.md) | S/M/L テストサイズ定義 |
-| [ワークフローガイド](dev/workflow_guide.md) | ワークフロー選択基準・概要 |
-| [Claude Code CLI ガイド](cli-guides/claude-code-cli-guide.md) | claude コマンド仕様 |
-| [Codex CLI Guide](cli-guides/codex-cli-session-guide.md) | codex コマンド仕様 |
-| [Antigravity CLI ガイド](cli-guides/antigravity-cli-session-guide.md) | agy コマンド仕様と resume 非対応契約 |
+| [ADR 003](adr/003-skill-harness-architecture.md) | Architecture decision record |
+| [Workflow definition manual](dev/workflow-authoring.md) | How to write YAML definitions |
+| [Skill authoring manual](dev/skill-authoring.md) | How to write skills, verdict conventions |
+| [Testing conventions](dev/testing-convention.md) | S/M/L test size definitions |
+| [Workflow guide](dev/workflow_guide.md) | Workflow selection criteria, overview |
+| [Claude Code CLI guide](cli-guides/claude-code-cli-guide.md) | claude command specification |
+| [Codex CLI Guide](cli-guides/codex-cli-session-guide.md) | codex command specification |
+| [Antigravity CLI guide](cli-guides/antigravity-cli-session-guide.md) | agy command specification and the no-resume contract |

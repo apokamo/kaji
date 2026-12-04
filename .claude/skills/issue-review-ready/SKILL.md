@@ -73,7 +73,7 @@ Through the harness, `issue_ref` is injected into the prompt automatically (form
 
 The source of truth for the classification in aspect 14 is
 [`docs/dev/workflow_completion_criteria.md`](../../../docs/dev/workflow_completion_criteria.md)
-§ [Separating in-workflow completion criteria from post-workflow checks](../../../docs/dev/workflow_completion_criteria.md#workflow-内完了条件と事後確認の分離).
+§ [Separating in-workflow completion criteria from post-workflow checks](../../../docs/dev/workflow_completion_criteria.md#separating-inworkflow-completion-criteria-from-postworkflow-checks).
 A misclassification can be fixed by editing the body, so return `RETRY`, not `ABORT`.
 
 For aspect 15, with
@@ -277,7 +277,7 @@ Decide the type from the labels obtained in Step 1 (following the order in "Gett
 
 Post an Issue comment in the following format, depending on the verdict.
 
-**Always add the verdict marker (required)**: each of the three templates has `--verdict-step review-ready --verdict-status <STATUS>`, with the status fixed per template to `PASS` / `RETRY` / `ABORT`. Use the template for the status you decided as is; do not remove the flags or rewrite them to another status. The CLI adds `<!-- kaji-verdict: step=review-ready status=<STATUS> -->` to the first line of the body, and `issue-fix-ready` gets the review-ready verdict from this marker alone ([docs/dev/shared_skill_rules.md § verdict marker contract](../../../docs/dev/shared_skill_rules.md#verdict-マーカー契約producer-consumer)).
+**Always add the verdict marker (required)**: each of the three templates has `--verdict-step review-ready --verdict-status <STATUS>`, with the status fixed per template to `PASS` / `RETRY` / `ABORT`. Use the template for the status you decided as is; do not remove the flags or rewrite them to another status. The CLI adds `<!-- kaji-verdict: step=review-ready status=<STATUS> -->` to the first line of the body, and `issue-fix-ready` gets the review-ready verdict from this marker alone ([docs/dev/shared_skill_rules.md § verdict marker contract](../../../docs/dev/shared_skill_rules.md#verdict-marker-contract-producer-consumer)).
 
 **For PASS:**
 

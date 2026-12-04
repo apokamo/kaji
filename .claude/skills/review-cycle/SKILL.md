@@ -34,7 +34,7 @@ and you write the final verdict block from it in the output language (see "Verdi
 ```
 
 - `$ARGUMENTS = <issue_id>` (the Issue number only. The `review` skill inside the workflow looks up the PR ID from it)
-- Following the rules in [skill-authoring.md § Manual execution](../../../docs/dev/skill-authoring.md#手動実行スラッシュコマンド),
+- Following the rules in [skill-authoring.md § Input section](../../../docs/dev/skill-authoring.md#input-section),
   take the slash command arguments from `$ARGUMENTS` (do not use shell positional parameters)
 - If it is not given (`$ARGUMENTS` is empty), the skill prints `usage: /review-cycle <issue_id>` to
   stderr and prints an ABORT verdict to stdout without running `kaji run`
@@ -171,7 +171,7 @@ fi
 
 ### What the exit codes mean (primary sources)
 
-Follow [workflow-authoring.md § Exit codes](../../../docs/dev/workflow-authoring.md#終了コード) and the constant
+Follow [workflow-authoring.md § Exit codes](../../../docs/dev/workflow-authoring.md#exit-codes) and the constant
 definitions in `kaji_harness/cli_main.py:50-56`:
 
 | exit code | Meaning | This skill's verdict |
@@ -191,7 +191,7 @@ definitions in `kaji_harness/cli_main.py:50-56`:
 ### Why the result is reduced to PASS / ABORT
 
 This skill runs as a top-level slash command that is not part of a workflow runner cycle.
-`RETRY` / `BACK` in [skill-authoring.md § Choosing a verdict](../../../docs/dev/skill-authoring.md#verdict-の選択基準)
+`RETRY` / `BACK` in [skill-authoring.md § Choosing a verdict](../../../docs/dev/skill-authoring.md#choosing-a-verdict)
 have no meaning for this skill, so the result is reduced to the two values `PASS` / `ABORT`.
 
 ## Verdict output

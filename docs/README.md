@@ -1,92 +1,94 @@
-# ドキュメント索引
+# Documentation index
 
-kaji のドキュメント一覧。[Diataxis フレームワーク](https://diataxis.fr/) に基づいて分類。
+[日本語版](README.ja.md)
 
-## 翻訳ファイルのポリシー（.ja.md）
+The list of kaji documents, organized by the [Diataxis framework](https://diataxis.fr/).
 
-ユーザー向けドキュメントは「base 名 = 英語（正本）、`.ja.md` = 任意の日本語訳」方式で管理する
-（実例: `README.md` + `README.ja.md`、[python-starter.md](guides/python-starter.md) +
-[python-starter.ja.md](guides/python-starter.ja.md)）。
+## Translation file policy (.ja.md)
 
-- base 名ファイル（例: `reference/configuration.md`）の本文が英語の正本。内容更新は base 名側に行う
-- `.ja.md` は best-effort の日本語訳。英語版の更新に追随しない場合がある
-- 記述に差異がある場合は英語版（base 名）が正
-- `.en.md` suffix は使用しない（旧 `configuration.en.md` 方式は廃止）
-- 内部文書（`dev/` / `reference/python/` / `adr/` / `rfc/` 等）は日本語のまま維持し、英語化の対象外
-- ユーザー向け文書の英語化は EPIC #264 で段階的に実施中のため、base 名でも本文が日本語のままの文書が残っている
+Documents are managed as "base name = English (source of truth), `.ja.md` = optional Japanese translation"
+(examples: `README.md` + `README.ja.md`, [python-starter.md](guides/python-starter.md) +
+[python-starter.ja.md](guides/python-starter.ja.md)).
 
-## How-to（開発ワークフロー）
+- The body of the base-name file (e.g. `reference/configuration.md`) is the English source of truth. Make content updates in the base-name file
+- A `.ja.md` file is a best-effort Japanese translation. It may not follow updates to the English version
+- When the two differ, the English version (base name) is correct
+- The `.en.md` suffix is not used (the old `configuration.en.md` style is retired)
+- `adr/` and `rfc/` are records of decisions and stay in the language they were written in. Every other document is English under its base name, and its Japanese version may be kept as `.ja.md` (decided in #582, translated in #583)
 
-| ドキュメント | 概要 |
+## How-to (development workflow)
+
+| Document | Summary |
 |-------------|------|
-| [ワークフロー概要](dev/workflow_overview.md) | Issue 種別から workflow を選択するエントリポイント |
-| [dev / dev-thorough](dev/development_workflow.md) | TDD ベースで設計 → 実装 → レビュー → PR → close まで進める開発ワークフロー |
-| [docs](dev/docs_maintenance_workflow.md) | コード変更を含まない docs-only Issue 専用ワークフロー |
-| [ワークフローガイド](dev/workflow_guide.md) | dev / docs-only の選択基準とスキル選択指針 |
-| [完了条件](dev/workflow_completion_criteria.md) | 各フェーズで PASS とみなすための具体的チェックリスト |
-| [テスト規約](dev/testing-convention.md) | S/M/L サイズ別テスト戦略と Given-When-Then 原則 |
-| [Baseline Check](dev/baseline-check.md) | dev workflow の変更前 pytest artifact・停止基準・regression 比較の正本 |
-| [実装クイックリファレンス](dev/implement-quickref.md) | `/issue-implement` の最小規律と状況別の正本 pointer |
-| [ドキュメント更新基準](dev/documentation_update_criteria.md) | コード変更ごとに docs 更新要否を判断するフレームワーク |
-| [スキル横断ルール](dev/shared_skill_rules.md) | review / fix / verify サイクルの責務分離、反論と修正による退行の扱い |
-| [GitHub ラベル運用](dev/labels.md) | `.github/labels.yml` 管理・追加削除手順・bot 所有ラベルとの境界 |
-| [ワークフロー作成](dev/workflow-authoring.md) | .kaji/wf/official/**/*.yaml・.kaji/wf/custom/**/*.yaml の step / cycle / verdict 遷移の書き方 |
-| [スキル作成](dev/skill-authoring.md) | `.claude/skills/` 配下スキルファイルの構造と verdict 規約 |
+| [Workflow overview](dev/workflow_overview.md) | Entry point for choosing a workflow from the Issue type ([日本語](dev/workflow_overview.ja.md)) |
+| [dev / dev-thorough](dev/development_workflow.md) | TDD-based development workflow from design → implementation → review → PR → close ([日本語](dev/development_workflow.ja.md)) |
+| [docs](dev/docs_maintenance_workflow.md) | Workflow dedicated to docs-only Issues with no code changes ([日本語](dev/docs_maintenance_workflow.ja.md)) |
+| [Workflow guide](dev/workflow_guide.md) | Criteria for choosing dev / docs-only and guidance for choosing skills ([日本語](dev/workflow_guide.ja.md)) |
+| [Completion criteria](dev/workflow_completion_criteria.md) | Concrete checklists for treating each phase as PASS ([日本語](dev/workflow_completion_criteria.ja.md)) |
+| [Testing convention](dev/testing-convention.md) | Test strategy per S/M/L size and the Given-When-Then principle ([日本語](dev/testing-convention.ja.md)) |
+| [Baseline Check](dev/baseline-check.md) | Source of truth for the dev workflow's pre-change pytest artifact, stop criteria, and regression comparison ([日本語](dev/baseline-check.ja.md)) |
+| [Implementation quick reference](dev/implement-quickref.md) | Minimal discipline of `/issue-implement` and pointers to the source of truth per situation ([日本語](dev/implement-quickref.ja.md)) |
+| [Documentation update criteria](dev/documentation_update_criteria.md) | Framework for deciding whether docs need an update for each code change ([日本語](dev/documentation_update_criteria.ja.md)) |
+| [Shared skill rules](dev/shared_skill_rules.md) | Separation of duties in the review / fix / verify cycle, and handling of rebuttals and regressions caused by fixes ([日本語](dev/shared_skill_rules.ja.md)) |
+| [GitHub label operations](dev/labels.md) | Managing `.github/labels.yml`, adding and removing labels, and the boundary with bot-owned labels ([日本語](dev/labels.ja.md)) |
+| [Incident labels](dev/incident-labels.md) | Labels of the layer 2 incident investigation ([日本語](dev/incident-labels.ja.md)) |
+| [Workflow authoring](dev/workflow-authoring.md) | How to write steps / cycles / verdict transitions in .kaji/wf/official/**/*.yaml and .kaji/wf/custom/**/*.yaml ([日本語](dev/workflow-authoring.ja.md)) |
+| [Skill authoring](dev/skill-authoring.md) | Structure of skill files under `.claude/skills/` and the verdict rules ([日本語](dev/skill-authoring.ja.md)) |
 
-## Tutorials（ガイド）
+## Tutorials (guides)
 
-| ドキュメント | 概要 |
+| Document | Summary |
 |-------------|------|
-| [Python Starter ガイド](guides/python-starter.md) | kaji-starter-python template からの repository 作成・セットアップ・カスタマイズ（英語正本、[日本語](guides/python-starter.ja.md)） |
+| [Python Starter Guide](guides/python-starter.md) | Create, set up, and customize a repository from the kaji-starter-python template (English source, [日本語](guides/python-starter.ja.md)) |
 | [TypeScript Starter Guide](guides/typescript-starter.md) | Create, set up, and customize a Node.js/TypeScript repository from kaji-starter-typescript (English source, [日本語](guides/typescript-starter.ja.md)) |
-| [Git Worktree ガイド](guides/git-worktree.md) | Bare Repository + Worktree パターン、Serena code intelligence 運用（正本） |
-| [Git コミット戦略](guides/git-commit-flow.md) | git absorb + --no-ff ワークフロー |
+| [Git Worktree Guide](guides/git-worktree.md) | Bare Repository + Worktree pattern and Serena code intelligence operations (source of truth) ([日本語](guides/git-worktree.ja.md)) |
+| [Git commit strategy](guides/git-commit-flow.md) | git absorb + --no-ff workflow ([日本語](guides/git-commit-flow.ja.md)) |
 
-## Reference（リファレンス）
+## Reference
 
-| ドキュメント | 概要 |
+| Document | Summary |
 |-------------|------|
-| [アーキテクチャ](ARCHITECTURE.md) | システム構成・モジュール依存関係 |
-| [設定リファレンス](reference/configuration.md) | `.kaji/config.toml` / overlay の全 section/key 仕様の正本（英語正本、[日本語](reference/configuration.ja.md)） |
-| [テストサイズ判断ガイド](reference/testing-size-guide.md) | S/M/L の境界ケース判断基準 |
-| [Stability and breaking changes](reference/stability.md) | pre-1.0 で変わりうる面（CLI・workflow YAML・verdict 形式・skill の契約・config）と、BREAKING の知らせ方（英語正本。方針の正本は [ADR 008](adr/008-no-backward-compat-layer.md)） |
-| [CLI ガイド](cli-guides/) | CLI 操作リファレンス（[GitHub Mode](cli-guides/github-mode.md)（英語正本、[日本語](cli-guides/github-mode.ja.md)） / [Interactive Terminal Runner](cli-guides/interactive-terminal-runner.md)（英語正本、[日本語](cli-guides/interactive-terminal-runner.ja.md)） / [Failure Triage / Recovery](cli-guides/failure-recovery.md)（英語正本、[日本語](cli-guides/failure-recovery.ja.md)） / [Run Status](cli-guides/run-status.md)（英語正本、[日本語](cli-guides/run-status.ja.md)） / [Claude Code CLI](cli-guides/claude-code-cli-guide.md)（英語正本、[日本語](cli-guides/claude-code-cli-guide.ja.md)） / [Codex CLI](cli-guides/codex-cli-session-guide.md)（英語正本、[日本語](cli-guides/codex-cli-session-guide.ja.md)） / [Antigravity CLI](cli-guides/antigravity-cli-session-guide.md)（英語正本）） |
+| [Architecture](ARCHITECTURE.md) | System structure and module dependencies ([日本語](ARCHITECTURE.ja.md)) |
+| [Configuration reference](reference/configuration.md) | Source of truth for every section/key of `.kaji/config.toml` and the overlay (English source, [日本語](reference/configuration.ja.md)) |
+| [Test size guide](reference/testing-size-guide.md) | Criteria for S/M/L boundary cases ([日本語](reference/testing-size-guide.ja.md)) |
+| [Stability and breaking changes](reference/stability.md) | Surfaces that can change before 1.0 (CLI, workflow YAML, verdict format, skill contracts, config) and how BREAKING changes are announced (English source. The policy's source of truth is [ADR 008](adr/008-no-backward-compat-layer.md)) |
+| [CLI guides](cli-guides/) | CLI operation reference ([GitHub Mode](cli-guides/github-mode.md) (English source, [日本語](cli-guides/github-mode.ja.md)) / [Interactive Terminal Runner](cli-guides/interactive-terminal-runner.md) (English source, [日本語](cli-guides/interactive-terminal-runner.ja.md)) / [Failure Triage / Recovery](cli-guides/failure-recovery.md) (English source, [日本語](cli-guides/failure-recovery.ja.md)) / [Run Status](cli-guides/run-status.md) (English source, [日本語](cli-guides/run-status.ja.md)) / [Claude Code CLI](cli-guides/claude-code-cli-guide.md) (English source, [日本語](cli-guides/claude-code-cli-guide.ja.md)) / [Codex CLI](cli-guides/codex-cli-session-guide.md) (English source, [日本語](cli-guides/codex-cli-session-guide.ja.md)) / [Antigravity CLI](cli-guides/antigravity-cli-session-guide.md) (English source)) |
 
-[Series monitoring (`kaji watch`)](cli-guides/watch.md)（[日本語](cli-guides/watch.ja.md)）は、
-監視の導入・ラベル契約・`/run-watched` による起動・`/watch-triage` による停止時の判断を説明する。
+[Series monitoring (`kaji watch`)](cli-guides/watch.md) ([日本語](cli-guides/watch.ja.md)) explains
+how to set up monitoring, the label contract, starting with `/run-watched`, and decisions at a stop with `/watch-triage`.
 
-### Python 品質規約
+### Python quality conventions
 
-| ドキュメント | 概要 |
+| Document | Summary |
 |-------------|------|
-| [Python スタイル規約](reference/python/python-style.md) | フォーマット・インポート・クラス設計の規約 |
-| [命名規則](reference/python/naming-conventions.md) | 変数・関数・kaji 固有語の命名パターン |
-| [型ヒント](reference/python/type-hints.md) | 型アノテーション・dataclass の書き方 |
-| [docstring スタイル](reference/python/docstring-style.md) | Google style docstring の記述規約 |
-| [エラーハンドリング](reference/python/error-handling.md) | HarnessError 階層と例外処理パターン |
-| [ロギング](reference/python/logging.md) | RunLogger JSONL 契約とイベント仕様 |
+| [Python style conventions](reference/python/python-style.md) | Conventions for formatting, imports, and class design ([日本語](reference/python/python-style.ja.md)) |
+| [Naming conventions](reference/python/naming-conventions.md) | Naming patterns for variables, functions, and kaji-specific terms ([日本語](reference/python/naming-conventions.ja.md)) |
+| [Type hints](reference/python/type-hints.md) | How to write type annotations and dataclasses ([日本語](reference/python/type-hints.ja.md)) |
+| [Docstring style](reference/python/docstring-style.md) | Rules for writing Google style docstrings ([日本語](reference/python/docstring-style.ja.md)) |
+| [Error handling](reference/python/error-handling.md) | HarnessError hierarchy and exception handling patterns ([日本語](reference/python/error-handling.ja.md)) |
+| [Logging](reference/python/logging.md) | RunLogger JSONL contract and event specification ([日本語](reference/python/logging.ja.md)) |
 
-## Operations（運用）
+## Operations
 
-| ドキュメント | 概要 |
+| Document | Summary |
 |-------------|------|
-| [Release Runbook](operations/release/runbook.md) | `/release` skill ベースのリリース運用（CI 非依存 / maintainer 手元実行）と緊急時 fallback |
-| [Managed Starter Sync Runbook](operations/release/starter-sync-runbook.md) | kaji Release 後の starter 追随・独立 review・検証済み snapshot 公開運用 |
-| [Release-Please Admin 設定（historical）](operations/release/admin-setup.md) | 旧 GitHub release-please 運用の admin 初期設定。現在は非運用。GitHub 運用を再開する場合の参考資料 |
+| [Release Runbook](operations/release/runbook.md) | Release operations based on the `/release` skill (no CI dependency / run on the maintainer's machine) and the emergency fallback ([日本語](operations/release/runbook.ja.md)) |
+| [Managed Starter Sync Runbook](operations/release/starter-sync-runbook.md) | Following a kaji Release in the starters, independent review, and publishing a verified snapshot ([日本語](operations/release/starter-sync-runbook.ja.md)) |
+| [Release-Please Admin setup (historical)](operations/release/admin-setup.md) | Initial admin setup for the old GitHub release-please operation. Not in use now. Reference material if GitHub-based operation is resumed ([日本語](operations/release/admin-setup.ja.md)) |
 
-## Explanation（コンセプト）
+## Explanation (concepts)
 
-| ドキュメント | 概要 |
+| Document | Summary |
 |-------------|------|
-| [AI 駆動開発戦略](concepts/ai-driven-strategy.md) | 95% AI / 5% 人間の開発モデル（英語正本、[日本語](concepts/ai-driven-strategy.ja.md)） |
-| [AI ドキュメント管理方針](concepts/ai-docs-management.md) | Docs-as-Code 運用ルール（英語正本、[日本語](concepts/ai-docs-management.ja.md)） |
+| [AI-driven development strategy](concepts/ai-driven-strategy.md) | The 95% AI / 5% human development model (English source, [日本語](concepts/ai-driven-strategy.ja.md)) |
+| [AI documentation management policy](concepts/ai-docs-management.md) | Docs-as-Code operating rules (English source, [日本語](concepts/ai-docs-management.ja.md)) |
 
-## ADR（アーキテクチャ決定記録）
+## ADR (Architecture Decision Records)
 
-[docs/adr/](adr/) を参照。
+See [docs/adr/](adr/).
 
-## RFC（提案・標準化）
+## RFC (proposals and standardization)
 
-| ドキュメント | 概要 |
+| Document | Summary |
 |-------------|------|
-| [GitHub ラベル標準化](rfc/github-labels-standardization.md) | `type:` プレフィックス体系 |
+| [GitHub label standardization](rfc/github-labels-standardization.md) | The `type:` prefix scheme |

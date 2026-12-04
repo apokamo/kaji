@@ -68,7 +68,7 @@ Resolve the absolute path following [_shared/worktree-resolve.md](../_shared/wor
 ### Step 1.5: Check the execution deadline
 
 The hard deadline of an agent step is not extended; if `verdict_path` has not been published when it is reached, the harness
-force-terminates the session (source of truth: [workflow-authoring.md § timeout and attempt deadline](../../../docs/dev/workflow-authoring.md#timeout-と-attempt-deadline)).
+force-terminates the session (source of truth: [workflow-authoring.md § timeout and attempt deadline](../../../docs/dev/workflow-authoring.md#timeout-and-attempt-deadline)).
 So that progress is not lost to a deadline even while work moves forward normally, manage the remaining time with the following rules.
 
 1. **At the start**: record the context variables `attempt_deadline_utc` / `step_timeout_seconds`.
@@ -137,7 +137,7 @@ When re-entering through BACK or similar and the design document has changed sin
 
 ### Step 2.5: Baseline Check
 
-Only at this point, Read [docs/dev/baseline-check.md § At the start of implement](../../../docs/dev/baseline-check.md#implement-開始時) and
+Only at this point, Read [docs/dev/baseline-check.md § At the start of implement](../../../docs/dev/baseline-check.md#at-the-start-of-implement) and
 [§ artifact schema](../../../docs/dev/baseline-check.md#artifact-schema),
 and check `[worktree_dir]/.kaji-artifacts/baseline/baseline.json`. Do not search comments as the source of truth.
 
@@ -169,7 +169,7 @@ The type-specific guide makes Steps 3–5 concrete; the text of this skill is th
 
 Following the quickref's "situation → source of truth" table, first locate the needed sections and Read them partially.
 
-- Before implementing tests: [§ Test size definitions](../../../docs/dev/testing-convention.md#テストサイズ定義) and [§ Principles of test strategy](../../../docs/dev/testing-convention.md#テスト戦略の原則) in `docs/dev/testing-convention.md`, and the sections that apply to the design
+- Before implementing tests: [§ Test size definitions](../../../docs/dev/testing-convention.md#test-size-definitions) and [§ Test strategy principles](../../../docs/dev/testing-convention.md#test-strategy-principles) in `docs/dev/testing-convention.md`, and the sections that apply to the design
 - **Before writing Python code**: following the AGENTS.md contract, load all of `docs/reference/python/*.md`. Do not re-Read files whose identical content you have already read
 - When deciding on docs updates: the relevant section of `docs/dev/documentation_update_criteria.md`
 - When checking the Completion criteria: the relevant section of `docs/dev/workflow_completion_criteria.md`
@@ -288,7 +288,7 @@ cd [worktree_dir] && source .venv/bin/activate && python -m kaji_harness.scripts
 
 ### Step 7.5: Staged check of the Completion criteria
 
-Of the `## Completion criteria` in the Issue body, check the conditions that can be confirmed by the implementation, tests, and docs. Only when needed for the decision, partially Read the part around [workflow_completion_criteria.md § Evidence duties of each step](../../../docs/dev/workflow_completion_criteria.md#各ステップの証跡責務), and include the result in Step 9.
+Of the `## Completion criteria` in the Issue body, check the conditions that can be confirmed by the implementation, tests, and docs. Only when needed for the decision, partially Read the part around [workflow_completion_criteria.md § Evidence duties of each step](../../../docs/dev/workflow_completion_criteria.md#evidence-duties-of-each-step), and include the result in Step 9.
 
 ### Step 8: Commit
 

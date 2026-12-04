@@ -30,7 +30,7 @@ scoped to the exhaustive key specification only.
 - The overlay is created by hand when a user needs per-machine values (for example `[execution]` settings).
 - `git worktree add` only **checks out tracked files**, so the gitignored overlay is **not carried
   over to new worktrees**. See
-  [Git Worktree guide](../guides/git-worktree.md#config-overlay-kajiconfiglocaltoml-は新規-worktree-に引き継がれない)
+  [Git Worktree guide](../guides/git-worktree.md#config-overlay-kajiconfiglocaltoml-is-not-carried-over-to-a-new-worktree)
   for details and the workaround.
 
 ## Discovery rule
@@ -258,7 +258,7 @@ transient_label = "incident:cause:transient"
 ```
 
 To migrate existing labels to the default names instead, see the
-[migration guide](../dev/incident-labels.md#旧名からの移行手順).
+[migration guide](../dev/incident-labels.md#migrating-from-the-old-names).
 
 See [incident label guide](../dev/incident-labels.md) for the meaning of each label.
 

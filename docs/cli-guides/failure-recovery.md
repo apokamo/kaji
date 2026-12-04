@@ -6,7 +6,7 @@ CLI reference for the failure triage and auto recovery layer (Issue #288). The t
 posted through the active provider (`provider.type = "github"`).
 
 For the operational rules (what is and is not resumable, why the wait exists), see
-[Workflow guide](../dev/workflow_guide.md) § failure triage と自動再開. For the config keys, see
+[Workflow guide](../dev/workflow_guide.md) § Failure triage and auto recovery. For the config keys, see
 [Configuration reference](../reference/configuration.md) § `[execution]`.
 
 ## What runs when

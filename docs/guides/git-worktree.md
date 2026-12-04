@@ -1,166 +1,168 @@
-# Git Worktree ガイド
+# Git Worktree Guide
 
-Bare Repository + Worktree パターンによる並列開発環境の構築・運用ガイド。
+[日本語版](git-worktree.ja.md)
 
-> **本ドキュメントの構成**: 前半は汎用的な Bare Repository パターン、後半（「[kaji プロジェクトでの運用](#kaji-プロジェクトでの運用)」）は kaji 固有の通常リポジトリ + worktree パターンを記載している。
+A guide to building and operating a parallel development environment with the Bare Repository + Worktree pattern.
 
-## 概要
+> **Structure of this document**: The first half describes the general-purpose Bare Repository pattern; the second half ("[Usage in the kaji project](#usage-in-the-kaji-project)") describes the kaji-specific regular repository + worktree pattern.
 
-Git Worktree を使用することで、1つのリポジトリで複数のブランチを同時に作業ディレクトリとして展開できる。これにより：
+## Overview
 
-- **並列開発**: 複数のブランチで同時に作業可能
-- **コンテキスト切り替え不要**: `git checkout` なしでディレクトリ移動のみ
-- **AI並列開発**: 各worktreeで独立したClaude Codeセッション実行可能
+With Git Worktree, one repository can have several branches checked out at the same time as working directories. This gives:
 
-## 推奨構成: Bare Repository パターン
+- **Parallel development**: work on several branches at the same time
+- **No context switching**: just move between directories, with no `git checkout`
+- **AI parallel development**: run an independent Claude Code session in each worktree
+
+## Recommended layout: Bare Repository pattern
 
 ```
-/home/user/dev/project-name/        # プロジェクトコンテナ
-├── .bare/                          # bare git repository (実データ)
-├── .git                            # ポインタファイル → .bare を参照
-├── main/                           # worktree (main ブランチ)
-├── feature-xxx/                    # worktree (feature-xxx ブランチ)
-└── issue-42/                       # worktree (issue-42 ブランチ)
+/home/user/dev/project-name/        # project container
+├── .bare/                          # bare git repository (actual data)
+├── .git                            # pointer file → refers to .bare
+├── main/                           # worktree (main branch)
+├── feature-xxx/                    # worktree (feature-xxx branch)
+└── issue-42/                       # worktree (issue-42 branch)
 ```
 
-### 構成のメリット
+### Benefits of the layout
 
-| 観点 | メリット |
+| Aspect | Benefit |
 |------|----------|
-| 整理性 | 1リポジトリ = 1ディレクトリ、他リポジトリと混ざらない |
-| 分離 | bare repo は純粋なGitデータ、worktree がファイル操作 |
-| AI並列開発 | 各worktreeで独立したClaude Codeセッション実行可能 |
-| コンテキスト保持 | ブランチごとに会話履歴・状態が保持される |
+| Organization | 1 repository = 1 directory; does not mix with other repositories |
+| Separation | The bare repo holds pure Git data; the worktrees handle file operations |
+| AI parallel development | Run an independent Claude Code session in each worktree |
+| Context retention | Conversation history and state are kept per branch |
 
-## セットアップ手順
+## Setup steps
 
-### 新規リポジトリの場合
+### For a new repository
 
 ```bash
-# 1. プロジェクトコンテナ作成
+# 1. Create the project container
 mkdir -p /home/user/dev/project-name
 cd /home/user/dev/project-name
 
-# 2. GitHubリポジトリ作成（READMEを含めて初期コミットを作成）
+# 2. Create the GitHub repository (with a README, to create an initial commit)
 gh repo create username/project-name --public \
   --description "Project description" \
   --add-readme
 
-# 3. bare repository として初期化
+# 3. Initialize as a bare repository
 git clone --bare git@github.com:username/project-name.git .bare
 
-# 4. .git ポインタファイル作成
+# 4. Create the .git pointer file
 echo "gitdir: ./.bare" > .git
 
-# 5. fetch 設定追加
+# 5. Add the fetch setting
 git config remote.origin.fetch "+refs/heads/*:refs/remotes/origin/*"
 
-# 6. main worktree 作成
+# 6. Create the main worktree
 git worktree add main main
 ```
 
-> **Note**: `--add-readme` オプションで初期コミットが作成される。
-> これがないと空リポジトリとなり、`git worktree add main main` が失敗する。
+> **Note**: The `--add-readme` option creates an initial commit.
+> Without it the repository is empty and `git worktree add main main` fails.
 
-### 既存リポジトリの移行
+### Migrating an existing repository
 
 ```bash
-# 1. 既存リポジトリをbare形式でクローン
+# 1. Clone the existing repository in bare form
 cd /home/user/dev
 mkdir project-name
 cd project-name
 git clone --bare git@github.com:username/project-name.git .bare
 
-# 2. .git ポインタファイル作成
+# 2. Create the .git pointer file
 echo "gitdir: ./.bare" > .git
 
-# 3. fetch 設定追加
+# 3. Add the fetch setting
 git config remote.origin.fetch "+refs/heads/*:refs/remotes/origin/*"
 
-# 4. main worktree 作成
+# 4. Create the main worktree
 git worktree add main main
 ```
 
-## 日常運用
+## Day-to-day operation
 
-### Worktree の作成
+### Creating a worktree
 
 ```bash
-# プロジェクトルートから実行
+# Run from the project root
 cd /home/user/dev/project-name
 
-# 新規ブランチでworktree作成
+# Create a worktree on a new branch
 git worktree add -b feature/new-feature ./feature-new-feature main
 
-# 既存ブランチでworktree作成
+# Create a worktree on an existing branch
 git worktree add ./hotfix-123 hotfix/123
 ```
 
-### Worktree の一覧表示
+### Listing worktrees
 
 ```bash
 git worktree list
 ```
 
-### Worktree の削除
+### Removing a worktree
 
 ```bash
-# worktreeディレクトリを削除
+# Remove the worktree directory
 git worktree remove ./feature-new-feature
 
-# ブランチも削除する場合（マージ済み）
+# To delete the branch as well (merged)
 git branch -d feature/new-feature
 
-# ブランチも削除する場合（強制）
+# To delete the branch as well (forced)
 git branch -D feature/new-feature
 ```
 
-### ブランチ切り替え
+### Switching branches
 
 ```bash
-# git checkout は使わない
-# 代わりにディレクトリ移動
+# Do not use git checkout
+# Move to the directory instead
 cd ../feature-xxx
 ```
 
-## kaji プロジェクトでの運用
+## Usage in the kaji project
 
-kaji では Bare Repository パターンではなく、**通常リポジトリ + worktree** パターンを採用している。
-Issue ごとに worktree を作成し、並列開発を実現する。
+kaji does not use the Bare Repository pattern; it uses the **regular repository + worktree** pattern.
+A worktree is created per Issue to enable parallel development.
 
-### ディレクトリ構成
+### Directory layout
 
 ```
 /home/user/dev/
-├── kaji/                           # メインリポジトリ (main ブランチ)
-├── kaji-feat-42/                   # worktree (feat/42 ブランチ)
-├── kaji-fix-73/                    # worktree (fix/73 ブランチ)
-└── kaji-docs-79/                   # worktree (docs/79 ブランチ)
+├── kaji/                           # main repository (main branch)
+├── kaji-feat-42/                   # worktree (feat/42 branch)
+├── kaji-fix-73/                    # worktree (fix/73 branch)
+└── kaji-docs-79/                   # worktree (docs/79 branch)
 ```
 
-### 命名規則
+### Naming conventions
 
-| 項目 | パターン | 例 |
+| Item | Pattern | Example |
 |------|----------|-----|
-| ブランチ名 | `[prefix]/[issue-number]` | `feat/42` |
-| ディレクトリ | `../kaji-[prefix]-[issue-number]` | `../kaji-feat-42` |
+| Branch name | `[prefix]/[issue-number]` | `feat/42` |
+| Directory | `../kaji-[prefix]-[issue-number]` | `../kaji-feat-42` |
 
-### スキルによる自動化
+### Automation by skills
 
-worktree のライフサイクルはスキルで管理される:
+The worktree lifecycle is managed by skills:
 
-- `/issue-start [issue-number]`: worktree 作成、`.venv` シンボリックリンク、Issue 本文にメタ情報追記。
-  workflow の `start` step と手動の `kaji issue start [issue-number]` は同じ deterministic script
-  （`kaji_harness.scripts.issue_start`）を 1 プロセスで実行する（agent を起動しない。Issue #569）。
-  基点は fetch 直後の `<git_remote>/<default_branch>`（`FETCH_HEAD` と remote-tracking ref の一致を確認）、
-  `--no-track` で作成する。途中で止まった場合は同じコマンドを再実行すると、期待パス / branch で登録済みの
-  worktree を reset / 削除せずに検証して再利用し、未完了の symlink・NOTE・報告だけを行う。パス / branch の
-  不一致や既存 symlink の参照先違いは ABORT（上書き・削除しない）
-- `/pr-fix [issue-number]`: PR レビュー指摘対応を **同じ worktree** で実行
-- `/pr-verify [issue-number]`: 既出指摘への対応と、修正による退行を確認
-- `/issue-close [issue-number]`: `.venv` symlink 削除、worktree 削除、ブランチ削除、PR マージ、Issue の一時作業ディレクトリ（`tmp/kaji/<issue_id>/`）削除
+- `/issue-start [issue-number]`: creates the worktree and the `.venv` symbolic link, and appends metadata to the Issue body.
+  The workflow's `start` step and the manual `kaji issue start [issue-number]` run the same deterministic script
+  (`kaji_harness.scripts.issue_start`) in one process (no agent is started; Issue #569).
+  The base is `<git_remote>/<default_branch>` right after a fetch (it checks that `FETCH_HEAD` matches the remote-tracking ref),
+  and the branch is created with `--no-track`. If it stops partway, re-running the same command verifies and reuses the worktree
+  already registered at the expected path / branch without resetting or deleting it, and performs only the unfinished symlink, NOTE, and report. A path / branch
+  mismatch or an existing symlink pointing to a different target is an ABORT (nothing is overwritten or deleted)
+- `/pr-fix [issue-number]`: handles PR review findings in **the same worktree**
+- `/pr-verify [issue-number]`: checks how the earlier findings were addressed, and checks for regressions caused by the fix
+- `/issue-close [issue-number]`: removes the `.venv` symlink, removes the worktree, deletes the branch, merges the PR, and deletes the Issue's temporary work directory (`tmp/kaji/<issue_id>/`)
 
-手動で worktree を削除する場合は、`.venv` シンボリックリンクを先に削除する必要がある（untracked file があると `git worktree remove` が失敗する）:
+When removing a worktree by hand, the `.venv` symbolic link must be removed first (`git worktree remove` fails if there is an untracked file):
 
 ```bash
 rm ../kaji-feat-42/.venv
@@ -168,126 +170,126 @@ git worktree remove ../kaji-feat-42
 git branch -d feat/42
 ```
 
-### worktree のスコープ運用ルール
+### Worktree scope rules
 
-PR 作成は worktree のゴールではなく中間チェックポイントである。`/issue-close` を実行するまでは worktree を残し、PR レビュー指摘対応も同一 worktree 上で完結させる。
+Creating a PR is not the goal of a worktree but an intermediate checkpoint. Keep the worktree until `/issue-close` is run, and finish handling PR review findings in the same worktree.
 
-- **PR 作成後も worktree は残す**: `/i-pr` 完了時点では worktree を削除しない。`/issue-close` の実行までが worktree のスコープである
-- **PR レビュー指摘対応は同じ worktree で実施**: 別 worktree や `main` ブランチに切り替えず、`/pr-fix` を **同じ worktree 内で** 実行する。これにより branch / venv / artifacts の整合が崩れない
-- **`/issue-close` を経由してから削除**: `gh pr merge` を直接叩くのではなく `/issue-close` を経由することで、`.venv` symlink 削除 → worktree 削除 → ブランチ安全削除の順序が保証される
+- **Keep the worktree after the PR is created**: do not remove the worktree when `/i-pr` completes. The worktree's scope lasts until `/issue-close` is run
+- **Handle PR review findings in the same worktree**: do not switch to another worktree or to the `main` branch; run `/pr-fix` **inside the same worktree**. This keeps branch / venv / artifacts consistent
+- **Remove only via `/issue-close`**: going through `/issue-close` instead of calling `gh pr merge` directly guarantees the order: remove `.venv` symlink → remove worktree → safely delete branch
 
-### .venv の共有
+### Sharing .venv
 
-各 worktree はメインリポジトリの `.venv` へのシンボリックリンクを使用する:
+Each worktree uses a symbolic link to the main repository's `.venv`:
 
 ```bash
 ln -s /home/user/dev/kaji/.venv /home/user/dev/kaji-feat-42/.venv
 ```
 
-> **⚠️ 注意**: `.venv` を共有しているため、worktree 内での `uv pip install` はメインリポジトリの環境にも影響する。`pyproject.toml` の依存関係を変更する場合は、個別の venv を作成して検証すること。
+> **⚠️ Caution**: Because `.venv` is shared, `uv pip install` inside a worktree also affects the main repository's environment. When changing dependencies in `pyproject.toml`, create a separate venv to verify them.
 
-### config overlay (`.kaji/config.local.toml`) は新規 worktree に引き継がれない
+### Config overlay (.kaji/config.local.toml) is not carried over to a new worktree
 
-`.kaji/config.local.toml`（machine-local overlay）は `.gitignore` 管理されている。`git worktree add` は **コミット済み（tracked）ファイルだけを checkout** するため、gitignored な overlay は新規 worktree にコピーされない。
+`.kaji/config.local.toml` (the machine-local overlay) is listed in `.gitignore`. `git worktree add` **checks out only committed (tracked) files**, so the gitignored overlay is not copied into a new worktree.
 
-その結果、overlay で tracked `config.toml` と異なる値（例: `[execution] agent_runner`）を選んでいる場合、**新規 worktree では overlay が効かず tracked default にフォールバックする**。
+As a result, if the overlay selects a value different from the tracked `config.toml` (for example `[execution] agent_runner`), **the overlay does not take effect in the new worktree and the tracked default is used instead**.
 
-worktree 作成後に overlay を使う場合は、メインリポジトリから overlay をコピーする:
+To use the overlay after creating a worktree, copy it from the main repository:
 
 ```bash
 cp /home/user/dev/kaji/.kaji/config.local.toml ../kaji-feat-42/.kaji/config.local.toml
 ```
 
-`.kaji/config.toml` / `.kaji/config.local.toml` の役割と全 key 仕様は
-[設定リファレンス](../reference/configuration.md) を参照。
+For the roles of `.kaji/config.toml` / `.kaji/config.local.toml` and the full key specification, see the
+[configuration reference](../reference/configuration.md).
 
-## Serena code intelligence の運用（Codex 専用・optional）
+## Operating Serena code intelligence (Codex only, optional)
 
-本節が Serena を含む worktree 運用の**正本**である（Issue #78）。
+This section is the **source of truth** for worktree operation that involves Serena (Issue #78).
 
-Serena は **Codex 向けの optional な LSP / symbol-navigation tool** として扱う。
-memory を持たない交換可能な code intelligence 層であり、チーム知識の保管先にはしない。
-永続知識の正本は `AGENTS.md` / `docs/` / skills / Issue コメント / design docs に一本化する。
+Serena is treated as an **optional LSP / symbol-navigation tool for Codex**.
+It is an interchangeable code intelligence layer without memory, and is not used as a store of team knowledge.
+The source of truth for persistent knowledge is consolidated in `AGENTS.md` / `docs/` / skills / Issue comments / design docs.
 
-### 対応 agent
+### Supported agents
 
-| Agent / surface | Serena 方針 |
+| Agent / surface | Serena policy |
 |---|---|
-| Codex CLI | worktree root から新規起動した場合のみ任意利用 |
-| Codex App | 絶対パス activate + root 照合後のみ任意利用 |
-| Claude Code | 使用しない。公式 Pyright LSP plugin を任意利用 |
-| Claude Agent Teams / worktree-isolated subagent | 使用しない |
-| Antigravity | 使用しない（root lifecycle を検証するまで対象外） |
+| Codex CLI | Optional use only when started fresh from the worktree root |
+| Codex App | Optional use only after an absolute-path activate + root check |
+| Claude Code | Not used. The official Pyright LSP plugin may be used optionally |
+| Claude Agent Teams / worktree-isolated subagent | Not used |
+| Antigravity | Not used (out of scope until the root lifecycle is verified) |
 
-Claude 系を非対象とする理由: Claude Code はセッション途中の worktree 切替（`EnterWorktree`、
-セッション中の `git worktree add`、primary checkout から worktree への移動を含む）で
-MCP `roots` の変更通知を送らず、Serena は元の active root を保持し続ける
-（[serena#1496](https://github.com/oraios/serena/issues/1496)）。
-同名ファイルが両 checkout に存在すると、エラーなく誤った checkout を読み書きしうる。
-このため Claude Code には Serena を登録しない。
+Why Claude-based agents are excluded: when Claude Code switches worktrees mid-session (including `EnterWorktree`,
+`git worktree add` during a session, and moving from the primary checkout into a worktree), it
+does not send an MCP `roots` change notification, and Serena keeps holding the original active root
+([serena#1496](https://github.com/oraios/serena/issues/1496)).
+If a file with the same name exists in both checkouts, it can read and write the wrong checkout without any error.
+For this reason Serena is not registered in Claude Code.
 
-### 利用できる機能（Python + Pyright LSP backend）
+### Available features (Python + Pyright LSP backend)
 
 - symbol search / symbol overview
-- references の列挙
-- declaration / definition への移動
-- implementations（language server の対応状況に依存）
+- listing references
+- jumping to declaration / definition
+- implementations (depends on language server support)
 - diagnostics
-- symbol rename、symbol body の置換、symbol 前後への挿入
+- symbol rename, replacing a symbol body, inserting before / after a symbol
 
-**type hierarchy、symbol / file / directory move、inline refactoring は JetBrains backend
-専用であり、この構成では利用できない。**
+**Type hierarchy, symbol / file / directory move, and inline refactoring are exclusive to the JetBrains backend
+and are not available in this setup.**
 
-### `rg` / native tools との使い分け
+### When to use `rg` / native tools vs. Serena
 
-`rg` + native read/edit を既定とし、Serena は semantic な操作が必要な時だけ使う。
+`rg` + native read/edit is the default; use Serena only when a semantic operation is needed.
 
-| 先に `rg` / native tools | Serena を使う |
+| `rg` / native tools first | Use Serena |
 |---|---|
-| literal string・ログ文言・CLI option の検索 | symbol の definition / references / implementations |
-| Markdown / YAML / TOML / JSON | 同名文字列を巻き込まない rename |
-| file inventory、小さな局所変更 | class / function 単位の構造把握 |
-| 正規表現で十分な調査 | 複数ファイルにまたがる semantic refactor |
-| | 大きなファイルでの symbol 単位の挿入・置換 |
+| Searching literal strings, log messages, CLI options | Definition / references / implementations of a symbol |
+| Markdown / YAML / TOML / JSON | Renames that do not catch identical strings |
+| File inventory, small local changes | Understanding structure per class / function |
+| Investigations where a regular expression is enough | Semantic refactors spanning several files |
+| | Symbol-level insertion / replacement in large files |
 
-品質ゲートは従来通り `make check` である。Serena / LSP の diagnostics は補助であり、
-判定の正本にしない。
+The quality gate is `make check`, as before. Serena / LSP diagnostics are auxiliary and
+are not the source of truth for judgment.
 
-### インストールと version pin
+### Installation and version pin
 
-安定版を明示的に固定する。GitHub `main` の直接実行（`uvx --from git+...`）は、
-再現性・障害切り分け・supply-chain の観点から行わない。
+Pin a stable version explicitly. Running GitHub `main` directly (`uvx --from git+...`) is not done,
+for reasons of reproducibility, failure isolation, and supply chain.
 
 ```bash
 uv tool install -p 3.13 'serena-agent==1.6.1'
 ```
 
-version を更新する場合は、CHANGELOG と config schema の差分を確認したうえで、
-後述の移行手順（退避 → 再生成 → 再 index → root 照合）で再検証する。このとき
-custom context `codex-kaji`（後述）と新 version の built-in `codex` context の差分も確認し、
-excluded_tools の乖離があれば追従させる。
+When updating the version, check the CHANGELOG and the config schema diff, then
+re-verify with the migration steps described below (back up → regenerate → re-index → root check). At that time,
+also check the diff between the custom context `codex-kaji` (described below) and the new version's built-in `codex` context,
+and follow any divergence in excluded_tools.
 
-### custom context `codex-kaji`（native-first 整合）
+### Custom context `codex-kaji` (native-first alignment)
 
-**built-in の `codex` context はそのまま使用しない。** v1.6.1 の
+**Do not use the built-in `codex` context as is.** In v1.6.1,
 [`contexts/codex.yml`](https://github.com/oraios/serena/blob/v1.6.1/src/serena/resources/config/contexts/codex.yml)
-は「Serena tools を優先し、code file 全体の native read を避ける」ことを agent に指示しており、
-本節の native-first 方針（`rg` / native read-edit を既定、Serena は semantic 操作のみ）と矛盾する。
-`--add-mode no-memories` は memory / onboarding tools を除外するだけで、
-context の tool-selection prompt は上書きしない。
+instructs the agent to "prefer Serena tools and avoid native reads of whole code files",
+which contradicts this section's native-first policy (`rg` / native read-edit by default, Serena only for semantic operations).
+`--add-mode no-memories` only excludes the memory / onboarding tools;
+it does not override the context's tool-selection prompt.
 
-そのため、tool-selection instruction を native-first に差し替えた custom context を
-`~/.serena/contexts/codex-kaji.yml` に作成し、名前で参照する
-（`--context` は built-in context 名または custom context YAML の path を受け付ける。
-`SERENA_HOME` を設定している場合は `$SERENA_HOME/contexts/`）。
+Therefore, create a custom context whose tool-selection instruction is replaced with a native-first one in
+`~/.serena/contexts/codex-kaji.yml`, and refer to it by name
+(`--context` accepts a built-in context name or the path of a custom context YAML.
+If `SERENA_HOME` is set, the location is `$SERENA_HOME/contexts/`).
 
 ```bash
-# 雛形を built-in codex からコピーして作成し、prompt を下記内容へ差し替える
+# Create it by copying the template from the built-in codex, then replace the prompt with the content below
 serena context create -n codex-kaji --from-internal codex
 serena context edit codex-kaji
 ```
 
-`~/.serena/contexts/codex-kaji.yml` の内容:
+Content of `~/.serena/contexts/codex-kaji.yml`:
 
 ```yaml
 description: kaji Codex context - native-first (derived from built-in codex)
@@ -312,10 +314,10 @@ excluded_tools:
 tool_description_overrides: {}
 ```
 
-`excluded_tools` は built-in `codex` と同一に維持する。これは Codex 内蔵の file / shell 操作と
-重複する Serena 側 tool の除外であり、native-first 方針と整合する（差し替えるのは prompt のみ）。
+Keep `excluded_tools` identical to the built-in `codex`. It excludes the Serena tools that duplicate Codex's built-in file / shell
+operations, which is consistent with the native-first policy (only the prompt is replaced).
 
-Codex 設定例:
+Codex configuration example:
 
 ```toml
 [mcp_servers.serena]
@@ -329,132 +331,131 @@ args = [
   "--open-web-dashboard", "false",
 ]
 
-# 任意。利用統計を送らない場合
+# Optional. To not send usage statistics
 [mcp_servers.serena.env]
 SERENA_USAGE_REPORTING = "false"
 ```
 
-- **memory / onboarding は `no-memories` mode で無効化する**。知識を捨てるためではなく、
-  レビュー可能な正本（リポジトリ側）へ一本化するため
-- hooks は**既定で無効**とする。Serena の reminder hook は `rg` / native read を減らして
-  Serena 利用を促す設計であり、kaji の用途限定方針（semantic task でのみ任意利用）と
-  衝突する。将来有効化する場合は、その時点の Codex / Serena の組合せで hook contract と
-  tool-selection への影響を再検証する
+- **Memory / onboarding are disabled with the `no-memories` mode**. This is not to throw knowledge away but
+  to consolidate it in the reviewable source of truth (the repository side)
+- Hooks are **disabled by default**. Serena's reminder hook is designed to reduce `rg` / native reads and
+  encourage Serena use, which conflicts with kaji's limited-use policy (optional use only for semantic tasks).
+  If they are enabled in the future, re-verify the hook contract and the effect on
+  tool selection with the Codex / Serena combination at that time
 
-#### 起動 instruction の再検証
+#### Re-verifying the startup instruction
 
-custom context 導入後、および version 更新後は、実際に注入される instruction を確認する:
+After introducing the custom context, and after a version update, check the instruction that is actually injected:
 
 ```bash
 serena print-system-prompt --context codex-kaji --only-instructions [worktree_root]
 ```
 
-- `Context description:` 節が上記 native-first 文言になっており、built-in `codex` の
-  「prioritize them」「avoid reading entire source code files」指示が含まれないこと
-- MCP client 側の tool 一覧に file / shell 系（`read_file` / `execute_shell_command` 等）と
-  memory / onboarding 系 tool が現れないこと（`excluded_tools` + `no-memories` の効果）
+- The `Context description:` section contains the native-first wording above, and does not contain the built-in `codex`
+  instructions "prioritize them" or "avoid reading entire source code files"
+- The tool list on the MCP client side shows no file / shell tools (`read_file` / `execute_shell_command`, etc.) and
+  no memory / onboarding tools (the effect of `excluded_tools` + `no-memories`)
 
-> **Note**: `print-system-prompt` は未登録 path を渡すと project 登録と
-> `.serena/project.yml` 生成の副作用がある。移行手順で `project.yml` を再生成した後の
-> worktree に対して実行する。また、instruction 冒頭の汎用部（"You have semantic coding
-> tools..."）は Serena tool を使う場面での効率指針であり、tool 選択の既定は
-> `Context description:` 節の native-first 文言が定める。
+> **Note**: When given an unregistered path, `print-system-prompt` has the side effects of registering the project and
+> generating `.serena/project.yml`. Run it against a worktree after `project.yml` has been regenerated by the migration steps.
+> Also, the general-purpose part at the start of the instruction ("You have semantic coding
+> tools...") is efficiency guidance for when Serena tools are used; the default for tool selection is
+> set by the native-first wording in the `Context description:` section.
 
-### root 確定手順
+### Root confirmation steps
 
-Serena server は active project を 1 つだけ保持する stateful な stdio MCP server である。
-**symbol read/edit の前に、active root が現在の worktree と絶対パスで一致することを必ず照合する。**
-project 名（basename）だけの照合は禁止（複数 repository / worktree で同名 basename が使われうる）。
+The Serena server is a stateful stdio MCP server that holds exactly one active project.
+**Before any symbol read/edit, always check that the active root matches the current worktree by absolute path.**
+Checking only the project name (basename) is forbidden (the same basename can be used by several repositories / worktrees).
 
 #### Codex CLI
 
-1. 対象 worktree の root へ移動する
-2. その root から新しい Codex プロセスを起動する（セッション使い回し禁止）
-3. Serena の active root を確認してから symbol read/edit を行う
+1. Move to the root of the target worktree
+2. Start a new Codex process from that root (reusing a session is forbidden)
+3. Confirm Serena's active root before doing any symbol read/edit
 
 #### Codex App
 
-Codex App は project directory からセッションを開始しないため、`--project-from-cwd` の
-初期判定を信用せず、次の手順で root を確定する。
+Because Codex App does not start a session from the project directory, do not trust the initial
+detection by `--project-from-cwd`; confirm the root with the following steps.
 
-1. セッション開始時に現在の workspace を**絶対パス**で activate する
-2. `get_current_config` で active project path を取得する
-3. `git rev-parse --show-toplevel` の結果と**絶対パスで**一致することを確認する
-4. 一致しない限り symbol read/edit を行わない
+1. At session start, activate the current workspace by **absolute path**
+2. Get the active project path with `get_current_config`
+3. Confirm that it matches the result of `git rev-parse --show-toplevel` **by absolute path**
+4. Do not do any symbol read/edit unless they match
 
-### worktree ごとの process / cache 分離
+### Process / cache isolation per worktree
 
 ```text
 worktree A ── Codex session A ── stdio Serena A ── project A / cache A
 worktree B ── Codex session B ── stdio Serena B ── project B / cache B
 ```
 
-- worktree ごとに独立した stdio Serena process を起動する。複数 session / worktree から
-  同一 server を共有し active project を切り替える構成は禁止
-- language-server cache は絶対パスを含むため、**worktree 間での共有・コピー・symlink は禁止**
-  （[serena#1455](https://github.com/oraios/serena/issues/1455)）。各 worktree で再 index する
+- Start an independent stdio Serena process per worktree. A setup in which several sessions / worktrees
+  share the same server and switch the active project is forbidden
+- The language-server cache contains absolute paths, so **sharing, copying, or symlinking it between worktrees is forbidden**
+  ([serena#1455](https://github.com/oraios/serena/issues/1455)). Re-index in each worktree
 
-### 既存 `.serena` の移行手順（開発版 → 安定版）
+### Migrating an existing `.serena` (development version → stable version)
 
-開発版（例: `1.6.2.dev0`）が生成した `.serena/project.yml`（`language_servers` 形式）は、
-安定版 v1.6.1 の `languages` 必須スキーマと互換性がない。起動引数の変更だけでは
-切り替えられないため、一度限りのローカル cleanup を行う。
+The `.serena/project.yml` generated by a development version (for example `1.6.2.dev0`) (`language_servers` format) is
+not compatible with the stable v1.6.1 schema, which requires `languages`. Changing the startup arguments alone
+cannot switch it over, so do a one-time local cleanup.
 
-1. 既存 `.serena/` をリポジトリ外へ退避する（復元用。repository へ push しない）
-2. 安定版を固定インストールする: `uv tool install -p 3.13 'serena-agent==1.6.1'`
-3. Codex 設定を `uvx --from git+...` から固定版 `serena` コマンド起動へ変更する
-   （上記設定例。custom context `codex-kaji` の作成を含む）
-4. v1.6.1 で `project.yml` を再生成し、再 index する。worktree root で実行する:
+1. Move the existing `.serena/` out of the repository as a backup (for restoring. Do not push it to the repository)
+2. Install the pinned stable version: `uv tool install -p 3.13 'serena-agent==1.6.1'`
+3. Change the Codex configuration from `uvx --from git+...` to starting the pinned `serena` command
+   (the configuration example above, including creating the custom context `codex-kaji`)
+4. Regenerate `project.yml` with v1.6.1 and re-index. Run at the worktree root:
 
    ```bash
    serena project index [worktree_root] --language python
    ```
 
-   `project.yml` が存在しない場合は自動生成される。生成された `.serena/project.yml` が
-   `languages: ["python"]` 形式であることを確認する
-5. 開発版が生成した cache は引き継がない。各 worktree でも同じ `serena project index` を
-   実行して再 index する
-6. stale な既存 memory は復元しない（退避先に残すのみ）
-7. `no-memories` が有効であることを確認する
-8. `get_current_config` で active project root が現在の worktree の絶対パスと一致することを確認する
+   If `project.yml` does not exist, it is generated automatically. Confirm that the generated `.serena/project.yml` is
+   in the `languages: ["python"]` format
+5. Do not carry over the cache generated by the development version. Run the same `serena project index` in each worktree
+   as well to re-index
+6. Do not restore the stale existing memory (only keep it in the backup location)
+7. Confirm that `no-memories` is enabled
+8. Confirm with `get_current_config` that the active project root matches the absolute path of the current worktree
 
-### `.serena/` の ignore 方針
+### Ignore policy for `.serena/`
 
-Serena 公式は project config / memories 共有のため `.serena` の version 管理を推奨している
-（[Serena and Git Worktrees](https://oraios.github.io/serena/02-usage/999_additional-usage.html#serena-and-git-worktrees)）。
-一方 kaji では、Serena memory を使用せず、Serena 自体を個人環境の optional tool とするため、
-**公式推奨から意図的に逸脱して `.serena/` 全体の ignore を維持する**。
+Serena officially recommends putting `.serena` under version control to share the project config / memories
+([Serena and Git Worktrees](https://oraios.github.io/serena/02-usage/999_additional-usage.html#serena-and-git-worktrees)).
+kaji, on the other hand, does not use Serena memory and treats Serena itself as an optional tool of the personal environment, so it
+**deliberately deviates from the official recommendation and keeps the whole of `.serena/` ignored**.
 
-### 効果測定（スコープ外）
+### Measuring effectiveness (out of scope)
 
-Serena LSP の費用対効果の実測（A/B pilot）と継続可否判断は、本 docs の対象外とし
-follow-up Issue で行う。実験設計要件は
-[Issue #78 改訂版方針コメント](https://github.com/apokamo/kaji/issues/78#issuecomment-5093775746)
-§7 を参照。
+Actually measuring the cost-effectiveness of Serena LSP (A/B pilot) and deciding whether to continue are outside the scope of this doc and
+are done in a follow-up Issue. For the experiment design requirements, see
+§7 of the [Issue #78 revised policy comment](https://github.com/apokamo/kaji/issues/78#issuecomment-5093775746).
 
-### 参照
+### References
 
-- [Serena and Git Worktrees（公式）](https://oraios.github.io/serena/02-usage/999_additional-usage.html#serena-and-git-worktrees)
-- [serena#1496（Claude の worktree 切替で active root が再バインドされない）](https://github.com/oraios/serena/issues/1496)
-- [serena#1455（cache は worktree 間でコピー不可）](https://github.com/oraios/serena/issues/1455)
-- [Issue #78 改訂版方針コメント（決定経緯の正本）](https://github.com/apokamo/kaji/issues/78#issuecomment-5093775746)
+- [Serena and Git Worktrees (official)](https://oraios.github.io/serena/02-usage/999_additional-usage.html#serena-and-git-worktrees)
+- [serena#1496 (the active root is not rebound when Claude switches worktrees)](https://github.com/oraios/serena/issues/1496)
+- [serena#1455 (the cache cannot be copied between worktrees)](https://github.com/oraios/serena/issues/1455)
+- [Issue #78 revised policy comment (source of truth for how the decision was made)](https://github.com/apokamo/kaji/issues/78#issuecomment-5093775746)
 
-## 運用ルール
+## Operating rules
 
 ### Do
 
-- ディレクトリ移動でブランチ切り替え (`cd ../feature-xxx`)
-- worktree管理はプロジェクトルートから実行
-- 各worktreeでupstream設定 (`git branch --set-upstream-to=origin/xxx`)
+- Switch branches by moving between directories (`cd ../feature-xxx`)
+- Run worktree management from the project root
+- Set the upstream in each worktree (`git branch --set-upstream-to=origin/xxx`)
 
 ### Don't
 
-- `git checkout` を使わない（ディレクトリ移動で対応）
-- プロジェクトルートで一般的なgitコマンドを実行しない（Bare Repository パターンの場合。通常リポジトリでは問題ない）
+- Do not use `git checkout` (move between directories instead)
+- Do not run general git commands in the project root (for the Bare Repository pattern. In a regular repository this is not a problem)
 
-## 参考資料
+## References
 
-- [Git 公式 `git-worktree` マニュアル](https://git-scm.com/docs/git-worktree)
+- [Official Git `git-worktree` manual](https://git-scm.com/docs/git-worktree)
 - [How to use git worktree and in a clean way](https://morgan.cugerone.com/blog/how-to-use-git-worktree-and-in-a-clean-way/)
 - [Bare Git Worktrees AGENTS.md](https://gist.github.com/ben-vargas/fd99be9bbce6d485c70442dd939f1a3d)
 - [Git Worktree Best Practices and Tools](https://gist.github.com/ChristopherA/4643b2f5e024578606b9cd5d2e6815cc)

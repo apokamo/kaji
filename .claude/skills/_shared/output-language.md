@@ -56,7 +56,7 @@ whatever the output language is.
 | `<!-- kaji-design-attachment -->` (the line just before the attached design heading) | `i-dev-final-check` (duplicate attachment check) |
 | `## Pre-Handoff Review` | `issue-review-code` Step 1.4, `issue-implement/references/pre-handoff-review.md` |
 | `- **Route**:` (existing comments may have `- **経路**:`; read both) | `issue-review-code` Step 1.4 |
-| The five check-timing formats `- 即時` / `- 日付: YYYY-MM-DD 以降` / `- close: #<n> の close の後` / `- release: vX.Y.Z の後` / `- その他: <free text>` | `issue-close` § 3. Source of truth: [workflow_completion_criteria.md § 確認できる時期の書き方](../../../docs/dev/workflow_completion_criteria.md#確認できる時期の書き方). Only the `<free text>` after `その他:` and the reason note in `（…）` at the end of a line follow the output language |
+| The five check-timing formats `- 即時` / `- 日付: YYYY-MM-DD 以降` / `- close: #<n> の close の後` / `- release: vX.Y.Z の後` / `- その他: <free text>` | `issue-close` § 3. Source of truth: [workflow_completion_criteria.md § Check timing formats](../../../docs/dev/workflow_completion_criteria.md#check-timing-formats). Only the `<free text>` after `その他:` and the reason note in `（…）` at the end of a line follow the output language |
 | The fixed parts of the `issue-close` § 3 replacement lines: `- その他: 親の記載「` … `」は標準の書き方ではない` and `- その他: 親 Issue ` … `に確認できる時期の記載がない` | `issue-close` § 3 |
 | `> **Worktree**:` / `> **Branch**:` (the NOTE the harness writes) | `_shared/worktree-resolve.md`, `issue-close` |
 | Labels such as `type:feature` / `type:bug` / `type:refactor` / `type:docs` | `startswith("type:")` in skills |

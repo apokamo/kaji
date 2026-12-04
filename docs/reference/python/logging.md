@@ -1,25 +1,27 @@
-# ロギング規約
+# Logging conventions
 
-kaji における実行ログの規約。`kaji_harness/logger.py` の `RunLogger` JSONL 契約を文書化する。
+[日本語版](logging.ja.md)
 
-> このドキュメントは Python 標準 `logging` モジュールの使い方ガイドではない。
-> `RunLogger` は JSONL を直接書き出す専用実装であり、標準 `logging` を使用しない。
+Conventions for execution logs in kaji. Documents the `RunLogger` JSONL contract in `kaji_harness/logger.py`.
+
+> This document is not a usage guide for Python's standard `logging` module.
+> `RunLogger` is a dedicated implementation that writes JSONL directly and does not use the standard `logging`.
 
 > [!NOTE]
-> kaji には責務の異なる **2 系統** のログ層がある。本ドキュメントは前者（機械可読
-> ログ）の契約を定める。
+> kaji has **two** log layers with different responsibilities. This document defines the contract of the
+> former (the machine-readable log).
 >
-> | 層 | 実装 | 出力 | 用途 |
+> | Layer | Implementation | Output | Purpose |
 > |----|------|------|------|
-> | 機械可読ログ | `RunLogger`（`logger.py`） | `run.log`（JSONL） | プログラムが解析する実行記録 |
-> | 起動コンソール progress | stdlib `logging`（`console_log.py` / `kaji.*` 名前空間） | stdout（`INFO` 以下）/ stderr（`WARNING` 以上） | `kaji run` 起動コンソールで人間が時系列に進行を追う表示 |
+> | Machine-readable log | `RunLogger` (`logger.py`) | `run.log` (JSONL) | Execution record that programs parse |
+> | Launch console progress | stdlib `logging` (`console_log.py` / `kaji.*` namespace) | stdout (`INFO` and below) / stderr (`WARNING` and above) | Display for people following progress in time order in the `kaji run` launch console |
 >
-> 後者は Issue #235 で導入。起動コンソール向けの **人間可読 progress** であり、
-> `RunLogger` の JSONL 契約には一切影響しない。詳細は § 起動コンソール progress logging。
+> The latter was introduced in Issue #235. It is **human-readable progress** for the launch console and
+> has no effect at all on the `RunLogger` JSONL contract. For details, see § Launch console progress logging.
 
-## RunLogger の概要
+## RunLogger overview
 
-`RunLogger` は `kaji_harness/logger.py` に定義された dataclass。ワークフロー実行中のイベントを JSONL 形式でファイルに記録する。
+`RunLogger` is a dataclass defined in `kaji_harness/logger.py`. It records events during workflow execution to a file in JSONL format.
 
 ```python
 from kaji_harness.logger import RunLogger
@@ -28,26 +30,26 @@ from pathlib import Path
 logger = RunLogger(log_path=Path(".kaji/run.jsonl"))
 ```
 
-各イベントは JSON オブジェクト 1 行として書き込まれ、即時 `flush()` される。プロセスが途中終了してもログが失われない。
+Each event is written as one line holding a JSON object and is `flush()`ed immediately. The log is not lost even if the process ends partway through.
 
-## JSONL フォーマット
+## JSONL format
 
-### 全イベント共通フィールド
+### Fields common to all events
 
-すべてのイベントに必ず含まれるフィールド:
+Fields that every event always contains:
 
-| フィールド | 型 | 説明 |
+| Field | Type | Description |
 |-----------|-----|------|
-| `ts` | `str` | UTC タイムスタンプ（ISO 8601 形式: `"2025-04-22T00:00:00.000000+00:00"`） |
-| `event` | `str` | イベント名（下記参照） |
+| `ts` | `str` | UTC timestamp (ISO 8601 format: `"2025-04-22T00:00:00.000000+00:00"`) |
+| `event` | `str` | Event name (see below) |
 
-### イベント別フィールド
+### Fields per event
 
 #### `workflow_start`
 
-ワークフロー実行開始時に記録。
+Recorded when workflow execution starts.
 
-| フィールド | 型 |
+| Field | Type |
 |-----------|-----|
 | `issue` | `int` |
 | `workflow` | `str` |
@@ -58,9 +60,9 @@ logger = RunLogger(log_path=Path(".kaji/run.jsonl"))
 
 #### `step_start`
 
-ステップ実行開始時に記録。
+Recorded when step execution starts.
 
-| フィールド | 型 |
+| Field | Type |
 |-----------|-----|
 | `step_id` | `str` |
 | `agent` | `str \| null` |
@@ -71,19 +73,20 @@ logger = RunLogger(log_path=Path(".kaji/run.jsonl"))
 | `dispatch` | `str` |
 | `tmp_dir` | `str \| null` |
 
-`dispatch` は dispatch 経路の識別子。`"agent"` は LLM 経由（既存）、`"exec_script"` は
-skill frontmatter `exec_script` による subprocess dispatch（Issue #204）、`"exec"` は
-workflow.yaml の `exec:` step による subprocess dispatch（Issue #205）。決定論経路
-（`"exec"` / `"exec_script"`）では `agent` / `model` / `effort` は常に null（LLM 起動なし）。
+`dispatch` identifies the dispatch path. `"agent"` is via the LLM (existing), `"exec_script"` is subprocess dispatch
+through the skill frontmatter `exec_script` (Issue #204), and `"exec"` is subprocess dispatch through an `exec:` step
+in workflow.yaml (Issue #205). On the deterministic paths (`"exec"` / `"exec_script"`), `agent` / `model` / `effort`
+are always null (no LLM is launched).
 
-`attempt` は `attempt-NNN` の 1 始まり整数（Issue #222）。dispatch される step では常に整数。
-同一 step が cycle / retry / resume で再 dispatch されると `attempt` が増え、step retry の
-時系列を `run.log` から復元できる。
+`attempt` is the 1-based integer of `attempt-NNN` (Issue #222). It is always an integer for a dispatched step.
+When the same step is dispatched again by a cycle / retry / resume, `attempt` increases, so the timeline of step
+retries can be reconstructed from `run.log`.
 
-`tmp_dir` は attempt 固有の一時作業ディレクトリ（`KAJI_TMP_DIR`）の絶対パス（Issue #508）。一時ディレクトリの
-path は Issue 内の通し番号（`tmp/kaji/<issue_id>/<NNNN>/`）で step を表さないため、どの step・attempt の
-ディレクトリかをこのフィールドで辿る。dispatch 前に書かれるので kaji が途中で落ちても残る。runner は常に記録する（`tmp_dir` を
-渡さない呼び出しでは null）。
+`tmp_dir` is the absolute path of the attempt-specific temporary working directory (`KAJI_TMP_DIR`) (Issue #508). The
+temporary directory path uses a sequence number within the Issue (`tmp/kaji/<issue_id>/<NNNN>/`) and does not
+represent the step, so use this field to trace which step and attempt a directory belongs to. It is written before
+dispatch, so it remains even if kaji crashes partway through. The runner always records it (null for calls that do
+not pass `tmp_dir`).
 
 ```json
 {"ts": "2025-04-22T01:00:01+00:00", "event": "step_start", "step_id": "implement", "agent": "claude", "model": "claude-sonnet-4-6", "effort": null, "session_id": null, "attempt": 1, "dispatch": "agent", "tmp_dir": "/home/u/dev/repo/tmp/kaji/141/0001"}
@@ -93,17 +96,17 @@ path は Issue 内の通し番号（`tmp/kaji/<issue_id>/<NNNN>/`）で step を
 
 #### `tmp_dir_path_warning`
 
-attempt 一時ディレクトリ配下に Chrome 相当の AF_UNIX socket（`TMPDIR` の後ろに
-`/com.google.Chrome.XXXXXX/SingletonSocket` の 41 byte を足した path）を作ると `sun_path` 上限
-（Linux 107 / macOS 103 byte）を超える場合に、`step_start` の直後で記録する（Issue #508）。警告のみで
-dispatch は止めない。
+Recorded right after `step_start` when creating a Chrome-like AF_UNIX socket under the attempt temporary directory
+(a path made by appending the 41 bytes of `/com.google.Chrome.XXXXXX/SingletonSocket` to `TMPDIR`) would exceed the
+`sun_path` limit (Linux 107 / macOS 103 bytes) (Issue #508). It is only a warning and does not stop the
+dispatch.
 
-| フィールド | 型 | 備考 |
+| Field | Type | Notes |
 |-----------|-----|------|
 | `step_id` | `str` | |
-| `tmp_dir` | `str` | `KAJI_TMP_DIR` の絶対パス |
-| `socket_path_length` | `int` | `tmp_dir` の byte 長 + 41 |
-| `limit` | `int` | platform の上限（Linux 107 / macOS 103。その他は 107） |
+| `tmp_dir` | `str` | Absolute path of `KAJI_TMP_DIR` |
+| `socket_path_length` | `int` | Byte length of `tmp_dir` + 41 |
+| `limit` | `int` | The platform limit (Linux 107 / macOS 103; 107 for others) |
 
 ```json
 {"ts": "2025-04-22T01:00:01+00:00", "event": "tmp_dir_path_warning", "step_id": "review-change", "tmp_dir": "/home/someone/work/clients/acme/monorepo/services/api/tmp/kaji/1831/0001", "socket_path_length": 113, "limit": 107}
@@ -111,9 +114,9 @@ dispatch は止めない。
 
 #### `step_end`
 
-ステップ終了時に記録（正常終了・タイムアウト・エラーを問わず）。
+Recorded when a step ends (whether by normal completion, timeout, or error).
 
-| フィールド | 型 |
+| Field | Type |
 |-----------|-----|
 | `step_id` | `str` |
 | `verdict` | `dict` |
@@ -124,38 +127,38 @@ dispatch は止めない。
 | `signal` | `str \| null` |
 | `dispatch` | `str` |
 
-`dispatch` は `step_start` と同じ意味（`"agent"` / `"exec_script"` / `"exec"`）。決定論経路
-（`"exec"` / `"exec_script"`）では `cost` も常に null（LLM 課金なし）。
+`dispatch` has the same meaning as in `step_start` (`"agent"` / `"exec_script"` / `"exec"`). On the deterministic paths
+(`"exec"` / `"exec_script"`), `cost` is also always null (no LLM charges).
 
-`attempt` / `exit_code` / `signal` は Issue #222 で追加。`exit_code` は subprocess の
-`returncode`（取得不能なら null）、`signal` はそこから導出した signal 名（clean exit /
-signal 由来でなければ null）。`step_end` は異常終了（timeout / CLI / script の失敗）でも
-発火し、その場合 `verdict.status` は合成 `"ABORT"`、`exit_code` / `signal` は
-best-effort で記録される。cycle 上限 exhaust の合成 verdict では dispatch を伴わないため
-`attempt` / `exit_code` / `signal` は null。同じ終了情報は attempt 配下の
-`result.json`（[`docs/ARCHITECTURE.md`](../../ARCHITECTURE.md) § 実行アーティファクトの layout）にも構造化保存される。
+`attempt` / `exit_code` / `signal` were added in Issue #222. `exit_code` is the subprocess `returncode` (null if it
+cannot be obtained), and `signal` is the signal name derived from it (null for a clean exit or when not caused by a
+signal). `step_end` fires even on abnormal termination (timeout / CLI / script failure); in that case
+`verdict.status` is a synthesized `"ABORT"`, and `exit_code` / `signal` are recorded on a best-effort basis. A
+synthesized verdict for cycle-limit exhaustion involves no dispatch, so `attempt` / `exit_code` / `signal` are null.
+The same termination information is also stored in structured form in `result.json` under the attempt
+([`docs/ARCHITECTURE.md`](../../ARCHITECTURE.md) § Layout of execution artifacts).
 
-`verdict` の構造:
+Structure of `verdict`:
 
 ```json
 {"status": "PASS", "reason": "...", "evidence": "...", "suggestion": "..."}
 ```
 
-`cost` の構造（利用可能な場合のみ）:
+Structure of `cost` (only when available):
 
 ```json
 {"usd": 0.012, "input_tokens": 1500, "output_tokens": 800}
 ```
 
 ```json
-{"ts": "2025-04-22T01:05:00+00:00", "event": "step_end", "step_id": "implement", "verdict": {"status": "PASS", "reason": "実装完了", "evidence": "pytest 全パス", "suggestion": ""}, "duration_ms": 240000, "cost": {"usd": 0.015, "input_tokens": 2000, "output_tokens": 1200}, "attempt": 1, "exit_code": 0, "signal": null, "dispatch": "agent"}
+{"ts": "2025-04-22T01:05:00+00:00", "event": "step_end", "step_id": "implement", "verdict": {"status": "PASS", "reason": "Implementation complete", "evidence": "All pytest tests pass", "suggestion": ""}, "duration_ms": 240000, "cost": {"usd": 0.015, "input_tokens": 2000, "output_tokens": 1200}, "attempt": 1, "exit_code": 0, "signal": null, "dispatch": "agent"}
 ```
 
 #### `cycle_iteration`
 
-サイクル内の各イテレーション開始時に記録。
+Recorded when each iteration within a cycle starts.
 
-| フィールド | 型 |
+| Field | Type |
 |-----------|-----|
 | `cycle_name` | `str` |
 | `iteration` | `int` |
@@ -167,13 +170,13 @@ best-effort で記録される。cycle 上限 exhaust の合成 verdict では d
 
 #### `verdict_source`
 
-各 step の verdict 解決経路を記録（Issue #220）。`resolve_verdict()` 直後に呼ぶ。
+Records how each step's verdict was resolved (Issue #220). Called right after `resolve_verdict()`.
 
-| フィールド | 型 | 備考 |
+| Field | Type | Notes |
 |-----------|-----|------|
 | `step_id` | `str` | |
 | `source` | `str` | `"artifact"` / `"comment"` / `"stdout"` |
-| `attempt` | `str` | `attempt-NNN` ディレクトリ名 |
+| `attempt` | `str` | `attempt-NNN` directory name |
 
 ```json
 {"ts": "2025-04-22T01:05:00+00:00", "event": "verdict_source", "step_id": "implement", "source": "artifact", "attempt": "attempt-001"}
@@ -181,101 +184,101 @@ best-effort で記録される。cycle 上限 exhaust の合成 verdict では d
 
 #### `verdict_sanitization`
 
-verdict parse 境界（`_parse_yaml_fields`）で正規化した YAML 禁止制御文字を記録する（Issue #298）。
-`resolve_verdict()` の戻り値 `findings` が非空の場合のみ発火する。
+Records the YAML-forbidden control characters normalized at the verdict parse boundary (`_parse_yaml_fields`) (Issue #298).
+Fires only when the `findings` returned by `resolve_verdict()` is non-empty.
 
-| フィールド | 型 | 備考 |
+| Field | Type | Notes |
 |-----------|-----|------|
 | `step_id` | `str` | |
-| `attempt` | `str` | `attempt-NNN` ディレクトリ名 |
-| `count` | `int` | 検出した禁止制御文字の件数 |
-| `findings` | `list[dict]` | `{"codepoint": "U+XXXX", "position": int}` の列。検出順。生の禁止文字は含まない |
+| `attempt` | `str` | `attempt-NNN` directory name |
+| `count` | `int` | Number of forbidden control characters detected |
+| `findings` | `list[dict]` | A list of `{"codepoint": "U+XXXX", "position": int}`, in detection order. Does not contain the raw forbidden characters |
 
 ```json
 {"ts": "2025-04-22T01:05:00+00:00", "event": "verdict_sanitization", "step_id": "implement", "attempt": "attempt-001", "count": 1, "findings": [{"codepoint": "U+001B", "position": 41}]}
 ```
 
-診断表記規約: コードポイントは常に `U+XXXX`（4桁大文字16進）形式。生の制御文字を event / ログへ
-再出力しない。
+Diagnostic notation convention: code points are always in `U+XXXX` form (4 uppercase hexadecimal digits). Do not
+re-emit raw control characters to events or logs.
 
 #### `workflow_end`
 
-ワークフロー終了時に記録。
+Recorded when the workflow ends.
 
-| フィールド | 型 | 備考 |
+| Field | Type | Notes |
 |-----------|-----|------|
-| `status` | `str` | `"completed"` / `"error"` 等 |
-| `cycle_counts` | `dict[str, int]` | サイクル名 → 実行回数 |
+| `status` | `str` | `"completed"` / `"error"`, etc. |
+| `cycle_counts` | `dict[str, int]` | Cycle name → number of runs |
 | `total_duration_ms` | `int` | |
-| `total_cost` | `float \| null` | USD。利用不可の場合は null |
-| `error` | `str` | エラー発生時のみ存在 |
+| `total_cost` | `float \| null` | USD. null if unavailable |
+| `error` | `str` | Present only when an error occurred |
 
 ```json
 {"ts": "2025-04-22T01:30:00+00:00", "event": "workflow_end", "status": "completed", "cycle_counts": {"review_fix_loop": 2}, "total_duration_ms": 1800000, "total_cost": 0.085}
 ```
 
-## RunLogger の呼び出し場所
+## Where RunLogger is called
 
-各メソッドを呼ぶタイミングを明記する。
+States when each method is called.
 
-| メソッド | いつ呼ぶか |
+| Method | When to call it |
 |---------|-----------|
-| `log_workflow_start(issue, workflow)` | ワークフロー開始直後 |
-| `log_step_start(step_id, agent, model, effort, session_id, *, attempt=None, dispatch="agent", tmp_dir=None)` | CLI / subprocess 実行前。決定論経路では `dispatch="exec_script"`（Issue #204）/ `dispatch="exec"`（exec-step・Issue #205）+ `agent=model=effort=None`。`attempt` は attempt-NNN の整数（Issue #222）。`tmp_dir` は `KAJI_TMP_DIR` の絶対パス（Issue #508） |
-| `log_tmp_dir_path_warning(step_id, *, tmp_dir, socket_path_length, limit)` | `log_step_start` 直後、attempt 一時ディレクトリが AF_UNIX socket path 上限を超えうる場合のみ（Issue #508） |
-| `log_verdict_source(step_id, source, attempt)` | `resolve_verdict()` 直後（verdict 解決経路の記録、Issue #220） |
-| `log_verdict_sanitization(step_id, attempt, findings)` | `resolve_verdict()` の `findings` が非空の場合のみ、`log_verdict_source` と同じ場所で呼ぶ（YAML 禁止制御文字の正規化を永続記録、Issue #298） |
-| `log_step_end(step_id, verdict, duration_ms, cost, *, attempt=None, exit_code=None, signal=None, dispatch="agent")` | CLI / subprocess 終了・verdict 解析後（異常終了でも合成 ABORT で発火、Issue #222） |
-| `log_cycle_iteration(cycle_name, iteration, max_iter)` | サイクル内の各反復開始時 |
-| `log_workflow_end(status, cycle_counts, total_duration_ms, total_cost, error)` | ワークフロー終了時（正常・異常問わず） |
+| `log_workflow_start(issue, workflow)` | Right after the workflow starts |
+| `log_step_start(step_id, agent, model, effort, session_id, *, attempt=None, dispatch="agent", tmp_dir=None)` | Before CLI / subprocess execution. On the deterministic paths, `dispatch="exec_script"` (Issue #204) / `dispatch="exec"` (exec-step, Issue #205) + `agent=model=effort=None`. `attempt` is the attempt-NNN integer (Issue #222). `tmp_dir` is the absolute path of `KAJI_TMP_DIR` (Issue #508) |
+| `log_tmp_dir_path_warning(step_id, *, tmp_dir, socket_path_length, limit)` | Right after `log_step_start`, only when the attempt temporary directory may exceed the AF_UNIX socket path limit (Issue #508) |
+| `log_verdict_source(step_id, source, attempt)` | Right after `resolve_verdict()` (records how the verdict was resolved, Issue #220) |
+| `log_verdict_sanitization(step_id, attempt, findings)` | Only when the `findings` of `resolve_verdict()` is non-empty; called at the same place as `log_verdict_source` (persistently records the normalization of YAML-forbidden control characters, Issue #298) |
+| `log_step_end(step_id, verdict, duration_ms, cost, *, attempt=None, exit_code=None, signal=None, dispatch="agent")` | After the CLI / subprocess ends and the verdict is parsed (fires with a synthesized ABORT even on abnormal termination, Issue #222) |
+| `log_cycle_iteration(cycle_name, iteration, max_iter)` | When each iteration within a cycle starts |
+| `log_workflow_end(status, cycle_counts, total_duration_ms, total_cost, error)` | When the workflow ends (whether normally or abnormally) |
 
-> **step log の出力先（Issue #220）**: `stdout.log` / `console.log` / `stderr.log` / `run.log` 以外の step 単位ログ（`prompt.txt` 等）と verdict は、従来の `runs/<run_id>/<step_id>/` ではなく `runs/<run_id>/steps/<step_id>/attempt-NNN/` 配下に出力される。`run.log` は従来どおり `runs/<run_id>/` 直下。詳細は [`docs/ARCHITECTURE.md`](../../ARCHITECTURE.md) § 実行アーティファクトの layout。
+> **Output location of step logs (Issue #220)**: step-level logs other than `stdout.log` / `console.log` / `stderr.log` / `run.log` (such as `prompt.txt`) and the verdict are written under `runs/<run_id>/steps/<step_id>/attempt-NNN/` instead of the former `runs/<run_id>/<step_id>/`. `run.log` stays directly under `runs/<run_id>/` as before. For details, see [`docs/ARCHITECTURE.md`](../../ARCHITECTURE.md) § Layout of execution artifacts.
 
-> **`console.log` の可読性正規化（Issue #137）**: `console.log` は人間が読むための表示用アーティファクトであり、adapter は tool result text に含まれる `\uXXXX` エスケープ（Codex の `mcp_tool_call` 二重エンコード等）を人間可読な文字へ正規化して書き出し得る。一方 `stdout.log` は CLI が出力した raw JSONL をそのまま保持するため、正規化前の生イベントの検証可能性は失われない。
+> **Readability normalization of `console.log` (Issue #137)**: `console.log` is a display artifact meant for people to read, and an adapter may normalize `\uXXXX` escapes in tool result text (such as the double encoding of Codex's `mcp_tool_call`) into human-readable characters when writing it. On the other hand, `stdout.log` keeps the raw JSONL output by the CLI as-is, so the ability to verify the raw events before normalization is not lost.
 
 ```python
-# 典型的な呼び出し順序
+# Typical call order
 logger.log_workflow_start(issue=141, workflow="feature_development.yaml")
 logger.log_step_start("design", "claude", "claude-sonnet-4-6", None, None)
-# ... CLI 実行 ...
+# ... CLI execution ...
 logger.log_step_end("design", verdict, duration_ms=60000, cost=cost_info)
 logger.log_cycle_iteration("review_fix_loop", iteration=1, max_iter=5)
 logger.log_step_start("review", "claude", None, None, session_id)
-# ... CLI 実行 ...
+# ... CLI execution ...
 logger.log_step_end("review", verdict, duration_ms=30000, cost=None)
 logger.log_workflow_end("completed", {"review_fix_loop": 1}, 90000, 0.025)
 ```
 
-## 新規イベントを追加する場合のガイドライン
+## Guidelines for adding a new event
 
-`RunLogger` に新しいイベントを追加する場合は以下のルールに従う。
+When adding a new event to `RunLogger`, follow these rules.
 
-### イベント名の命名規則
+### Event naming rules
 
-`{noun}_{verb_past}` または `{noun}_{state}` の snake_case。
+snake_case in the form `{noun}_{verb_past}` or `{noun}_{state}`.
 
 ```python
-# ✅ 良い例
+# ✅ Good examples
 "step_skipped"
 "cycle_exhausted"
 "budget_exceeded"
 
-# ❌ 避けるべき
+# ❌ Avoid
 "skipStep"        # camelCase
 "step-skip"       # kebab-case
-"skip"            # 短すぎる・名詞なし
+"skip"            # too short, no noun
 ```
 
-### フィールド設計のルール
+### Field design rules
 
-1. **共通フィールド（`ts` / `event`）は `_write()` が自動付与するため、イベント固有フィールドだけを `**kwargs` に渡す**
-2. **フィールド名は snake_case**
-3. **None を許容するフィールドは `str | None` 等で型を明示する**
-4. **金額は `float`（USD）、期間は `int`（ミリ秒）で統一する**
+1. **The common fields (`ts` / `event`) are added automatically by `_write()`, so pass only the event-specific fields in `**kwargs`**
+2. **Field names are snake_case**
+3. **For fields that allow None, state the type explicitly, such as `str | None`**
+4. **Use `float` (USD) for amounts and `int` (milliseconds) for durations consistently**
 
 ```python
 def log_budget_exceeded(self, step_id: str, budget_usd: float, spent_usd: float) -> None:
-    """予算超過イベントを記録。"""
+    """Record a budget-exceeded event."""
     self._write(
         "budget_exceeded",
         step_id=step_id,
@@ -284,81 +287,81 @@ def log_budget_exceeded(self, step_id: str, budget_usd: float, spent_usd: float)
     )
 ```
 
-### 後方互換性の維持
+### Keeping backward compatibility
 
-既存フィールドの削除・型変更は禁止。新フィールドの追加は `| None` として optional にする。
+Removing existing fields or changing their types is forbidden. Make new fields optional with `| None`.
 
-## 起動コンソール progress logging（Issue #235）
+## Launch console progress logging (Issue #235)
 
-`run.log`（JSONL）とは別系統の、`kaji run` 起動コンソール向け人間可読表示層。
-`kaji_harness/console_log.py` の `configure_console_logging()` が stdlib `logging` の
-二ハンドラを `kaji` ルート logger に設定する。
+A human-readable display layer for the `kaji run` launch console, separate from `run.log` (JSONL).
+`configure_console_logging()` in `kaji_harness/console_log.py` sets up two stdlib `logging` handlers on the
+`kaji` root logger.
 
-- **routing**: `INFO` 以下 → stdout、`WARNING` 以上 → stderr。
-- **formatter**: `[%(asctime)s] [kaji] %(message)s`（local time。`script_exec` の
-  exec 中継行 `[ts] [step_id] ...` と同一タイムラインに並ぶよう local time にそろえる）。
-- **logger 名前空間**: 各モジュールは `logging.getLogger("kaji.<module>")` を使い、
-  `kaji` ルートのハンドラへ伝播させる。`RunLogger`（`kaji_harness.*`）とは別ツリー。
-- **`--log-level`**: `kaji run --log-level {DEBUG,INFO,WARNING,ERROR}`（default `INFO`）で
-  閾値を制御。`--quiet`（agent/exec stdout streaming 抑制）とは独立。
+- **routing**: `INFO` and below → stdout, `WARNING` and above → stderr.
+- **formatter**: `[%(asctime)s] [kaji] %(message)s` (local time; aligned to local time so that it lines up on the
+  same timeline as the exec relay lines `[ts] [step_id] ...` of `script_exec`).
+- **logger namespace**: each module uses `logging.getLogger("kaji.<module>")` and propagates to the handlers of the
+  `kaji` root. This is a separate tree from `RunLogger` (`kaji_harness.*`).
+- **`--log-level`**: `kaji run --log-level {DEBUG,INFO,WARNING,ERROR}` (default `INFO`) controls the
+  threshold. Independent of `--quiet` (suppressing agent/exec stdout streaming).
 
-この層は「人間が起動コンソールで進行を追う」用途に限定し、プログラムが解析する記録は
-引き続き `RunLogger`（JSONL）を正本とする。
+This layer is limited to the purpose of "people following progress in the launch console"; for records that programs
+parse, `RunLogger` (JSONL) remains the source of truth.
 
-## 禁止事項
+## Prohibitions
 
-### `RunLogger` 文脈での標準 logging 直接使用
+### Using standard logging directly in the `RunLogger` context
 
-`run.log`（JSONL 機械可読ログ）に書くべきイベントを、標準 `logging` で出してはならない。
-機械可読ログは必ず `RunLogger` のメソッド経由にする。
+Do not emit events that belong in `run.log` (the JSONL machine-readable log) with the standard `logging`.
+Machine-readable logs must always go through `RunLogger` methods.
 
 ```python
-# ❌ 禁止: run.log に残すべきイベントを stdlib logging で出す
+# ❌ Forbidden: emitting an event that belongs in run.log with stdlib logging
 import logging
 logging.info("step started")
 
-# ✅ RunLogger を使う
+# ✅ Use RunLogger
 self.logger.log_step_start(step.id, step.agent, step.model, step.effort, session_id)
 ```
 
-> 起動コンソール向けの **人間可読 progress** を `kaji.*` 名前空間の stdlib `logging` で
-> 出すのは別系統として許容される（§ 起動コンソール progress logging）。この禁止事項は
-> あくまで「JSONL 機械可読ログを stdlib logging で代替するな」という趣旨に限定される。
+> Emitting **human-readable progress** for the launch console with stdlib `logging` in the `kaji.*` namespace is
+> allowed as a separate layer (§ Launch console progress logging). This prohibition is limited strictly to the intent
+> "do not substitute stdlib logging for the JSONL machine-readable log".
 
-### 文字列フォーマットでのイベント記述
+### Describing events with string formatting
 
 ```python
-# ❌ 禁止: JSON に埋め込む場合に構造が失われる
+# ❌ Forbidden: the structure is lost when embedded in JSON
 self._write("step_end", message=f"step {step_id} ended with {status}")
 
-# ✅ 各値を独立したフィールドとして渡す
+# ✅ Pass each value as an independent field
 self._write("step_end", step_id=step_id, verdict=asdict(verdict), ...)
 ```
 
-### 機密情報の記録
+### Recording sensitive information
 
-API キー・トークン・認証情報をフィールドとして記録しない。
+Do not record API keys, tokens, or credentials as fields.
 
 ```python
-# ❌ 禁止
+# ❌ Forbidden
 self._write("step_start", api_key=config.api_key)
 
-# ✅ ID や存在フラグのみ
+# ✅ Only IDs or presence flags
 self._write("step_start", agent=step.agent, model=step.model, ...)
 ```
 
-## チェックリスト
+## Checklist
 
-### 実装時チェック
+### Implementation checks
 
-- [ ] `RunLogger` のメソッドを正しいタイミングで呼んでいるか
-- [ ] `log_workflow_end` が正常・異常終了どちらのパスでも呼ばれているか（`try/finally` 等）
-- [ ] 新規イベントのフィールド名が snake_case か
-- [ ] `run.log`（JSONL）に残すべきイベントを標準 `logging` で代替していないか（起動コンソール progress は別系統として許容）
-- [ ] 機密情報がフィールドに含まれていないか
+- [ ] Are the `RunLogger` methods called at the right times?
+- [ ] Is `log_workflow_end` called on both the normal and abnormal termination paths (`try/finally`, etc.)?
+- [ ] Are the field names of new events snake_case?
+- [ ] Are events that belong in `run.log` (JSONL) not substituted with the standard `logging` (launch console progress is allowed as a separate layer)?
+- [ ] Is sensitive information not included in fields?
 
-## 関連ドキュメント
+## Related documents
 
-- `kaji_harness/logger.py` — RunLogger の実装（フィールド仕様のソースオブトゥルース）
-- [エラーハンドリング](./error-handling.md) — エラー発生時の RunLogger 呼び出しパターン
-- [Python スタイル規約](./python-style.md) — 全般的なコーディング規約
+- `kaji_harness/logger.py` — implementation of RunLogger (the source of truth for the field specification)
+- [Error handling](./error-handling.md) — RunLogger call patterns when errors occur
+- [Python style conventions](./python-style.md) — general coding conventions

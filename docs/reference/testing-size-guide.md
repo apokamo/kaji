@@ -1,76 +1,79 @@
-# テストサイズ判断ガイド
+# Test size decision guide
 
-テストサイズ（S/M/L）の分類に迷う境界ケースの判断基準。
-基本定義は [テスト規約](../dev/testing-convention.md) を参照。
+[日本語版](testing-size-guide.ja.md)
 
-## 判断フローチャート
+Decision criteria for boundary cases where classifying the test size (S/M/L) is unclear.
+For the basic definitions, see [Testing conventions](../dev/testing-convention.md).
+
+## Decision flowchart
 
 ```
-テスト対象を確認
-  ├── 外部 API / 実サービスへの疎通がある → Large
-  ├── ファイル I/O / DB / 内部サービスとの結合がある → Medium
-  └── 純粋なロジック・モック完結 → Small
+Check what is under test
+  ├── Communicates with an external API / real service → Large
+  ├── Integrates with file I/O / DB / internal services → Medium
+  └── Pure logic, fully covered by mocks → Small
 ```
 
-## 境界ケース
+## Boundary cases
 
-### tmp ディレクトリへのファイル I/O
+### File I/O to a tmp directory
 
-| ケース | サイズ | 理由 |
+| Case | Size | Reason |
 |--------|--------|------|
-| `tmp_path` fixture でファイル読み書き | Medium | ファイルシステムとの結合 |
-| `io.StringIO` でのメモリ内 I/O | Small | 外部依存なし |
+| Reading and writing files with the `tmp_path` fixture | Medium | Integrates with the file system |
+| In-memory I/O with `io.StringIO` | Small | No external dependencies |
 
-### subprocess / コマンド実行
+### subprocess / command execution
 
-| ケース | サイズ | 理由 |
+| Case | Size | Reason |
 |--------|--------|------|
-| 実際の CLI コマンドを subprocess で実行 | Large | 外部プロセスとの疎通 |
-| コマンド引数の組み立てロジックのみテスト | Small | 文字列操作のみ |
-| `click.testing.CliRunner` による CLI テスト | Medium | 内部サービスとの結合 |
+| Running a real CLI command with subprocess | Large | Communicates with an external process |
+| Testing only the logic that builds command arguments | Small | String operations only |
+| CLI tests with `click.testing.CliRunner` | Medium | Integrates with internal services |
 
-### モック / パッチ
+### Mocks / patches
 
-| ケース | サイズ | 理由 |
+| Case | Size | Reason |
 |--------|--------|------|
-| 外部 API をモックして呼び出しロジックをテスト | Small | モック完結 |
-| モック + ファイル出力の検証 | Medium | ファイル I/O を含む |
+| Mocking an external API and testing the calling logic | Small | Fully covered by mocks |
+| Mocks + verifying file output | Medium | Includes file I/O |
 
-### 設定ファイル読み込み
+### Loading config files
 
-| ケース | サイズ | 理由 |
+| Case | Size | Reason |
 |--------|--------|------|
-| TOML/YAML パース（文字列入力） | Small | 純粋なパース処理 |
-| 実ファイルからの設定読み込み | Medium | ファイル I/O |
-| 設定ファイル探索（ディレクトリ走査） | Medium | ファイルシステムとの結合 |
+| TOML/YAML parsing (string input) | Small | Pure parsing |
+| Loading settings from a real file | Medium | File I/O |
+| Searching for config files (directory traversal) | Medium | Integrates with the file system |
 
-## マーカーの付け方
+## How to apply markers
 
 ```python
 import pytest
 
 @pytest.mark.small
 def test_parse_config_string():
-    """文字列からの設定パース（外部依存なし）"""
+    """Parse settings from a string (no external dependencies)"""
     ...
 
 @pytest.mark.medium
 def test_load_config_file(tmp_path):
-    """ファイルからの設定読み込み（ファイル I/O あり）"""
+    """Load settings from a file (with file I/O)"""
     ...
 
 @pytest.mark.large
 def test_cli_end_to_end():
-    """CLI の E2E テスト（外部プロセス実行）"""
+    """E2E test of the CLI (runs an external process)"""
     ...
 ```
 
-### Large の細分マーカー
+### Sub-markers for Large
 
-`large` は外部プロセス疎通を含む E2E のサイズ。実 API / ネットワーク依存の有無で
-さらに以下のマーカーを併記する（実行範囲を分離して `make check` の安定性を保つため）。
+`large` is the size for E2E tests that include communication with external processes. Depending on whether they
+depend on a real API / the network, also add one of the following markers (to separate the execution scope and keep
+`make check` stable).
 
-| マーカー | 用途 | 実行コマンド |
+| Marker | Purpose | Run command |
 |----------|------|--------------|
-| `large_local` | subprocess あり / 外部ネットワーク無し（kaji 自身の CLI 等） | `make test-large-local` |
-| `large_forge` | 実 GitHub API 疎通を要する E2E | （現状 `make test-large` 経由） |
+| `large_local` | With subprocess / no external network (kaji's own CLI, etc.) | `make test-large-local` |
+| `large_forge` | E2E that requires communication with the real GitHub API | (currently via `make test-large`) |

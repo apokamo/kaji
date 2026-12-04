@@ -150,7 +150,7 @@ provides no backward compatibility layer (ADR 008), so communicating breaking ch
 and these 3 elements are the only migration guide for downstream repos. Do not go on with the release while a BREAKING
 entry lacks any of the 3 elements (see:
 [`docs/adr/008-no-backward-compat-layer.md`](../../../docs/adr/008-no-backward-compat-layer.md) /
-[`docs/dev/shared_skill_rules.md` § Backward compatibility (shared)](../../../docs/dev/shared_skill_rules.md#後方互換共通)).
+[`docs/dev/shared_skill_rules.md` § Backward compatibility (shared)](../../../docs/dev/shared_skill_rules.md#backward-compatibility-shared)).
 
 How to proceed:
 

@@ -152,7 +152,7 @@ The heading `## Pre-Handoff Review` and the `- **Route**:` line are written exac
 - **Yes** / **No** / **With fixes**
 ```
 
-> **Rule compliance**: do not write an auto-close hazard pattern (`Clos(e[sd]?|ing)` / `Fix(e[sd]|ing)?` / `Resolv(e[sd]?|ing)` / `Implement(s|ing|ed)?` directly followed by `#[0-9]`) in this comment body. Refer to findings uniformly in the form `Finding N` / `Must Fix item N` / `point N` (see: [`docs/dev/shared_skill_rules.md` § avoiding auto-close keywords](../../../../docs/dev/shared_skill_rules.md#auto-close-keyword-回避)).
+> **Rule compliance**: do not write an auto-close hazard pattern (`Clos(e[sd]?|ing)` / `Fix(e[sd]|ing)?` / `Resolv(e[sd]?|ing)` / `Implement(s|ing|ed)?` directly followed by `#[0-9]`) in this comment body. Refer to findings uniformly in the form `Finding N` / `Must Fix item N` / `point N` (see: [`docs/dev/shared_skill_rules.md` § avoiding auto-close keywords](../../../../docs/dev/shared_skill_rules.md#autoclose-keyword-avoidance)).
 
 #### Step 8.5.5: Posting the Pre-Handoff Review evidence (MANDATORY)
 

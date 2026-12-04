@@ -1,242 +1,243 @@
 # Testing Convention
 
-テスト規約。設計・実装・レビュー時に参照する。
+[日本語版](testing-convention.ja.md)
 
-## テストサイズ定義
+Testing conventions. Refer to them during design, implementation, and review.
 
-テストはリソース制約（外部依存の有無）によって S/M/L の3サイズに分類する。
+## Test size definitions
 
-| サイズ | 名称 | 特徴 | 実行速度 |
+Tests are classified into three sizes, S/M/L, by resource constraints (whether they have external dependencies).
+
+| Size | Name | Characteristics | Execution speed |
 |--------|------|------|---------|
-| **S** | Small | 外部依存なし。純粋なロジック・バリデーション・マッピング | 高速（ms） |
-| **M** | Medium | ファイルI/O・DB・内部サービスとの結合 | 中速（秒） |
-| **L** | Large | 実API・E2E・外部サービス疎通 | 低速（秒〜分） |
+| **S** | Small | No external dependencies. Pure logic, validation, mapping | Fast (ms) |
+| **M** | Medium | Integration with file I/O, DB, internal services | Medium (seconds) |
+| **L** | Large | Real API, E2E, connectivity with external services | Slow (seconds to minutes) |
 
-### マーカー
+### Markers
 
 ```python
 @pytest.mark.small
 @pytest.mark.medium
 @pytest.mark.large
-# Large の細分（必要に応じて large と併記）
-@pytest.mark.large_local   # subprocess あり / ネットワーク無し
-@pytest.mark.large_forge   # 実 GitHub API 疎通
+# Subdivisions of Large (use together with large as needed)
+@pytest.mark.large_local   # with subprocess / no network
+@pytest.mark.large_forge   # real GitHub API connectivity
 ```
 
-実行前提と Make ターゲットは [`testing-size-guide.md` § Large の細分マーカー](../reference/testing-size-guide.md) を参照。
+For execution prerequisites and Make targets, see [`testing-size-guide.md` § Large subdivision markers](../reference/testing-size-guide.md).
 
-### 判定基準
+### Classification criteria
 
 ```
-外部 API / 実サービス疎通あり → Large
-DB / ファイル / 内部サービス結合あり → Medium
-それ以外（純粋関数・モック完結） → Small
+Connects to an external API / real service → Large
+Integrates with DB / files / internal services → Medium
+Everything else (pure functions, fully mocked) → Small
 ```
 
-## テストファイル命名規約
+## Test file naming convention
 
-テストファイルは、テスト対象のモジュール / ドメイン名で命名する。
+Name test files after the module / domain under test.
 
-- **基本形**: `test_<domain>.py`。`<domain>` はテスト対象のモジュール名または振る舞いドメイン名（例: `test_dispatcher.py` / `test_provider_type.py`）。
-- **フェーズ番号を含めない**: 開発フェーズ番号・マイルストーン番号（`phase3c` / `phase4` 等）はファイル名に含めない。これらは開発プロジェクトの内部進行を表す時間的アーティファクトであり、フェーズ完了後はファイル名としての情報量がゼロになる。機能名でテストへ到達できる発見性を優先する。
-- **テスト種別サフィックスは許容**: pytest marker と対応するテスト種別サフィックス（`_large_local` 等）は命名に含めてよい（例: `test_local_cli_large_local.py`）。これは時間的アーティファクトではなく、ファイルの実行特性を表す恒久的な情報である。
+- **Basic form**: `test_<domain>.py`. `<domain>` is the name of the module under test or of the behavior domain (e.g. `test_dispatcher.py` / `test_provider_type.py`).
+- **Do not include phase numbers**: Do not include development phase numbers or milestone numbers (`phase3c` / `phase4`, etc.) in file names. They are temporal artifacts that describe the internal progress of a development project, and once the phase is complete they carry zero information as a file name. Prioritize discoverability, so that a test can be reached by feature name.
+- **Test-kind suffixes are allowed**: Test-kind suffixes that correspond to pytest markers (`_large_local`, etc.) may be included in the name (e.g. `test_local_cli_large_local.py`). This is not a temporal artifact but permanent information that describes how the file is executed.
 
-## テスト戦略の原則
+## Test strategy principles
 
-> **変更の性質に応じて、恒久回帰テストと変更固有の一時検証を切り分ける。**
+> **Depending on the nature of the change, separate permanent regression tests from change-specific temporary verification.**
 
-まず「その変更が repo に残る恒久回帰テストを増やすべきか」を判断し、その上で必要な
-検証手段を選ぶ。
+First decide "whether the change should add permanent regression tests that stay in the repo", and then choose the
+verification means that are needed.
 
-### 変更タイプごとの期待値
+### Expectations per change type
 
-| 変更タイプ | 恒久回帰テスト | 期待される検証 |
+| Change type | Permanent regression tests | Expected verification |
 |-----------|----------------|----------------|
-| 実行時の振る舞いを変えるコード変更 | 原則必要 | 影響範囲に応じて Small / Medium / Large を設計・実装 |
-| docs-only | 原則不要 | リンク、コマンド例、参照先、運用ルールの整合確認 |
-| metadata-only | 原則不要 | フィールド値、配布メタデータ、ビルド設定の変更固有検証 |
-| packaging-only | 原則不要 | インストール、配布物、entry point などの変更固有検証 |
+| Code change that changes runtime behavior | Required in principle | Design and implement Small / Medium / Large according to the scope of impact |
+| docs-only | Not required in principle | Consistency check of links, command examples, referenced targets, and operating rules |
+| metadata-only | Not required in principle | Change-specific verification of field values, distribution metadata, and build settings |
+| packaging-only | Not required in principle | Change-specific verification of installation, distributions, entry points, and so on |
 
-`docs-only / metadata-only / packaging-only` の変更では、**新規ロジックや持続的な回帰リスクが
-ない限り、機械的に S/M/L 全サイズを要求しない**。
+For `docs-only / metadata-only / packaging-only` changes, **do not mechanically require all S/M/L sizes unless there is
+new logic or a lasting regression risk**.
 
-### 実行時の振る舞いを変える変更
+### Changes that change runtime behavior
 
-設計書の「テスト戦略」には、影響範囲に応じて Small / Medium / Large の各観点を定義する。
-全サイズが不要だと判断する場合も、「変更固有検証で十分な理由」を明記すること。
+In the design document's "Test strategy", define the Small / Medium / Large viewpoints according to the scope of impact.
+Even when you judge that not every size is needed, state explicitly "why change-specific verification is sufficient".
 
-### docs-only / metadata-only / packaging-only 変更
+### docs-only / metadata-only / packaging-only changes
 
-以下をすべて満たす場合、新規の恒久回帰テストは不要:
+New permanent regression tests are not required when all of the following hold:
 
-1. 独自ロジックの追加・変更をほぼ含まない
-2. 想定される不具合パターンが既存テストまたは既存品質ゲートで捕捉済み
-3. 新規テストを追加しても回帰検出情報がほとんど増えない
-4. テスト未追加の理由をレビュー可能な形で説明できる
+1. The change contains almost no addition or change of its own logic
+2. The expected defect patterns are already caught by existing tests or existing quality gates
+3. Adding new tests would add almost no regression-detection information
+4. The reason for not adding tests can be explained in a reviewable form
 
-## 恒久回帰テストと変更固有検証
+## Permanent regression tests and change-specific verification
 
-### 恒久回帰テスト
+### Permanent regression tests
 
-repo にコミットし、今後も継続実行するテスト。以下を満たす場合に追加する:
+Tests that are committed to the repo and keep running from now on. Add them when the following hold:
 
-- ユーザー影響のある振る舞いを継続的に保護する
-- 将来の変更でも同種の回帰が再発しうる
-- 既存ゲートでは検出できない新しい回帰シグナルを増やせる
+- They continuously protect behavior that affects users
+- The same kind of regression could recur with future changes
+- They add a new regression signal that existing gates cannot detect
 
-### 変更固有の一時検証
+### Change-specific temporary verification
 
-今回の変更の妥当性確認に必要だが、repo に恒久化する価値は低い検証。例:
+Verification that is needed to confirm the validity of this change but has little value as a permanent part of the repo. Examples:
 
-- `make verify-docs` — docs のリンク・参照整合チェック
-- `make verify-packaging` — 隔離 venv で `uv pip install -e .` → entry point・metadata 確認
-- `python -m build` や `importlib.metadata` を用いた一時確認
+- `make verify-docs` — consistency check of docs links and references
+- `make verify-packaging` — `uv pip install -e .` in an isolated venv → check entry points and metadata
+- Temporary checks using `python -m build` or `importlib.metadata`
 
-この種の検証は、設計書や実装報告に「なぜ必要か」「なぜ恒久テストにしないか」を記録する。
+Record this kind of verification in the design document or the implementation report: "why it is needed" and "why it is not made a permanent test".
 
-## `uv pip install -e .` の扱い
+## Handling `uv pip install -e .`
 
-`uv pip install -e .` は packaging / metadata 変更で有効な検証手段になりうるが、shared 環境を汚染
-しやすい。以下を原則とする:
+`uv pip install -e .` can be a valid verification means for packaging / metadata changes, but it tends to pollute the
+shared environment. The following are the principles:
 
-- shared `.venv` を前提にした常設の恒久テストにはしない
-- 日常の `pytest` や共用 worktree 検証に機械的に組み込まない
-- 実施する場合は使い捨ての隔離環境で行う
+- Do not make it a standing permanent test that assumes the shared `.venv`
+- Do not mechanically build it into everyday `pytest` runs or shared worktree verification
+- When you do run it, do it in a disposable isolated environment
 
-推奨される隔離手段:
+Recommended isolation means:
 
-- 一時ディレクトリに作成した専用 virtualenv (`uv venv`)
-- CI のジョブごとに破棄される環境
-- `uv venv` 等で作る disposable 環境
+- A dedicated virtualenv (`uv venv`) created in a temporary directory
+- An environment that is discarded per CI job
+- A disposable environment created with `uv venv` or similar
 
-## 省略してよい理由 / 省略してはいけない理由
+## Valid reasons / invalid reasons for omitting tests
 
-### 正当化できる理由
+### Justifiable reasons
 
-| 理由 | 例 |
+| Reason | Example |
 |------|-----|
-| 実行時ロジック変更がなく、変更固有検証で十分 | docs-only / metadata-only / packaging-only |
-| 既存ゲートで不具合パターンを捕捉できる | link checker、既存の CLI / unit tests |
-| 物理的に作成不可 | サンドボックス未提供、対象インターフェース自体が存在しない |
+| No runtime logic change, and change-specific verification is sufficient | docs-only / metadata-only / packaging-only |
+| Existing gates can catch the defect pattern | link checker, existing CLI / unit tests |
+| Physically impossible to create | No sandbox provided, the target interface itself does not exist |
 
-### 不正当な理由（自動的に Changes Requested）
+### Invalid reasons (automatically Changes Requested)
 
-| 不正当な理由 | 対応 |
+| Invalid reason | Response |
 |------------|------|
-| 「実行時間が長い」 | サンプル期間等で短縮可能 |
-| 「API キーがない」「DB が起動していない」 | 環境不備は修正対象。ユーザーに相談するか自分で解決 |
-| 「Small テストで十分カバーされている」 | 実行時コード変更ならサイズごとの検証観点を定義する |
-| 「軽微な変更なのでテスト不要」 | 実行時コード変更なら変更の大小だけでは省略できない |
-| 「Large テストはステージング環境で検証」 | 恒久テストなら CI で再現できる構成にすること |
+| "It takes too long to run" | Can be shortened, e.g. with a sample period |
+| "There is no API key" / "The DB is not running" | An environment gap is something to fix. Consult the user or solve it yourself |
+| "Small tests already cover it well enough" | For a runtime code change, define the verification viewpoints for each size |
+| "It is a minor change, so no tests are needed" | For a runtime code change, the size of the change alone does not justify omission |
+| "Large tests are verified in the staging environment" | For a permanent test, make it reproducible in CI |
 
-## `subprocess.run` / `shutil.which` patch スコープ
+## `subprocess.run` / `shutil.which` patch scope
 
-`subprocess.run` / `shutil.which` の属性 patch（`patch("subprocess.run")` 等。#284 以前の
-旧表記 `kaji_harness.cli_main.subprocess.run` /
-`kaji_harness.providers._worktree.subprocess.run` も prefix module の束縛を経由するだけで
-同一 `sys.modules` singleton へ global に波及する）の許可/禁止は、表記ではなく
-**テストの実行経路が worktree 解決（`providers/_worktree.py` の git 呼び出し）に届くか**
-で判定する。
+Whether attribute patches of `subprocess.run` / `shutil.which` (`patch("subprocess.run")` and so on; the pre-#284
+notations `kaji_harness.cli_main.subprocess.run` /
+`kaji_harness.providers._worktree.subprocess.run` also merely go through the binding of a prefix module and spread
+globally to the same `sys.modules` singleton) are allowed or forbidden is decided not by the notation but by
+**whether the test's execution path reaches worktree resolution (the git calls in `providers/_worktree.py`)**.
 
-dispatch / provider 結合テストで worktree 解決の git 経路まで盲目 stub すると、
-`MagicMock != 0` の truthy 評価などで暗黙の分岐依存が忍び込む
-（gl:21 で fail-fast 化した直前の構造）。
+If a dispatch / provider integration test blindly stubs the git path of worktree resolution,
+implicit branch dependencies creep in, for example through the truthy evaluation of `MagicMock != 0`
+(the structure right before it was made fail-fast in gl:21).
 
-| テスト層 | 属性 patch | 代替 / 条件 |
+| Test layer | Attribute patch | Alternative / condition |
 |---------|-----------|-------------|
-| dispatch / provider 結合のうち **worktree 解決に届く経路**（main worktree 解決を伴う artifacts / baseline 経路等）の盲目 stub | **禁止** | 系統 A: 実 git fixture / real-run passthrough spy。系統 B: `patch("kaji_harness.providers.resolve_main_worktree", return_value=...)` |
-| dispatch / provider 結合のうち worktree 解決に届かない経路（github passthrough の gh 転送境界検証・provider 構築前 fail-fast の不呼出し検証・転送層関数の直接駆動） | 許可 | 到達すれば必ず fail する assertion（`rc` / `call_count` / `argv[0] == "gh"` / `assert_not_called()`）を伴うこと。gl:21 の fail-fast により偶発到達は silent に通らない |
-| `resolve_main_worktree()` 自身の Small unit test | 許可 | `subprocess.run` の戻り値・例外分岐を検証する経路では mock 必須 |
+| Blind stubs in dispatch / provider integration on **paths that reach worktree resolution** (artifacts / baseline paths that involve main worktree resolution, etc.) | **Forbidden** | Family A: real git fixture / real-run passthrough spy. Family B: `patch("kaji_harness.providers.resolve_main_worktree", return_value=...)` |
+| Dispatch / provider integration on paths that do not reach worktree resolution (verifying the gh forwarding boundary of the github passthrough, verifying non-calls in fail-fast before the provider is built, directly driving forwarding-layer functions) | Allowed | Must come with an assertion that always fails if the path is reached (`rc` / `call_count` / `argv[0] == "gh"` / `assert_not_called()`). Because of the fail-fast in gl:21, an accidental reach does not pass silently |
+| Small unit tests of `resolve_main_worktree()` itself | Allowed | Mocks are required on paths that verify the return values and exception branches of `subprocess.run` |
 
-詳細は gl:21 設計書 [`draft/design/issue-21-refactor-drop-test-compat-fallback-in-re.md`](../../draft/design/issue-21-refactor-drop-test-compat-fallback-in-re.md)
-§ 制約・前提条件 を参照。
+For details, see the gl:21 design document [`draft/design/issue-21-refactor-drop-test-compat-fallback-in-re.md`](../../draft/design/issue-21-refactor-drop-test-compat-fallback-in-re.md)
+§ Constraints and preconditions.
 
-## workflow 内実行での `tmp_path` と project 外 fixture
+## `tmp_path` and outside-project fixtures when running inside a workflow
 
-kaji workflow の agent / exec step は `TMPDIR` / `TMP` / `TEMP` を attempt 固有の
-`<project_root>/tmp/kaji/<issue_id>/<NNNN>/` に設定して起動される（Issue #407 / #508）。したがって workflow
-内で `make check` / `pytest` を走らせると、pytest の `tmp_path` は **リポジトリ内**になる。
+kaji workflow agent / exec steps are started with `TMPDIR` / `TMP` / `TEMP` set to the attempt-specific
+`<project_root>/tmp/kaji/<issue_id>/<NNNN>/` (Issue #407 / #508). Therefore, when `make check` / `pytest` runs inside a
+workflow, pytest's `tmp_path` is **inside the repository**.
 
-- 一時ディレクトリを起点に親方向へ探索する処理（`KajiConfig.discover` の `.kaji/config.toml` 探索、
-  `git rev-parse` 等）は実リポジトリを見つける。
-- 「kaji project の外 / git の外」を前提とする test（not-found / non-git の失敗系など）は
-  `tmp_path` ではなく `tests/conftest.py` の `outside_project_tmp_path` fixture を使う。
-  この fixture は `TMPDIR` 等を参照しない platform 既定候補（POSIX は `/tmp`）配下に一意な dir を作り、
-  祖先に `.kaji/config.toml` / `.git` が無いことを検査して、満たせなければ fail loud する（skip しない）。
-- 上記以外の test は従来どおり `tmp_path` を使う。
+- Processing that searches upward from a temporary directory (the `.kaji/config.toml` search in `KajiConfig.discover`,
+  `git rev-parse`, etc.) finds the real repository.
+- Tests that assume "outside a kaji project / outside git" (not-found / non-git failure cases, etc.) use the
+  `outside_project_tmp_path` fixture in `tests/conftest.py` instead of `tmp_path`.
+  This fixture creates a unique dir under the platform default candidate that does not refer to `TMPDIR` etc. (`/tmp` on POSIX),
+  checks that no ancestor has `.kaji/config.toml` / `.git`, and fails loudly (does not skip) if that does not hold.
+- All other tests use `tmp_path` as before.
 
-## AI のテスト省略傾向への警告
+## Warning about AI's tendency to omit tests
 
-> **AI には、実行時コード変更でも都合よくテストを減らす傾向がある。**
+> **AI tends to cut tests conveniently, even for runtime code changes.**
 >
-> ただしその警告を、docs-only / metadata-only / packaging-only 変更に機械適用してはならない。
-> 重要なのは「変更タイプに対して妥当な検証か」である。
+> However, that warning must not be applied mechanically to docs-only / metadata-only / packaging-only changes.
+> What matters is "whether the verification is appropriate for the change type".
 
-## 設計書テスト戦略セクションの書き方
+## How to write the test strategy section of a design document
 
 ```markdown
-## テスト戦略
+## Test strategy
 
-> **CRITICAL**: 変更タイプに応じて妥当な検証方針を定義すること。
-> 実行時コード変更では Small / Medium / Large の観点を検討し、
-> docs-only / metadata-only / packaging-only 変更では変更固有検証を定義する。
+> **CRITICAL**: Define a verification policy appropriate for the change type.
+> For runtime code changes, consider the Small / Medium / Large viewpoints;
+> for docs-only / metadata-only / packaging-only changes, define change-specific verification.
 
-### 実行時コード変更の場合
+### For runtime code changes
 
-#### Small テスト
-- (検証対象を列挙: 単体ロジック、バリデーション、マッピング等)
+#### Small tests
+- (List what is verified: unit logic, validation, mapping, etc.)
 
-#### Medium テスト
-- (検証対象を列挙: DB連携、内部サービス結合等)
+#### Medium tests
+- (List what is verified: DB integration, internal service integration, etc.)
 
-#### Large テスト
-- (検証対象を列挙: 実API疎通、E2Eデータフロー等)
+#### Large tests
+- (List what is verified: real API connectivity, E2E data flow, etc.)
 
-### docs-only / metadata-only / packaging-only の場合
+### For docs-only / metadata-only / packaging-only
 
-#### 変更固有検証
-- (例: link check、`importlib.metadata` 確認、隔離環境での `uv pip install -e .`)
+#### Change-specific verification
+- (e.g. link check, `importlib.metadata` check, `uv pip install -e .` in an isolated environment)
 
-#### 恒久テストを追加しない理由
-- (上記 4 条件に沿って記載)
+#### Why no permanent tests are added
+- (Write it along the 4 conditions above)
 ```
 
-## レビュー時のチェックリスト
+## Review checklist
 
 ```
-- [ ] 変更タイプ（実行時コード変更 / docs-only / metadata-only / packaging-only）が明示されているか
-- [ ] 実行時コード変更なら Small / Medium / Large の検証観点が定義されているか
-- [ ] 恒久テストを追加しない場合、その理由が 4 条件に沿って説明されているか
-- [ ] `uv pip install -e .` など副作用のある検証を行う場合、隔離方針が定義されているか
+- [ ] Is the change type (runtime code change / docs-only / metadata-only / packaging-only) stated explicitly?
+- [ ] For a runtime code change, are the Small / Medium / Large verification viewpoints defined?
+- [ ] When no permanent tests are added, is the reason explained along the 4 conditions?
+- [ ] When verification with side effects such as `uv pip install -e .` is performed, is an isolation policy defined?
 ```
 
-## 既存テストの棚卸し基準
+## Criteria for auditing existing tests
 
-既存テストが過剰かを見直すときは、以下を確認する:
+When reviewing whether existing tests are excessive, check the following:
 
-1. そのテストは実行時の振る舞いではなく、docs / metadata / packaging の一時確認を恒久化していないか
-2. 既存ゲートで同じ不具合を既に検出できないか
-3. shared 環境を汚染する副作用を持っていないか
-4. 保守コストに対して回帰価値が見合っているか
+1. Does the test make a temporary docs / metadata / packaging check permanent, rather than test runtime behavior?
+2. Can existing gates already detect the same defect?
+3. Does it have side effects that pollute the shared environment?
+4. Is its regression value worth its maintenance cost?
 
-棚卸しが広範囲になり、複数ファイルの削除・再分類・ワークフロー変更を伴う場合は、
-この Issue で抱え込まず派生 Issue を切って追跡する。
+When the audit becomes broad and involves deleting or reclassifying multiple files or changing workflows,
+do not take it all on in this Issue; open a derived Issue and track it there.
 
-## テスト実行マトリクス
+## Test execution matrix
 
-いつ、何を実行するかの基準。
+Criteria for when to run what.
 
-| タイミング | 実行するもの | 根拠 |
+| Timing | What to run | Rationale |
 |-----------|-------------|------|
-| 実装中（Red/Green サイクル） | `pytest`（対象テストまたは全体） | 開発中の動作確認 |
-| コミット前 | `ruff check` + `ruff format --check` + `mypy` + `pytest` | 品質ゲート（`make check` 相当。非破壊。整形は `make fmt`） |
-| PR 前（`/i-dev-final-check`） | `make check` | 最終品質確認 |
-| docs-only PR 前（`/i-doc-final-check`） | `make verify-docs` | リンク整合性確認 |
-| CI | `make check` + `make verify-docs` | 自動品質検証 |
+| During implementation (Red/Green cycle) | `pytest` (target tests or the whole suite) | Checking behavior during development |
+| Before commit | `ruff check` + `ruff format --check` + `mypy` + `pytest` | Quality gate (equivalent to `make check`. Non-destructive. Formatting is `make fmt`) |
+| Before PR (`/i-dev-final-check`) | `make check` | Final quality check |
+| Before a docs-only PR (`/i-doc-final-check`) | `make verify-docs` | Link consistency check |
+| CI | `make check` + `make verify-docs` | Automated quality verification |
 
-### 実行の原則
+### Execution principles
 
-- **実行時コード変更**: `pytest` は必ず全テスト実行（`-m` フィルタなし）。特定テストのみの実行は開発中の補助に留める
-- **docs-only 変更**: `make verify-docs` で十分。`pytest` は回帰確認として実行するが、新規テスト追加は不要
-- **baseline failure がある場合**: [baseline-check.md](baseline-check.md) の構造化 artifact と
-  `--compare` を使い、新規 FAILED/ERROR のみを regression とする
+- **Runtime code changes**: always run all tests with `pytest` (no `-m` filter). Running only specific tests is just an aid during development
+- **docs-only changes**: `make verify-docs` is sufficient. `pytest` is run as a regression check, but adding new tests is not required
+- **When there are baseline failures**: use the structured artifact and `--compare` from [baseline-check.md](baseline-check.md),
+  and treat only new FAILED/ERROR as regressions

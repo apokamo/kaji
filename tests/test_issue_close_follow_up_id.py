@@ -311,9 +311,8 @@ def test_section_4_keeps_skip_for_existing_valid_marker() -> None:
 _COMPLETION_CRITERIA = (
     Path(__file__).resolve().parent.parent / "docs/dev/workflow_completion_criteria.md"
 )
-# skill は英語（#582）、正本の docs は #583 の英訳まで日本語のため、照合する文言を分ける
 _LINE_RULE_SKILL = "only a line that is the marker and nothing else"
-_LINE_RULE_CRITERIA = "行全体がマーカーだけの行"
+_LINE_RULE_CRITERIA = _LINE_RULE_SKILL
 _FULL_LINE_MARKER_RE = re.compile(r"^<!-- kaji-follow-up-issue: [0-9]+ -->$")
 _FOLLOW_UP_ID = "777"
 _PARENT_REF_MARKER = f"<!-- kaji-follow-up-parent: #{_PARENT_ID} -->"
@@ -585,7 +584,7 @@ def test_partial_match_marker_count_is_removed(start: str, end: str) -> None:
 @pytest.mark.small
 def test_line_rule_is_documented_in_skill_and_criteria() -> None:
     criteria = _COMPLETION_CRITERIA.read_text(encoding="utf-8")
-    begin = criteria.index("## follow-up Issue への移管")
+    begin = criteria.index("## Transfer to a follow-up Issue")
     transfer_section = criteria[begin : criteria.index("\n## ", begin + 1)]
 
     assert _LINE_RULE_SKILL in _section(_SECTION_2, _SECTION_3)

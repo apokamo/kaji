@@ -1,34 +1,36 @@
-# Git コミット戦略ガイド
+# Git Commit Strategy Guide
 
-git absorb + `--no-ff` マージによるコミット履歴管理戦略。
+[日本語版](git-commit-flow.ja.md)
 
-## 概要
+A commit history management strategy based on git absorb + `--no-ff` merges.
 
-このワークフローは以下を両立する：
+## Overview
 
-- **意味のあるコミット単位**: 機能・修正ごとにコミット
-- **レビュー指摘の自動吸収**: `git absorb` で過去コミットに自動fixup
-- **ブランチの可視化**: `--no-ff` マージでブランチの分岐・合流が明確
+This workflow achieves all of the following:
 
-## なぜこの戦略か
+- **Meaningful commit units**: one commit per feature or fix
+- **Automatic absorption of review findings**: `git absorb` automatically fixes up past commits
+- **Visible branches**: `--no-ff` merges make branch divergence and merging clear
 
-マージ戦略には3つの選択肢がある。それぞれにトレードオフがある：
+## Why this strategy
 
-| 戦略 | コミット履歴 | レビュー修正 | 問題点 |
+There are three options for the merge strategy, each with trade-offs:
+
+| Strategy | Commit history | Review fixes | Problem |
 |------|-------------|-------------|--------|
-| squash merge | 1コミットに圧縮 | 痕跡なし | **履歴が消失**。何をどの順で作ったか追えない |
-| 通常 merge | 全コミット保持 | 修正コミットが残る | **ノイズ増加**。`fix: review feedback` が散乱 |
-| **git absorb + `--no-ff`** | 意味のある単位で保持 | 元コミットに吸収 | ツール導入が必要 |
+| squash merge | Compressed into 1 commit | No trace | **History is lost**. You cannot trace what was built in what order |
+| Regular merge | All commits kept | Fix commits remain | **More noise**. `fix: review feedback` is scattered around |
+| **git absorb + `--no-ff`** | Kept in meaningful units | Absorbed into the original commits | Requires installing a tool |
 
-この戦略は squash と通常 merge の中間を取る：
+This strategy sits between squash and a regular merge:
 
-- **squash のように綺麗**: レビュー修正は元コミットに吸収され、ノイズが残らない
-- **通常 merge のように詳細**: 機能・修正ごとのコミット単位が保持される
-- **`--no-ff` でブランチ構造も可視化**: いつ分岐し、いつ合流したかが明確
+- **Clean like squash**: review fixes are absorbed into the original commits, so no noise remains
+- **Detailed like a regular merge**: commit units per feature or fix are kept
+- **`--no-ff` also makes the branch structure visible**: it is clear when the branch diverged and when it merged back
 
-## 推奨ツール
+## Recommended tool
 
-[git-absorb](https://github.com/tummychow/git-absorb) のインストールを推奨する（未インストールの場合、`/i-pr` スキルでは absorb ステップがスキップされる）:
+Installing [git-absorb](https://github.com/tummychow/git-absorb) is recommended (if it is not installed, the `/i-pr` skill skips the absorb step):
 
 ```bash
 # macOS
@@ -41,109 +43,108 @@ apt install git-absorb
 cargo install git-absorb
 ```
 
-## ワークフロー
+## Workflow
 
-### 1. 作業中（意味のある単位でコミット）
+### 1. While working (commit in meaningful units)
 
 ```bash
-git commit -m "feat: ユーザー認証機能を追加"
-git commit -m "feat: ログアウト機能を追加"
-git commit -m "fix: 認証トークンの有効期限チェックを修正"
+git commit -m "feat: add user authentication"
+git commit -m "feat: add logout"
+git commit -m "fix: fix the auth token expiry check"
 ```
 
-機能・修正ごとに意味のあるコミットを作成する。
+Create a meaningful commit for each feature or fix.
 
-### 2. レビュー指摘対応（git absorb で自動吸収）
+### 2. Addressing review findings (automatic absorption with git absorb)
 
-> **⚠️ コミットしない**: 修正はステージのみ。コミットすると `git absorb` で吸収できなくなる。
+> **⚠️ Do not commit**: only stage the fixes. If you commit them, `git absorb` can no longer absorb them.
 
 ```bash
-# レビュー指摘に対応してファイルを修正
+# Edit the files to address the review findings
 vim src/auth.py
 
-# 修正をステージ（コミットしない！）
+# Stage the fixes (do not commit!)
 git add src/auth.py
 
-# 適切な過去コミットに自動吸収
+# Automatically absorb them into the appropriate past commits
 git absorb --and-rebase
 ```
 
-`git absorb` は **ステージされた変更のみ** を対象とする。誤ってコミットした場合は「[リカバリー](#リカバリー)」を参照。
+`git absorb` targets **only staged changes**. If you committed by mistake, see "[Recovery](#recovery)".
 
-### 3. PR作成
+### 3. Creating the PR
 
 ```bash
-gh pr create --title "feat: 新機能" --body "..."
+gh pr create --title "feat: new feature" --body "..."
 ```
 
-### 4. マージ（ブランチ可視化維持）
+### 4. Merging (keeping branches visible)
 
-#### kaji での運用（PR ベース）
+#### How kaji does it (PR-based)
 
-kaji では PR を作成し、GitHub 上で merge commit を用いてマージする:
+kaji creates a PR and merges it on GitHub using a merge commit:
 
 ```bash
-# PR 作成（/i-pr スキルで自動化）
-gh pr create --title "feat: 新機能" --body "..."
+# Create the PR (automated by the /i-pr skill)
+gh pr create --title "feat: new feature" --body "..."
 
-# マージ（/issue-close スキルで自動化）
+# Merge (automated by the /issue-close skill)
 gh pr merge --merge --delete-branch
 ```
 
-`--merge` オプションにより merge commit が作成され、`--no-ff` と同等のブランチ構造が維持される。
+The `--merge` option creates a merge commit, which keeps a branch structure equivalent to `--no-ff`.
 
-GitHub の closing keyword（`Closes #<N>` 等）による Issue 自動 close には、
-**経路が 2 つある**。両者は別物であり、リポジトリ設定の効き方も異なる:
+Automatic Issue close through GitHub closing keywords (`Closes #<N>` and so on) has
+**two paths**. They are different things, and the repository settings affect them differently:
 
-1. **linked PR 経由**: PR description に記載すると、PR と Issue が linked PR と
-   して紐付き、merge 時に Issue が close される
-2. **commit message 経由**: commit message に記載すると、その commit が
-   **default branch に到達した時点** で Issue が close される（PR の linked PR
-   欄には現れない）
+1. **Via linked PR**: when written in the PR description, the PR and the Issue are linked
+   as a linked PR, and the Issue is closed at merge time
+2. **Via commit message**: when written in a commit message, the Issue is closed
+   **when that commit reaches the default branch** (it does not appear in the PR's linked PR
+   field)
 
-本リポジトリ（apokamo/kaji）はリポジトリ設定
-**Auto-close issues with merged linked pull requests**（Settings → General →
-Features → Issues）を無効化している。この設定が無効化するのは **経路 1（linked
-PR 経由）のみ** であり、**経路 2（commit message 経由）を抑止する保証はない**。
-この前提のもとで:
+This repository (apokamo/kaji) has disabled the repository setting
+**Auto-close issues with merged linked pull requests** (Settings → General →
+Features → Issues). This setting disables **only path 1 (via linked
+PR)**; **there is no guarantee that it suppresses path 2 (via commit message)**.
+Under this premise:
 
-- **PR description**: `/i-pr` が生成する `Closes <issue_ref>` 行 **1 行のみ**を
-  許可（かつ必須）とする。PR と Issue の紐付け（linked PR 表示）を自動化できる
-  唯一の手段であり、かつ経路 1 は repo 設定で無効化済みのため。Issue の close は
-  `/issue-close` で明示的に行う
-- **commit body / merge commit message**: closing keyword + `#` + 番号の表記は
-  **引き続き禁止**。経路 2 は repo 設定の対象外であり、記載すると default branch
-  への到達時に Issue が意図せず close される可能性がある
+- **PR description**: **only the single** `Closes <issue_ref>` line generated by `/i-pr` is
+  allowed (and required). It is the only way to automate linking the PR and the Issue
+  (the linked PR display), and path 1 is already disabled by the repo setting. The Issue is
+  closed explicitly by `/issue-close`
+- **commit body / merge commit message**: the notation closing keyword + `#` + number is
+  **still forbidden**. Path 2 is outside the scope of the repo setting, and writing it may
+  close the Issue unintentionally when the commit reaches the default branch
 
-規約の正本と grep 手順は
-[docs/dev/shared_skill_rules.md § auto close keyword 回避](../dev/shared_skill_rules.md#auto-close-keyword-回避)
-を参照。
+For the source of truth of the convention and the grep procedure, see
+[docs/dev/shared_skill_rules.md § Auto-close keyword avoidance](../dev/shared_skill_rules.md#autoclose-keyword-avoidance).
 
-#### PR レビュー指摘対応（pr-fix の流れ）
+#### Addressing PR review findings (the pr-fix flow)
 
-PR 作成後にレビュー指摘が付いた場合は、`/pr-fix` スキルが次の流れを担う（`/i-pr` 内の `git absorb --and-rebase` とは異なり、レビュー対応は **追加の fix コミット** として積む）:
+When review findings are posted after the PR is created, the `/pr-fix` skill handles the following flow (unlike `git absorb --and-rebase` inside `/i-pr`, review responses are stacked as **additional fix commits**):
 
 ```bash
-# 1. 指摘に対応してファイルを修正
+# 1. Edit the files to address the findings
 vim src/auth.py
 
-# 2. make check が通ることを確認
+# 2. Confirm that make check passes
 make check
 
-# 3. 全変更をまとめて fix コミット
+# 3. Commit all changes together as a fix commit
 git add . && git commit -m "fix: address PR review feedback for #<issue-number>"
 
-# 4. リモートブランチへ通常 push（履歴改変なし）
+# 4. Push normally to the remote branch (no history rewrite)
 git push
 ```
 
-`/i-pr` 段階で履歴は既にレビュアーへ共有されているため、`/pr-fix` では履歴を書き換えず追加コミットを積む方針を取る。これにより `--force-with-lease` を要する場面が発生せず、レビュアーが PR 上で diff を追跡しやすい。
+Because the history has already been shared with reviewers at the `/i-pr` stage, `/pr-fix` follows the policy of stacking additional commits without rewriting history. This avoids any situation that needs `--force-with-lease`, and makes it easy for reviewers to follow the diff on the PR.
 
-修正後は `/pr-verify` で既出指摘への対応と、修正による退行を確認する。判定の詳細は[スキル横断ルール](../dev/shared_skill_rules.md#レビューサイクルの責務境界)を参照する。
+After the fix, `/pr-verify` checks that the earlier findings were addressed and that the fix introduced no regressions. For details of the decision, see the [shared skill rules](../dev/shared_skill_rules.md#responsibility-boundaries-of-the-review-cycle).
 
-#### Git 一般論（ローカルマージ）
+#### General Git practice (local merge)
 
-PR を使わないプロジェクトでは、ローカルで `--no-ff` マージを行う:
+In projects that do not use PRs, do a `--no-ff` merge locally:
 
 ```bash
 git switch main
@@ -151,19 +152,19 @@ git merge --no-ff feature-branch
 git push
 ```
 
-**重要**: `--no-ff` を必ず使用する。
+**Important**: always use `--no-ff`.
 
-## なぜ `--no-ff` か
+## Why `--no-ff`
 
-### Fast-forward マージ（デフォルト）
+### Fast-forward merge (default)
 
 ```
 main:    A---B---C---D---E  (feature commits absorbed)
 ```
 
-ブランチの存在が履歴から消える。
+The existence of the branch disappears from the history.
 
-### No-fast-forward マージ
+### No-fast-forward merge
 
 ```
 main:    A---B-----------M
@@ -171,104 +172,104 @@ main:    A---B-----------M
 feature:       C---D---E
 ```
 
-ブランチの分岐・合流が `git log --graph` で確認可能。
+The branch divergence and merge can be seen with `git log --graph`.
 
-## コミットメッセージ規約
+## Commit message convention
 
-[Conventional Commits](https://www.conventionalcommits.org/) に従う：
+Follow [Conventional Commits](https://www.conventionalcommits.org/):
 
-| Prefix | 用途 |
+| Prefix | Use |
 |--------|------|
-| feat | 新機能 |
-| fix | バグ修正 |
-| docs | ドキュメント |
-| test | テスト |
-| refactor | リファクタリング |
-| chore | その他（ビルド、CI等） |
+| feat | New feature |
+| fix | Bug fix |
+| docs | Documentation |
+| test | Tests |
+| refactor | Refactoring |
+| chore | Other (build, CI, etc.) |
 
-例：
+Examples:
 ```
-feat: ユーザー認証機能を追加
-fix: ログイン時のエラーハンドリングを修正
-docs: READMEにインストール手順を追加
+feat: add user authentication
+fix: fix error handling at login
+docs: add installation steps to README
 ```
 
-## 禁止事項
+## Prohibited
 
-- `git merge` のデフォルト（fast-forward）使用
-- squash マージ（履歴が失われる）
-- main ブランチへの直接コミット（下記の例外を除く）
+- Using the `git merge` default (fast-forward)
+- Squash merges (history is lost)
+- Committing directly to the main branch (except for the exceptions below)
 
-### main 直コミットの例外
+### Exceptions to direct commits on main
 
-コード変更（`kaji_harness/` / `tests/` / `Makefile` / `pyproject.toml` 等）は必ず
-feature branch (worktree) → `--no-ff` merge とし、main 直コミットを禁止する。
-ただし以下のみ main 直コミットを許容する:
+Code changes (`kaji_harness/` / `tests/` / `Makefile` / `pyproject.toml` and so on) must always go through
+feature branch (worktree) → `--no-ff` merge; committing them directly to main is forbidden.
+Only the following may be committed directly to main:
 
-- `docs(...)`: `docs/` / `draft/` 配下の設計文書 / lab note 等、コードを伴わない文書変更
-- `chore`: 設定ファイル（`.gitignore` / `.github/labels.yml` 等）の minor 修正（コードビルドに影響しない範囲）
-- `chore(series)`: `/run-watched` による `.kaji/series/<id>.yaml` の新規追加 1 件だけ（#543 D7。YAML 以外を含む commit・既存 YAML の変更は対象外。push は `<sha>:refs/heads/<default_branch>` の 1 commit だけ）
+- `docs(...)`: document changes that involve no code, such as design documents / lab notes under `docs/` / `draft/`
+- `chore`: minor fixes to settings files (`.gitignore` / `.github/labels.yml` and so on) (only within a scope that does not affect the code build)
+- `chore(series)`: only a single new `.kaji/series/<id>.yaml` added by `/run-watched` (#543 D7. Commits that include anything other than the YAML, and changes to an existing YAML, are out of scope. The push is only the single commit `<sha>:refs/heads/<default_branch>`)
 
-コード変更を含むコミットの前には pre-commit チェック（`source .venv/bin/activate && make check`）を
-必ず通す。markdown / 設計文書のみのコミットは省略可。
+Before a commit that includes code changes, always pass the pre-commit check (`source .venv/bin/activate && make check`).
+It may be skipped for commits that contain only markdown / design documents.
 
-## git absorb の動作原理
+## How git absorb works
 
-1. ステージされた変更を分析
-2. 各変更がどの過去のコミットに属するか判定
-3. 自動で `fixup!` コミットを作成
-4. `--and-rebase` オプションで自動リベース
+1. Analyzes the staged changes
+2. Determines which past commit each change belongs to
+3. Automatically creates `fixup!` commits
+4. Rebases automatically with the `--and-rebase` option
 
-### 例
+### Example
 
 ```bash
-# 3つのコミットがある状態
-# commit A: file1.py に関数追加
-# commit B: file2.py に関数追加
-# commit C: file3.py に関数追加
+# State with 3 commits
+# commit A: add a function to file1.py
+# commit B: add a function to file2.py
+# commit C: add a function to file3.py
 
-# file1.py と file2.py を修正
+# Edit file1.py and file2.py
 vim file1.py file2.py
 git add .
 git absorb --and-rebase
 
-# 結果: 修正がそれぞれ commit A, B に吸収される
+# Result: the fixes are absorbed into commit A and B respectively
 ```
 
-## リカバリー
+## Recovery
 
-### 誤ってコミットした場合
+### If you committed by mistake
 
-レビュー修正を別コミットにしてしまった場合の対処法。
+What to do when you made the review fixes into a separate commit.
 
-#### 方法1: コミットを取り消してやり直す（推奨）
+#### Method 1: undo the commit and redo (recommended)
 
 ```bash
-# 直前のコミットを取り消し、変更をステージ状態に戻す
+# Undo the last commit and return the changes to the staged state
 git reset --soft HEAD~1
 
-# git absorb で吸収
+# Absorb with git absorb
 git absorb --and-rebase
 ```
 
-#### 方法2: rebase で統合する
+#### Method 2: combine with rebase
 
-既にプッシュ済み、または複数コミットを整理する場合。
+When the commits are already pushed, or when tidying up several commits.
 
 ```bash
-# まず対象コミットの位置を確認
+# First check the position of the target commit
 git log --oneline main..HEAD
 
-# インタラクティブrebaseで統合
-# ⚠️ '2s/pick/fixup/' の行番号は対象コミットの位置に合わせること
+# Combine with an interactive rebase
+# ⚠️ Adjust the line number in '2s/pick/fixup/' to the position of the target commit
 GIT_SEQUENCE_EDITOR="sed -i '2s/pick/fixup/'" git rebase -i main
 
-# force push（プッシュ済みの場合）
-# ⚠️ 単独作業ブランチでのみ使用。共同作業中はレビュアーに通知すること
+# force push (if already pushed)
+# ⚠️ Use only on a branch you work on alone. When collaborating, notify the reviewers
 git push --force-with-lease
 ```
 
-## 参考資料
+## References
 
 - [git-absorb GitHub](https://github.com/tummychow/git-absorb)
 - [Conventional Commits](https://www.conventionalcommits.org/)

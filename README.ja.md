@@ -161,7 +161,7 @@ workflow fileは各リポジトリの `.kaji/wf/` から実行します。配置
 `.kaji/wf/official/**` はkajiが提供・更新・テストする公式workflow、`.kaji/wf/custom/**` は
 リポジトリ利用者が所有するworkflowです。`official/**` を直接編集せず、`custom/**` へ
 コピーして管理してください（正本:
-[workflow-authoring.md](docs/dev/workflow-authoring.md#ファイル配置)）。このリポジトリでは
+[workflow-authoring.md](docs/dev/workflow-authoring.md#file-layout)）。このリポジトリでは
 GitHub前提の公式workflowとして `.kaji/wf/official/dev.yaml`、`.kaji/wf/official/docs.yaml` を、
 リポジトリ固有のvariantとして `.kaji/wf/custom/dev/dev-thorough.yaml` などを置いています。
 設定済みの新規プロジェクトには
@@ -434,10 +434,10 @@ review loopの上限は `cycles.code-review.max_iterations` で指定します�
 
 | Topic | Link |
 |-------|------|
-| Architecture | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) |
-| Workflow overview | [docs/dev/workflow_overview.md](docs/dev/workflow_overview.md) |
-| Workflow authoring | [docs/dev/workflow-authoring.md](docs/dev/workflow-authoring.md) |
-| Skill authoring | [docs/dev/skill-authoring.md](docs/dev/skill-authoring.md) |
+| Architecture | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)（英語正本、[日本語版](docs/ARCHITECTURE.ja.md)） |
+| Workflow overview | [docs/dev/workflow_overview.md](docs/dev/workflow_overview.md)（英語正本、[日本語版](docs/dev/workflow_overview.ja.md)） |
+| Workflow authoring | [docs/dev/workflow-authoring.md](docs/dev/workflow-authoring.md)（英語正本、[日本語版](docs/dev/workflow-authoring.ja.md)） |
+| Skill authoring | [docs/dev/skill-authoring.md](docs/dev/skill-authoring.md)（英語正本、[日本語版](docs/dev/skill-authoring.ja.md)） |
 | Interactive terminal runner | [docs/cli-guides/interactive-terminal-runner.md](docs/cli-guides/interactive-terminal-runner.md) |
 | Antigravity CLI | [docs/cli-guides/antigravity-cli-session-guide.md](docs/cli-guides/antigravity-cli-session-guide.md) |
 | AI-driven development strategy | [docs/concepts/ai-driven-strategy.md](docs/concepts/ai-driven-strategy.md) |

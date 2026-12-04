@@ -1,7 +1,7 @@
 # 設定リファレンス（`.kaji/config.toml`）
 
 > 本書は日本語訳（best-effort）。正本は [configuration.md](configuration.md)（英語）。
-> 差異がある場合は英語版が正（[`.ja.md` ポリシー](../README.md#翻訳ファイルのポリシーjamd) 参照）。
+> 差異がある場合は英語版が正（[`.ja.md` ポリシー](../README.ja.md#翻訳ファイルのポリシーjamd) 参照）。
 
 kaji の設定ファイル `.kaji/config.toml` および overlay `.kaji/config.local.toml` の
 全 section / key 仕様を集約したリファレンス。仕様の**正本（Source of Truth）**は英語版
@@ -31,7 +31,7 @@ how-to 文脈での最小設定例は各 CLI ガイド（[GitHub Mode](../cli-gu
 - overlay はマシン固有の値（`[execution]` の設定など）が必要な場合に利用者が手で作成する。
 - `git worktree add` は **tracked ファイルだけを checkout** するため、gitignored の overlay は
   **新規 worktree に引き継がれない**。詳細と回避手順は
-  [Git Worktree ガイド](../guides/git-worktree.md#config-overlay-kajiconfiglocaltoml-は新規-worktree-に引き継がれない)
+  [Git Worktree ガイド](../guides/git-worktree.ja.md#config-overlay-kajiconfiglocaltoml-は新規-worktree-に引き継がれない)
   を参照。
 
 ## 探索ルール
@@ -218,7 +218,7 @@ transient_label = "incident:cause:transient"
 ```
 
 既存のラベルを既定名へ移行する手順は
-[旧名からの移行手順](../dev/incident-labels.md#旧名からの移行手順) を参照。
+[旧名からの移行手順](../dev/incident-labels.ja.md#旧名からの移行手順) を参照。
 
 各ラベルの意味は [incident ラベル運用ガイド](../dev/incident-labels.md) を参照。
 

@@ -1,19 +1,21 @@
-# docstring スタイル規約
+# Docstring style conventions
 
-kaji における docstring・コメントの記述規約。Google Style docstring を採用する。
+[日本語版](docstring-style.ja.md)
 
-一次情報: [Google Python Style Guide §3.8](https://google.github.io/styleguide/pyguide.html#38-comments-and-docstrings)
+Conventions for writing docstrings and comments in kaji. kaji adopts Google Style docstrings.
 
-## 基本方針
+Primary source: [Google Python Style Guide §3.8](https://google.github.io/styleguide/pyguide.html#38-comments-and-docstrings)
 
-- **Google Style 準拠**: kaji の docstring 規約は Google Style を採用する（本ドキュメントが正本）
-- **型ヒントと重複しない**: 型情報は型アノテーションで表現し、docstring では意味・制約を記述する
-- **AI エージェントが参照する規約**: grep しやすく、機械的に適用できる粒度で記述する
-- **モジュール冒頭の docstring は必須**（PEP 257 準拠）
+## Basic policy
 
-## モジュールの docstring
+- **Follow Google Style**: kaji's docstring conventions adopt Google Style (this document is the source of truth)
+- **Do not duplicate type hints**: express type information with type annotations; in docstrings describe meaning and constraints
+- **Conventions that AI agents refer to**: write them at a granularity that is easy to grep and can be applied mechanically
+- **A docstring at the top of each module is required** (PEP 257 compliant)
 
-全モジュールに 1 行以上の docstring を付与する。
+## Module docstrings
+
+Give every module a docstring of one or more lines.
 
 ```python
 """Run logger for kaji_harness.
@@ -22,7 +24,7 @@ JSONL format execution logger with immediate flush.
 """
 ```
 
-複数行が必要な場合は 1 行サマリー → 空行 → 詳細の順。
+When multiple lines are needed, use the order: one-line summary → blank line → details.
 
 ```python
 """Workflow execution engine for kaji_harness.
@@ -32,45 +34,45 @@ in order. Resumes from a specific step if --from is specified.
 """
 ```
 
-## 関数・メソッドの docstring
+## Function and method docstrings
 
-### 基本構造
+### Basic structure
 
 ```python
 def parse_verdict(output: str) -> Verdict:
-    """ステップ出力から verdict ブロックを解析する。
+    """Parse the verdict block from step output.
 
-    ---VERDICT--- / ---END_VERDICT--- の間のテキストを抽出し、
-    status / reason / evidence / suggestion を返す。
+    Extracts the text between ---VERDICT--- / ---END_VERDICT--- and
+    returns status / reason / evidence / suggestion.
 
     Args:
-        output: ステップの標準出力全体。
+        output: The entire standard output of the step.
 
     Returns:
-        解析した Verdict オブジェクト。
+        The parsed Verdict object.
 
     Raises:
-        VerdictNotFound: ---VERDICT--- ブロックが存在しない場合。
-        VerdictParseError: 必須フィールドが欠損している場合。
+        VerdictNotFound: If there is no ---VERDICT--- block.
+        VerdictParseError: If a required field is missing.
     """
     ...
 ```
 
-### 各セクションのルール
+### Rules for each section
 
-| セクション | 必須 | 説明 |
+| Section | Required | Description |
 |---------|------|------|
-| 1 行サマリー | 必須 | 動詞で始める。末尾に `。` |
-| 詳細説明 | 任意 | サマリーで伝わらない前提・挙動を記述 |
-| `Args:` | 必須（引数があれば） | 各引数の意味・制約 |
-| `Returns:` | 必須（None 以外を返す関数） | 戻り値の意味。型は型ヒントに任せる |
-| `Raises:` | 必須（raise する例外がある場合） | どの例外をいつ raise するか |
-| `Example:` | 任意 | 使用例（doctest 形式は不要） |
-| `Note:` | 任意 | 注意事項・制約・非自明な挙動 |
+| One-line summary | Required | Start with a verb. End with a period |
+| Detailed description | Optional | Describe assumptions and behavior that the summary does not convey |
+| `Args:` | Required (if there are arguments) | The meaning and constraints of each argument |
+| `Returns:` | Required (functions that return something other than None) | The meaning of the return value. Leave the type to the type hints |
+| `Raises:` | Required (if there are exceptions that are raised) | Which exception is raised and when |
+| `Example:` | Optional | Usage example (doctest format is not needed) |
+| `Note:` | Optional | Caveats, constraints, and non-obvious behavior |
 
-### Args セクション
+### Args section
 
-型情報は型ヒントで表現するため、Args では意味・制約を記述する。
+Because type information is expressed with type hints, describe meaning and constraints in Args.
 
 ```python
 def run_step(
@@ -79,63 +81,63 @@ def run_step(
     workdir: Path,
     timeout: int = 300,
 ) -> Verdict:
-    """ステップを実行し verdict を返す。
+    """Run a step and return its verdict.
 
     Args:
-        step: 実行対象のステップ定義。
-        issue: GitHub Issue 番号。スキルへの引数として渡される。
-        workdir: ステップを実行するディレクトリ。存在しない場合は raise。
-        timeout: タイムアウト秒数。0 以下の場合は無制限。
+        step: The definition of the step to run.
+        issue: GitHub Issue number. Passed to the skill as an argument.
+        workdir: The directory in which to run the step. Raises if it does not exist.
+        timeout: Timeout in seconds. Unlimited if 0 or less.
 
     Returns:
-        ステップ出力から解析した Verdict。
+        The Verdict parsed from the step output.
 
     Raises:
-        WorkdirNotFoundError: workdir が存在しない場合。
-        StepTimeoutError: timeout 秒を超えた場合。
-        VerdictNotFound: 出力に ---VERDICT--- ブロックがない場合。
+        WorkdirNotFoundError: If workdir does not exist.
+        StepTimeoutError: If timeout seconds are exceeded.
+        VerdictNotFound: If the output has no ---VERDICT--- block.
     """
 ```
 
-引数が 1 つの場合でも Args セクションを付ける。
+Add an Args section even when there is only one argument.
 
-### Returns セクション
+### Returns section
 
-複数の値を返す場合は内容を明示する。
+When returning multiple values, state the contents explicitly.
 
 ```python
 def extract_session_id(output: str) -> str | None:
-    """出力から Claude session ID を抽出する。
+    """Extract the Claude session ID from the output.
 
     Returns:
-        session_id 文字列。出力に含まれない場合は None。
+        The session_id string. None if it is not in the output.
     """
 ```
 
-### Raises セクション
+### Raises section
 
-`HarnessError` の具体的なサブクラスを記述する。`Exception` のような基底クラスは使わない。
+Write the concrete subclass of `HarnessError`. Do not use base classes such as `Exception`.
 
 ```python
     Raises:
-        ConfigNotFoundError: .kaji/config.toml が見つからない場合。
-        ConfigLoadError: TOML の解析・検証に失敗した場合。
+        ConfigNotFoundError: If .kaji/config.toml is not found.
+        ConfigLoadError: If parsing or validating the TOML fails.
 ```
 
-## クラスの docstring
+## Class docstrings
 
-クラス docstring は `__init__` に書かず、クラス本体に書く。`Attributes:` セクションで主要な属性を説明する。
+Write the class docstring in the class body, not in `__init__`. Describe the main attributes in an `Attributes:` section.
 
 ```python
 @dataclass
 class RunLogger:
-    """JSONL 形式の実行ログを出力するクラス。
+    """Class that writes an execution log in JSONL format.
 
-    ファイルへの書き込みは即時 flush する（プロセスが途中終了しても
-    ログが残るようにするため）。
+    Writes to the file are flushed immediately (so that the log
+    remains even if the process ends partway through).
 
     Attributes:
-        log_path: JSONL ファイルの書き込み先パス。
+        log_path: The path of the JSONL file to write to.
     """
 
     log_path: Path
@@ -144,103 +146,103 @@ class RunLogger:
 ```python
 @dataclass
 class WorkflowRunner:
-    """ワークフロー実行エンジン。
+    """Workflow execution engine.
 
     Attributes:
-        config: .kaji/config.toml の設定。
-        logger: 実行ログの出力先。None の場合はログを出力しない。
+        config: Settings from .kaji/config.toml.
+        logger: Where the execution log is written. No log is written if None.
     """
 
     config: KajiConfig
     logger: RunLogger | None = None
 ```
 
-## 短い関数の docstring
+## Docstrings for short functions
 
-5 行以下の関数は 1 行 docstring で十分。
+For functions of 5 lines or fewer, a one-line docstring is enough.
 
 ```python
 def is_terminal_status(status: str) -> bool:
-    """status が終端（以降のステップなし）かどうかを返す。"""
+    """Return whether status is terminal (no further steps)."""
     return status in ("END", "ABORT")
 ```
 
-ただし `Raises` がある場合は複数行に展開する。
+However, expand it to multiple lines when there is a `Raises`.
 
 ```python
 def find_step(self, step_id: str) -> Step:
-    """ID でステップを検索する。
+    """Find a step by ID.
 
     Raises:
-        KeyError: step_id に対応するステップが存在しない場合。
+        KeyError: If no step corresponds to step_id.
     """
     ...
 ```
 
-## インラインコメント
+## Inline comments
 
-コードで表現できない「なぜ」のみ書く。「何をしているか」はコードと docstring で伝える。
+Write only the "why" that the code cannot express. Convey "what it does" through the code and docstrings.
 
 ```python
-# SIGTERM 後に SIGKILL を送る（プロセスが SIGTERM を catch している場合への対処）
+# Send SIGKILL after SIGTERM (to handle processes that catch SIGTERM)
 process.kill()
 
-# step.on が空の場合は workflow 終了（None を返すことで呼び出し側が END と判断）
+# If step.on is empty, the workflow ends (returning None lets the caller treat it as END)
 return None
 ```
 
-一時的な制約は TODO + 理由で記録する。
+Record temporary constraints with a TODO plus the reason.
 
 ```python
-# TODO: claude-code が --no-cache をサポートしたら削除 (#123)
+# TODO: remove once claude-code supports --no-cache (#123)
 env.pop("CLAUDE_CODE_CACHE", None)
 ```
 
-## 型情報と重複しない書き方
+## Writing without duplicating type information
 
-型ヒントで伝わる情報を Args に繰り返さない。
+Do not repeat in Args the information that the type hints already convey.
 
 ```python
-# ❌ 型ヒントと重複
+# ❌ Duplicates the type hints
 def get_step(step_id: str) -> Step | None:
-    """ステップを取得する。
+    """Get a step.
 
     Args:
-        step_id (str): ステップ ID。  # 型ヒントで明らか
+        step_id (str): Step ID.  # obvious from the type hints
     Returns:
-        Step | None: ステップまたは None。  # 型ヒントで明らか
+        Step | None: The step or None.  # obvious from the type hints
     """
 
-# ✅ 意味・制約のみ記述
+# ✅ Describes only meaning and constraints
 def get_step(step_id: str) -> Step | None:
-    """ステップを取得する。
+    """Get a step.
 
     Args:
-        step_id: workflow 内で一意なステップ ID。
+        step_id: Step ID that is unique within the workflow.
 
     Returns:
-        見つかった Step。存在しない場合は None（raise しない）。
+        The Step that was found. None if it does not exist (does not raise).
     """
 ```
 
-## チェックリスト
+## Checklist
 
-### 実装時チェック
+### Implementation checks
 
-- [ ] モジュール冒頭に docstring があるか
-- [ ] 全クラス・全公開関数に docstring があるか
-- [ ] 1 行サマリーが動詞で始まるか
-- [ ] `Args:` / `Returns:` / `Raises:` が必要な場合に記載されているか
-- [ ] 型情報の重複がないか（型は型ヒントに任せているか）
+- [ ] Is there a docstring at the top of the module?
+- [ ] Do all classes and all public functions have docstrings?
+- [ ] Does the one-line summary start with a verb?
+- [ ] Are `Args:` / `Returns:` / `Raises:` written where needed?
+- [ ] Is there no duplicated type information (are types left to the type hints)?
 
-### レビュー時チェック
+### Review checks
 
-- [ ] docstring がコードの内容と一致しているか
-- [ ] `Raises:` に具体的な例外クラスが記載されているか（`HarnessError` のサブクラス）
-- [ ] 非自明な挙動・制約が `Note:` または本文に記載されているか
+- [ ] Does the docstring match what the code does?
+- [ ] Does `Raises:` list concrete exception classes (subclasses of `HarnessError`)?
+- [ ] Are non-obvious behavior and constraints written in `Note:` or the body?
 
-## 関連ドキュメント
+## Related documents
 
-- [Python スタイル規約](./python-style.md) — 全般的なコーディング規約
-- [命名規則](./naming-conventions.md) — 関数・変数名の命名パターン
-- [型ヒント](./type-hints.md) — 型アノテーションとの分担
+- [Python style conventions](./python-style.md) — general coding conventions
+- [Naming conventions](./naming-conventions.md) — naming patterns for functions and variables
+- [Type hints](./type-hints.md) — division of roles with type annotations

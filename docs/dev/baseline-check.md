@@ -1,113 +1,115 @@
 # Deterministic Baseline Check
 
-dev workflow の実装前 pytest baseline、既知 failure の停止基準、最終 regression 比較の正本。
-判定ロジックの正本は `kaji_harness/baseline.py`、実行 entrypoint は
-`kaji_harness.scripts.baseline_precheck` とする。
+[日本語版](baseline-check.ja.md)
 
-## workflow 上の位置
+The source of truth for the dev workflow's pre-implementation pytest baseline, the stop criteria for known failures, and the final regression comparison.
+The source of truth for the decision logic is `kaji_harness/baseline.py`, and the execution entrypoint is
+`kaji_harness.scripts.baseline_precheck`.
 
-4 つの dev workflow は `review-design` または `verify-design` の PASS 後に agentless な
-`baseline` step を実行し、PASS の場合だけ `implement` へ進む。
+## Position in the workflow
+
+The 4 dev workflows run the agentless `baseline` step after `review-design` or `verify-design` returns PASS,
+and proceed to `implement` only on PASS.
 
 ```text
 review-design / verify-design --PASS--> baseline --PASS--> implement
                                       `--ABORT--> end
 ```
 
-custom の `dev-small`（設計工程を持たない試験導入 workflow）は `start` の PASS 後に同じ
-`baseline` step を実行し、PASS の場合だけ `change` へ進む。
+The custom `dev-small` (a workflow on trial that has no design phase) runs the same
+`baseline` step after `start` returns PASS, and proceeds to `change` only on PASS.
 
 ```text
 start --PASS--> baseline --PASS--> change
                           `--ABORT--> end
 ```
 
-baseline step は全 pytest を一度実行し、固定 path
-`[worktree]/.kaji-artifacts/baseline/baseline.json` へ atomic write する。
-「未実行」は artifact 不在、「実行済み clean」は `status: clean` であり、コメント有無では
-判定しない。
+The baseline step runs the whole pytest suite once and writes atomically to the fixed path
+`[worktree]/.kaji-artifacts/baseline/baseline.json`.
+"Not run" means the artifact is absent, and "run and clean" means `status: clean`; the decision is not
+based on whether a comment exists.
 
 ## artifact schema
 
-artifact は Pydantic v2 で読み書きの両方を検証する。`schema_version: 1`、Issue / branch、
-`measured_commit`、UTC の `measured_at`、pytest exit code、summary、status、stop_reason、
-failure 一覧を持つ。failure の regression 比較キーは
-`(nodeid, kind, error_type)`。`kind` は call failure が `FAILED`、setup / teardown / collection
-error が `ERROR` となる。
+The artifact is validated with Pydantic v2 on both read and write. It holds `schema_version: 1`, the Issue / branch,
+`measured_commit`, `measured_at` in UTC, the pytest exit code, a summary, the status, the stop_reason, and the
+list of failures. The regression comparison key of a failure is
+`(nodeid, kind, error_type)`. `kind` is `FAILED` for a call failure, and `ERROR` for a setup / teardown / collection
+error.
 
-status は次の 4 値だけを取る。
+status takes only the following 4 values.
 
-| 条件 | status | verdict |
+| Condition | status | verdict |
 |------|--------|---------|
-| exit 0、failure 0 | `clean` | PASS |
-| exit 1、failure 1〜10 | `known_failures` | PASS |
-| exit 1、failure 11 以上 | `blocked` (`mass_failures`) | ABORT |
-| report 不整合・欠損、または exit 0/1 以外 | `invalid` | ABORT |
+| exit 0, 0 failures | `clean` | PASS |
+| exit 1, 1 to 10 failures | `known_failures` | PASS |
+| exit 1, 11 or more failures | `blocked` (`mass_failures`) | ABORT |
+| Inconsistent or missing report, or an exit other than 0/1 | `invalid` | ABORT |
 
-exit code は fail-closed とし、2〜6、未知値、signal 由来の負値をすべて
-`unexpected_exit_code:<code>` の `invalid` にする。
+The exit code is fail-closed: 2 to 6, unknown values, and negative values caused by signals all become `invalid` with
+`unexpected_exit_code:<code>`.
 
-## pytest report の取得
+## Obtaining the pytest report
 
-JUnit XML や pytest text はパースしない。内部 plugin
-`kaji_harness/pytest_baseline_plugin.py` が runtest / collection hook の
-`ExceptionInfo` から raw nodeid、phase、例外型を収集し、JSON report を atomic write する。
-entrypoint は worktree の `.venv/bin/python` を使い、shell を介さず pytest を起動する。
+JUnit XML and pytest text are not parsed. The internal plugin
+`kaji_harness/pytest_baseline_plugin.py` collects the raw nodeid, the phase, and the exception type from the
+`ExceptionInfo` of the runtest / collection hooks, and writes a JSON report atomically.
+The entrypoint uses the worktree's `.venv/bin/python` and starts pytest without going through a shell.
 
-## implement 開始時
+## At the start of implement
 
-`issue-implement` は artifact を検証し、`measured_commit` が HEAD の ancestor であることを
-確認する。`known_failures` の場合、設計書の変更 scope を次の評価関数へ渡す。
-`--evaluate` / `--compare` の呼び出しでは `--worktree [worktree_dir]` を必ず渡す
-（agent step には `KAJI_WORKTREE_DIR` が注入されない）。
-
-```bash
-python -m kaji_harness.scripts.baseline_precheck --worktree [worktree_dir] \
-  --evaluate --scope kaji_harness/example.py --scope tests/test_example.py
-```
-
-dev-small では設計書を持たないため、scope の入力は次のとおりとする。
-
-- `issue-small-change-execute`: 編集前に方針として確定した変更対象 path
-- `issue-small-change-review`: `git diff --name-only [git_remote]/[default_branch]...HEAD` の実 diff の path
+`issue-implement` validates the artifact and confirms that `measured_commit` is an ancestor of HEAD.
+For `known_failures`, it passes the change scope of the design document to the following evaluation function.
+Calls with `--evaluate` / `--compare` must always pass `--worktree [worktree_dir]`
+(`KAJI_WORKTREE_DIR` is not injected into agent steps).
 
 ```bash
 python -m kaji_harness.scripts.baseline_precheck --worktree [worktree_dir] \
   --evaluate --scope kaji_harness/example.py --scope tests/test_example.py
 ```
 
-failure nodeid の file path が scope と完全一致、または scope directory の配下なら
-`stop: true`。`stop: false` でも間接依存など意味的に同一機能へ影響する場合は agent が停止する。
-件数・path overlap は deterministic entrypoint、意味的関連性は agent の責務とする。
+dev-small has no design document, so the scope input is as follows.
 
-## コミット前と後段 review
+- `issue-small-change-execute`: the target paths fixed as the policy before editing
+- `issue-small-change-review`: the paths of the actual diff from `git diff --name-only [git_remote]/[default_branch]...HEAD`
 
-artifact が `clean` の場合は通常どおり `make check` を使う。`known_failures` の場合は
-非 pytest gate を全対象へ実行した上で、pytest を次の比較へ置換する。
+```bash
+python -m kaji_harness.scripts.baseline_precheck --worktree [worktree_dir] \
+  --evaluate --scope kaji_harness/example.py --scope tests/test_example.py
+```
+
+If the file path of a failure nodeid exactly matches a scope, or is under a scope directory, the result is
+`stop: true`. Even with `stop: false`, the agent stops if the failure semantically affects the same feature, for example through an indirect dependency.
+Counts and path overlap are the responsibility of the deterministic entrypoint; semantic relatedness is the responsibility of the agent.
+
+## Before commit and in later reviews
+
+When the artifact is `clean`, use `make check` as usual. For `known_failures`, run the
+non-pytest gates on all targets, and then replace pytest with the following comparison.
 
 ```bash
 python -m kaji_harness.scripts.baseline_precheck --worktree [worktree_dir] --compare
 ```
 
-コミットを許可するのは、ruff / format / mypy が全 PASS し、`--compare` が
-`verdict: ok`、`regressions: []` を返す場合だけ。`issue-implement` / `issue-review-code` /
-`issue-fix-code` / `issue-verify-code` / `i-dev-final-check`、dev-small の `issue-small-change-execute` /
-`issue-small-change-review` は同じ artifact と比較関数を使い、
-Issue コメントの検索、pytest text の再パース、手動 3 タプル比較を行わない。
+A commit is allowed only when ruff / format / mypy all PASS and `--compare` returns
+`verdict: ok` and `regressions: []`. `issue-implement` / `issue-review-code` /
+`issue-fix-code` / `issue-verify-code` / `i-dev-final-check`, and dev-small's `issue-small-change-execute` /
+`issue-small-change-review` use the same artifact and comparison function, and do not
+search Issue comments, re-parse pytest text, or compare 3-tuples by hand.
 
-## 再測定・resume
+## Re-measurement and resume
 
-measure が artifact を書けるのは、非 design の実装 commit がなく、working tree が clean な
-場合だけ。実装 commit がある場合は再測定しない。実装 commit の有無は
-`<KAJI_GIT_REMOTE>/<KAJI_DEFAULT_BRANCH>..HEAD`（remote 側の default branch 基準。既定 `origin/main`）で
-判定する。ローカルの default branch は remote より古いことがあり、kaji の外で入った commit を
-実装 commit と誤判定するため使わない（#549）。
+measure may write the artifact only when there is no non-design implementation commit and the working tree is
+clean. If there is an implementation commit, it does not re-measure. Whether an implementation commit exists is
+decided by `<KAJI_GIT_REMOTE>/<KAJI_DEFAULT_BRANCH>..HEAD` (based on the remote default branch; `origin/main` by default).
+The local default branch may be older than the remote, and would misjudge commits that came in outside kaji as
+implementation commits, so it is not used (#549).
 
-- 基点 ref（`<git_remote>/<default_branch>`）が解決できない: `baseline_base_ref_unresolvable` で ABORT
-  （初回扱いで計測に進まない）
-- valid artifact の `measured_commit` が HEAD の ancestor: artifact をそのまま reuse
-- artifact 不在・不正・非 ancestor: `baseline_unrecoverable_post_implement` で ABORT
-- 実装前でも dirty tree: `dirty_worktree` で ABORT
+- The base ref (`<git_remote>/<default_branch>`) cannot be resolved: ABORT with `baseline_base_ref_unresolvable`
+  (it is not treated as a first run and does not proceed to measurement)
+- The `measured_commit` of a valid artifact is an ancestor of HEAD: reuse the artifact as is
+- The artifact is absent, invalid, or not an ancestor: ABORT with `baseline_unrecoverable_post_implement`
+- A dirty tree even before implementation: ABORT with `dirty_worktree`
 
-これにより、artifact は常に「実装 commit を含まない clean tree で測定された変更前 baseline」
-となる。コメントは `status != clean` の人間向け証跡であり、consumer は読まない。
+As a result, the artifact is always "the pre-change baseline measured on a clean tree that contains no implementation commits".
+The comment is human-facing evidence for `status != clean`; consumers do not read it.

@@ -84,7 +84,7 @@ main checkout with `MAIN_REPO='[main_repo]'` at its top (replace it with the val
 The source of truth is
 [`docs/dev/workflow_completion_criteria.md`](../../../docs/dev/workflow_completion_criteria.md)
 § Transfer to a follow-up Issue. The source of truth for the check timing formats is
-[`workflow_completion_criteria.md` § Check timing formats](../../../docs/dev/workflow_completion_criteria.md#確認できる時期の書き方).
+[`workflow_completion_criteria.md` § Check timing formats](../../../docs/dev/workflow_completion_criteria.md#check-timing-formats).
 The body template is [`templates/follow-up-issue.md`](templates/follow-up-issue.md).
 
 Read headings by the reading rules of [_shared/output-language.md](../_shared/output-language.md) § 3:
@@ -265,7 +265,7 @@ Do not add headings, explanations, or code fences to the body.
   `docs/dev/workflow_completion_criteria.md`
 
 How to decide `[check_timing]` (the source of truth for the formats is the table in
-[`workflow_completion_criteria.md` § Check timing formats](../../../docs/dev/workflow_completion_criteria.md#確認できる時期の書き方);
+[`workflow_completion_criteria.md` § Check timing formats](../../../docs/dev/workflow_completion_criteria.md#check-timing-formats);
 do not copy the table here). The five formats and the fixed parts of the replacement lines below are
 machine-matched tokens: write them exactly as shown, whatever the output language is
 ([_shared/output-language.md](../_shared/output-language.md) § 4):

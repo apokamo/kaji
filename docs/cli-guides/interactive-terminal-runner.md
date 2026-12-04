@@ -160,7 +160,7 @@ adds the permission bypass flag.
 ### Codex skill invocation
 
 The runner passes a tenth wrapper argument, `skill_invocation`. For Codex it is
-the `$<skill> を実行してください。` line (the same line `build_prompt` puts at the top
+the `$<skill> — run this skill.` line (the same line `build_prompt` puts at the top
 of `prompt.txt`); for Claude and Antigravity it is an empty string. When it is
 non-empty, the wrapper prepends it, followed by a blank line, to the initial
 message it hands to the agent, because Codex resolves a `$<skill>` mention only

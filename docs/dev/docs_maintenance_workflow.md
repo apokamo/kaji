@@ -1,16 +1,19 @@
 # Docs Maintenance Workflow
 
-docs-only Issue 向けのワークフロー。
-コード、設定、テストは変更せず、現行実装・CLI・運用方針との整合を確認しながら docs を更新する。
+[日本語版](docs_maintenance_workflow.ja.md)
 
-## 対象
+The workflow for docs-only Issues.
+It updates docs without changing code, configuration, or tests, while checking consistency with the current
+implementation, CLI, and operating policy.
 
-- `docs/`, `README.md`, `AGENTS.md`, `.kaji/wf/`, `.claude/skills/` の整理が主目的
-- 実装変更なしで整合性を回復できる Issue
+## Scope
 
-コード変更が必要になった場合は docs-only のまま進めず、dev workflow に切り替える。
+- The main purpose is organizing `docs/`, `README.md`, `AGENTS.md`, `.kaji/wf/`, and `.claude/skills/`
+- Issues whose consistency can be restored without implementation changes
 
-## フロー
+If a code change becomes necessary, do not continue as docs-only; switch to the dev workflow.
+
+## Flow
 
 ```mermaid
 flowchart TB
@@ -25,8 +28,8 @@ flowchart TB
     o2 --> o2a{Approve?}
     o2a -->|No| o3["/i-doc-fix"]
     o3 --> o4["/i-doc-verify"]
-    o4 -->|未解消| o3
-    o4 -->|解消| o2a
+    o4 -->|unresolved| o3
+    o4 -->|resolved| o2a
     o2a -->|Yes| o5["/i-doc-final-check"]
     o5 -->|PASS| pr["/i-pr"]
     o5 -->|RETRY| o5
@@ -36,57 +39,58 @@ flowchart TB
 ```
 
 
-## フェーズ概要
+## Phase overview
 
-| フェーズ | コマンド | 主な責務 |
+| Phase | Command | Main responsibilities |
 |----------|----------|-----------|
-| 起票 | `/issue-create` | Issue 作成、ラベル付与（`type:docs`） |
-| レディネスレビュー | `/issue-review-ready` → `/issue-fix-ready` ループ | Issue 本文の記述品質ゲート |
-| 着手 | `/issue-start` | worktree 作成、Issue 本文 NOTE ブロックに Worktree / Branch を追記 |
-| docs 更新 | `/i-doc-update` | docs 修正、参照整合確認、リンクチェック |
-| docs レビュー | `/i-doc-review` | 事実整合性・実装整合性・運用整合性レビュー（新規指摘可） |
-| docs 修正 | `/i-doc-fix` | レビュー指摘への対応（新規指摘なし） |
-| docs 再確認 | `/i-doc-verify` | 修正確認（新規指摘は修正による退行のみ判定に含める。`_shared/rebuttal.md`） |
-| 最終チェック | `/i-doc-final-check` | docs-only として PR に進めるか最終判定（`make verify-docs`） |
-| PR 作成 | `/i-pr` | push、`kaji pr create`（`--no-ff` merge 前提） |
-| 完了 | `/issue-close` | PR merge、worktree cleanup、Issue close（※手動実行） |
+| Filing | `/issue-create` | Create the Issue, add labels (`type:docs`) |
+| Readiness review | `/issue-review-ready` → `/issue-fix-ready` loop | Quality gate for how the Issue body is written |
+| Start | `/issue-start` | Create the worktree, add Worktree / Branch to the NOTE block of the Issue body |
+| docs update | `/i-doc-update` | Fix docs, check reference consistency, check links |
+| docs review | `/i-doc-review` | Review factual consistency, implementation consistency, and operational consistency (new findings allowed) |
+| docs fix | `/i-doc-fix` | Respond to review findings (no new findings) |
+| docs re-check | `/i-doc-verify` | Confirm the fixes (only regressions caused by the fix count toward the verdict as new findings; `_shared/rebuttal.md`) |
+| Final check | `/i-doc-final-check` | Final decision on whether to proceed to a PR as docs-only (`make verify-docs`) |
+| PR creation | `/i-pr` | push, `kaji pr create` (assumes a `--no-ff` merge) |
+| Completion | `/issue-close` | PR merge, worktree cleanup, Issue close (run manually) |
 
-## 実行制約
+## Execution constraints
 
-- コード、設定、テストは変更しない
-- 事実確認のための read / search / コマンド実行は許可
-- docs だけでは安全に吸収できない問題は ABORT し、dev workflow への切り替えを提案
-- 共通の `issue-review-ready` では、人間が指定した source of truth と重要方針を保持し、
-  one-way door の未決を着手前に `ABORT` する。判定の正本は
+- Do not change code, configuration, or tests
+- read / search / command execution for fact checking is allowed
+- For problems that docs alone cannot absorb safely, ABORT and propose switching to the dev workflow
+- The shared `issue-review-ready` keeps the source of truth and the key policies specified by a human, and returns
+  `ABORT` for undecided one-way doors before work starts. The source of truth for the decision is
   [critical-decision-checklist.md](../../.claude/skills/_shared/critical-decision-checklist.md)
 
-## 整合性監査の観点
+## Consistency audit viewpoints
 
-`/i-doc-update` / `/i-doc-review` / `/i-doc-verify` で確認する 3 観点。詳細は [documentation_update_criteria.md](./documentation_update_criteria.md) を参照。
+The 3 viewpoints checked in `/i-doc-update` / `/i-doc-review` / `/i-doc-verify`. For details, see [documentation_update_criteria.md](./documentation_update_criteria.md).
 
-| 観点 | 確認内容 |
+| Viewpoint | What to check |
 |------|----------|
-| 事実整合性 | 現行コード・CLI・コマンド出力との一致 |
-| 実装整合性 | コード差分との対応関係（実装に対して docs が遅れていないか） |
-| 運用整合性 | AGENTS.md / workflow / skill 構成との一致、リンク切れ・古いコマンド例の有無 |
+| Factual consistency | Matches the current code, CLI, and command output |
+| Implementation consistency | Correspondence with the code diff (docs are not lagging behind the implementation) |
+| Operational consistency | Matches AGENTS.md / workflow / skill structure; no broken links or outdated command examples |
 
-## docs-only final-check の責務
+## Responsibilities of the docs-only final-check
 
-- リンク、参照パス、コマンド例の整合確認（`make verify-docs`。検査対象には root `AGENTS.md` も含まれる）
-- 現行実装・CLI・運用方針との整合確認
-- 事後確認を除く docs-only の workflow 内完了条件確認
-- Issue 本文・コメントの状態更新
+- Check the consistency of links, reference paths, and command examples (`make verify-docs`; the root `AGENTS.md` is
+  also in scope of the check)
+- Check consistency with the current implementation, CLI, and operating policy
+- Check the docs-only in-workflow completion criteria, excluding post-workflow checks
+- Update the state of the Issue body and comments
 
-未完了の `### ワークフロー完了後の確認項目` は final-check の PASS 判定と本文更新から
-除外し、`issue-close` が follow-up Issue へ移管する。
+Unfinished items in `### Post-workflow checks` are excluded from the final-check PASS decision and from the body
+update, and `issue-close` transfers them to a follow-up Issue.
 
-`make check`（`ruff` / `mypy` / `pytest`）は docs-only final-check の必須条件ではない。docs だけが対象であれば `make verify-docs` の通過で十分。ただし `.claude/skills/` 配下に Python テストが連動するケースなど、影響範囲が docs を超える兆候があれば dev workflow への切り替えを検討する。
+`make check` (`ruff` / `mypy` / `pytest`) is not a required condition of the docs-only final-check. If only docs are in scope, passing `make verify-docs` is enough. However, if there are signs that the impact goes beyond docs, such as Python tests tied to files under `.claude/skills/`, consider switching to the dev workflow.
 
-## 恒久テスト追加の扱い
+## Handling of adding permanent tests
 
-docs-only ワークフローでは恒久テスト（pytest）の追加を行わない。理由は [testing-convention.md](./testing-convention.md) の 4 条件「docs-only / metadata-only / packaging-only の場合に恒久テスト追加が不要」に従う。代替検証は `make verify-docs` および本ドキュメント記載の整合性監査で担保する。
+The docs-only workflow does not add permanent tests (pytest). The reason follows the 4 conditions in [testing-convention.md](./testing-convention.md): "no permanent test needs to be added for docs-only / metadata-only / packaging-only changes". Alternative verification is covered by `make verify-docs` and the consistency audit described in this document.
 
-## 関連ドキュメント
+## Related documents
 
 - [workflow_overview.md](./workflow_overview.md)
 - [workflow_completion_criteria.md](./workflow_completion_criteria.md)

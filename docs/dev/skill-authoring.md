@@ -1,161 +1,163 @@
-# スキル作成マニュアル
+# Skill Authoring Manual
 
-kaji_harness から呼び出されるスキルの書き方。
+[日本語版](skill-authoring.ja.md)
 
-## スキルの役割
+How to write skills that kaji_harness calls.
 
-スキルは「1ステップの実作業」を担うプロンプト資産。ハーネスは何をどの順で実行するかを制御し、スキル本体は agent（Claude Code / Codex / Antigravity）がネイティブにロードして実行する。
+## Role of a skill
 
-**ハーネスはスキルの中身を読まない**。スキルのロードは CLI に完全に委譲する。ただし、実行結果として出る `VERDICT` の出力契約には依存する。
+A skill is a prompt asset that does "the actual work of one step". The harness controls what runs and in what order; the skill body itself is loaded and run natively by the agent (Claude Code / Codex / Antigravity).
 
-## ファイル配置
+**The harness does not read the contents of a skill**. Loading the skill is fully delegated to the CLI. However, the harness does depend on the output contract of the `VERDICT` produced as the run result.
 
-スキルの実体は `.kaji/config.toml` の `paths.skill_dir` で指定されたカノニカルディレクトリに置く。他エージェント用ディレクトリ（例: `.agents/skills/`）はカノニカルディレクトリへのシンボリックリンクとして構成する。ハーネスは `skill_dir` と `skill` フィールドからパスを解決する（`agent` フィールドはパス解決に使用しない）。
+## File layout
+
+The skill files live in the canonical directory given by `paths.skill_dir` in `.kaji/config.toml`. Directories for other agents (e.g. `.agents/skills/`) are set up as symbolic links to the canonical directory. The harness resolves the path from `skill_dir` and the `skill` field (the `agent` field is not used for path resolution).
 
 ```toml
 # .kaji/config.toml
 [paths]
-skill_dir = ".claude/skills"   # 必須。カノニカルディレクトリ
+skill_dir = ".claude/skills"   # Required. The canonical directory
 ```
 
 ```
-.claude/skills/           # カノニカルディレクトリ（skill_dir で指定）
+.claude/skills/           # Canonical directory (given by skill_dir)
   issue-design
   issue-implement
   issue-review-code
 
-.agents/skills/           # 他エージェント用 symlink
+.agents/skills/           # Symlinks for other agents
   issue-review-code -> ../../.claude/skills/issue-review-code
 ```
 
-各スキルはディレクトリで、`SKILL.md` を含む。
+Each skill is a directory that contains `SKILL.md`.
 
-### codex step の skill 解決（`$<skill>` と `.agents/skills`）
+### Skill resolution for codex steps (`$<skill>` and `.agents/skills`)
 
-`agent: codex` の step では、harness は prompt の先頭行を `$<skill> を実行してください。` にして
-skill を明示的に呼び出す（claude / antigravity は従来の ``スキル `<skill>` を実行してください。``）。
-新規実行と resume の両方で同じ形式になる。interactive terminal で codex を起動する場合も、
-agent に渡す初期メッセージの先頭に同じ行が付く。
+In an `agent: codex` step, the harness makes the first line of the prompt `$<skill> — run this skill.` and
+calls the skill explicitly (claude / antigravity get ``Run the skill `<skill>`.``).
+Both new runs and resume use the same form. When codex is started in an interactive terminal, the
+same line is also put at the start of the initial message passed to the agent.
 
-Codex は `$<skill>` を、起動 cwd から Git repo root まで（両端を含む）の各階層の
-`.agents/skills/<skill>/SKILL.md` から解決する。repo root より上の `.agents/skills` は使わない。
-解決できない `$<skill>` はエラーにならず普通の文字列として扱われ、Codex が自力でファイルを探しに行く
-（fail-open）。これを防ぐため、preflight（`kaji run` / `kaji validate` / `kaji recover` / series loader 共通）は
-codex step ごとに次を検証し、欠けていれば Codex を起動する前にエラーで止める。
+Codex resolves `$<skill>` from `.agents/skills/<skill>/SKILL.md` at each level from the startup cwd up to
+the Git repo root (both ends included). It does not use `.agents/skills` above the repo root.
+A `$<skill>` that cannot be resolved is not an error; it is treated as a plain string, and Codex goes looking for the file
+on its own (fail-open). To prevent this, preflight (shared by `kaji run` / `kaji validate` / `kaji recover` / the series loader)
+checks the following for each codex step and, if anything is missing, stops with an error before starting Codex.
 
-- 起点は step の実効 workdir（`step.workdir` > workflow の `workdir` > project root）。symlink を
-  解決した実パスから、`.git`（ディレクトリまたは worktree / submodule の `gitdir:` ファイル）を持つ
-  最も近い祖先までの各階層の `.agents/skills/<skill>/SKILL.md` を候補にし、どれか 1 つあれば合格
-- workdir が kaji の project root の外の別 Git repo にある場合は、その repo の root が境界になる。
-  project root の `.agents/skills` は数えない。入れ子の repo では内側の root で止まる
-- Git repo が見つからない workdir では、workdir 直下の `.agents/skills/<skill>/SKILL.md` 1 箇所だけを見る
-- user / admin スコープの skill は合格扱いにしない
-- `..` を含む skill 名は拒否する。候補の symlink は Git repo 内の別ディレクトリを指すものは許可し、
-  resolve 後に repo の外（Git repo 外の workdir では workdir の外）へ出るものは拒否する。範囲内の同名候補が
-  1 つでも外へ出れば、他に正しい候補があっても不合格にする
-- `exec_script` を宣言した skill は agent を起動しないため対象外
-- 存在とパスの安全性だけを保証する。SKILL.md の frontmatter `name` とディレクトリ名の一致は検査しない
-  （`$<ディレクトリ名>` で解決させるため、`name` はディレクトリ名と揃える）
+- The starting point is the step's effective workdir (`step.workdir` > the workflow's `workdir` > project root). From the
+  real path with symlinks resolved, up to the nearest ancestor that has `.git` (a directory, or the `gitdir:` file of a
+  worktree / submodule), the `.agents/skills/<skill>/SKILL.md` at each level is a candidate; it passes if any one exists
+- If the workdir is in another Git repo outside kaji's project root, that repo's root is the boundary.
+  The project root's `.agents/skills` does not count. In nested repos it stops at the inner root
+- For a workdir with no Git repo found, only the single location `.agents/skills/<skill>/SKILL.md` directly under the workdir is checked
+- User / admin scope skills are not treated as passing
+- Skill names containing `..` are rejected. Candidate symlinks that point to another directory inside the Git repo are allowed;
+  those that leave the repo after resolve (for a workdir outside a Git repo, leave the workdir) are rejected. If even one
+  same-name candidate in range leaves, it fails even when another correct candidate exists
+- Skills that declare `exec_script` are out of scope because they do not start an agent
+- Only existence and path safety are guaranteed. Whether the SKILL.md frontmatter `name` matches the directory name is not checked
+  (since resolution is by `$<directory name>`, keep `name` the same as the directory name)
 
-codex step で使う skill は、workdir から Git repo root までのどこか（通常は repo root）に
-`.agents/skills/<skill>` を canonical への symlink として必ず用意する
-（例: `.agents/skills/review -> ../../.claude/skills/review`）。サブディレクトリを workdir にする場合も、
-repo root にあればサブディレクトリへの複製は不要。
+For skills used by codex steps, always provide `.agents/skills/<skill>` as a symlink to the canonical directory
+somewhere between the workdir and the Git repo root (usually at the repo root)
+(e.g. `.agents/skills/review -> ../../.claude/skills/review`). Even when a subdirectory is the workdir,
+no copy in the subdirectory is needed if it is at the repo root.
 
-確認済みの Codex version は codex-cli 0.159.2（`codex exec` / `codex exec resume` で `$<skill>` が
-skill として注入されることを実機で確認）と codex-cli 0.163.0（repo root・中間ディレクトリ・
-`git worktree add` した worktree の root にある skill がサブディレクトリの cwd から注入され、repo root より上の
-skill は注入されないことを実機で確認。#489）。最低 version は強制しない。
+Verified Codex versions are codex-cli 0.159.2 (verified on a real machine that `$<skill>` is
+injected as a skill by `codex exec` / `codex exec resume`) and codex-cli 0.163.0 (verified on a real machine that skills at the
+repo root, an intermediate directory, and the root of a worktree made with `git worktree add` are injected from a cwd in a subdirectory,
+and that skills above the repo root are not injected. #489). No minimum version is enforced.
 
-## 段階的開示と遅延読込
+## Progressive disclosure and lazy loading
 
-`SKILL.md` は、その step の責務、必須不変条件、実行順、どの資料をいつ読むかに絞る。常時不要な長い手順・出力雛形は skill 配下へ分離し、利用直前に明示的に Read する。
+`SKILL.md` is limited to the step's responsibility, required invariants, execution order, and which material to read when. Long procedures and output templates that are not always needed are split out under the skill and explicitly Read right before use.
 
 ```text
 .claude/skills/issue-implement/
   SKILL.md
-  references/             # 状況依存の詳細手順・rubric mirror
-  templates/              # 終盤だけ使う報告雛形
+  references/             # Situation-dependent detailed procedures / rubric mirror
+  templates/              # Report templates used only near the end
 ```
 
-- `references/`: 責務を維持したまま遅延読込する詳細手順。`SKILL.md` に読込 Step を明記する
-- `templates/`: コメントや報告を生成する直前に読む雛形。開始時の前提知識へ含めない
-- repo 横断で参照される正本規約は `docs/` に置く。skill 配下へ規則本文を複製しない
-- quickref を設ける場合は最小規律と正本 pointer だけを置き、同期責務を `documentation_update_criteria.md` に定義する
-- 既読ファイルは対象セクションを部分 Read する。全文再 Read の例外条件を skill に明記する
-- 外部化によって gate、証跡、verdict、停止基準などの責務を削除してはならない
+- `references/`: detailed procedures loaded lazily while keeping the responsibility. State the load Step in `SKILL.md`
+- `templates/`: templates read right before generating a comment or report. Do not include them in the up-front prerequisite knowledge
+- Source-of-truth conventions referenced across the repo are placed in `docs/`. Do not copy rule text under a skill
+- If a quickref is provided, put only the minimal discipline and pointers to the source of truth in it, and define the sync responsibility in `documentation_update_criteria.md`
+- For a file already read, Read only the target section. State in the skill the exception conditions for re-Reading the whole file
+- Externalization must not remove responsibilities such as gates, evidence, verdicts, and stop criteria
 
-参照ファイルの存在だけでは agent が読む保証にならないため、`SKILL.md` の該当 Step に「この時点で初めて Read し、記載手順を実行する」と明記する。
+The mere existence of a reference file does not guarantee that the agent reads it, so state in the relevant Step of `SKILL.md`: "Read this for the first time at this point and carry out the procedure it describes".
 
-## スキルの言語と出力言語
+## Skill language and output language
 
-Issue #582 以降、skill は英語で書き、agent が人に向けて書く成果物は repository ごとの出力言語で書く。
+Since Issue #582, skills are written in English, and the artifacts an agent writes for people are written in the per-repository output language.
 
-- **skill は英語で書く**: `.claude/skills/` の skill と `.claude/agents/` の subagent 定義は英語で書く。
-  英語の文面が唯一の正本で、日本語の写しは持たない。訳す・書き直すときも手順・判定基準・verdict の status・
-  遷移・コマンドは変えず、訳語の都合で条件を緩めたり強めたりしない。
-- **出力言語**: Issue コメント、Issue / PR のタイトルと本文、設計書、verdict の `reason` / `evidence` /
-  `suggestion` は `.kaji/config.toml` の `[output] language`（BCP 47 形式の言語タグ。既定 `en`）で書く。
-  ハーネス経由の agent step ではコンテキスト変数 `output_language` と prompt の `## Output language` 節で渡る。
-  手動で起動した skill（`/pr-fix` など）は `kaji config output-language` で実効値を得る。
-  設定の詳細は [configuration.md](../reference/configuration.md) を参照。
-- **規則文書への参照**: 成果物を書く skill は全て
-  [`.claude/skills/_shared/output-language.md`](../../.claude/skills/_shared/output-language.md) を参照する
-  （出力言語の決め方、見出しの書き方と読み方、機械照合トークンの一覧、見出しの英語名と既存の日本語見出しの対応表）。
-  skill の中では見出しを英語名で書き、冒頭で「`_shared/output-language.md` に従い出力言語で書く」と示す。
-- **機械照合トークンは訳さない**: `grep` / `jq` / コードで照合する文字列や skill 間で共有する文字列
-  （`<!-- kaji-verdict: ... -->`、`---VERDICT---` と status 値、`<!-- kaji-follow-up-* -->`、
-  `## Pre-Handoff Review`、`- **Route**:`、確認できる時期の 5 書式、`> **Worktree**:` / `> **Branch**:`、
-  `type:*` ラベル、CHANGELOG の見出しなど）は出力言語に関係なく原文のまま書き、原文のまま読む。
-  一覧の正本は `_shared/output-language.md` § 4。
-- **日本語を残してよい箇所（allowlist）**: skill に日本語を残してよいのは、訳さない機械照合トークン、
-  書き直さない既存の日本語（旧見出しや `- **経路**:` など）を読む照合、リンク先（`](...)` の中。
-  `docs/` の日本語の anchor など）、`_shared/output-language.md` の対応表の `ja` 列、
-  vendored の `show-and-grill` の利用者の言語の例示だけ。allowlist は `tests/test_skill_language.py` の
-  1 か所に置き、ファイルと行の文字列で指定する。同テストは、成果物を書く skill が
-  `_shared/output-language.md` を参照していることも検査する。
-- **`docs/` へのリンク**: skill から `docs/` への相対リンクは維持する（`make verify-docs` で検査）。
+- **Skills are written in English**: skills in `.claude/skills/` and subagent definitions in `.claude/agents/` are written in English.
+  The English text is the only source of truth; no Japanese copy is kept. When translating or rewriting, do not change procedures,
+  decision criteria, verdict statuses, transitions, or commands, and do not loosen or tighten conditions for the sake of wording.
+- **Output language**: Issue comments, Issue / PR titles and bodies, design documents, and the verdict `reason` / `evidence` /
+  `suggestion` are written in `[output] language` of `.kaji/config.toml` (a BCP 47 language tag. Default `en`).
+  For agent steps via the harness, it is passed through the context variable `output_language` and the `## Output language` section of the prompt.
+  A manually started skill (such as `/pr-fix`) gets the effective value with `kaji config output-language`.
+  For configuration details, see [configuration.md](../reference/configuration.md).
+- **Reference to the rules document**: every skill that writes artifacts references
+  [`.claude/skills/_shared/output-language.md`](../../.claude/skills/_shared/output-language.md)
+  (how the output language is decided, how headings are written and read, the list of machine-matched tokens, and the mapping table between English heading names and existing Japanese headings).
+  Inside a skill, write headings by their English names, and state at the top "write in the output language following `_shared/output-language.md`".
+- **Do not translate machine-matched tokens**: strings matched by `grep` / `jq` / code and strings shared between skills
+  (`<!-- kaji-verdict: ... -->`, `---VERDICT---` and status values, `<!-- kaji-follow-up-* -->`,
+  `## Pre-Handoff Review`, `- **Route**:`, the 5 check-timing formats, `> **Worktree**:` / `> **Branch**:`,
+  `type:*` labels, CHANGELOG headings, and so on) are written as-is regardless of the output language, and read as-is.
+  The source of truth for the list is `_shared/output-language.md` § 4.
+- **Places where Japanese may remain (allowlist)**: a skill may keep Japanese only in machine-matched tokens that are not translated,
+  matching that reads existing Japanese that is not rewritten (old headings, `- **経路**:`, and so on), link targets (inside `](...)`;
+  e.g. Japanese anchors of `.ja.md` files, `docs/adr/`, and `docs/rfc/`), the `ja` column of the mapping table in `_shared/output-language.md`,
+  and the examples of the user's language in the vendored `show-and-grill`. The allowlist is kept in one place in
+  `tests/test_skill_language.py` and specified by file and line string. The same test also checks that skills that write artifacts
+  reference `_shared/output-language.md`.
+- **Links to `docs/`**: relative links from skills to `docs/` are kept (checked by `make verify-docs`).
 
-## SKILL.md フォーマット
+## SKILL.md format
 
 ```markdown
 ---
 name: issue-review-code
-description: "コードレビューを実施し、verdict を返す"
+description: "Run a code review and return a verdict"
 ---
 
 # Issue Review Code
 
-(スキルの説明とプロンプト本文)
+(Skill description and prompt body)
 
-## 出力フォーマット
+## Output format
 
-必ず以下の形式で verdict を出力すること:
+Always output the verdict in the following format:
 
 ---VERDICT---
 status: PASS
 reason: |
-  レビュー対象のコードは設計書との整合性・品質基準を満たしている。
+  The code under review is consistent with the design document and meets the quality criteria.
 evidence: |
-  - テストカバレッジ: 87%（目標80%以上）
-  - ruff / mypy: エラーなし
-  - 設計書の全要件が実装されている
+  - Test coverage: 87% (target 80% or more)
+  - ruff / mypy: no errors
+  - All requirements of the design document are implemented
 suggestion: |
 ---END_VERDICT---
 ```
 
-### exec_script: LLM 中継なしの deterministic skill
+### exec_script: deterministic skills without LLM relay
 
-LLM の判断を必要としない決定論的 skill（GitHub API polling、固定アルゴリズム計算など）は、
-frontmatter に `exec_script` フィールドを追加することで agent spawn を skip し、harness が
-直接 `python -m <module>` として subprocess 実行する経路を選択できる。
+A deterministic skill that needs no LLM judgment (GitHub API polling, fixed algorithm computation, and so on) can,
+by adding the `exec_script` field to its frontmatter, skip the agent spawn and choose the route where the harness
+runs it directly as a subprocess `python -m <module>`.
 
-> **inline 用途には workflow.yaml の `exec:` を検討**: SKILL.md を介さず、その workflow に
-> 閉じた ad-hoc な決定論 step（metrics 収集 / artifact dump / 外部 CLI 呼び出し）を宣言したい
-> 場合は、skill ファイルを増やさず workflow.yaml の step に `exec:` を書ける（Issue #205）。
-> named・再利用・ドキュメント価値がある決定論処理は `exec_script` skill、その場限りの inline
-> 処理は `exec:` step、という使い分けが目安。両者の比較は
-> [`workflow-authoring.md` § exec-step（script step）](workflow-authoring.md) を参照。
+> **For inline use, consider `exec:` in workflow.yaml**: when you want to declare an ad-hoc deterministic step
+> (metrics collection / artifact dump / external CLI call) that is closed within that workflow without going through SKILL.md,
+> you can write `exec:` in a workflow.yaml step without adding a skill file (Issue #205).
+> As a rule of thumb, deterministic processing that is named, reusable, or worth documenting is an `exec_script` skill, and one-off inline
+> processing is an `exec:` step. For a comparison of the two, see
+> [`workflow-authoring.md` § exec-step (script step)](workflow-authoring.md).
 
 ```markdown
 ---
@@ -165,308 +167,306 @@ exec_script: kaji_harness.scripts.review_poll_entry
 ---
 ```
 
-| フィールド | 型 | 必須 | 説明 |
+| Field | Type | Required | Description |
 |-----------|-----|------|------|
-| `exec_script` | str | 任意 | Python module dotted path。`python -m <value>` で実行される |
+| `exec_script` | str | Optional | Python module dotted path. Run as `python -m <value>` |
 
-現行の exec_script skill: `review-poll`（`kaji_harness.scripts.review_poll_entry`）、`issue-start`
-（`kaji_harness.scripts.issue_start`。Issue #569）。どちらも手動用の CLI（`kaji pr review-poll` /
-`kaji issue start <issue_id>`）が同じ entry `main` に合流する。
+Current exec_script skills: `review-poll` (`kaji_harness.scripts.review_poll_entry`) and `issue-start`
+(`kaji_harness.scripts.issue_start`. Issue #569). In both, the manual CLI (`kaji pr review-poll` /
+`kaji issue start <issue_id>`) joins the same entry `main`.
 
-**制約**:
-- 値は Python identifier の `.` 区切り表記（`[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*`）のみ。
-  違反は skill load 時に `SkillFrontmatterError` で fail-fast（path traversal / shell metachar を
-  構文段階で遮断）。
-- 設定された skill を呼ぶ step では workflow YAML の `agent` / `model` / `effort` が無視される
-  （harness が WARN を出す）。step 側で `agent` を省略してよい。
+**Constraints**:
+- The value may only be dot-separated Python identifiers (`[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*`).
+  A violation fails fast with `SkillFrontmatterError` at skill load (path traversal / shell metacharacters are
+  blocked at the syntax stage).
+- In a step that calls a skill with this set, the workflow YAML `agent` / `model` / `effort` are ignored
+  (the harness emits a WARN). The step may omit `agent`.
 
-**入力（harness が env として注入）**:
+**Input (injected by the harness as env)**:
 
-| env 変数 | 説明 |
+| env variable | Description |
 |----------|------|
 | `KAJI_ISSUE_ID` | canonical issue id |
-| `KAJI_ISSUE_REF` | 人間可読の Issue 参照 |
-| `KAJI_STEP_ID` | 実行中の step id |
-| `KAJI_WORKTREE_DIR` | Issue worktree の絶対パス |
-| `KAJI_BRANCH_NAME` | Issue branch 名 |
+| `KAJI_ISSUE_REF` | Human-readable Issue reference |
+| `KAJI_STEP_ID` | Running step id |
+| `KAJI_WORKTREE_DIR` | Absolute path of the Issue worktree |
+| `KAJI_BRANCH_NAME` | Issue branch name |
 | `KAJI_PROVIDER_TYPE` | `github` |
-| `KAJI_GIT_REMOTE` | git remote 名（既定 `origin`） |
-| `KAJI_DEFAULT_BRANCH` | default branch 名 |
-| `KAJI_PR_ID` | PR 解決済みなら数値文字列、未解決なら未注入 |
-| `KAJI_PR_REF` | `#<n>` 形式の PR 参照 |
-| `KAJI_TMP_DIR` | attempt 固有の一時作業ディレクトリ（正規化済み絶対パス。Issue #407） |
-| `TMPDIR` / `TMP` / `TEMP` | `KAJI_TMP_DIR` と同値。標準的な一時ファイル API を同ディレクトリへ誘導する |
+| `KAJI_GIT_REMOTE` | git remote name (default `origin`) |
+| `KAJI_DEFAULT_BRANCH` | default branch name |
+| `KAJI_PR_ID` | A numeric string if the PR is resolved; not injected if unresolved |
+| `KAJI_PR_REF` | PR reference in `#<n>` form |
+| `KAJI_TMP_DIR` | Attempt-specific temporary work directory (normalized absolute path. Issue #407) |
+| `TMPDIR` / `TMP` / `TEMP` | Same value as `KAJI_TMP_DIR`. Steers standard temporary-file APIs to the same directory |
 
-`KAJI_TMP_DIR` / `TMPDIR` / `TMP` / `TEMP` は `exec_script` に限らず **agent step を含む全 dispatch 経路**
-（headless / interactive terminal / `exec` / `exec_script`）のプロセス環境に入る（agent 経路へはこの 4 変数と、
-verdict 公開契約を指す `KAJI_VERDICT_CONTRACT`（Issue #568。後述 § verdict 出力規約）のみ。他の `KAJI_*` は script-like 専用）。実体は project root 直下の `tmp/kaji/<issue_id>/<NNNN>/`（Issue 内の通し番号。Issue #508）
-で、親環境の同名変数は上書きされる。kaji 固有の処理は `$KAJI_TMP_DIR` を明示参照してよい
-（例: `git diff > "$KAJI_TMP_DIR/diff.txt"`）。runner 自体は環境変数を設定するだけで、プロセスの明示的な
-`/tmp` 書き込みを禁止・強制しない。ただし本 repo の skill 手順（`.claude/skills/`）では、Issue 番号を含まない
-絶対パスの `/tmp` 配下のファイルを書かない（同時に流れる別 Issue の workflow と衝突するため。Issue #548）。
-skill の一時ファイルは [`_shared/skill-tmp-resolve.md`](../../.claude/skills/_shared/skill-tmp-resolve.md) で
-1 回だけ解決した置き場（harness 経由は `KAJI_TMP_DIR`、手動起動は main checkout の
-`tmp/kaji/<issue_id>/manual-XXXXXX/`）に置く。解決は Bash 呼び出しをまたいで残らないため、各コマンドで
-`$KAJI_TMP_DIR` を直接参照せず、解決した絶対パスを使い回す。解決したパスは空白を含みうるため、コマンドでは
-`"[skill_tmp_dir]/<ファイル名>"` のようにパス全体を二重引用符で囲む。例外は Issue 番号を含むパス
-（`incident-review` の `git worktree add` 先。main checkout の `tmp/` 配下に置くと nested worktree になり、
-`issue-close` の削除で stale な worktree 登録が残るため）で、`tests/test_skill_tmp_paths.py` が
-`.claude/skills/` 全体を検査する。runner は作成した dir を削除しない。Issue 単位の `tmp/kaji/<issue_id>/` は `issue-close` が Issue close 後に
-削除する（harness 経由では close step 自身の attempt dir とその親 dir を残す）。詳細は
-[ARCHITECTURE.md](../ARCHITECTURE.md) § 実行アーティファクトの layout。
+`KAJI_TMP_DIR` / `TMPDIR` / `TMP` / `TEMP` are set in the process environment of **all dispatch routes including agent steps**, not only `exec_script`
+(headless / interactive terminal / `exec` / `exec_script`) (agent routes get only these 4 variables plus
+`KAJI_VERDICT_CONTRACT`, which points to the verdict publication contract (Issue #568. See § Verdict output rules below). The other `KAJI_*` are for script-like routes only). The actual location is `tmp/kaji/<issue_id>/<NNNN>/` directly under the project root (a sequence number within the Issue. Issue #508),
+and variables of the same name in the parent environment are overwritten. kaji-specific processing may reference `$KAJI_TMP_DIR` explicitly
+(e.g. `git diff > "$KAJI_TMP_DIR/diff.txt"`). The runner itself only sets the environment variables and neither forbids nor forces a process's explicit
+writes to `/tmp`. However, the skill procedures in this repo (`.claude/skills/`) do not write files under absolute `/tmp` paths
+that do not contain the Issue number (because they collide with workflows of other Issues running at the same time. Issue #548).
+A skill's temporary files are placed in the location resolved once with [`_shared/skill-tmp-resolve.md`](../../.claude/skills/_shared/skill-tmp-resolve.md)
+(`KAJI_TMP_DIR` via the harness; `tmp/kaji/<issue_id>/manual-XXXXXX/` of the main checkout when started manually). The resolution does not persist across Bash calls, so each command
+reuses the resolved absolute path instead of referencing `$KAJI_TMP_DIR` directly. The resolved path may contain spaces, so commands
+wrap the whole path in double quotes, as in `"[skill_tmp_dir]/<file name>"`. The exception is paths that contain the Issue number
+(the `git worktree add` target of `incident-review`. Placing it under `tmp/` of the main checkout makes it a nested worktree, and
+the deletion in `issue-close` leaves a stale worktree registration), and `tests/test_skill_tmp_paths.py` checks
+all of `.claude/skills/`. The runner does not delete the dirs it creates. The per-Issue `tmp/kaji/<issue_id>/` is deleted by `issue-close` after the Issue is closed
+(via the harness, the close step's own attempt dir and its parent dir are kept). For details, see
+[ARCHITECTURE.md](../ARCHITECTURE.md) § layout of run artifacts.
 
-**出力契約**:
-- verdict ブロックを stdout に出力する責務は script 側にある（既存 `kaji_harness.scripts.codex_review_poll.emit_verdict()` 同型）。
-- exec_script 経路では **comment fallback も行われない**（Issue #449）。verdict の正本は stdout と
-  `KAJI_VERDICT_PATH` のみで、Issue コメントにだけ verdict を残しても採用されない。
-- exec_script 経路では **AI formatter fallback は呼ばれない**（fabrication 防止 + 決定論性維持）。
-  delimiter 不在は `VerdictNotFound` で fail-loud。
-- script は verdict を emit したら **必ず `return 0`** で終了する。ABORT / RETRY 等の業務失敗は
-  verdict status で表現し、`sys.exit(1)` で表現してはならない。
-- catastrophic 失敗（依存 CLI 不在、import エラー等）は raise させてよい。harness が
-  `ScriptExecutionError` として ERROR 扱いする（non-zero exit は stdout の verdict 有無を
-  問わず常に fail-loud）。
+**Output contract**:
+- Writing the verdict block to stdout is the script's responsibility (same shape as the existing `kaji_harness.scripts.codex_review_poll.emit_verdict()`).
+- On the exec_script route, **comment fallback is not performed either** (Issue #449). The verdict's source of truth is only stdout and
+  `KAJI_VERDICT_PATH`; a verdict left only in an Issue comment is not adopted.
+- On the exec_script route, **the AI formatter fallback is not called** (to prevent fabrication + keep determinism).
+  A missing delimiter fails loud with `VerdictNotFound`.
+- After emitting the verdict, the script **always ends with `return 0`**. Business failures such as ABORT / RETRY are
+  expressed by the verdict status and must not be expressed by `sys.exit(1)`.
+- Catastrophic failures (a missing dependent CLI, import errors, and so on) may be raised. The harness treats them as ERROR
+  via `ScriptExecutionError` (a non-zero exit always fails loud, regardless of whether stdout has a verdict).
 
-## verdict 出力規約
+## Verdict output rules
 
-すべてのスキルは作業完了時に、以下の verdict を **3 経路** で残さなければならない（Issue #220）。
+Every skill must leave the following verdict through **3 routes** when its work is done (Issue #220).
 
 ```
 ---VERDICT---
 status: <PASS | RETRY | BACK | ABORT>
 reason: |
-  (1-2文で判断理由を要約)
+  (Summarize the reason for the decision in 1-2 sentences)
 evidence: |
-  (判断の根拠となる具体的情報。テスト結果、レビュー指摘、差分など)
+  (Concrete information backing the decision: test results, review findings, diffs, and so on)
 suggestion: |
-  (ABORT/BACK 時は必須: 次のアクションの提案)
+  (Required for ABORT/BACK: proposal for the next action)
 ---END_VERDICT---
 ```
 
-スキルが各経路へ書き込む順序は次のとおり。これは後述の harness verdict 解決順とは別概念である。
+The order in which a skill writes to each route is as follows. This is a separate concept from the harness verdict resolution order described below.
 
-1. **作業報告 Issue comment 末尾（fallback）**: 作業報告コメントの末尾に、上記 `---VERDICT---` block をそのまま追記する。verdict 専用コメントを新設せず、既存の作業報告コメントの末尾に足すだけでよい。
-2. **stdout（互換 fallback）**: 同じ `---VERDICT---` block を stdout にも出力する。
-3. **artifact `verdict.yaml`（primary / 公開は最後）**: agent step は prompt の出力要件に示される `kaji verdict publish --status=<S> --reason=<R> --evidence=<E> [--suggestion=<G>]` で公開する（Issue #568）。`verdict_path` を agent が直接書いてはならない。各値は `--field=value` 形式で、区切り語を引用符で囲んだ heredoc（`<<'KAJI_VERDICT_EOF'`）に本文をそのまま書く。コマンドは runner が attempt ごとに書く契約 `verdict-contract.json`（env `KAJI_VERDICT_CONTRACT` が指す）から公開先と許容 status（`step.on` のキー）を決め、正規化（前後の空白除去・YAML 禁止制御文字の `U+FFFD` 置換）と検証（status・reason / evidence 非空・ABORT / BACK* の suggestion 非空）を通し、既存 parser で同じ値に読み戻せる pure YAML（`---VERDICT---` delimiter なし）を、上書きせず原子的に公開する（同じディレクトリの一時ファイル + `os.link`）。exec_script は従来どおり env `KAJI_VERDICT_PATH` へ自分で書く。
+1. **End of the work report Issue comment (fallback)**: append the `---VERDICT---` block above as-is to the end of the work report comment. Do not create a dedicated verdict comment; just add it to the end of the existing work report comment.
+2. **stdout (compatibility fallback)**: output the same `---VERDICT---` block to stdout too.
+3. **artifact `verdict.yaml` (primary / published last)**: an agent step publishes with `kaji verdict publish --status=<S> --reason=<R> --evidence=<E> [--suggestion=<G>]`, shown in the prompt's output requirements (Issue #568). The agent must not write `verdict_path` directly. Each value uses the `--field=value` form, with the body written as-is in a heredoc whose delimiter word is quoted (`<<'KAJI_VERDICT_EOF'`). The command determines the publish target and allowed statuses (the keys of `step.on`) from the contract `verdict-contract.json` that the runner writes per attempt (pointed to by env `KAJI_VERDICT_CONTRACT`), runs normalization (trimming leading/trailing whitespace, replacing YAML-forbidden control characters with `U+FFFD`) and validation (status, non-empty reason / evidence, non-empty suggestion for ABORT / BACK*), and publishes, atomically and without overwriting (a temporary file in the same directory + `os.link`), pure YAML (no `---VERDICT---` delimiter) that the existing parser reads back to the same values. exec_script still writes to env `KAJI_VERDICT_PATH` itself as before.
 
-   | exit | 意味 | agent の対応 |
+   | exit | Meaning | Agent response |
    |:---:|------|------|
-   | 0 | 公開完了（stdout 1 行 `verdict published: step=... attempt=NNN status=... path=...`） | 終了する |
-   | 1 | 入力が無効（status が `on:` 外、reason / evidence が空、ABORT / BACK* で suggestion が空）。`verdict.yaml` は作られない | stderr を読んで値を直し、同じ attempt 内で再実行する |
-   | 2 | 状況エラー（`KAJI_VERDICT_CONTRACT` 未設定、契約の欠落・破損・不整合、`result.json` のある終了済み attempt、`verdict.yaml` が既にある＝公開済み） | 再実行しない。`verdict_path` を手書きせず報告する |
-   | 3 | I/O エラー（hard link を作れないファイルシステムを含む）または直列化の不変条件違反。`verdict.yaml` は作られていない | 同上 |
+   | 0 | Published (one stdout line `verdict published: step=... attempt=NNN status=... path=...`) | Finish |
+   | 1 | Invalid input (status outside `on:`, empty reason / evidence, empty suggestion for ABORT / BACK*). `verdict.yaml` is not created | Read stderr, fix the values, and run again within the same attempt |
+   | 2 | Situation error (`KAJI_VERDICT_CONTRACT` not set, contract missing / corrupt / inconsistent, a finished attempt that has `result.json`, `verdict.yaml` already exists = already published) | Do not run again. Report without hand-writing `verdict_path` |
+   | 3 | I/O error (including file systems that cannot create hard links) or a serialization invariant violation. `verdict.yaml` has not been created | Same as above |
 
-ハーネスはこの 3 経路を **artifact → comment → stdout** の順で解決する（詳細は [`docs/ARCHITECTURE.md`](../ARCHITECTURE.md) § Verdict 判定機構）。agent step の comment 経路では、body 1 行目の `kaji-verdict` marker が別 step を指すコメントは候補から除外される（Issue #449。marker 無しコメントは従来どおり候補）。exec / exec_script step は comment 経路を持たない。`verdict_path` への公開が primary 経路であり、`kaji issue comment --body` の引数や別コマンドの入力にだけ verdict を埋めても、artifact / 作業報告コメント末尾 / stdout のいずれにも残っていなければ判定されない。判定コメントの投稿は best-effort である。`kaji issue comment` は投稿を 1 回試み、失敗すれば非 0（exit 3）で終わるだけで、配送成功の保証（CLI 内 retry・永続 outbox）も冪等性も持たない。投稿後・`verdict.yaml` 公開前の停止から再実行すると同じ報告が再投稿されうる。有効な `verdict.yaml` が公開済みなら判定はそれで決まるが、artifact 不在で comment fallback に落ちる場合は、同一秒の前 attempt コメントの採用や最新コメントの block 破損による `VerdictParseError` が起こりうる。投稿の統合・重複抑止は行わない（start 報告のみ #569 で照合後 dedupe。採否の根拠と再検討条件は [ADR 013](../adr/013-verdict-comment-publication.md)）。
-interactive terminal runner では `verdict.yaml` の出現が次 step への完了トリガになるため、agent は Issue comment 投稿などの外部副作用を完了してから、最後に `kaji verdict publish` で `verdict.yaml` を公開する。`os.link` の成功が公開の確定点であり、書き込み途中の内容が完了トリガとして見えることはない。runner は既存の手書き `verdict.yaml`（exec_script の出力や移行前の artifact）もこれまでどおり読む。
+The harness resolves these 3 routes in the order **artifact → comment → stdout** (for details, see [`docs/ARCHITECTURE.md`](../ARCHITECTURE.md) § Verdict decision mechanism). On the comment route of an agent step, comments whose body line 1 has a `kaji-verdict` marker pointing to another step are excluded from the candidates (Issue #449. Comments without a marker are candidates as before). exec / exec_script steps have no comment route. Publishing to `verdict_path` is the primary route; embedding the verdict only in the argument of `kaji issue comment --body` or in the input of another command is not judged unless it is also left in the artifact / the end of the work report comment / stdout. Posting the decision comment is best-effort. `kaji issue comment` tries posting once and only ends non-zero (exit 3) on failure; it has neither a delivery guarantee (in-CLI retry / persistent outbox) nor idempotency. Re-running after a stop between posting and publishing `verdict.yaml` can post the same report again. If a valid `verdict.yaml` is already published, the decision is settled by it, but when the artifact is absent and resolution falls to the comment fallback, a previous attempt's comment from the same second may be adopted, or a corrupt block in the latest comment may cause `VerdictParseError`. Posts are not merged or deduplicated (only the start report is deduped after matching in #569. For the rationale and the conditions for reconsideration, see [ADR 013](../adr/013-verdict-comment-publication.md)).
+In the interactive terminal runner, the appearance of `verdict.yaml` is the completion trigger for the next step, so the agent finishes external side effects such as posting the Issue comment, and then publishes `verdict.yaml` last with `kaji verdict publish`. The success of `os.link` is the point at which publication is final; content in the middle of being written is never visible as a completion trigger. The runner still reads an existing hand-written `verdict.yaml` (exec_script output or artifacts from before the migration) as before.
 
-公開される `verdict.yaml` の例（pure YAML）:
+Example of a published `verdict.yaml` (pure YAML):
 
 ```yaml
 status: PASS
 reason: |
-  設計書と整合し品質基準を満たす
+  Consistent with the design document and meets the quality criteria
 evidence: |
-  ruff / mypy / pytest すべて pass
+  ruff / mypy / pytest all pass
 suggestion: |
 ```
 
-**verdict 不在は fail-loud** (Issue #193 / #220): artifact `verdict.yaml` も、現在 attempt 以降の作業報告コメント末尾 block も、stdout の `---VERDICT---` delimiter も一切無いままセッションが終了した場合、ハーネスは AI formatter で穴埋めせず `VerdictNotFound` を `HarnessError` として raise する（`EXIT_RUNTIME_ERROR (= 3)` にマップ）。逆に `verdict.yaml` が「存在するが壊れている / 必須欠落 / invalid status」場合も fail-loud（comment / stdout へは fallthrough しない）。`ScheduleWakeup` 等で再起動を期待する場合でも、メインセッション終了時点で verdict を上記 3 経路に残す責務はスキル側にある。
+**A missing verdict fails loud** (Issue #193 / #220): if the session ends with no artifact `verdict.yaml`, no block at the end of a work report comment from the current attempt onward, and no `---VERDICT---` delimiter in stdout at all, the harness does not fill the gap with the AI formatter and raises `VerdictNotFound` as a `HarnessError` (mapped to `EXIT_RUNTIME_ERROR (= 3)`). Conversely, when `verdict.yaml` "exists but is corrupt / missing required fields / has an invalid status", it also fails loud (no fallthrough to comment / stdout). Even when a restart is expected via `ScheduleWakeup` or the like, the skill is responsible for leaving the verdict through the 3 routes above at the point the main session ends.
 
-> **stdout 経路の段階廃止方針**: stdout への verdict 出力は、未移行スキル・stdout ベースの既存テストとの互換のための fallback として当面残す。全スキルが `verdict.yaml` を書く運用に移行した後、stdout 経路の段階廃止を別 Issue で検討する。
+> **Policy for phasing out the stdout route**: verdict output to stdout stays for now as a fallback for compatibility with skills not yet migrated and with existing stdout-based tests. After all skills have moved to writing `verdict.yaml`, phasing out the stdout route will be considered in a separate Issue.
 
-### verdict の選択基準
+### Choosing a verdict
 
-| verdict | 使用条件 |
+| verdict | When to use |
 |---------|---------|
-| `PASS` | 目標を達成し、次ステップへ進んでよい |
-| `RETRY` | 同一ステップを再実行することで解決できる問題がある |
-| `BACK` | 前段のステップを修正しなければ解決できない問題がある |
-| `ABORT` | ワークフロー全体を停止すべき重大な問題がある |
+| `PASS` | The goal is achieved and it is fine to proceed to the next step |
+| `RETRY` | There is a problem that can be solved by re-running the same step |
+| `BACK` | There is a problem that cannot be solved without fixing an earlier step |
+| `ABORT` | There is a serious problem for which the whole workflow should stop |
 
-**制約**:
-- `ABORT` / `BACK` の場合、`suggestion` は必須（空文字不可）
-- `evidence` は必須（空文字不可）
-- `reason` は必須（空文字不可）
-- `status` は上記4値のみ有効
+**Constraints**:
+- For `ABORT` / `BACK`, `suggestion` is required (empty string not allowed)
+- `evidence` is required (empty string not allowed)
+- `reason` is required (empty string not allowed)
+- Only the 4 values above are valid for `status`
 
-### YAML block scalar の利用
+### Using YAML block scalars
 
-`reason` / `evidence` / `suggestion` は、1 行で済む場合も含めて常に YAML literal block scalar（`|`）で書く
-（Issue #536）。`|` の後で改行し、各行を同じ 2 スペースで字下げする。block scalar では `: `・`#`・引用符・`\`・改行が
-エスケープなしで内容として保持される。plain scalar（引用符なし）は `: ` で `ScannerError`、` #` 以降はコメント扱いで
-黙って切り詰められ、double-quoted（`"..."`）は値中の `"` / `\` で壊れ、改行は空白に畳まれる。
-「ABORT / BACK 時は必須」等の注記は YAML の値に混ぜず、block の外に書く。不要な `suggestion` は `suggestion: |` の後を空にする。
+`reason` / `evidence` / `suggestion` are always written as YAML literal block scalars (`|`), even when one line is enough
+(Issue #536). Break the line after `|` and indent each line by the same 2 spaces. In a block scalar, `: `, `#`, quotes, `\`, and line breaks are
+kept as content without escaping. A plain scalar (unquoted) raises `ScannerError` on `: `, and everything after ` #` is treated as a comment and
+silently truncated; a double-quoted one (`"..."`) breaks on `"` / `\` in the value, and line breaks are folded into spaces.
+Notes such as "required for ABORT / BACK" are written outside the block, not mixed into the YAML value. For an unneeded `suggestion`, leave the part after `suggestion: |` empty.
 
 ```
 ---VERDICT---
 status: RETRY
 reason: |
-  テストが3件失敗している
+  3 tests are failing
 evidence: |
   FAILED tests/test_workflow_parser.py::TestValidationErrors::test_empty_steps
   FAILED tests/test_cli_args.py::TestBuildClaudeArgs::test_basic_args
   FAILED tests/test_state_persistence.py::TestSessionState::test_load_or_create
 suggestion: |
-  失敗しているテストを修正してから再試行すること。
-  特に workflow_parser のエラーは型チェックの問題と思われる。
+  Fix the failing tests before retrying.
+  The workflow_parser error in particular appears to be a type-checking problem.
 ---END_VERDICT---
 ```
 
-## ハーネスが注入するコンテキスト変数
+## Context variables injected by the harness
 
-スキルのプロンプトには以下の変数が自動注入される。
+The following variables are injected automatically into the skill prompt.
 
-| 変数 | 型 | 説明 |
+| Variable | Type | Description |
 |------|-----|------|
-| `issue_id` | str | 正規化済み Issue ID（GitHub Issue 番号。例: `"153"`） |
-| `issue_ref` | str | 人間可読の Issue 参照（`#<issue_id>`。例: `"#153"`） |
-| `step_id` | str | 現在のステップ ID |
-| `design_path` | str | 設計書の repository 相対パス。`[paths].design_dir`（未設定時は legacy default `draft/design`）配下の `issue-<id>-<slug>.md`（Issue #397） |
-| `verdict_path` | str | 当該 attempt の `verdict.yaml` 絶対パス（Issue #220）。agent step は直接書かず、`kaji verdict publish` で公開する（Issue #568）。exec_script 経路では env `KAJI_VERDICT_PATH` として注入され、script が自分で書く |
-| `step_timeout_seconds` | int | この attempt に適用される step timeout（秒）。解決済みの値（step → workflow → config）（Issue #421。agent step のみ） |
-| `attempt_started_at_utc` | str | attempt 開始時刻。ISO 8601 UTC（`2026-10-03T04:27:28Z`）、秒未満切り捨て（Issue #421） |
-| `attempt_deadline_utc` | str | この attempt の hard deadline。同形式・秒未満切り捨て（実 deadline 以前の保守側）。延長されない（Issue #421） |
-| `previous_verdict` | str | 前ステップの verdict 要約（resume ステップ等） |
-| `cycle_count` | int | 現在のサイクルイテレーション（サイクル内ステップのみ） |
-| `max_iterations` | int | サイクルの上限回数（サイクル内ステップのみ） |
-| `output_language` | str | 出力言語。`[output] language` の実効値（既定 `en`）。成果物はこの言語で書く（Issue #582。agent step のみ。§ スキルの言語と出力言語） |
+| `issue_id` | str | Normalized Issue ID (GitHub Issue number. e.g. `"153"`) |
+| `issue_ref` | str | Human-readable Issue reference (`#<issue_id>`. e.g. `"#153"`) |
+| `step_id` | str | Current step ID |
+| `design_path` | str | Repository-relative path of the design document. `issue-<id>-<slug>.md` under `[paths].design_dir` (legacy default `draft/design` when unset) (Issue #397) |
+| `verdict_path` | str | Absolute path of the `verdict.yaml` for this attempt (Issue #220). Agent steps do not write it directly; they publish with `kaji verdict publish` (Issue #568). On the exec_script route it is injected as env `KAJI_VERDICT_PATH`, and the script writes it itself |
+| `step_timeout_seconds` | int | Step timeout (seconds) applied to this attempt. The resolved value (step → workflow → config) (Issue #421. Agent steps only) |
+| `attempt_started_at_utc` | str | Attempt start time. ISO 8601 UTC (`2026-10-03T04:27:28Z`), sub-second part truncated (Issue #421) |
+| `attempt_deadline_utc` | str | Hard deadline of this attempt. Same format, sub-second part truncated (on the conservative side, at or before the real deadline). Not extended (Issue #421) |
+| `previous_verdict` | str | Summary of the previous step's verdict (resume steps, etc.) |
+| `cycle_count` | int | Current cycle iteration (steps inside a cycle only) |
+| `max_iterations` | int | Upper limit of cycle iterations (steps inside a cycle only) |
+| `output_language` | str | Output language. Effective value of `[output] language` (default `en`). Artifacts are written in this language (Issue #582. Agent steps only. § Skill language and output language) |
 
-スキルは設計書の置き場所を固定 path として直書きせず、注入された `[design_path]` を参照する（`kaji config design-dir` で directory のみ取得することもできる）。
+A skill does not hardcode the location of the design document as a fixed path; it references the injected `[design_path]` (you can also get only the directory with `kaji config design-dir`).
 
-`previous_verdict` は `resume` 指定ステップに注入される。`review-code` のように独立評価が必要なステップには注入されない。修正系スキルでは、詳細なレビュー内容は Issue コメントを正とし、`previous_verdict` は補助的な要約として扱う。
+`previous_verdict` is injected into steps with `resume` set. It is not injected into steps that need independent evaluation, such as `review-code`. In fix skills, the detailed review content in Issue comments is the source of truth, and `previous_verdict` is treated as a supplementary summary.
 
-## 実行期限と期限前 checkpoint
+## Execution deadline and pre-deadline checkpoint
 
-agent step の prompt には `## 実行期限` 節と上記 3 変数が入る（Issue #421）。hard deadline は延長されず、
-到達時点で `verdict_path` が未公開なら harness が session を終了する（[workflow-authoring.md](workflow-authoring.md)
-§ timeout と attempt deadline）。長時間処理を行う skill は次を守る。
+The prompt of an agent step contains a `## Execution deadline` section and the 3 variables above (Issue #421). The hard deadline is not extended, and
+if `verdict_path` is still unpublished when it is reached, the harness ends the session ([workflow-authoring.md](workflow-authoring.md)
+§ Timeout and attempt deadline). Skills that do long-running processing follow these rules.
 
-- 長時間処理の開始前と主要フェーズの境界で `date -u +%Y-%m-%dT%H:%M:%SZ` により残時間を確認し、
-  commit・コメント・verdict 公開に充てる予備時間 R を残して切り上げる。変数がない（手動実行）場合は適用しない
-- 期限前 checkpoint でも verdict-last を守る: 外部副作用（commit・Issue コメント）を完了してから最後に
-  `kaji verdict publish` で `verdict_path` へ公開する。status は prompt の status 候補（`step.on` のキー）に含まれるものだけを使い、
-  候補にない status を出力しない。checkpoint 手順の中で RETRY の意味づけをするのは skill 側で、共通 prompt は
-  RETRY の意味づけをしない（RETRY の遷移先は step ごとに異なる）
-- self-RETRY で次 attempt に引き継ぐ場合、cycle 上限（`max_iterations`）を迂回しない。上限回避のために
-  status を偽らない。進捗のない checkpoint の繰り返しや、どの attempt でも収まらない処理は RETRY にせず
-  人間判断（ABORT / 設計起因なら BACK）に回す
-- 具体例: `.claude/skills/issue-implement/SKILL.md` Step 1.5
+- Before starting long-running processing and at the boundaries of major phases, check the remaining time with `date -u +%Y-%m-%dT%H:%M:%SZ`, and
+  wrap up leaving a reserve time R for commits, comments, and verdict publication. Not applied when the variables are absent (manual execution)
+- Keep verdict-last even at a pre-deadline checkpoint: finish external side effects (commits, Issue comments) and then, last,
+  publish to `verdict_path` with `kaji verdict publish`. Use only statuses included in the prompt's status candidates (the keys of `step.on`), and
+  do not output a status that is not a candidate. Giving RETRY a meaning within the checkpoint procedure is up to the skill; the common prompt does not
+  give RETRY a meaning (the RETRY transition target differs per step)
+- When handing over to the next attempt with a self-RETRY, do not bypass the cycle limit (`max_iterations`). Do not falsify the
+  status to avoid the limit. Repeated checkpoints without progress, or processing that will not fit in any attempt, are not made RETRY but
+  are sent to human judgment (ABORT / BACK if caused by the design)
+- Concrete example: `.claude/skills/issue-implement/SKILL.md` Step 1.5
 
-## GitHub Issue の活用
+## Using GitHub Issues
 
-スキルは GitHub Issue を長期記憶として使う。
+Skills use GitHub Issues as long-term memory.
 
 ```bash
-# 作業結果を Issue にコメント
+# Comment the work result on the Issue
 kaji issue comment <issue_id> --body "..."
 
-# Issue 本文を更新（状態の記録）
+# Update the Issue body (record the state)
 kaji issue edit <issue_id> --body "..."
 ```
 
-**ルール**: レビュー系スキル（review-\*, verify-\*）は Issue にコメントで結果を記録する。実装系スキルは完了報告をコメントする。
+**Rule**: review skills (review-\*, verify-\*) record their results as comments on the Issue. Implementation skills comment a completion report.
 
-### cross-skill 契約は CLI / harness 層に置く（ADR 008 決定 3）
+### Put cross-skill contracts in the CLI / harness layer (ADR 008 decision 3)
 
-あるスキルの出力を別のスキルが機械的に消費する契約（producer / consumer 契約）は、
-**SKILL.md の散文ではなく CLI / harness 層（コード）に置く**。散文契約は producer と
-consumer が別々に管理され、突き合わせる機構がないため silent に壊れる（不一致でも
-エラーにならず、検出ゼロがそのまま「該当なし」として振る舞う）。
+A contract in which one skill's output is consumed mechanically by another skill (a producer / consumer contract)
+is put **in the CLI / harness layer (code), not in SKILL.md prose**. A prose contract has producer and
+consumer maintained separately with no mechanism to match them, so it breaks silently (a mismatch
+raises no error, and zero detections behave as "nothing applicable").
 
-- 悪い例: consumer が「producer はコメントに `[x] Changes Requested / BACK` と書くはず」と
-  regex で期待するが、producer テンプレートにその表現が存在せず検出が一度も機能しない
-  （Issue #261 の根本原因）。
-- 良い例: producer は `kaji issue comment --verdict-step/--verdict-status` を無条件付与し、
-  CLI が決定的にマーカー行を埋め込む。consumer はそのマーカーのみを参照する。契約の
-  正本は CLI コード（語彙検証つき）にあり、下流 repo のスキルカスタマイズでも壊れにくい。
-  BREAKING の適用指針も「呼び出し 1 行の追加・差し替え」で説明が完結する。
+- Bad example: the consumer expects via regex that "the producer will write `[x] Changes Requested / BACK` in its comment", but
+  that wording does not exist in the producer template, so detection never works even once
+  (root cause of Issue #261).
+- Good example: the producer always adds `kaji issue comment --verdict-step/--verdict-status`, and
+  the CLI embeds the marker line deterministically. The consumer references only that marker. The contract's
+  source of truth is in the CLI code (with vocabulary validation), and it is hard to break even with skill customization in downstream repos.
+  Guidance for applying the BREAKING change can also be explained entirely as "add / replace one call line".
 
-詳細な運用は [`shared_skill_rules.md`](shared_skill_rules.md) § verdict マーカー契約 を参照。
+For detailed operation, see [`shared_skill_rules.md`](shared_skill_rules.md) § Verdict marker contract.
 
-## 推奨パターン
+## Recommended patterns
 
-### Devil's Advocate プリアンブル（レビュー系）
+### Devil's Advocate preamble (review skills)
 
-レビュースキルには「批判的視点」を強制するプリアンブルを入れる。
+Review skills include a preamble that forces a "critical viewpoint".
 
 ```markdown
-> **CRITICAL**: このレビューは改善提案ではなく、実装上の欠陥を発見することが目的。
-> 「問題なさそう」と思った場合でも、境界条件・型不整合・エラー伝播の漏れを必ず確認すること。
+> **CRITICAL**: The purpose of this review is to find implementation defects, not to propose improvements.
+> Even if it seems "probably fine", always check boundary conditions, type mismatches, and gaps in error propagation.
 ```
 
-### インクリメンタルコミット（実装系）
+### Incremental commits (implementation skills)
 
-実装スキルは論理的な単位でコミットを分割する。
+Implementation skills split commits into logical units.
 
 ```bash
 git add <files> && git commit -m "feat: implement X component"
 git add <files> && git commit -m "test: add tests for X"
 ```
 
-## 手動・ハーネス両立スキルの書き方
+## Writing skills that work both manually and via the harness
 
-ワークフロー対象スキルは、ハーネス駆動と手動スラッシュコマンドの**両方で動作**するよう設計する。
+Skills targeted by a workflow are designed to **work in both** harness-driven runs and manual slash commands.
 
-### 入力セクション
+### Input section
 
-`## 引数` の代わりに `## 入力` セクションを使い、両方の入力ソースを記載する。
+Use an `## Input` section instead of `## Arguments`, and describe both input sources.
 
 ```markdown
-## 入力
+## Input
 
-### ハーネス経由（コンテキスト変数）
+### Via the harness (context variables)
 
-| 変数 | 型 | 説明 |
+| Variable | Type | Description |
 |------|-----|------|
-| `issue_id` | str | 正規化済み Issue ID（GitHub Issue 番号） |
-| `issue_ref` | str | 人間可読の Issue 参照（`#<issue_id>`） |
-| `step_id` | str | 現在のステップ ID |
+| `issue_id` | str | Normalized Issue ID (GitHub Issue number) |
+| `issue_ref` | str | Human-readable Issue reference (`#<issue_id>`) |
+| `step_id` | str | Current step ID |
 
-### 手動実行（スラッシュコマンド）
+### Manual execution (slash command)
 
 $ARGUMENTS = <issue_id>
 
-### 解決ルール
+### Resolution rule
 
-コンテキスト変数 `issue_id` が存在すればそちらを使用。
-なければ `$ARGUMENTS` の第1引数を `issue_id` として使用。
+If the context variable `issue_id` exists, use it.
+Otherwise, use the first argument of `$ARGUMENTS` as `issue_id`.
 
-`issue_ref` はハーネス経由ではプロンプトに自動注入される（`prompt.py` 側で provider 別に整形）。手動実行時は `issue_id` から `#<issue_id>` として導出する。
+Via the harness, `issue_ref` is injected automatically into the prompt (formatted per provider in `prompt.py`). In manual execution, derive it from `issue_id` as `#<issue_id>`.
 ```
 
-**優先順位**: コンテキスト変数 > `$ARGUMENTS`。ハーネスが変数を注入している場合はそちらを使い、手動実行時は従来通り `$ARGUMENTS` から取得する。
+**Priority**: context variables > `$ARGUMENTS`. When the harness injects the variables, use them; in manual execution, get the values from `$ARGUMENTS` as before.
 
-**`$<数字>` 禁止**: Claude Code は skill を引数付きで手動起動すると、SKILL.md 本文中の `$0`、`$1` などを引数の値に置換する（code block 内も対象）。awk の `$1` / `$0` や shell の positional parameter を本文に書くと、手動実行時にコマンドが壊れる。`.claude/skills/**/*.md` には `$` の直後に数字が続く並びを書かず、`cut`、`grep -m 1`、`while IFS= read -r` などの同等の記述に置き換える。説明文でも同様。`tests/test_skill_placeholders.py` が混入を検出する。
+**`$<digit>` forbidden**: when a skill is started manually with arguments, Claude Code replaces `$0`, `$1`, and so on in the SKILL.md body with the argument values (code blocks included). If you write awk's `$1` / `$0` or a shell positional parameter in the body, the command breaks in manual execution. In `.claude/skills/**/*.md`, do not write a sequence where a digit directly follows `$`; replace it with equivalent forms such as `cut`, `grep -m 1`, or `while IFS= read -r`. The same applies to explanatory text. `tests/test_skill_placeholders.py` detects any that slip in.
 
-### 手動専用スキル
+### Manual-only skills
 
-`issue-create` のようにワークフロー開始前のフェーズを担うスキルは、ハーネス駆動の対象外。verdict 出力は追加するが、入力は既存の `$ARGUMENTS` を維持する。
-`issue-start` は workflow の `start` step として exec_script で実行され（`KAJI_ISSUE_ID` を使う）、手動時は
-`$ARGUMENTS` の `issue_id` を `kaji issue start` に渡す（Issue #569）。
+Skills that handle phases before a workflow starts, like `issue-create`, are not targets of harness-driven runs. They add verdict output, but keep the existing `$ARGUMENTS` for input.
+`issue-start` runs as the workflow's `start` step via exec_script (using `KAJI_ISSUE_ID`), and when run manually it passes
+the `issue_id` from `$ARGUMENTS` to `kaji issue start` (Issue #569).
 
-### fix スキルのレビュー結果取得
+### Getting review results in fix skills
 
-`issue-fix-code`、`issue-fix-design` では、ハーネス経由でも手動実行でも、Issue コメントをレビュー結果の正として取得する。`previous_verdict` が存在する場合は補助情報として使ってよい。
+In `issue-fix-code` and `issue-fix-design`, whether via the harness or run manually, Issue comments are fetched as the source of truth for review results. If `previous_verdict` exists, it may be used as supplementary information.
 
 ```markdown
-### レビュー結果の取得
+### Getting review results
 
-1. Issue コメントから最新のレビュー結果を取得する
-2. コンテキスト変数 `previous_verdict` が存在する場合は補助情報として確認する
+1. Get the latest review result from the Issue comments
+2. If the context variable `previous_verdict` exists, check it as supplementary information
 ```
 
-### 品質チェックコマンドの汎用化
+### Generalizing quality check commands
 
-スキル内で品質チェックコマンドを記述する場合、プロジェクト固有のパス（例: `bugfix_agent/`）をハードコードしない。代わりに AGENTS.md を参照する形にする。
+When writing quality check commands in a skill, do not hardcode project-specific paths (e.g. `bugfix_agent/`). Instead, reference AGENTS.md.
 
 ```markdown
-**品質チェック（コミット前必須）**:
+**Quality checks (required before commit)**:
 
-AGENTS.md の pre-commit 契約（`source .venv/bin/activate && make check`）を実行すること。
+Run the pre-commit contract in AGENTS.md (`source .venv/bin/activate && make check`).
 ```
 
-## 関連ドキュメント
+## Related documents
 
-- [ワークフロー定義マニュアル](workflow-authoring.md)
-- [テスト規約](testing-convention.md)
+- [Workflow authoring manual](workflow-authoring.md)
+- [Test conventions](testing-convention.md)
 - [Architecture](../ARCHITECTURE.md)

@@ -1,147 +1,149 @@
-# GitHub ラベル運用ガイド
+# GitHub Label Operations Guide
 
-kaji の GitHub Issue / PR ラベルは [`.github/labels.yml`](../../.github/labels.yml) で宣言的に管理し、[`.github/workflows/labels-sync.yml`](../../.github/workflows/labels-sync.yml) で repo に同期する。本ガイドは日常運用とトラブル対応の手順をまとめる。
+[日本語版](labels.ja.md)
 
-設計根拠: [RFC: GitHub ラベル標準化](../rfc/github-labels-standardization.md)
+kaji's GitHub Issue / PR labels are managed declaratively in [`.github/labels.yml`](../../.github/labels.yml) and synced to the repo by [`.github/workflows/labels-sync.yml`](../../.github/workflows/labels-sync.yml). This guide collects the procedures for day-to-day operation and troubleshooting.
 
-## ラベル一覧
+Design rationale: [RFC: GitHub label standardization](../rfc/github-labels-standardization.md)
 
-### type:* (11) — Conventional Commits 準拠
+## Label list
 
-Issue / PR の主分類。**1 Issue / PR に 1 ラベルのみ（single-select）**。dev workflow / `issue-create` / `issue-review-ready` / `issue-review-code` の各スキルが single-select を前提に分岐するため、複数付与は禁止する。
+### type:* (11) — Conventional Commits compliant
 
-**`type:release` / `type:build` / `type:ci` の運用上の扱い**: ラベルとしては定義するが、`/issue-create` の type 引数や [development_workflow.md](./development_workflow.md) のスキル分岐表には現時点で含まれていない。これらの type に該当する Issue を起票する場合は、`issue-create` では canonical 外（feat 相当のフォールバック）として `type:chore` 等で起票し、起票後に手動で `type:release` / `type:build` / `type:ci` へ付け替える。スキル側への正式組み込みは別 Issue で扱う。
+The primary classification of an Issue / PR. **Only one label per Issue / PR (single-select)**. The dev workflow and the `issue-create` / `issue-review-ready` / `issue-review-code` skills branch on the assumption of single-select, so attaching more than one is forbidden.
 
-| ラベル | Conventional Commits | 用途 |
+**Operational handling of `type:release` / `type:build` / `type:ci`**: They are defined as labels, but they are not currently included in the type argument of `/issue-create` or in the skill branching table of [development_workflow.md](./development_workflow.md). To file an Issue of one of these types, file it in `issue-create` as `type:chore` or similar, as non-canonical (the feat-equivalent fallback), and after filing, relabel it by hand to `type:release` / `type:build` / `type:ci`. Formal integration into the skills is handled in a separate Issue.
+
+| Label | Conventional Commits | Purpose |
 |--------|----------------------|------|
-| `type:feature` | `feat` | 新機能追加 |
-| `type:bug` | `fix` | 不具合・回帰の修正 |
-| `type:refactor` | `refactor` | 内部実装の改善（仕様変更なし） |
-| `type:docs` | `docs` | ドキュメント |
-| `type:test` | `test` | テストの追加・改善 |
-| `type:chore` | `chore` | 雑務・依存の掃除 |
-| `type:perf` | `perf` | パフォーマンス改善 |
-| `type:security` | — | セキュリティ修正（公開済 CVE のみ） |
-| `type:release` | — | リリース作業（人間起票） |
-| `type:build` | `build` | ビルドシステム・パッケージング |
+| `type:feature` | `feat` | Adding a new feature |
+| `type:bug` | `fix` | Fixing a defect or regression |
+| `type:refactor` | `refactor` | Improving the internal implementation (no spec change) |
+| `type:docs` | `docs` | Documentation |
+| `type:test` | `test` | Adding or improving tests |
+| `type:chore` | `chore` | Chores, dependency cleanup |
+| `type:perf` | `perf` | Performance improvement |
+| `type:security` | — | Security fix (published CVEs only) |
+| `type:release` | — | Release work (filed by humans) |
+| `type:build` | `build` | Build system, packaging |
 | `type:ci` | `ci` | CI/CD |
 
-### meta (10) — type:* と直交
+### meta (10) — orthogonal to type:*
 
-| ラベル | 用途 |
+| Label | Purpose |
 |--------|------|
-| `epic` | 複数 Issue を束ねる親 Issue / sub-issues の管理単位 |
-| `breaking-change` | 破壊的変更（SemVer major bump 対象） |
-| `dependencies` | 依存関係更新（Dependabot 互換） |
-| `good first issue` | 初学者向け |
-| `help wanted` | 外部コントリビューション歓迎 |
-| `question` | 質問・サポート依頼 |
-| `duplicate` | 重複 |
-| `invalid` | 無効 |
-| `wontfix` | 対応しない |
-| `starter-sync` | managed starter の未完了追随 tracking Issue の発見キー（Issue #423） |
+| `epic` | A parent Issue that bundles multiple Issues / the management unit of sub-issues |
+| `breaking-change` | Breaking change (subject to a SemVer major bump) |
+| `dependencies` | Dependency update (Dependabot compatible) |
+| `good first issue` | For newcomers |
+| `help wanted` | External contributions welcome |
+| `question` | Question or support request |
+| `duplicate` | Duplicate |
+| `invalid` | Invalid |
+| `wontfix` | Will not be addressed |
+| `starter-sync` | Discovery key of the tracking Issue for incomplete managed starter follow-up (Issue #423) |
 
-### incident (8) — 障害検知・集約層（第1層）の 2 軸
+### incident (8) — the 2 axes of the failure detection and aggregation layer (layer 1)
 
-failure triage の第1層（Issue #304）が扱うインシデントイシューのラベル群。status 軸と
-classification 軸の 2 軸からなり、`kaji:incident:cause:transient` のみ第1層が自動付与する（他は人間）。
-各ラベルの意味と遷移意図は [incident-labels.md](./incident-labels.md) を正本とする。
+The labels of incident issues handled by layer 1 of failure triage (Issue #304). They consist of two axes, the status
+axis and the classification axis; only `kaji:incident:cause:transient` is attached automatically by layer 1 (humans attach the rest).
+The source of truth for the meaning and intended transitions of each label is [incident-labels.md](./incident-labels.md).
 
-| ラベル | 軸 | 付与者 |
+| Label | Axis | Attached by |
 |--------|-----|--------|
-| `kaji:incident` | 種別（検索キー） | 第1層（起票時に必ず） |
-| `kaji:incident:investigating` | status | 第1層（起票時の初期値） |
-| `kaji:incident:mitigated` | status | 人間 |
-| `kaji:incident:resolved` | status | 人間 |
-| `kaji:incident:cause:internal` | classification | 人間 |
-| `kaji:incident:cause:upstream` | classification | 人間 |
-| `kaji:incident:cause:environment` | classification | 人間 |
-| `kaji:incident:cause:transient` | classification | 第1層（auto-resume 自己回復時） |
+| `kaji:incident` | Kind (search key) | Layer 1 (always, at filing) |
+| `kaji:incident:investigating` | status | Layer 1 (initial value at filing) |
+| `kaji:incident:mitigated` | status | Human |
+| `kaji:incident:resolved` | status | Human |
+| `kaji:incident:cause:internal` | classification | Human |
+| `kaji:incident:cause:upstream` | classification | Human |
+| `kaji:incident:cause:environment` | classification | Human |
+| `kaji:incident:cause:transient` | classification | Layer 1 (on auto-resume self-recovery) |
 
-### state:* (6) — 実行段階（`[watch]` 宣言 repo で `kaji watch` が同期。#543）
+### state:* (6) — execution stage (synced by `kaji watch` in repos that declare `[watch]`. #543)
 
-series に投入した Issue の実行段階。`[watch]` を宣言した repo でだけ `kaji watch` / `/run-watched` /
-`issue-close` が付け外しする。契約（意味・付ける主体と外す主体・排他・人が付けてよいもの）の正本は
-[`docs/cli-guides/watch.md` § Label contract](../cli-guides/watch.md#label-contract) と
-[RFC](../rfc/github-labels-standardization.md)。
+The execution stage of an Issue queued in a series. Only in repos that declare `[watch]` do `kaji watch` / `/run-watched` /
+`issue-close` attach and remove them. The source of truth for the contract (meaning, who attaches and who removes, exclusivity, which ones humans may attach) is
+[`docs/cli-guides/watch.md` § Label contract](../cli-guides/watch.md#label-contract) and the
+[RFC](../rfc/github-labels-standardization.md).
 
-| ラベル | 付与者 |
+| Label | Attached by |
 |--------|--------|
-| `state:planned` | `/run-watched`（投入時）・`kaji watch` |
+| `state:planned` | `/run-watched` (when queued), `kaji watch` |
 | `state:running` | `kaji watch` |
 | `state:aborted` | `kaji watch` |
-| `state:done` | `issue-close`・`kaji watch` |
-| `state:hold` | 人間 |
-| `state:needs-maintainer` | 人間・`issue-close`（follow-up 起票時） |
+| `state:done` | `issue-close`, `kaji watch` |
+| `state:hold` | Human |
+| `state:needs-maintainer` | Human, `issue-close` (when filing a follow-up) |
 
-1 Issue に付く `state:*` は高々 1 個。`state:hold` / `state:needs-maintainer` が付いた Issue に
-`kaji watch` は触れない。`state:ready` / `state:needs-verify` / `state:needs-grill` / `prio:*` は定義しない。
+An Issue carries at most one `state:*`. `kaji watch` does not touch an Issue that has `state:hold` / `state:needs-maintainer`.
+`state:ready` / `state:needs-verify` / `state:needs-grill` / `prio:*` are not defined.
 
-### wf:* (4) — `/run-watched` の既定 workflow（人間が起票時に任意で付与）
+### wf:* (4) — the default workflow of `/run-watched` (optionally attached by a human at filing)
 
-`wf:<name>` の `<name>` は workflow YAML の `name:`。`.kaji/wf/**/*.yaml` のうち `name:` が一致するものが
-ちょうど 1 個のときだけ解決する。kaji の repo では `wf:dev` / `wf:dev-thorough` / `wf:dev-small` / `wf:docs`
-を定義する（Issue から指定する運用のない `incident` / `starter-sync` / `*-codex` は定義しない）。kaji は書かない。
+The `<name>` in `wf:<name>` is the `name:` of a workflow YAML. It resolves only when exactly one of `.kaji/wf/**/*.yaml`
+has a matching `name:`. The kaji repo defines `wf:dev` / `wf:dev-thorough` / `wf:dev-small` / `wf:docs`
+(it does not define `incident` / `starter-sync` / `*-codex`, which are not specified from an Issue in practice). kaji does not write them.
 
-管理対象ラベル数: type:* (11) + meta (10) + incident (8) + state:* (6) + wf:* (4) = 39。
+Number of managed labels: type:* (11) + meta (10) + incident (8) + state:* (6) + wf:* (4) = 39.
 
-## Epic 親 Issue の運用
+## Operating Epic parent Issues
 
-`epic` は GitHub sub-issues を束ねる親 Issue 専用の meta ラベルとして使う。sub-issue 側には原則付与しない。sub-issue は通常の作業単位として `type:*` を 1 つだけ持ち、dev / docs-only workflow の対象にする。
+Use `epic` as a meta label dedicated to parent Issues that bundle GitHub sub-issues. In principle, do not attach it to sub-issues. A sub-issue is an ordinary unit of work that has exactly one `type:*` and is the target of the dev / docs-only workflow.
 
-Epic 親 Issue は workflow で直接実行しない管理 Issue として扱う。原則として `/issue-start` せず、実装 worktree も切らない。設計・実装・レビュー・検証は配下の通常 Issue / sub-issue 側で進め、Epic 親 Issue はスコープ、依存関係、進捗、完了条件の集約場所に限定する。
+Treat an Epic parent Issue as a management Issue that is not run directly by a workflow. In principle, do not run `/issue-start` on it and do not create an implementation worktree for it. Design, implementation, review, and verification proceed in the ordinary Issues / sub-issues under it; the Epic parent Issue is limited to being the place where scope, dependencies, progress, and completion criteria are aggregated.
 
-Epic 親 Issue には原則 `type:*` を付けない。Epic は複数 type の sub-issue を束ねることが自然であり、親 Issue に `type:*` を 1 つだけ選ばせると実態を歪める。親 Issue に配下の `type:*` をすべて付ける運用も、single-select 前提の skill 判定を壊すため採用しない。Epic 親 Issue は `epic` のみ、または `epic` + 非 `type:*` の meta ラベルで表現する。
+In principle, do not attach `type:*` to an Epic parent Issue. An Epic naturally bundles sub-issues of multiple types, and forcing the parent Issue to pick exactly one `type:*` distorts reality. Attaching all the `type:*` of its children to the parent Issue is not adopted either, because it breaks the skill decisions that assume single-select. Express an Epic parent Issue with `epic` only, or with `epic` + non-`type:*` meta labels.
 
-Epic 親 Issue を close する前に、配下の sub-issue がすべて完了していること、Epic 親 Issue 本文の完了条件が満たされていること、残タスクが別 Issue として切り出されていることを確認する。
+Before closing an Epic parent Issue, confirm that all sub-issues under it are complete, that the completion criteria in the Epic parent Issue body are met, and that remaining tasks have been split out into separate Issues.
 
-## 追加・変更手順
+## Adding or changing labels
 
-1. `.github/labels.yml` を編集（追加 / `name` 以外の更新）
-2. ローカルで機械的妥当性を確認:
+1. Edit `.github/labels.yml` (add / update anything other than `name`)
+2. Check mechanical validity locally:
 
    ```bash
    pytest tests/test_labels_yml.py
    ```
 
-3. PR を作成し main にマージ
-4. `push` トリガーで `labels-sync.yml` が自動実行され、追加・更新が repo に反映される
+3. Create a PR and merge it into main
+4. `labels-sync.yml` runs automatically on the `push` trigger, and the additions and updates are reflected in the repo
 
-> **`name` の変更は破壊的**: GitHub のラベル ID は `name` で同定される。`name` を変えると新規作成 + 古い名前は孤児化する。リネームは旧ラベル削除と既存 Issue/PR の付け替えを伴うため、別 Issue で計画的に実施する。
+> **Changing `name` is destructive**: GitHub identifies a label by its `name`. Changing `name` creates a new label and orphans the old name. A rename involves deleting the old label and relabeling existing Issues/PRs, so carry it out in a planned way in a separate Issue.
 
-## 削除手順（手作業）
+## Deleting labels (manual)
 
-`labels-sync.yml` は **追加と更新のみ**。削除は誤削除リスクのため自動化していない。`labels.yml` から削除した上で:
+`labels-sync.yml` **only adds and updates**. Deletion is not automated because of the risk of deleting by mistake. After removing the label from `labels.yml`:
 
 ```bash
 gh label list --json name,color,description > labels-backup-$(date +%Y%m%d).json
 gh label delete <name>
 ```
 
-実行前に backup を取得し、PR 等で証跡を残すこと。
+Take a backup before running it, and leave evidence in a PR or similar.
 
-## 緊急時の手動 sync
+## Emergency manual sync
 
 ```bash
-# dry-run（差分確認のみ）
+# dry-run (only check the diff)
 gh workflow run labels-sync.yml -f dry_run=true
 
-# 本番実行
+# Production run
 gh workflow run labels-sync.yml -f dry_run=false
 ```
 
-## 配色: Catppuccin Mocha パレット
+## Colors: Catppuccin Mocha palette
 
-[Catppuccin Mocha](https://catppuccin.com/palette)（MIT License、hex 利用に attribution 不要）を採用。配色衝突を避けるためのポリシー:
+[Catppuccin Mocha](https://catppuccin.com/palette) (MIT License, no attribution required for using the hex values) is adopted. Policies to avoid color collisions:
 
-- `type:feature` = Green / `type:bug` = Red は意味どおり。colorblind 配慮はテキストの `type:` プレフィックスで補完
-- 警告系は `type:security` (Maroon) と `breaking-change` (Flamingo) で差別化
-- `epic` は親 Issue の識別性を優先し、meta ラベル内で目立つ Mauve を使う
-- meta 系のグレーは `duplicate` (Overlay0) → `invalid` (Surface2) → `wontfix` (Surface1) と段階的に暗くする
+- `type:feature` = Green / `type:bug` = Red, as their meanings suggest. Colorblind accessibility is complemented by the `type:` prefix in the text
+- Warning-type labels are differentiated as `type:security` (Maroon) and `breaking-change` (Flamingo)
+- `epic` prioritizes making parent Issues recognizable and uses Mauve, which stands out among the meta labels
+- The meta grays get darker step by step: `duplicate` (Overlay0) → `invalid` (Surface2) → `wontfix` (Surface1)
 
-## bot 所有ラベルとの境界
+## Boundary with bot-owned labels
 
-[release-please](https://github.com/googleapis/release-please) は以下のラベルを **bot 自身が自動生成・管理** する。`labels.yml` の管理対象外（生成・削除に介入しない）:
+[release-please](https://github.com/googleapis/release-please) **generates and manages the following labels itself, as a bot**. They are outside the scope of `labels.yml` (do not intervene in their creation or deletion):
 
 - `autorelease: pending`
 - `autorelease: tagged`
@@ -149,13 +151,13 @@ gh workflow run labels-sync.yml -f dry_run=false
 - `autorelease: published`
 - `release-please: force-run`
 
-これらは bot のステートマシンであり、人間が `labels.yml` で管理しようとすると bot との競合状態が発生する。
+These are the bot's state machine; if humans try to manage them in `labels.yml`, a race with the bot occurs.
 
-`type:release` は **人間が起票するリリース関連 Issue / PR 専用**。release-please が作成する PR 自体には `type:release` を付けない。
+`type:release` is **dedicated to release-related Issues / PRs filed by humans**. Do not attach `type:release` to the PRs that release-please itself creates.
 
-## Dependabot 導入時の設定
+## Settings when introducing Dependabot
 
-将来 `.github/dependabot.yml` を導入する際は、`dependencies` ラベルが既に `labels.yml` で管理されているため、Dependabot のデフォルト自動生成と衝突しない。`dependabot.yml` 側で:
+When `.github/dependabot.yml` is introduced in the future, the `dependencies` label is already managed in `labels.yml`, so it does not collide with Dependabot's default auto-generation. On the `dependabot.yml` side:
 
 ```yaml
 updates:
@@ -166,31 +168,31 @@ updates:
       - "type:chore"
 ```
 
-の併用を推奨する（Dependabot 自体の導入は別 Issue）。
+using both together is recommended (introducing Dependabot itself is a separate Issue).
 
-## 複数 `type:*` 付与ポリシー
+## Policy on attaching multiple `type:*`
 
-**禁止**（single-select）。1 Issue / PR には 1 つの `type:*` のみを付与する。dev workflow と各スキル（`issue-create` / `issue-review-ready` / `issue-review-code`）は single-select 前提で分岐するため、複数付与はスキル動作の前提を崩す。
+**Forbidden** (single-select). Attach only one `type:*` to an Issue / PR. The dev workflow and the skills (`issue-create` / `issue-review-ready` / `issue-review-code`) branch on the assumption of single-select, so attaching more than one breaks the assumptions the skills operate on.
 
-このルールは workflow で直接実行する通常 Issue / sub-issue に対して維持する。Epic 親 Issue は workflow 対象外の管理 Issue として扱うため、`type:*` を付けずに `epic` meta ラベルで識別する。
+This rule is kept for ordinary Issues / sub-issues that are run directly by a workflow. Epic parent Issues are treated as management Issues outside the workflow, so they are identified by the `epic` meta label without attaching `type:*`.
 
-迷う場合の判断指針:
+Guidelines when in doubt:
 
-- `docs+test` 同時更新 → 主目的で 1 つ選ぶ。docs 中心なら `type:docs`、テストの整備が主目的なら `type:test`
-- `feature` で破壊的変更を伴う場合 → `type:feature` を選び、直交 meta の `breaking-change` を併用する（`type:*` 同士の併用ではない）
+- Updating `docs+test` together → choose one by the main purpose. `type:docs` if it is docs-centric, `type:test` if the main purpose is improving tests
+- A `feature` that involves a breaking change → choose `type:feature` and use the orthogonal meta `breaking-change` with it (this is not combining `type:*` labels)
 
-## `type:security` の embargo 運用
+## Embargo handling of `type:security`
 
-- **公開済 CVE のみ** に付与する
-- **embargo 中の脆弱性** は public Issue / PR に `type:security` を付けない（情報漏洩防止）
-- 内部対応は private security advisory または別の private repo で進め、公開時に `type:security` を付与する
+- Attach it **only to published CVEs**
+- Do not attach `type:security` to public Issues / PRs for **vulnerabilities under embargo** (to prevent information leaks)
+- Handle them internally in a private security advisory or a separate private repo, and attach `type:security` at disclosure
 
-## drift 検知（週次 cron）
+## Drift detection (weekly cron)
 
-`labels-sync.yml` は毎週月曜 09:00 JST（UTC 0:00）に自動再同期する。手動で GitHub UI からラベルを編集した場合、次の cron 実行で `labels.yml` の定義に巻き戻る。手動編集は drift とみなして避けること。
+`labels-sync.yml` automatically resyncs every Monday at 09:00 JST (0:00 UTC). If labels are edited by hand in the GitHub UI, they are rolled back to the `labels.yml` definitions at the next cron run. Treat manual edits as drift and avoid them.
 
-## 参照
+## References
 
-- 設計 RFC: [github-labels-standardization](../rfc/github-labels-standardization.md)
-- 移植元 (kamo2): フル 66 ラベル体系 + automation/metrics 拡張
+- Design RFC: [github-labels-standardization](../rfc/github-labels-standardization.md)
+- Ported from (kamo2): the full 66-label scheme + automation/metrics extensions
 - Conventional Commits: <https://www.conventionalcommits.org/en/v1.0.0/>

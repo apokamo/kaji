@@ -1,299 +1,295 @@
 # Shared Skill Rules
 
-workflow 横断で使うスキルの責務境界を定義する。
+[日本語版](shared_skill_rules.ja.md)
 
-## `/i-pr` の責務
+Defines the responsibility boundaries of skills used across workflows.
 
-- worktree / branch 解決
-- 未コミット変更の確認
+## Responsibilities of `/i-pr`
+
+- Resolving the worktree / branch
+- Checking for uncommitted changes
 - push
-- `kaji pr create`（Phase 2 以降は `gh pr create` 直接呼び出しを禁止し、`kaji` ラッパーを経由する。Skill markdown 内 placeholder は `[issue_id]` / `[issue_ref]` を使用）
+- `kaji pr create` (from Phase 2 on, calling `gh pr create` directly is forbidden; go through the `kaji` wrapper. Placeholders in Skill markdown use `[issue_id]` / `[issue_ref]`)
 
-## `/i-pr` が持たない責務
+## Responsibilities `/i-pr` does not have
 
-- workflow 固有の完了条件判定
-- dev / docs-only の個別ルール判定
-- docs 昇格や docs 同梱の妥当性判定
-- final-check 実行済みかの代行判断
+- Judging workflow-specific completion criteria
+- Judging the individual dev / docs-only rules
+- Judging whether docs promotion or bundled docs are appropriate
+- Judging on another skill's behalf whether final-check has been run
 
-workflow 固有の最終判定は `i-dev-final-check` または `i-doc-final-check`（custom `dev-small` では `issue-small-change-review`）が持つ。
+The workflow-specific final judgment belongs to `i-dev-final-check` or `i-doc-final-check` (`issue-small-change-review` in custom `dev-small`).
 
-## レビューサイクルの責務境界
+## Responsibility boundaries of the review cycle
 
-| 責務 | 担当スキル |
+| Responsibility | Skill in charge |
 |------|-----------|
-| 新規指摘 | `issue-review-design`, `issue-review-code`, `i-doc-review` |
-| 修正確認（新規指摘は修正による退行に限る。扱いは skill ごと） | `issue-verify-design`, `issue-verify-code`, `i-doc-verify`, `pr-verify`, `incident-verify` |
-| dev-small の独立レビュー・最終確認 | `issue-small-change-review`（`review-change` は新規指摘、`verify-change` は修正確認。ただし全体レビューが未完了の範囲には新規指摘可） |
+| New findings | `issue-review-design`, `issue-review-code`, `i-doc-review` |
+| Fix confirmation (new findings are limited to regressions caused by the fix; handling differs per skill) | `issue-verify-design`, `issue-verify-code`, `i-doc-verify`, `pr-verify`, `incident-verify` |
+| Independent review and final check for dev-small | `issue-small-change-review` (`review-change` makes new findings, `verify-change` confirms fixes; new findings are still allowed for the parts the full review has not yet covered) |
 
-`fix/verify` 系（`issue-fix-*` / `issue-verify-*` / `pr-fix` / `pr-verify` / `i-doc-fix` / `i-doc-verify` / `incident-fix` / `incident-verify`）は
-レビューサイクルの収束保証のため、反論の扱いを [`_shared/rebuttal.md`](../../.claude/skills/_shared/rebuttal.md) に揃える。
-修正側は処置表（`同意` / `反論`）で答え、確認側は処置表の行ごとに共通の結果区分で採否を決める。
-確認側の新規指摘は修正による退行に限り、判定に含めるかは `rebuttal.md` § 5 の表に従う
-（`issue-verify-code` だけ記録・報告にとどめる）。前回の指摘とも修正とも関係のない発見は判定に含めず報告だけにする。
-ただし `verify-change` の全体レビュー・HEAD 時点の検査と、fix-ready の後の `issue-review-ready` の再レビューは範囲を狭めない。
-最終確認（`i-dev-final-check` / `i-doc-final-check`）の 2 回目以降の `BACK` 系は、理由を `rebuttal.md` § 6 の 3 つに限る。
+To guarantee that the review cycle converges, the `fix/verify` family (`issue-fix-*` / `issue-verify-*` / `pr-fix` / `pr-verify` / `i-doc-fix` / `i-doc-verify` / `incident-fix` / `incident-verify`)
+aligns its handling of rebuttals with [`_shared/rebuttal.md`](../../.claude/skills/_shared/rebuttal.md).
+The fixing side answers with a disposition table (`同意` (agree) / `反論` (rebut)), and the verifying side decides acceptance per row of the disposition table using the shared result categories.
+New findings on the verifying side are limited to regressions caused by the fix, and whether they count toward the verdict follows the table in `rebuttal.md` § 5
+(only `issue-verify-code` limits itself to recording and reporting them). Discoveries unrelated to both the previous findings and the fix do not count toward the verdict and are only reported.
+However, the full review and the HEAD-time checks of `verify-change`, and the re-review by `issue-review-ready` after fix-ready, do not narrow their scope.
+For the final checks (`i-dev-final-check` / `i-doc-final-check`), a `BACK`-family verdict from the second run on must have one of the 3 reasons in `rebuttal.md` § 6.
 
-## 共通参照ドキュメント
+## Shared reference documents
 
-| 共通ルール | パス | 用途 |
+| Shared rule | Path | Purpose |
 |-----------|------|------|
-| worktree パス解決 | `.claude/skills/_shared/worktree-resolve.md` | Issue 本文 NOTE ブロックから worktree パスを取得 |
-| 無関係な問題の報告 | `.claude/skills/_shared/report-unrelated-issues.md` | 作業中に発見した無関係な問題の報告手順 |
-| レビュー指摘への反論 | `.claude/skills/_shared/rebuttal.md` | 処置表・反論してよい条件・結果区分・修正による退行・最終確認の差し戻しの決まり |
-| 設計書の昇格 | `.claude/skills/_shared/promote-design.md` | draft 設計書から恒久ドキュメントへの昇格手順 |
-| 重要判断と provenance | `.claude/skills/_shared/critical-decision-checklist.md` | 人間決定・AI 仮定・one-way door の分類と停止条件 |
+| Worktree path resolution | `.claude/skills/_shared/worktree-resolve.md` | Get the worktree path from the NOTE block in the Issue body |
+| Reporting unrelated problems | `.claude/skills/_shared/report-unrelated-issues.md` | Procedure for reporting unrelated problems found during work |
+| Rebutting review findings | `.claude/skills/_shared/rebuttal.md` | Rules for the disposition table, when a rebuttal is allowed, result categories, regressions caused by the fix, and send-backs from the final check |
+| Design document promotion | `.claude/skills/_shared/promote-design.md` | Procedure for promoting a draft design document to permanent documentation |
+| Critical decisions and provenance | `.claude/skills/_shared/critical-decision-checklist.md` | Classification of human decisions / AI assumptions / one-way doors and the stop conditions |
 
-## 重要判断の伝播（共通）
+## Propagating critical decisions (shared)
 
-`grill-me` / `show-and-grill` / `issue-review-ready` / `issue-design` / `issue-review-design` は
+`grill-me` / `show-and-grill` / `issue-review-ready` / `issue-design` / `issue-review-design` use
 [`critical-decision-checklist.md`](../../.claude/skills/_shared/critical-decision-checklist.md)
-を単一情報源として使う。人間が指定した source of truth と重要方針を後段へ伝播し、
-AI の仮定は provenance で区別する。記述を補えば直る不備は `RETRY`、人間の決定が
-存在しない one-way door は `ABORT` とし、AI の fix step へ判断を委ねない。
+as the single source of truth. They propagate the source of truth and critical policies a human specified to later stages,
+and distinguish AI assumptions through provenance. A gap that adding text can fix is `RETRY`; a one-way door
+with no human decision is `ABORT`, and the decision is not delegated to an AI fix step.
 
-`grill-me` / `show-and-grill`（どちらか 1 つを人間が選ぶ）だけは workflow 外の有人
-front-load であり、未決を質問して Issue 本文へ固定する。後続 3 skill は無人 workflow 内でその決定を検査・伝播し、新たな人間判断を
-代行しない。
+Only `grill-me` / `show-and-grill` (a human picks one of them) are human front-loading outside the
+workflow; they ask about open decisions and fix them in the Issue body. The 3 later skills inspect and propagate those decisions inside the unattended workflow and do not
+make new human decisions on a human's behalf.
 
-## 実行期限と checkpoint（共通）
+## Execution deadline and checkpoint (shared)
 
-agent step の hard deadline は延長されず、prompt のコンテキスト変数 `attempt_deadline_utc` /
-`step_timeout_seconds` で確認できる（Issue #421）。長時間処理を行う skill は残時間を確認し、期限内に
-完了できない場合は外部副作用を完了してから最後に verdict を保存する。status は prompt の status 候補内に限る。
-規則の書き方は [skill-authoring.md](skill-authoring.md) § 実行期限と期限前 checkpoint を参照する。
-設計段階の長時間 acceptance の配置規則は `issue-design` / `issue-review-design` が持つ。
+The hard deadline of an agent step is not extended, and can be checked through the prompt context variables `attempt_deadline_utc` /
+`step_timeout_seconds` (Issue #421). A skill that does long-running work checks the remaining time, and when it cannot
+finish within the deadline, it completes its external side effects and then saves the verdict last. The status must be one of the status candidates in the prompt.
+For how to write the rules, see [skill-authoring.md](skill-authoring.md) § Execution deadline and pre-deadline checkpoint.
+The placement rules for long-running acceptance at the design stage belong to `issue-design` / `issue-review-design`.
 
-## verdict 永続化（共通）
+## Verdict persistence (shared)
 
-すべての workflow スキルは作業完了時に verdict を **artifact `verdict.yaml`（primary）+ 作業報告 Issue comment 末尾の `---VERDICT---` block（fallback）+ stdout（互換）** の 3 経路で残す（Issue #220）。harness は `verdict_path`（exec_script では env `KAJI_VERDICT_PATH`）で保存先 attempt の絶対パスを注入し（agent step は `verdict_path` を直接書かず、prompt の `kaji verdict publish` で検証済みの内容を原子的に公開する。Issue #568）、解決順は artifact → comment → stdout（exec / exec_script step は comment を見ず artifact → stdout のみ。Issue #449）。verdict 専用コメントは新設せず、既存の作業報告コメント末尾に block を追記するだけでよい。詳細・YAML 例・stdout 段階廃止方針は [skill-authoring.md](skill-authoring.md) § verdict 出力規約 を参照。
+When its work is done, every workflow skill leaves its verdict through 3 paths: **the artifact `verdict.yaml` (primary) + the `---VERDICT---` block at the end of the work-report Issue comment (fallback) + stdout (compatibility)** (Issue #220). The harness injects the absolute path of the attempt to save to through `verdict_path` (env `KAJI_VERDICT_PATH` for exec_script) (an agent step does not write `verdict_path` directly; it atomically publishes validated content with `kaji verdict publish` in the prompt. Issue #568), and the resolution order is artifact → comment → stdout (exec / exec_script steps do not look at comments; artifact → stdout only. Issue #449). Do not add a dedicated verdict comment; appending the block to the end of the existing work-report comment is enough. For details, YAML examples, and the plan to phase out stdout, see [skill-authoring.md](skill-authoring.md) § Verdict output rules.
 
-## 後方互換（共通）
+## Backward compatibility (shared)
 
-ADR 008（[`docs/adr/008-no-backward-compat-layer.md`](../adr/008-no-backward-compat-layer.md)）に従い、
-kaji は**後方互換レイヤを書かない**。
+Following ADR 008 ([`docs/adr/008-no-backward-compat-layer.md`](../adr/008-no-backward-compat-layer.md)),
+kaji **does not write backward-compatibility layers**.
 
-- 旧フォーマット読み取り・フォールバック・バージョン分岐を skill / harness に実装しない。
-  レビュー（人間・agent とも）は互換フォールバックの追加を指摘・要求しない。
-- 破壊的変更は CHANGELOG / GitHub Release notes の BREAKING セクションで
-  **3 要素**（壊れる契約 / 影響の判定方法 / 適用指針）を明示する。`/release` skill
-  Step 3 がこの 3 要素の充足を確認する。
-- 曖昧状態で破壊的操作を行わない fail-safe（例: 検出不能時は上書きせず ABORT）は
-  後方互換ではなく恒久的な安全設計であり、本ルールの対象外（引き続き推奨）。
+- Do not implement reading of old formats, fallbacks, or version branching in skills / the harness.
+  Reviews (by humans and agents alike) do not point out or request the addition of compatibility fallbacks.
+- Breaking changes state **3 elements** (the contract that breaks / how to determine the impact / how to apply the change)
+  in the BREAKING section of the CHANGELOG / GitHub Release notes. Step 3 of the `/release` skill
+  checks that these 3 elements are covered.
+- A fail-safe that does not perform destructive operations in an ambiguous state (e.g. do not overwrite and ABORT when detection is impossible) is
+  a permanent safety design, not backward compatibility, and is outside the scope of this rule (still recommended).
 
-## verdict マーカー契約（producer / consumer）
+<a id="verdict-marker-contract-producer-consumer"></a>
+## Verdict marker contract (producer / consumer)
 
-cross-skill 契約（BACK 再入検出など）は SKILL.md の散文ではなく **CLI / harness 層**
-に置く（ADR 008 決定 3）。判定コメントの合意点として `kaji issue comment` の verdict
-マーカーを用いる。**契約の正本は CLI コード**（`kaji_harness/providers/markers.py` の
-`build_kaji_verdict_marker` + 語彙検証）であり、本節はその案内。
+Cross-skill contracts (BACK re-entry detection and the like) live in the **CLI / harness layer**,
+not in the prose of SKILL.md (ADR 008 decision 3). The verdict marker of `kaji issue comment` is used as the
+agreed point for judgment comments. **The source of truth for the contract is the CLI code** (`build_kaji_verdict_marker`
++ vocabulary validation in `kaji_harness/providers/markers.py`); this section is a guide to it.
 
-- **producer（判定を発行する skill）**: 判定コメント投稿時に
-  `--verdict-step <step> --verdict-status <STATUS>` を **無条件付与**する。CLI が
-  body 1 行目に `<!-- kaji-verdict: step=<step> status=<STATUS> -->` を決定的に
-  埋め込む。`<STATUS>` は当該 skill が `---VERDICT---` で返す status と一致させる。
-  「BACK のときだけ付ける」条件付き出力は**禁止**（付け忘れが silent に契約を壊すため。
-  本マーカー導入の契機となったバグの発生機序そのもの）。
-  - 現行 producer: `issue-review-code` / `i-dev-final-check` / `issue-implement` /
+- **producer (a skill that issues a judgment)**: when posting a judgment comment, it **always adds**
+  `--verdict-step <step> --verdict-status <STATUS>`. The CLI deterministically embeds
+  `<!-- kaji-verdict: step=<step> status=<STATUS> -->` in line 1 of the body.
+  `<STATUS>` must match the status the skill returns in `---VERDICT---`.
+  Conditional output such as "add it only on BACK" is **forbidden** (forgetting it silently breaks the contract;
+  this is exactly how the bug that led to this marker happened).
+  - Current producers: `issue-review-code` / `i-dev-final-check` / `issue-implement` /
     `issue-review-design` / `issue-design` / `update-starter` /
     `review-starter-update` / `release-starter` / `issue-small-change-execute` /
     `issue-small-change-review` / `issue-review-ready` / `issue-fix-ready` /
     `issue-fix-design` / `issue-verify-design` / `issue-fix-code` /
     `issue-verify-code` / `i-doc-update` / `i-doc-review` / `i-doc-fix` /
     `i-doc-verify` / `i-doc-final-check` / `issue-close`
-  - `issue-close` は PASS のときだけ報告コメントを投稿するため、
-    `--verdict-status PASS` を固定で付ける（ABORT 時はコメントを投稿せず stdout に verdict を出す）
-  - `issue-start` は SKILL.md からではなく exec_script の entry（`kaji_harness.issue_start`）が
-    同じ marker `<!-- kaji-verdict: step=start status=PASS -->` を付けて PASS のときだけ報告を投稿する
-    （Issue #569。metadata は付けない。ABORT 時はコメントを投稿しない）
-  - `issue-fix-ready` は producer であると同時に review-ready 判定の consumer でもある。
-    1 行目が `<!-- kaji-verdict: step=review-ready ` で始まる最新コメント 1 件だけを選び、
-    行全体を marker 文法（meta キー重複の拒否を含む）で検証する。marker 無し・最新 marker 不正・
-    最新 status が RETRY 以外は ABORT し、古い RETRY や見出し検索には遡らない
-  - `update-starter` / `review-starter-update` は `--verdict-meta key=value` を繰り返し指定し、
-    target / base / candidate を marker へ埋め込む。`release-starter` は resolver の consumer であり、
-    自身の verdict marker へ meta を付けない。key は `^[a-z][a-z0-9_]*$`、value は
-    `^[A-Za-z0-9][A-Za-z0-9._/-]*$`。meta 無し marker は従来どおり有効
-- **consumer（`issue-design` Step 1.6 / 1.7）**: このマーカーのみを参照する。body
-  1 行目全体を CLI の marker 文法で厳密照合し（`capture` の `^...-->$`、`m` フラグなし。
-  metadata キーの重複は `parse_kaji_verdict_marker` と同じく拒否）、design を戻し先とする status
-  集合 `{BACK, BACK_DESIGN}` を design 再入として数える。旧来の判定見出しゲート・
-  regex は残さない（ADR 008 決定 1）。
+  - `issue-close` posts its report comment only on PASS, so it always adds
+    `--verdict-status PASS` (on ABORT it posts no comment and prints the verdict to stdout)
+  - For `issue-start`, it is not SKILL.md but the exec_script entry (`kaji_harness.issue_start`) that
+    posts the report, only on PASS, with the same marker `<!-- kaji-verdict: step=start status=PASS -->`
+    (Issue #569. No metadata is added. On ABORT no comment is posted)
+  - `issue-fix-ready` is a producer and at the same time a consumer of the review-ready judgment.
+    It selects only the single latest comment whose line 1 starts with `<!-- kaji-verdict: step=review-ready `,
+    and validates the whole line against the marker grammar (including rejection of duplicate meta keys). With no marker, an invalid latest marker,
+    or a latest status other than RETRY, it ABORTs, and it does not fall back to older RETRYs or heading searches
+  - `update-starter` / `review-starter-update` repeat `--verdict-meta key=value` to
+    embed target / base / candidate in the marker. `release-starter` is a consumer of the resolver and
+    does not add meta to its own verdict marker. Keys are `^[a-z][a-z0-9_]*$`, values are
+    `^[A-Za-z0-9][A-Za-z0-9._/-]*$`. Markers without meta remain valid as before
+- **consumer (`issue-design` Step 1.6 / 1.7)**: refers only to this marker. It strictly matches the whole
+  line 1 of the body against the CLI marker grammar (`^...-->$` with `capture`, no `m` flag;
+  duplicate metadata keys are rejected, just as `parse_kaji_verdict_marker` does), and counts the status
+  set that returns to design, `{BACK, BACK_DESIGN}`, as a design re-entry. The old judgment-heading gate /
+  regex is not kept (ADR 008 decision 1).
 - **resolve-verdict consumer**: `kaji issue resolve-verdict <issue_id> --step <step>
-  [--require-meta <key>]... [--run <run_id> | --current-verdict-path <path>]` が対象 step の
-  最新コメント一件を選び、`step / status / meta / created_at` JSON を返す。未検出、最新 marker
-  不正、必須 meta 欠落は区別された非 0 で fail-closed。後続 RETRY / ABORT は過去 PASS を構造的に
-  失効させる。marker が**存在する限り** artifact は一切読まない（marker 不正・必須 meta 欠落も
-  救済しない）
-  - **artifact fallback**: marker が存在せず run コンテキストがある場合に限り、その run（対象 step が
-    一度も実行されていなければ `recovery-chain.json` の復旧元 run）の**最新 attempt** の
-    `verdict.yaml` から解決する。過去 attempt には遡らない。run コンテキストは明示 option
-    （harness step は注入された `[verdict_path]` を `--current-verdict-path` へ渡す。人間は
-    `--run`）> 環境変数 `KAJI_VERDICT_PATH`（exec / exec_script step に runner が注入）の順。
-    特定できなければ従来どおり exit 4
-  - **出力の判別**: artifact 解決時のみ `source: "artifact"`、`run_id` / `requested_run_id` /
-    `attempt` / `verdict_path` / `ended_at`（`meta` は常に `{}`、`created_at` は無い）を返す。
-    `source` key が無ければ marker 解決。最新 attempt が採用不能（`verdict.yaml` 欠落・破損、
-    `result.json` の異常終了・status 矛盾）なら exit 7。artifact 解決時に `--require-meta` が
-    あれば exit 6
-  - **時刻比較**: 新旧比較は marker なら `created_at`、artifact なら `ended_at` を **ISO 8601 の
-    時刻として**比較する（`Z` と `+00:00` の表記差があるため文字列比較しない）。`ended_at` が
-    `null`（時刻不明）で新旧比較が必要な consumer は、推測せず停止する
-- **語彙**: `--verdict-step` は `^[a-z][a-z0-9_-]*$`、`--verdict-status` は
-  `PASS` / `RETRY` / `ABORT` / `BACK` / `BACK_<UPPER>`（`BACK_[A-Z0-9_]+`、
-  [`workflow-authoring.md`](workflow-authoring.md) § `BACK_*` 文法と整合）。不正語彙・
-  片方のみのフラグ指定は fail-loud（exit 2）。
-- **BREAKING 適用指針**: 下流 repo で判定コメントを投稿する skill をカスタマイズして
-  いる場合、producer 側は投稿コマンドへ `--verdict-step/--verdict-status` を付与
-  （呼び出し 1 行の差し替え）、consumer 側は `issue-design` Step 1.6 の diff を自版へ移植する。
+  [--require-meta <key>]... [--run <run_id> | --current-verdict-path <path>]` selects the
+  single latest comment for the target step and returns `step / status / meta / created_at` JSON. Not found, an invalid latest marker,
+  and missing required meta fail closed with distinct non-zero exits. A later RETRY / ABORT structurally
+  invalidates an earlier PASS. **As long as a marker exists**, no artifact is read at all (an invalid marker or missing required meta is
+  not rescued either)
+  - **artifact fallback**: only when no marker exists and there is a run context, it resolves from the `verdict.yaml`
+    of the **latest attempt** of that run (if the target step was never run, the recovery source run in
+    `recovery-chain.json`). It does not go back to earlier attempts. The run context comes from, in order, an explicit option
+    (a harness step passes the injected `[verdict_path]` to `--current-verdict-path`; a human uses
+    `--run`) > the environment variable `KAJI_VERDICT_PATH` (injected by the runner into exec / exec_script steps).
+    If it cannot be determined, exit 4 as before
+  - **Telling outputs apart**: only for artifact resolution does it return `source: "artifact"`, `run_id` / `requested_run_id` /
+    `attempt` / `verdict_path` / `ended_at` (`meta` is always `{}`, and there is no `created_at`).
+    If there is no `source` key, it was resolved from a marker. If the latest attempt cannot be used (`verdict.yaml` missing or corrupted,
+    an abnormal end or status mismatch in `result.json`), exit 7. If `--require-meta` is given
+    when resolving from an artifact, exit 6
+  - **Time comparison**: newer/older comparisons use `created_at` for markers and `ended_at` for artifacts, compared **as ISO 8601
+    times** (not as strings, because `Z` and `+00:00` notations differ). A consumer that needs a newer/older
+    comparison when `ended_at` is `null` (time unknown) stops instead of guessing
+- **Vocabulary**: `--verdict-step` is `^[a-z][a-z0-9_-]*$`, and `--verdict-status` is
+  `PASS` / `RETRY` / `ABORT` / `BACK` / `BACK_<UPPER>` (`BACK_[A-Z0-9_]+`, consistent with
+  [`workflow-authoring.md`](workflow-authoring.md) § `BACK_*` grammar). Invalid vocabulary or
+  specifying only one of the flags fails loud (exit 2).
+- **BREAKING application guide**: if a downstream repo customizes skills that post judgment comments,
+  the producer side adds `--verdict-step/--verdict-status` to the posting command
+  (replacing one call line), and the consumer side ports the diff of `issue-design` Step 1.6 to its own version.
 
-## スキル実体
+## Skill files
 
-- 実体: `.claude/skills/`
-- 互換導線: `.agents/skills/` の symlink
+- Real files: `.claude/skills/`
+- Compatibility path: symlinks in `.agents/skills/`
 
-新規スキル追加や改名時は `.claude/skills/` を先に更新し、`.agents/skills/` に symlink を追加する。codex step で使う skill では、step の workdir から Git repo root までのどこか（通常は repo root の `.agents/skills/`）に symlink が必須で、欠けていると preflight がエラーにする（[skill-authoring.md](./skill-authoring.md)）。
+When adding or renaming a skill, update `.claude/skills/` first, then add a symlink in `.agents/skills/`. For a skill used by a codex step, a symlink is required somewhere between the step's workdir and the Git repo root (usually `.agents/skills/` at the repo root); if it is missing, preflight reports an error ([skill-authoring.md](./skill-authoring.md)).
 
-## auto close keyword 回避
+<a id="autoclose-keyword-avoidance"></a>
+## Auto-close keyword avoidance
 
-### GitHub 仕様（公式）
+### GitHub specification (official)
 
-`provider.type='github'` 配下では、**PR description**（および default branch に
-merge された commit message）内の以下パターン（大小区別なし、word boundary 単位
-で検出）が auto-close keyword として解釈され、PR が default branch に merge され
-た時点で issue が自動 close される（仕様:
-[Linking a pull request to an issue using a keyword](https://docs.github.com/en/issues/tracking-your-work-with-issues/linking-a-pull-request-to-an-issue#linking-a-pull-request-to-an-issue-using-a-keyword)）。
+Under `provider.type='github'`, the following patterns (case-insensitive, detected at word boundaries)
+in a **PR description** (and in commit messages merged into the default branch)
+are interpreted as auto-close keywords, and the issue is closed automatically when the PR is merged into the default
+branch (specification:
+[Linking a pull request to an issue using a keyword](https://docs.github.com/en/issues/tracking-your-work-with-issues/linking-a-pull-request-to-an-issue#linking-a-pull-request-to-an-issue-using-a-keyword)).
 
 - `Closes #N` / `Closing #N` / `Close #N` / `Closed #N`
 - `Fixes #N` / `Fix #N` / `Fixed #N`
 - `Resolves #N` / `Resolve #N` / `Resolved #N`
 
-issue reference の form は `#N` / `owner/repo#N` / issue URL。GitHub の closing
-pattern には `Implements` 系は **含まれない** が、kaji workflow では起点で抑止
-する追加ルールとして本規約に含める（保守的防御）。
+The issue reference forms are `#N` / `owner/repo#N` / issue URL. GitHub's closing
+patterns do **not** include the `Implements` family, but this convention includes it as an extra rule that the kaji workflow
+suppresses at the source (conservative defense).
 
-さらに GitHub 仕様上、**PR と issue の「リンク」と merge 時 auto-close は不可分**
-である。リンクされた PR が default branch に merge されると linked issue は自動
-close される。これはリンクの作成方法（closing keyword / sidebar の手動リンク /
-`createLinkedBranch`）に依存しない、リンクそのものの性質である（仕様:
-[Linking a pull request to an issue](https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/linking-a-pull-request-to-an-issue)）。
-したがって「Issue 側に linked PR を表示しつつ auto-close は避ける」は、
-keyword 表記の工夫では達成できず、後述のリポジトリ設定でのみ達成できる。
+Furthermore, per the GitHub specification, **the "link" between a PR and an issue and auto-close on merge are inseparable**.
+When a linked PR is merged into the default branch, the linked issue is closed
+automatically. This is a property of the link itself, independent of how the link was created (closing keyword / manual link in the sidebar /
+`createLinkedBranch`) (specification:
+[Linking a pull request to an issue](https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/linking-a-pull-request-to-an-issue)).
+Therefore "showing the linked PR on the Issue while avoiding auto-close" cannot be achieved by
+how keywords are written; it can be achieved only through the repository setting described below.
 
-### 前提条件: リポジトリ設定で auto-close を無効化していること
+### Prerequisite: auto-close is disabled in the repository settings
 
-本規約は、以下のリポジトリ設定が **無効化されている** ことを前提とする。
+This convention assumes that the following repository setting is **disabled**.
 
-| 項目 | 内容 |
+| Item | Content |
 |------|------|
-| 設定名 | **Auto-close issues with merged linked pull requests** |
-| 場所 | Settings → General → Features → Issues |
-| 本リポジトリ（apokamo/kaji）の状態 | **無効化済み**（linked PR を merge しても issue は自動 close されない） |
-| API からの検証 | **不可**。REST（`gh api repos/<owner>/<repo>`）にも GraphQL にも当該フィールドは公開されておらず、機械的に検証できない |
+| Setting name | **Auto-close issues with merged linked pull requests** |
+| Location | Settings → General → Features → Issues |
+| State in this repository (apokamo/kaji) | **Disabled** (merging a linked PR does not close the issue automatically) |
+| Verification through the API | **Not possible**. The field is exposed neither in REST (`gh api repos/<owner>/<repo>`) nor in GraphQL, so it cannot be verified mechanically |
 
-- この設定を再び有効化すると、`/i-pr` が生成する PR の merge 時に issue が
-  意図せず close される。kaji は `/issue-close` による明示 close を前提とする
-  運用のため、**設定を変更しないこと**。
-- skill 群を **他リポジトリで流用する場合**、同設定の無効化が前提となる。
-  無効化できない環境では PR description の live closing keyword を使わない運用
-  （linked PR アイコンを諦める）に切り替える必要がある。
+- If this setting is enabled again, merging a PR generated by `/i-pr` closes the issue
+  unintentionally. kaji is operated on the premise of an explicit close through `/issue-close`, so
+  **do not change the setting**.
+- When **reusing the skills in another repository**, disabling the same setting is a prerequisite.
+  In an environment where it cannot be disabled, you need to switch to an operation that does not use the live closing keyword in the PR description
+  (giving up the linked PR icon).
 
-### PR description の closing keyword（`/i-pr` のみ許可 / 必須）
+### Closing keyword in the PR description (allowed / required for `/i-pr` only)
 
-- **`/i-pr` が生成する PR description には live closing keyword（`Closes` +
-  `#` + issue 番号）を 1 行含める**（テンプレート上の表記は `Closes [issue_ref]`）。
-  これは PR↔Issue の紐付け（Issue 側 sidebar / 一覧での linked PR 表示）を
-  自動化できる唯一の手段であるため（既存 PR を issue に手動リンクする public API
-  は存在しない）。
-- 上記 1 行を **例外**とし、PR description のそれ以外の箇所（Summary / Changes /
-  Test Plan 本文など）では、後述の共通規約どおり close keyword + `#N` 表記を
-  書かない。
-- **commit body 側（merge commit message を含む）の回避規約は維持する**（次節）。
-  GitHub の auto-close には linked PR 経由と commit message 経由の 2 経路があり、
-  当該リポジトリ設定が抑止するのは前者のみ。commit message 経由（commit が default
-  branch に到達した時点で close される経路）をカバーする保証はないため、回避規約を
-  残す。
+- **The PR description generated by `/i-pr` includes one line with a live closing keyword (`Closes` +
+  `#` + issue number)** (written as `Closes [issue_ref]` in the template).
+  This is because it is the only way to automate the PR↔Issue association (the linked PR shown in the Issue sidebar / list)
+  (there is no public API to manually link an existing PR to an issue).
+- With that one line as the **exception**, the rest of the PR description (the body of Summary / Changes /
+  Test Plan and so on) must not contain close keyword + `#N` notation, following the shared convention below.
+- **The avoidance convention on the commit body side (including the merge commit message) stays in place** (next section).
+  GitHub's auto-close has 2 paths, via a linked PR and via a commit message, and
+  the repository setting suppresses only the former. There is no guarantee it covers the commit-message path (where the issue is closed when the commit reaches the default
+  branch), so the avoidance convention is kept.
 
-### 共通規約（仕様準拠 / 必須）
+### Shared convention (specification-based / required)
 
-skill が生成する **commit body**、および **PR description**（`/i-pr` の
-`Closes [issue_ref]` 行を除く）に対して必須:
+Required for the **commit body** and the **PR description** (except the `Closes [issue_ref]` line of `/i-pr`)
+that a skill generates:
 
-- close keyword（`Clos(e[sd]?|ing)` / `Fix(e[sd]|ing)?` / `Resolv(e[sd]?|ing)` /
-  `Implement(s|ing|ed)?`）の直後に `#` + 数字が連続するテキストを書かない。例文
-  を書く必要があるときは:
-  - 数字部分を `<N>` placeholder にする（例: `Fix #<N>` / `Closes #<N>`）
-  - もしくは keyword と `#` を文字列リテラルとして分離する
-    （例: `` `Clos``es #1` ``）
-- review item index の参照は `Must Fix item N` / `Must Fix 指摘 N` / `point N` 等
-  を使い、`Must Fix #N` / `(Fix #N)` のような close keyword と隣接する `#` 表記を
-  避ける
-- issue 参照は `gh:N` 形式や `Issue N` 表記で明示する（`#N` 単独表記を
-  避ける）
+- Do not write text where `#` + digits immediately follows a close keyword (`Clos(e[sd]?|ing)` / `Fix(e[sd]|ing)?` / `Resolv(e[sd]?|ing)` /
+  `Implement(s|ing|ed)?`). When you need to write an example sentence:
+  - make the number part a `<N>` placeholder (e.g. `Fix #<N>` / `Closes #<N>`)
+  - or separate the keyword and `#` as string literals
+    (e.g. `` `Clos``es #1` ``)
+- To refer to a review item index, use `Must Fix item N` / `Must Fix 指摘 N` / `point N` and the like,
+  and avoid `#` notation adjacent to a close keyword such as `Must Fix #N` / `(Fix #N)`
+- Refer to issues explicitly in the `gh:N` form or as `Issue N` (avoid a bare `#N`)
 
-#### placeholder convention 使い分け
+#### Choosing a placeholder convention
 
-| 用途 | 推奨表記 | 例 | 備考 |
+| Use | Recommended notation | Example | Notes |
 |------|---------|-----|------|
-| spec / API の literal 例文 | `#<N>` placeholder | `Fix #<N>` / `Closes #<N>` | `<N>` を明示することで close keyword pattern と grep の両方で生 hazard と区別できる |
-| review item / 指摘の参照 | `item N` 形式 | `Must Fix item 3` / `指摘 5` | `#` を伴わないので auto-close 対象外 |
-| forge 上の issue 参照 | `gh:N` 形式 / `Issue N` 表記 | `gh:7 を close する` | `#N` 単独は避ける |
-| 句読点で隣接する場合 | 1 char 以上の空白を keyword と `#` の間に挟まない placeholder 化 | `(Closes #<N>)` ではなく `(closes-pattern: item N)` | 句読点内でも word boundary で match するため隣接配置自体を避ける
+| Literal example sentences in specs / APIs | `#<N>` placeholder | `Fix #<N>` / `Closes #<N>` | Making `<N>` explicit distinguishes it from a raw hazard for both the close keyword pattern and grep |
+| References to review items / findings | `item N` form | `Must Fix item 3` / `指摘 5` | No `#`, so not subject to auto-close |
+| Issue references on the forge | `gh:N` form / `Issue N` notation | `close gh:7` | Avoid a bare `#N` |
+| When adjacent through punctuation | A placeholder that does not rely on putting 1 or more whitespace characters between the keyword and `#` | `(closes-pattern: item N)` instead of `(Closes #<N>)` | Matching happens at word boundaries even inside punctuation, so avoid the adjacent placement itself
 
-### kaji の追加運用ルール（仕様外 / 保守的防御）
+### kaji's extra operating rules (outside the specification / conservative defense)
 
-GitHub 仕様の対象では **ない** が、kaji workflow では起点で抑止する追加ルール:
+Extra rules that are **not** covered by the GitHub specification, but that the kaji workflow suppresses at the source:
 
-- **`Must Fix [N]` / `Fix [N]` 等の角括弧表記も使わない**。GitHub closing pattern
-  対象ではないが、review workflow の出力が後で commit / PR description へ転記
-  される導線で `[` `]` が `#` に書き換わる事故を避けるため、index 自体を
-  `item N` / `指摘 N` 形式で統一する
-- **`Implements #N` 系も使わない**。GitHub closing pattern 対象外だが、誤検出 /
-  外部ツールの追従に備えて placeholder 化する
-- **`kaji issue comment` 本文での `#N` 表記も避ける**。Issue comment 単体では
-  issue を close しないが、comment 内容を後で commit / PR description へ転記
-  する際の hazard 持ち込みを起点で防ぐ
-- **`draft/design/` 配下の設計書は対象外**（GitHub は PR description のみ scan）。
-  ただしその内容を commit body / PR description に引用・要約しない（path だけ書く）
+- **Do not use square-bracket notation such as `Must Fix [N]` / `Fix [N]` either**. It is not a GitHub closing pattern,
+  but to avoid accidents where `[` `]` get rewritten to `#` when review workflow output is later copied
+  into a commit / PR description, unify the index itself in the `item N` / `指摘 N` form
+- **Do not use the `Implements #N` family either**. It is not a GitHub closing pattern, but
+  make it a placeholder in preparation for false detections / external tools following suit
+- **Avoid `#N` notation in `kaji issue comment` bodies as well**. An Issue comment alone does not
+  close an issue, but this prevents, at the source, carrying the hazard in when comment content is later copied
+  into a commit / PR description
+- **Design documents under `draft/design/` are out of scope** (GitHub scans only the PR description).
+  However, do not quote or summarize their content in a commit body / PR description (write only the path)
 
-### 影響を受ける skill
+### Affected skills
 
-`/issue-design`（Step 2.6 design self-check 出力）, `/issue-implement`（Step 8.5
-pre-handoff review 出力）, `/issue-review-design`, `/issue-review-code`,
+`/issue-design` (Step 2.6 design self-check output), `/issue-implement` (Step 8.5
+pre-handoff review output), `/issue-review-design`, `/issue-review-code`,
 `/issue-fix-design`, `/issue-fix-code`, `/i-doc-review`, `/i-doc-fix`, `/pr-fix`,
 `/pr-verify`, `/i-pr`, `/i-dev-final-check`, `/i-doc-final-check`,
-`issue-small-change-execute`, `issue-small-change-review`（dev-small）
+`issue-small-change-execute`, `issue-small-change-review` (dev-small)
 
-pre-handoff review で起動する subagent（`.claude/agents/kaji-code-reviewer.md`）
-の system prompt および出力テンプレートも本規約に準拠する。指摘 index は
-`Must Fix item N` / `指摘 N` / `point N` 形式で統一し、`Must Fix #N` / `Fix [N]`
-等の close keyword 隣接表記を生成しない。
+The system prompt and output template of the subagent started in pre-handoff review (`.claude/agents/kaji-code-reviewer.md`)
+also comply with this convention. Finding indexes are unified in the
+`Must Fix item N` / `指摘 N` / `point N` form, and close-keyword-adjacent notation such as `Must Fix #N` / `Fix [N]`
+is not generated.
 
-### push / push 後の検証
+### Push / post-push verification
 
-- **push 前**: 該当範囲の commit body を grep し hazard pattern が無いことを
-  確認する:
+- **Before push**: grep the commit bodies in the relevant range and confirm there is no hazard pattern:
   ```bash
   git log <range> --format='%B' | \
     grep -iE '\b(clos(e[sd]?|ing)|fix(e[sd]|ing)?|resolv(e[sd]?|ing)|implement(s|ing|ed)?)\s*:?\s*#[0-9]'
   ```
-  1 件でも match したら commit を amend して placeholder 化してから push する。
-  PR description も `kaji pr create` / `gh pr edit` で渡す本文を同様に grep し、
-  match が **`/i-pr` テンプレートの `Closes <issue_ref>` 行 1 件のみ**であること
-  を確認する（それ以外の match は placeholder 化する）。
-- **push 後**: 意図しない close が発生していないか確認する:
+  If even 1 line matches, amend the commit to use a placeholder before pushing.
+  Grep the PR description body passed to `kaji pr create` / `gh pr edit` the same way, and confirm
+  that the only match is **the single `Closes <issue_ref>` line of the `/i-pr` template**
+  (turn any other match into a placeholder).
+- **After push**: confirm that no unintended close happened:
   ```bash
-  # 開いている issue を一覧（push 前との差分で消えた N を特定）
+  # List open issues (find the N that disappeared compared with before the push)
   gh issue list --repo <owner>/<repo> --state open
 
-  # 該当 N の close 経緯を確認
+  # Check how that N was closed
   gh issue view <N> --repo <owner>/<repo> --comments
 
   # reopen
   gh issue reopen <N> --repo <owner>/<repo>
   ```
-  原因 commit を amend / 追加 commit で hazard 表記を placeholder 化し、
-  workflow が再生成しないよう生成元（skill markdown / prompt）にも反映する
+  Replace the hazard notation in the offending commit with a placeholder by amend / an additional commit,
+  and also fix the source that generates it (skill markdown / prompt) so the workflow does not regenerate it
 
-skill SKILL.md / docs 配下の例文を追加・変更する際も同規約を適用し、placeholder
-形式（`Fix #<N>` / `Closes #<N>` / `Must Fix item N`）に揃える。
+Apply the same convention when adding or changing example sentences in skill SKILL.md files / under docs, and align them to the placeholder
+form (`Fix #<N>` / `Closes #<N>` / `Must Fix item N`).
