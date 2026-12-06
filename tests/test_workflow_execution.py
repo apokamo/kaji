@@ -20,7 +20,7 @@ from kaji_harness.errors import (
     WorkflowValidationError,
 )
 from kaji_harness.models import CLIResult, CostInfo, CycleDefinition, Step, Workflow
-from kaji_harness.profiles import ProfileSelection
+from kaji_harness.profiles import ProfileSelection, apply_profile, parse_profiles
 from kaji_harness.providers.github import GitHubProvider
 from kaji_harness.runner import WorkflowRunner
 from kaji_harness.state import SessionState
@@ -660,3 +660,28 @@ class TestProfileRecord:
         assert [step["id"] for step in record["steps"]] == ["design", "review"]
         out = capsys.readouterr().out
         assert "profile=claude-only (source=config.local)" in out
+
+    def test_adapter_receives_resolved_values(self, tmp_path: Path) -> None:
+        """Tier steps reach the adapter with the profile's agent / model / effort."""
+        raw = Workflow(
+            name="tiered",
+            description="Test",
+            execution_policy="auto",
+            steps=[Step(id="design", skill="issue-design", tier="t", on={"PASS": "end"})],
+        )
+        profiles = parse_profiles(
+            {"p": {"tiers": {"t": {"agent": "codex", "model": "m1", "effort": "low"}}}}
+        )
+        selection = ProfileSelection("p", "cli")
+        cli = MagicMock(return_value=_make_cli_result("PASS"))
+        with (
+            patch("kaji_harness.runner.execute_cli", cli),
+            patch("kaji_harness.runner.validate_skill_exists"),
+        ):
+            _make_runner(
+                tmp_path,
+                apply_profile(raw, selection, profiles),
+                profile_selection=selection,
+            ).run()
+        step = cli.call_args.kwargs["step"]
+        assert (step.agent, step.model, step.effort) == ("codex", "m1", "low")

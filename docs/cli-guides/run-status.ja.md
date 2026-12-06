@@ -78,3 +78,10 @@ sessions は別の run の ID を含みうるため使わない。
 `launcher-<pid>-<ticks>.json` を書く。kill されたプロセスが残した記録は、生存判定で「生きていない」と
 判定されるため無害。`kaji run` は最初の launch record を書けないと、Issue を解決する前に exit 3 で止まる。
 artifact をホスト間で共有する構成は対象外（別ホストの記録は `other_host` = 判定不能になる）。
+
+## プロファイルの記録（Issue #612）
+
+`kaji run` は開始時にプロファイルの選択（`profile=<name> (source=<source>)`）と STEP / TIER / AGENT / MODEL / EFFORT の
+表を出し、`runs/<run_id>/profile.json`（`schema_version: 1`、プロファイル名、選ばれ方 `cli` / `config.local` /
+`config` / `default` / `none`、全 step の当てはめた後の値。プロファイルを選んでいなければ名前は `null`）を書く。`kaji run-status` はこれを読まない。自動の再開はこの
+プロファイル名を使う（[failure-recovery.ja.md](failure-recovery.ja.md) § 再開時のプロファイル）。
