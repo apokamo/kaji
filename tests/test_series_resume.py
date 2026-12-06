@@ -544,7 +544,8 @@ def _cmd_run_series_without_python(repo: Path, *, resume: bool, provider: FakePr
     with (
         patch("kaji_harness.commands.series.KajiConfig.discover", return_value=config),
         patch("kaji_harness.commands.series.get_provider", return_value=provider),
-        patch("kaji_harness.commands.series.load_series", return_value=_config()),
+        patch("kaji_harness.commands.series.parse_series", return_value=_config()),
+        patch("kaji_harness.commands.series.validate_series_members"),
         patch("kaji_harness.commands.series.resolve_artifacts_dir", return_value=_artifacts(repo)),
         patch("kaji_harness.series.runner.kaji_command_prefix", _raise_self_command_error),
     ):

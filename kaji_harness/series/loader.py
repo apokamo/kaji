@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
@@ -53,32 +53,17 @@ def _format_pydantic_errors(error: ValidationError) -> list[str]:
     return rendered
 
 
-def load_series(
-    path: Path,
-    config: KajiConfig,
-    resume_artifacts_dir: Path | None = None,
-) -> SeriesConfig:
-    """Load one series file and validate every referenced workflow.
+def load_series(path: Path, config: KajiConfig) -> SeriesConfig:
+    """Load one series file and validate every member with the current selection.
 
-    Args:
-        path: Series YAML path.
-        config: Repository configuration.
-        resume_artifacts_dir: Artifacts directory when the series is resumed. Members
-            that ``--resume`` retries are then validated with the profile name
-            recorded by their parent run (Issue #612); others use the current selection.
+    ``kaji run-series --resume`` instead combines :func:`parse_series`,
+    :func:`inherited_member_profiles` and :func:`validate_series_members` (Issue #612).
 
     Raises:
         SeriesValidationError: YAML, schema, path, profile or workflow validation fails.
     """
     series = parse_series(path)
-    inherited = (
-        inherited_member_profiles(
-            series_state_path(resume_artifacts_dir, series.id), resume_artifacts_dir
-        )
-        if resume_artifacts_dir is not None
-        else {}
-    )
-    validate_series_members(series, config, inherited)
+    validate_series_members(series, config, {})
     return series
 
 
@@ -145,19 +130,27 @@ def member_profiles(
     return profiles
 
 
-def inherited_member_profiles(state_path: Path, artifacts_dir: Path) -> dict[int, str]:
+def inherited_member_profiles(
+    state_path: Path,
+    artifacts_dir: Path,
+    issue_closed: Callable[[int], bool],
+) -> dict[int, str]:
     """Read the profile names that ``--resume`` inherits for the members it resumes.
 
     The resumed members are the failed / interrupted ones and a member left
-    ``running`` by a stopped series: ``SeriesRunner._reconcile_resume`` turns the
-    latter into ``interrupted`` (then resumed) or ``completed`` (then skipped, so
-    the inherited name is unused). The parent run is the latest run of the
-    member's Issue, the same run that the retry planner resumes. Members without
-    a record, or whose record has ``profile: null``, are absent (current selection).
+    ``running`` by a stopped series (``SeriesRunner._reconcile_resume`` turns it
+    into ``interrupted``) whose Issue is still open. ``SeriesRunner`` never
+    resumes a member whose Issue is closed: closed/completed is skipped as
+    completed and any other closed state stops the series, so such a member's
+    parent record is neither read nor required to name a defined profile. The
+    parent run is the latest run of the member's Issue, the same run that the
+    retry planner resumes. Members without a record, or whose record has
+    ``profile: null``, are absent (current selection).
 
     Args:
         state_path: The series' ``state.json``. Absent → no inheritance.
         artifacts_dir: Repository artifacts directory.
+        issue_closed: Whether the given Issue number is closed now (provider).
 
     Returns:
         Member index → inherited profile name.
@@ -178,7 +171,7 @@ def inherited_member_profiles(state_path: Path, artifacts_dir: Path) -> dict[int
         if not runs_dir.is_dir():
             continue
         candidates = sorted(path for path in runs_dir.iterdir() if path.is_dir())
-        if not candidates:
+        if not candidates or issue_closed(member.issue):
             continue
         try:
             name = read_profile_name(candidates[-1])

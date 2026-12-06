@@ -191,6 +191,7 @@ series は `--profile` を持たないので、member ごとに次の「実効�
 |---|---|---|
 | 未着手（fresh / pending）、`kaji validate-series`、`--resume` 無しの run | 現在の選択（`select_profile(cli=None)`） | `--profile` を付けない（子も同じ規則で同じ名前を選ぶ） |
 | `--resume` で再開する failed / interrupted の member（停止した series に `running` のまま残り、`_reconcile_resume` が `interrupted` にする member を含む） | 既存の再開判断（`RetryPlan`）が特定する親 run の `profile.json` の名前。記録が無い・null なら現在の選択。記録が壊れていれば起動前に止める | 継承名を `--profile` で付ける |
+| `--resume` 時点で Issue が既に closed の failed / interrupted / `running` の member | 再開しない（closed/completed は完了として飛ばし、それ以外の closed は series を止める）ので継承しない。親の記録は読まず、使わない名前が未定義・記録が壊れていても止めない（final-check Finding 1）。Issue の状態は provider から読み取りだけで得るので、`--dry-run --resume` も provider を参照する（`docs/cli-guides/github-mode.md`） | 起動しない |
 
 - **順序**: 現在の `cmd_run_series` は `load_series` で全 member を preflight してから `--resume` の state を処理する。これを「series の state を読み、再開する member の親 run を特定 → member ごとの実効プロファイルを決める → その名前で解決して preflight（`load_series` に member ごとの選択を渡す）→ 実行」の順に変える。`--resume` でないときは state を読まず、全 member が現在の選択。
 - **現在の選択と継承名が違う**: 再開する member は継承名で検査・実行し、未着手の member は現在の選択で検査・実行する。dry-run と開始時の表示に member ごとの名前と出どころ（`current` / `inherited`）を出す。

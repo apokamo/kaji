@@ -128,7 +128,9 @@ Runs without `profile.json`, or whose record has `profile: null`, resume with th
 A `profile.json` that exists but cannot be read or validated stops the resume before any child run
 starts, naming the file and the cause: `kaji recover` exits 3, failure triage records `not_resumable`,
 and `kaji run-series --resume` stops (exit 2 in preflight, exit 3 at the member). A series member left
-`running` by a stopped series inherits like an interrupted one. Before resuming a session, the runner
+`running` by a stopped series inherits like an interrupted one. A member whose Issue is already
+closed is not resumed (closed/completed is skipped as completed, any other closed state stops the
+series), so its parent's record is not read and an unused profile name there blocks nothing. Before resuming a session, the runner
 checks that the agent that created it (`session_agents` in `session-state.json`) is the step's agent
 under the current mapping; a different or unrecorded agent stops with `SessionAgentMismatchError`
 before any agent starts (the `session_agent_mismatch` gate).

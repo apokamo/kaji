@@ -161,8 +161,10 @@ Ctrl-C で止めた member は triage の cause が `user_interrupted` になる
 `validate-series` と `--dry-run` は現在の plan の全 member workflow に対し、YAML schema、
 workflow 内参照、skill metadata の完全 preflight を行う。通常実行も開始時に同じ preflight を
 再実行し、過去の dry-run 結果には依存しない。invalid member が 1 件でもあれば member process、
-series state、lock は作成されない。dry-run は workflow を読み取り・検証するが、provider API、
-Issue、artifact、state、lock、member 実行には副作用を与えない。
+series state、lock は作成されない。dry-run は workflow を読み取り・検証するが、Issue、artifact、
+state、lock、member 実行には副作用を与えない。provider API も参照しない。ただし `--dry-run --resume` は、
+Issue が既に closed の member は再開せず親 run のプロファイルも引き継がないため、再開しうる member の
+Issue の状態を読み取りだけで参照する（Issue #612）。
 
 `/series-create <issues...> --id <id>` は YAML 生成、validation、dry-run まで行って停止する。
 標準外 variant は `--workflow <issue>=<path>` で member 単位に明示する。skill は Issue metadata

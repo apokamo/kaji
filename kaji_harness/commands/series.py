@@ -22,8 +22,10 @@ from ..series import (
     inherited_member_profiles,
     load_series,
     member_profiles,
+    parse_series,
     series_fingerprint,
     series_state_path,
+    validate_series_members,
 )
 from .exit_codes import (
     EXIT_ABORT,
@@ -73,15 +75,20 @@ def cmd_run_series(args: argparse.Namespace) -> int:
             raise SeriesInputError("run-series requires provider.type='github'")
         # Issue #612: --resume で再開する member は親 run の記録の名前、それ以外は現在の選択。
         # 同じ名前で preflight・dry-run の表示・子 run の argv をそろえる。
+        # closed の Issue の member は再開されない（runner が完了として飛ばすか止める）ので、
+        # その親の記録は読まない。
         resume_artifacts_dir = resolve_artifacts_dir(config) if args.resume else None
-        series = load_series(args.series.resolve(), config, resume_artifacts_dir)
+        series = parse_series(args.series.resolve())
         inherited = (
             inherited_member_profiles(
-                series_state_path(resume_artifacts_dir, series.id), resume_artifacts_dir
+                series_state_path(resume_artifacts_dir, series.id),
+                resume_artifacts_dir,
+                lambda issue: provider.view_issue(str(issue)).state == "closed",
             )
             if resume_artifacts_dir is not None
             else {}
         )
+        validate_series_members(series, config, inherited)
         fingerprint = series_fingerprint(series)
         if args.dry_run:
             profiles = member_profiles(series, config, inherited)

@@ -468,10 +468,13 @@ member ごとの workflow / child PID / run ID / exit code / 成功ゲートを�
 `fcntl.flock` による同一 series ID の非ブロック排他に使う。series 定義そのものは
 `.kaji/series/<series-id>.yaml` に残り、state と混在しない。
 
-`load_series()` は state / lock の作成前に、現在の plan が参照する全 member workflow を
-`preflight_workflow_path()` で L1（parse/schema）/ L2（参照整合）/ L3（skill metadata）まで
-検証する。`validate-series`、dry-run、通常実行は同じ入口を使うため、invalid member が 1 件でも
-あれば member subprocess を起動せず、通常実行も過去の dry-run 結果には依存しない。
+`validate_series_members()` は state / lock の作成前に、現在の plan が参照する全 member workflow を
+member の実効プロファイルで tier を解決したうえで、`load_workflow()` の L1（parse/schema）と
+`preflight_workflow()` の L2（参照整合）/ L3（skill metadata）まで検証する。再開する member は親 run の
+プロファイル名を引き継ぎ、それ以外は現在の選択を使う。`validate-series` は `load_series()`（現在の選択のみ）を通り、
+`kaji run-series`（dry-run と通常実行）は `parse_series()` → `inherited_member_profiles()`（`--resume` のときだけ。
+Issue が既に closed の member は再開しないので、その親の記録は読まない）→ `validate_series_members()` の順に通る。
+このため invalid member が 1 件でもあれば member subprocess を起動せず、通常実行も過去の dry-run 結果には依存しない。
 
 ```text
 <artifacts_dir>/<issue>/

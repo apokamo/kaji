@@ -472,12 +472,14 @@ relative to the main worktree. `state.json` holds the series fingerprint and, pe
 workflow / child PID / run ID / exit code / success gate; `lock` is used for non-blocking exclusion of the same series ID
 via `fcntl.flock`. The series definition itself stays in `.kaji/series/<series-id>.yaml` and is not mixed with the state.
 
-Before creating the state / lock, `load_series()` loads every member workflow referenced by the current plan,
-resolves its tiers with its effective profile, and calls `preflight_workflow()` for L2 (reference consistency)
-and L3 (skill metadata), after L1 (parse/schema) in `load_workflow()`.
+Before creating the state / lock, `validate_series_members()` loads every member workflow referenced by the
+current plan, resolves its tiers with its effective profile, and calls `preflight_workflow()` for L2 (reference
+consistency) and L3 (skill metadata), after L1 (parse/schema) in `load_workflow()`.
 Resumed members inherit their parent run's profile name; other members use the current selection.
-`validate-series`, dry-run, and normal execution use the same entry point, so if even one member is invalid,
-no member subprocess is started, and normal execution does not depend on past dry-run results.
+`validate-series` goes through `load_series()` (current selection only). `kaji run-series` (dry-run and normal
+execution) uses `parse_series()` → `inherited_member_profiles()` (`--resume` only; a member whose Issue is already
+closed is not resumed, so its parent record is not read) → `validate_series_members()`. So if even one member is
+invalid, no member subprocess is started, and normal execution does not depend on past dry-run results.
 
 ```text
 <artifacts_dir>/<issue>/

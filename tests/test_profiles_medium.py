@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import subprocess
+from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 from unittest.mock import patch
 
 import pytest
@@ -11,8 +13,10 @@ import pytest
 from kaji_harness.commands.main import main
 from kaji_harness.config import KajiConfig
 from kaji_harness.errors import SeriesValidationError
+from kaji_harness.providers import Issue
 from kaji_harness.series import (
     SeriesConfig,
+    SeriesRunner,
     SeriesState,
     member_profiles,
     parse_series,
@@ -238,9 +242,41 @@ create-strong = {{ agent = "claude", model = "sonnet", effort = "low" }}
 """
 
 
+class _FakeProvider:
+    """Issue states seen by ``kaji run-series`` (no GitHub access)."""
+
+    def __init__(self) -> None:
+        self.issues: dict[int, Issue] = {}
+
+    def view_issue(self, issue_id: str) -> Issue:
+        return self.issues.get(
+            int(issue_id), Issue(id=issue_id, title="t", body="", state="open", state_reason="")
+        )
+
+    def close(self, issue: int) -> None:
+        self.issues[issue] = Issue(
+            id=str(issue), title="t", body="", state="closed", state_reason="completed"
+        )
+
+
+@dataclass
+class _FakeProcess:
+    pid: int
+    returncode: int = 0
+
+    def wait(self) -> int:
+        return self.returncode
+
+
 @pytest.mark.medium
 class TestSeriesCliProfiles:
     """``kaji run-series`` / ``validate-series`` pick a profile per member (Issue #612)."""
+
+    @pytest.fixture(autouse=True)
+    def _provider(self) -> Any:
+        self.provider = _FakeProvider()
+        with patch("kaji_harness.commands.series.get_provider", return_value=self.provider):
+            yield
 
     def _write(
         self,
@@ -368,14 +404,62 @@ class TestSeriesCliProfiles:
         assert "[profile slim]" in err
         assert "members.0" not in err
 
+    @pytest.mark.parametrize("status", ["failed", "running"])
     def test_deleted_inherited_profile_stops_before_runner(
-        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+        self, tmp_path: Path, status: str, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        repo, series = self._write(tmp_path, local_profile="alt", parent_profile="gone")
+        """The member is resumed (its Issue is open), so the deleted name stops the series."""
+        repo, series = self._write(
+            tmp_path, local_profile="alt", parent_profile="gone", member_status=status
+        )
         with patch("kaji_harness.commands.series.SeriesRunner") as runner:
             assert main(["run-series", str(series), "--resume", "--workdir", str(repo)]) == 2
         runner.assert_not_called()
         assert "[profile gone]" in capsys.readouterr().err
+
+    @pytest.mark.parametrize("status", ["failed", "running"])
+    def test_closed_member_does_not_inherit_its_unused_parent_profile(
+        self, tmp_path: Path, status: str, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """Final-check Finding 1: a member whose Issue is closed is not resumed.
+
+        ``SeriesRunner`` skips it as completed, so its parent's name (deleted ``gone``)
+        is neither displayed nor required to be defined.
+        """
+        repo, series = self._write(
+            tmp_path, local_profile="alt", parent_profile="gone", member_status=status
+        )
+        self.provider.close(1)
+        args = ["run-series", str(series), "--dry-run", "--resume", "--workdir", str(repo)]
+        assert main(args) == 0
+        out = capsys.readouterr().out
+        assert "1. issue #1: w.yaml profile=alt (current)" in out
+        assert "2. issue #2: w.yaml profile=alt (current)" in out
+
+    def test_completed_running_member_lets_the_series_continue(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """Final-check Finding 1: running + closed/completed + parent ``gone`` → next member runs."""
+        repo, series = self._write(
+            tmp_path, local_profile="alt", parent_profile="gone", member_status="running"
+        )
+        self.provider.close(1)
+        launched: list[list[str]] = []
+
+        def launch(argv: list[str], _cwd: Path) -> _FakeProcess:
+            launched.append(argv)
+            self.provider.close(int(argv[argv.index("run") + 2]))
+            return _FakeProcess(pid=4_000_000 + len(launched))
+
+        def runner(**kwargs: Any) -> SeriesRunner:
+            return SeriesRunner(**kwargs, member_launcher=launch, kaji_prefix=["kaji"])
+
+        with patch("kaji_harness.commands.series.SeriesRunner", side_effect=runner):
+            assert main(["run-series", str(series), "--resume", "--workdir", str(repo)]) == 0
+        assert [argv[argv.index("run") + 2] for argv in launched] == ["2"]
+        assert all("--profile" not in argv for argv in launched)
+        state = SeriesState.load(series_state_path(tmp_path / "artifacts", "s"))
+        assert [member.status for member in state.members] == ["completed", "completed"]
 
     def test_without_resume_every_member_uses_current_selection(
         self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
