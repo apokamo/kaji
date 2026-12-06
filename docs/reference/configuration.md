@@ -142,6 +142,23 @@ A relative `artifacts_dir` is resolved against the main worktree (the worktree t
 `provider.<type>.default_branch` checked out) — Issue #177, see
 [Workflow authoring](../dev/workflow-authoring.md) § prerequisites.
 
+`kaji config artifacts-dir` prints the effective artifacts directory as an absolute path, using the
+same resolution as `kaji run` (`artifacts.py` `resolve_artifacts_dir`). It has no side effects and
+does not create the directory.
+
+- An absolute `artifacts_dir` (including one that is absolute after `~` expansion) is printed as is.
+- A relative `artifacts_dir` is printed as `<main worktree>/<artifacts_dir>`, so the value is the same
+  from the main worktree and from any feature worktree.
+- When the main worktree cannot be resolved (not a git repository, the git CLI is missing,
+  `default_branch` is not checked out in any worktree, or `[provider]` is unset), it falls back to
+  `<repository root>/<artifacts_dir>`, where the repository root is the directory found by the
+  [Discovery rule](#discovery-rule). `[provider]` is not required.
+- Exits 2 with a stderr diagnostic when the config is missing or invalid, or when `--workdir` is not a
+  directory.
+- The `incident-*` skills (`incident-investigate` / `incident-review` / `incident-fix` /
+  `incident-verify` / `incident-report`) use it to read run artifacts independently of the current
+  worktree (`ART="$(kaji config artifacts-dir)"`).
+
 `kaji run-series` uses the same resolution and stores orchestration state under
 `<artifacts_dir>/_series/<series-id>/state.json`; the sibling `lock` file provides process-level
 exclusion. These runtime files are separate from the tracked `.kaji/series/<series-id>.yaml`
@@ -366,6 +383,15 @@ However, the provider resolution path of `kaji issue` / `kaji pr` / `kaji run` r
 `provider.type = "local"` (including from the overlay) is a configuration error that exits 2: the
 local provider was removed after its deprecation in kaji v0.21.0. Set `provider.type = "github"` and
 `[provider.github] repo` instead. A leftover `[provider.local]` table is ignored.
+
+`kaji config provider-type` prints the effective `provider.type` (overlay applied). Since `github` is
+the only accepted value, a successful run always prints `github` (exit 0). It goes through the same
+provider validation as `kaji issue` / `kaji pr` / `kaji run` (`get_provider`), so it exits 2 with a
+stderr diagnostic when the config is missing or invalid, when `[provider]` is unset, when
+`[provider.github] repo` is empty, or when `--workdir` is not a directory.
+Manually invoked skills that do not receive the harness-injected `provider_type` (`pr-fix` /
+`pr-verify` / `review` / `i-pr`) use it as the fallback, and `series-create` stops unless it prints
+`github`.
 
 ### `[provider.github]`
 

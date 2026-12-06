@@ -133,6 +133,19 @@ skill 内の shell command（`git add [design_path]` 等）へ quote なしで�
 `artifacts_dir` の相対パスは main worktree（`provider.<type>.default_branch` を checkout している
 worktree）基準で解決される（Issue #177、[ワークフロー作成](../dev/workflow-authoring.md) § 前提条件 参照）。
 
+`kaji config artifacts-dir` は、`kaji run` と同じ解決規則（`artifacts.py` の `resolve_artifacts_dir`）で
+実効の artifacts directory を絶対パスで出力する。副作用はなく、directory も作らない。
+
+- `artifacts_dir` が絶対パス（`~` 展開後に絶対パスになるものを含む）なら、そのまま出力する。
+- 相対パスなら `<main worktree>/<artifacts_dir>` を出力する。main worktree からでも feature worktree からでも同じ値になる。
+- main worktree を解決できないとき（git repository でない、git CLI がない、`default_branch` をどの worktree も
+  checkout していない、`[provider]` が未設定）は、`<repository root>/<artifacts_dir>` に倒れる。repository root は
+  [探索ルール](#探索ルール) で見つけた directory。`[provider]` は必須ではない。
+- config 不在・不正、または `--workdir` が directory でないときは、stderr に診断を出して exit 2。
+- `incident-*` skill（`incident-investigate` / `incident-review` / `incident-fix` / `incident-verify` /
+  `incident-report`）は、今いる worktree に依存せずに run の成果物を読むためにこれを使う
+  （`ART="$(kaji config artifacts-dir)"`）。
+
 `kaji run-series` も同じ解決規則を使い、実行状態を
 `<artifacts_dir>/_series/<series-id>/state.json`、プロセス排他を同階層の `lock` に保存する。
 これらは tracked な `.kaji/series/<series-id>.yaml` 定義とは分離される。
@@ -297,6 +310,13 @@ provider 解決経路では `[provider]` は必須（未設定は exit 2。
 `provider.type = "local"`（overlay 由来を含む）は設定エラー（exit 2）になる。local provider は kaji v0.21.0
 での非推奨化を経て削除された。代わりに `provider.type = "github"` と `[provider.github] repo` を設定する。
 残存する `[provider.local]` テーブルは無視される。
+
+`kaji config provider-type` は実効の `provider.type`（overlay 込み）を出力する。受け付ける値は `github` だけなので、
+成功時は常に `github` を出力する（exit 0）。`kaji issue` / `kaji pr` / `kaji run` と同じ provider 検証（`get_provider`）を
+通すため、config 不在・不正、`[provider]` 未設定、`[provider.github] repo` が空、または `--workdir` が directory で
+ないときは、stderr に診断を出して exit 2。
+harness が注入する `provider_type` を持たない手動起動の skill（`pr-fix` / `pr-verify` / `review` / `i-pr`）は
+これを fallback に使い、`series-create` はこれが `github` を返さなければ止まる。
 
 ### `[provider.github]`
 
