@@ -29,6 +29,7 @@ from pathlib import Path
 import pytest
 
 from tests.test_issue_close_reviewed_sha import extract_shell_blocks, find_cross_block_references
+from tests.test_issue_close_tmp_cleanup import _substitute_default_branch
 from tests.test_skill_tmp_paths import _resolve_block
 
 _SKILL = Path(__file__).resolve().parent.parent / ".claude/skills/issue-close/SKILL.md"
@@ -907,3 +908,160 @@ def test_step_5_4_resolve_returns_kaji_tmp_dir_from_main_checkout(repo: _Repo) -
 
     assert proc.returncode == 0, proc.stdout + proc.stderr
     assert proc.stdout.splitlines() == [os.path.realpath(attempt)]
+
+
+# ---- Issue #608: Step 2 / Step 4 にも Step 5.6 と同じ default branch の置換規則を適用する ----
+
+# 終端と同じ値。``:`` を含むため、置換規則で値全体が ``:`` になる
+_TERMINATOR_VALUE = _DEFAULT_BRANCH_TERMINATOR
+# 置換規則で ``:`` になる不正値（終端と同じ値、終端の後に続く行、制御文字、NUL）
+_SUBSTITUTED_BRANCHES = [
+    _TERMINATOR_VALUE,
+    f"{_TERMINATOR_VALUE}\necho (",
+    "main\n",
+    "ma\rin",
+    "feat:x",
+    "ma\x00in",
+    "main\x00",
+]
+_STEP_SECTIONS = {
+    "step_2": ("### Step 2:", "# kaji-close-main-repo"),
+    "step_4": ("### Step 4:", "MAIN_REPO='[main_repo]'"),
+}
+
+
+@dataclass(frozen=True)
+class _TerminatorTrap:
+    """PATH の先頭に置く、here-document の終端と同名の実行ファイル。"""
+
+    bin_dir: Path
+    marker: Path
+
+    def env(self) -> dict[str, str]:
+        env = _git_env()
+        env["PATH"] = f"{self.bin_dir}{os.pathsep}{env['PATH']}"
+        return env
+
+
+@pytest.fixture()
+def terminator_trap(outside_project_tmp_path: Path) -> _TerminatorTrap:
+    """呼ばれたら印のファイルを作り、有効なブランチ名 ``main`` を出力するコマンドを用意する。"""
+    bin_dir = outside_project_tmp_path / "trap-bin"
+    bin_dir.mkdir()
+    assert os.pathsep not in str(bin_dir)
+    marker = outside_project_tmp_path / "terminator-called"
+    command = bin_dir / _DEFAULT_BRANCH_TERMINATOR
+    command.write_text(f"#!/bin/sh\n: > {shlex.quote(str(marker))}\necho main\n", encoding="utf-8")
+    command.chmod(0o755)
+    return _TerminatorTrap(bin_dir=bin_dir, marker=marker)
+
+
+def _render_substituted(block: str, value: str, *, main_repo: str | None = None) -> str:
+    """``[default_branch]`` 以外を置換し、``[default_branch]`` は SKILL の置換規則どおりに置く。"""
+    assert block.count("[default_branch]") == 1, block
+    return _substitute_default_branch(_render(block, main_repo=main_repo, branch=None), value)
+
+
+@pytest.mark.small
+@pytest.mark.parametrize("which", ["step_2", "step_4"])
+def test_step_states_default_branch_substitution_rule(which: str) -> None:
+    section = _between(_skill_text(), *_STEP_SECTIONS[which])
+    assert "do not\nescape" in section
+    assert "ASCII control character (0x00–0x1F, 0x7F" in section
+    assert "NUL, LF, and CR" in section
+    assert "put a single `:` instead of the whole value" in section
+    assert "bytes of the value before it enters the shell" in section
+    assert "NUL is already lost" in section
+
+
+@pytest.mark.small
+def test_step_2_states_byte_level_judgement_pipeline() -> None:
+    section = _between(_skill_text(), *_STEP_SECTIONS["step_2"])
+    assert "LC_ALL=C tr -cd '\\000-\\011\\013-\\037\\177:' | wc -c" in section
+    assert "kaji config default-branch | wc -l" in section
+
+
+@pytest.mark.medium
+@pytest.mark.parametrize("which", ["step_2", "step_4"])
+def test_step_block_comment_states_default_branch_substitution_rule(which: str) -> None:
+    block = {"step_2": _step_2_block, "step_4": _step_4_block}[which]()
+    heredoc = block.index(_DEFAULT_BRANCH_HEREDOC)
+    head = block[:heredoc]
+    assert "put : instead of the whole value" in head
+    assert "Decide on the bytes before the value enters the shell" in head
+
+
+@pytest.mark.large
+@pytest.mark.large_local
+@pytest.mark.parametrize("which", ["step_2", "step_4"])
+def test_terminator_trap_detects_unsubstituted_terminator_value(
+    repo: _Repo, terminator_trap: _TerminatorTrap, which: str
+) -> None:
+    # 対照: 置換規則を適用しない値では終端行がコマンドとして実行される（罠が有効であることの確認）
+    if which == "step_2":
+        proc = _run(
+            _render(_step_2_block(), branch=_TERMINATOR_VALUE), repo.feat, env=terminator_trap.env()
+        )
+    else:
+        proc = _run(
+            _render(_step_4_block(), main_repo=repo.main_real, branch=_TERMINATOR_VALUE),
+            repo.main,
+            env=terminator_trap.env(),
+        )
+
+    assert terminator_trap.marker.exists(), proc.stdout + proc.stderr
+    assert proc.returncode != 0, proc.stdout
+
+
+@pytest.mark.large
+@pytest.mark.large_local
+@pytest.mark.parametrize("branch", _SUBSTITUTED_BRANCHES)
+def test_step_2_aborts_without_running_terminator_after_substitution(
+    repo: _Repo, terminator_trap: _TerminatorTrap, branch: str
+) -> None:
+    script = _render_substituted(_step_2_block(), branch)
+    assert f"\n:\n{_DEFAULT_BRANCH_TERMINATOR}\n)" in script
+
+    proc = _run(script, repo.feat, env=terminator_trap.env())
+
+    assert not terminator_trap.marker.exists(), "here-document の終端行がコマンドとして実行された"
+    _assert_step_2_aborted(proc, repo.feat)
+    assert "ABORT: invalid default branch name: :\n" in proc.stdout
+
+
+@pytest.mark.large
+@pytest.mark.large_local
+@pytest.mark.parametrize("branch", _SUBSTITUTED_BRANCHES)
+def test_step_4_aborts_without_running_terminator_after_substitution(
+    repo: _Repo, terminator_trap: _TerminatorTrap, branch: str
+) -> None:
+    script = _render_substituted(_step_4_block(), branch, main_repo=repo.main_real)
+    assert f"\n:\n{_DEFAULT_BRANCH_TERMINATOR}\n)" in script
+
+    proc = _run(script, repo.main, env=terminator_trap.env())
+
+    assert not terminator_trap.marker.exists(), "here-document の終端行がコマンドとして実行された"
+    _assert_step_4_aborted(proc, repo)
+    assert "ABORT: invalid default branch name: :\n" in proc.stdout
+
+
+@pytest.mark.large
+@pytest.mark.large_local
+def test_blocks_keep_valid_default_branch_after_substitution(
+    repo: _Repo, terminator_trap: _TerminatorTrap
+) -> None:
+    # 正しい名前は置換規則で変わらず、Step 2 / Step 4 の処理も変わらない
+    step_2 = _run(
+        _render_substituted(_step_2_block(), "main"), repo.feat, env=terminator_trap.env()
+    )
+    assert step_2.returncode == 0, step_2.stdout + step_2.stderr
+    assert _main_repo_lines(step_2.stdout) == [f"MAIN_REPO={repo.main_real}"]
+
+    step_4 = _run(
+        _render_substituted(_step_4_block(), "main", main_repo=repo.main_real),
+        repo.main,
+        env=terminator_trap.env(),
+    )
+    assert step_4.returncode == 0, step_4.stdout + step_4.stderr
+    assert not repo.feat.exists()
+    assert not terminator_trap.marker.exists()
