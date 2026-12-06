@@ -163,7 +163,7 @@ design         create-strong   claude  opus    high
 
 #### 自動の再開（決定事項 9）
 
-- 自動の再開の子 `kaji run` の argv を組み立てる箇所（`recovery/gates.py::build_child_argv`、`series/runner.py` の再開経路、`recovery/handler.py` が表示する再開コマンド）で、元の run の `runs/<parent_run_id>/profile.json` の `profile` を読み、値があれば `--profile <name>` を足す。
+- 自動の再開の子 `kaji run` の argv を組み立てる箇所（`recovery/gates.py::build_child_argv` — 呼び出し元は `commands/recover.py` と失敗時の自動 triage の `recovery/handler.py`。`kaji watch retry` は `watch/service.py` から `kaji recover` を起動するのでここを通る — と、`series/runner.py` の再開経路、`recovery/handler.py` が表示する再開コマンド）で、元の run の `runs/<parent_run_id>/profile.json` の `profile` を読み、値があれば `--profile <name>` を足す。
 - 記録が無い（この機能より前の run）、または `profile` が `null` のときは `--profile` を足さない（子は通常の選択規則に従う）。
 - 引き継いだ名前が再開時点の設定に無ければ、子の `kaji run` が「1〜3 で明示された名前が無い」エラーで止まる（名前付き）。
 - 人が手で `kaji run --from ...` するときは引き継がない（argv を組み立てるのは人だから）。
@@ -361,7 +361,7 @@ runner = WorkflowRunner(workflow=resolved, profile_selection=selection, ...)
 | エージェントの能力表 | kaji_harness/agents.py（`AGENT_CAPABILITIES`） | claude: low〜max、codex: none〜xhigh、antigravity: low〜high の `effort_allowed` — プロファイルの effort 検証に使う |
 | 設定の読み込みと local overlay | kaji_harness/config.py（`_parse_execution` の per-key マージ、`_parse_watch` の local 無視） | `[execution]` は local の同じキーが上書きする。`[watch]` は local で警告して無視する前例 |
 | exec_script の step の扱い | kaji_harness/preflight.py（agent 無しと exec_script の検査） | agent 無しで exec_script が無ければエラー、exec_script の step の agent 等は警告して無視 — 「agent 無し」形の根拠 |
-| 自動の再開の argv | kaji_harness/recovery/gates.py（`build_child_argv`）、kaji_harness/series/runner.py（再開経路の `extra_argv`） | 再開はどちらも `kaji run ... --from ... --recovery-root ... --recovery-parent ...` を組み立てる — `--profile` を足す一点 |
+| 自動の再開の argv | kaji_harness/recovery/gates.py（`build_child_argv`。呼び出し元 commands/recover.py・recovery/handler.py）、kaji_harness/watch/service.py（`kaji recover` を起動）、kaji_harness/series/runner.py（再開経路の `extra_argv`） | 再開はどちらも `kaji run ... --from ... --recovery-root ... --recovery-parent ...` を組み立てる — `--profile` を足す一点 |
 | 現在の workflow の値 | .kaji/wf/official/*.yaml、.kaji/wf/custom/**/*.yaml | 移行の割り当て表とプロファイルの具体値の出どころ |
 | 変更履歴の形式 | CHANGELOG.md（`## [Unreleased]`、既存の `**Migration**:` の箇条） | リリースノートの元になる箇所 |
 | TOML の仕様 | https://toml.io/en/v1.0.0#inline-table | inline table `{ agent = "...", ... }` は 1 行で書く表 — プロファイルの書き方 |
