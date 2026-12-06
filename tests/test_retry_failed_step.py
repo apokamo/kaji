@@ -285,6 +285,19 @@ class TestPlannerGates:
         _failed_run(repo, kind=kind, exception=exception, end_status=end_status)
         assert _names(_planner(repo).plan().gates) == [gate]
 
+    def test_session_agent_mismatch_refuses_retry(self, repo: Path) -> None:
+        """Issue #612: a stop by the session's origin agent repeats on retry, so hand it to a person."""
+        _failed_run(
+            repo,
+            kind="workflow_exception",
+            exception="SessionAgentMismatchError",
+            error=(
+                "Step 'implement' resumes 'design' whose session was made by 'unknown', "
+                "but the step now runs on 'codex'"
+            ),
+        )
+        assert _names(_planner(repo).plan().gates) == ["session_agent_mismatch"]
+
     @pytest.mark.parametrize(
         ("exception", "detail"),
         [

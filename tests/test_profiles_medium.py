@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import subprocess
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 
@@ -12,8 +13,10 @@ from kaji_harness.config import KajiConfig
 from kaji_harness.errors import SeriesValidationError
 from kaji_harness.series import (
     SeriesConfig,
+    SeriesState,
     member_profiles,
     parse_series,
+    series_state_path,
     validate_series_members,
 )
 from kaji_harness.workflow import load_workflow
@@ -212,3 +215,116 @@ class TestSeriesMemberProfiles:
         assert "members.1" in message
         assert "[profile slim]" in message
         assert "members.0" not in message
+
+
+_SERIES_CONFIG = """\
+[paths]
+artifacts_dir = "{artifacts}"
+skill_dir = "skills"
+[execution]
+default_timeout = 60
+[provider]
+type = "github"
+[provider.github]
+repo = "owner/name"
+[profiles.default.tiers]
+create-strong = {{ agent = "claude", model = "opus", effort = "high" }}
+check-strong = {{ agent = "claude", model = "opus", effort = "medium" }}
+[profiles.alt.tiers]
+create-strong = {{ agent = "claude", model = "sonnet", effort = "medium" }}
+check-strong = {{ agent = "claude", model = "sonnet", effort = "low" }}
+[profiles.slim.tiers]
+create-strong = {{ agent = "claude", model = "sonnet", effort = "low" }}
+"""
+
+
+@pytest.mark.medium
+class TestSeriesCliProfiles:
+    """``kaji run-series`` / ``validate-series`` pick a profile per member (Issue #612)."""
+
+    def _write(
+        self,
+        tmp_path: Path,
+        *,
+        local_profile: str | None,
+        parent_profile: str | None,
+    ) -> tuple[Path, Path]:
+        """Create a repo with a 2-member series whose first member failed under ``parent_profile``."""
+        (tmp_path / ".kaji").mkdir()
+        # 絶対パスにする: tmp_path が別の git worktree の中にあると、相対パスは
+        # その main worktree 基準で解決されてしまう（resolve_artifacts_dir）。
+        artifacts = tmp_path / "artifacts"
+        (tmp_path / ".kaji" / "config.toml").write_text(
+            _SERIES_CONFIG.format(artifacts=artifacts.as_posix()), encoding="utf-8"
+        )
+        if local_profile is not None:
+            (tmp_path / ".kaji" / "config.local.toml").write_text(
+                f'[execution]\nprofile = "{local_profile}"\n', encoding="utf-8"
+            )
+        skill = tmp_path / "skills" / "s1"
+        skill.mkdir(parents=True)
+        (skill / "SKILL.md").write_text(
+            "---\nname: s1\ndescription: d\n---\nbody\n", encoding="utf-8"
+        )
+        (tmp_path / "w.yaml").write_text(_WORKFLOW, encoding="utf-8")
+        series_path = tmp_path / "s.yaml"
+        series_path.write_text(_SERIES, encoding="utf-8")
+        if parent_profile is not None:
+            state = SeriesState.create(parse_series(series_path))
+            state.members[0].status = "failed"
+            state.save(series_state_path(artifacts, "s"))
+            run_dir = artifacts / "1" / "runs" / "260101000000"
+            run_dir.mkdir(parents=True)
+            (run_dir / "profile.json").write_text(
+                '{"schema_version": 1, "profile": "' + parent_profile + '", '
+                '"source": "config", "workflow": "w", "steps": []}',
+                encoding="utf-8",
+            )
+        return tmp_path, series_path
+
+    def test_resumed_member_dry_run_shows_inherited_profile(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        repo, series = self._write(tmp_path, local_profile="alt", parent_profile="default")
+        args = ["run-series", str(series), "--dry-run", "--resume", "--workdir", str(repo)]
+        assert main(args) == 0
+        out = capsys.readouterr().out
+        assert "1. issue #1: w.yaml profile=default (inherited)" in out
+        assert "2. issue #2: w.yaml profile=alt (current)" in out
+
+    def test_resumed_member_passes_preflight_before_runner(self, tmp_path: Path) -> None:
+        repo, series = self._write(tmp_path, local_profile="alt", parent_profile="default")
+        with patch("kaji_harness.commands.series.SeriesRunner") as runner:
+            runner.return_value.run.return_value = 0
+            assert main(["run-series", str(series), "--resume", "--workdir", str(repo)]) == 0
+        runner.return_value.run.assert_called_once_with(resume=True)
+
+    def test_current_selection_lacking_tier_stops_unstarted_member_only(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        repo, series = self._write(tmp_path, local_profile="slim", parent_profile="default")
+        args = ["run-series", str(series), "--dry-run", "--resume", "--workdir", str(repo)]
+        assert main(args) == 2
+        err = capsys.readouterr().err
+        assert "members.1" in err
+        assert "[profile slim]" in err
+        assert "members.0" not in err
+
+    def test_deleted_inherited_profile_stops_before_runner(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        repo, series = self._write(tmp_path, local_profile="alt", parent_profile="gone")
+        with patch("kaji_harness.commands.series.SeriesRunner") as runner:
+            assert main(["run-series", str(series), "--resume", "--workdir", str(repo)]) == 2
+        runner.assert_not_called()
+        assert "[profile gone]" in capsys.readouterr().err
+
+    def test_without_resume_every_member_uses_current_selection(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        repo, series = self._write(tmp_path, local_profile="alt", parent_profile="default")
+        assert main(["run-series", str(series), "--dry-run", "--workdir", str(repo)]) == 0
+        out = capsys.readouterr().out
+        assert "1. issue #1: w.yaml profile=alt (current)" in out
+        assert "2. issue #2: w.yaml profile=alt (current)" in out
+        assert main(["validate-series", str(series), "--workdir", str(repo)]) == 0

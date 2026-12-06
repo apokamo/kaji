@@ -80,7 +80,7 @@ kaji が作るタブ（`kaji-series-<id>`・`kaji-watch`・`watch-triage-<issue>
 
 ※ タブは呼び出し元の PATH や venv を受け継がないため、タブで流すコマンドは裸の `kaji` ではなく、動いている Python の絶対パスと
 kaji のソースの root で始まる（`<python> -P -c '<bootstrap>' <kaji のソースの root> recover ...`。`recover` 以降は上のとおり）。
-実行中の Python を特定できない場合は、何も記録せず exit 2。
+実行中の Python を特定できない場合は、何も記録せず exit 2。再試行の run は、失敗した run が `profile.json` に記録したプロファイル名を `kaji recover` が `--profile` で引き継ぐ（[失敗からの復旧](failure-recovery.ja.md)）。
 
 - `wait` の予定時刻の前は、その Issue・run の `pane_idle` / `log_stall` を出さず、新しい `aborted` は報告して起動だけを
   遅らせる。過ぎたら `waited_until` 付きの `<key>:w<n>` を出す（`aborted` の `:w<n>` は報告・通知を出し直さない）。
