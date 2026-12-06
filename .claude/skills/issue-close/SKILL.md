@@ -421,16 +421,32 @@ The main checkout is the checkout in `git worktree list --porcelain` that has `b
 
 The Bash tool starts a new shell for each call, so decide, verify, record, and `cd` to the main checkout in
 the single block below. Prerequisites: Git 2.36 or later (`git worktree list -z`) and Bash (`read -d ''`, arrays, process substitution).
-Replace `[default_branch]` with the actual value, as is, on its line inside the quoted here-document (do not
-escape `'` or anything else), and run it in one Bash call. The here-document terminator `KAJI:DEFAULT_BRANCH:EOF` contains
-`:`, which Git does not allow in ref names, so it never equals any valid branch name (if you change the terminator, also include a
-character not allowed in ref names). The value is verified without conversion. `$(...)` drops all trailing newlines, so receive the value with a sentinel and remove only the one newline the here-document added (a value with a trailing newline does not turn into `main` or the like; it ABORTs at `git check-ref-format`). The list is fetched only once with `-z` (NUL-separated), and git's
+Replace `[default_branch]` with the actual value, as is, as one line, on its line inside the quoted here-document (do not
+escape `'` or anything else), and run it in one Bash call. If the value contains even one ASCII control character (0x00–0x1F, 0x7F; including NUL, LF, and CR) or `:`
+(including the case of only a trailing LF), put a single `:` instead of the whole value (the same substitution rule as Step 5.6 and
+[`_shared/skill-tmp-resolve.md`](../_shared/skill-tmp-resolve.md). A valid ref name contains neither control characters nor `:`,
+and `:` does not pass `git check-ref-format`, so this block ABORTs). The here-document terminator `KAJI:DEFAULT_BRANCH:EOF` contains
+`:`, which Git does not allow in ref names, so it never equals any valid branch name nor the value line after replacement (a value without `:`, or
+the single character `:`), and the terminator line is never run as a command (if you change the terminator, also include a
+character not allowed in ref names).
+
+- Make this decision on the bytes of the value before it enters the shell (the shell cannot hold NUL, and what is left after dropping NUL can
+  be a valid name; e.g. `ma`+NUL+`in` → `main`). When you get the value by hand from `kaji config default-branch`, check the output while it is still
+  in the pipe with the following, and put `:` if either holds (checking after receiving it with `$(...)` does not work, because NUL is already lost).
+  Values from other sources, such as the value the harness passes, are judged by the same criterion (whether the bytes contain a control character or `:`)
+  - `kaji config default-branch | LC_ALL=C tr -cd '\000-\011\013-\037\177:' | wc -c` is not 0 (a control character other than LF, or `:`)
+  - `kaji config default-branch | wc -l` is not 1 (there is an LF other than the trailing LF the CLI adds)
+
+The value placed on the line is verified without conversion. `$(...)` drops all trailing newlines, so receive the value with a sentinel and remove only the one newline the here-document added (a value with a trailing newline does not turn into `main` or the like; it ABORTs at `git check-ref-format`). The list is fetched only once with `-z` (NUL-separated), and git's
 exit status is received in the last record of the same stream (`kaji-list-exit`).
 
 ```bash
 # kaji-close-main-repo
 NL='
 '
+# Put the default branch name as is, as one line, on the value line of the next here-document (do not escape it. If the value contains
+# a control character (including NUL, LF, and CR) or :, put : instead of the whole value. Decide on the bytes before the value enters the shell).
+# The here-document terminator KAJI:DEFAULT_BRANCH:EOF contains :, so it never equals the value line after replacement
 # The here-document adds one newline after the value line, and $(...) drops all trailing newlines. Receive it with
 # the sentinel "." and remove only the sentinel and the one newline the here-document added (the value is verified without conversion)
 DEFAULT_BRANCH=$(cat <<'KAJI:DEFAULT_BRANCH:EOF' && printf .
@@ -803,7 +819,11 @@ This creates a merge commit and keeps the branch history. The branch is deleted 
 ### Step 4: Remove the worktree
 
 Replace `[main_repo]` with the value recorded in Step 2, and `[default_branch]` (the line inside the here-document; as in Step 2, do not
-escape it, and receive it the same way as Step 2 with the terminator and verification without conversion) / `[prefix]` / `[issue_id]` with actual values, and run it in one Bash call. Right before removal,
+escape it, and receive it the same way as Step 2 with the terminator and verification without conversion) / `[prefix]` / `[issue_id]` with actual values, and run it in one Bash call.
+The substitution rule for `[default_branch]` is the same as Step 2 and Step 5.6: if the value contains even one ASCII control character (0x00–0x1F, 0x7F;
+including NUL, LF, and CR) or `:` (including the case of only a trailing LF), put a single `:` instead of the whole value, so the terminator line is never run as a command
+and the block ABORTs at `git check-ref-format`. Make this decision on the bytes of the value before it enters the shell (by hand, with the same two
+`kaji config default-branch` pipe checks as Step 2; checking after receiving it with `$(...)` does not work, because NUL is already lost). Right before removal,
 check again that the starting point is the main checkout, that there is exactly 1 checkout of the default branch and it is not prunable, that its physical path
 matches the recorded value without losing characters, and that the main checkout and the feature worktree to remove belong to the same repository,
 then remove it with `git -C`:
@@ -812,6 +832,9 @@ then remove it with `git -C`:
 MAIN_REPO='[main_repo]'
 NL='
 '
+# Put the default branch name as is, as one line, on the value line of the next here-document (do not escape it. If the value contains
+# a control character (including NUL, LF, and CR) or :, put : instead of the whole value. Decide on the bytes before the value enters the shell).
+# The here-document terminator KAJI:DEFAULT_BRANCH:EOF contains :, so it never equals the value line after replacement
 # The here-document adds one newline after the value line, and $(...) drops all trailing newlines. Receive it with
 # the sentinel "." and remove only the sentinel and the one newline the here-document added (the value is verified without conversion)
 DEFAULT_BRANCH=$(cat <<'KAJI:DEFAULT_BRANCH:EOF' && printf .
