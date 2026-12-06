@@ -174,7 +174,9 @@ design         create-strong   claude  opus    high
 
 - **記録**: `session-state.json`（`state.py` の `SessionState`）に、session ID と並べて生成した agent を `session_agents: {step_id: agent}` として保存する。`save_session_id(step_id, session_id, agent)` で同時に書く。
 - **検出**: runner が resume する step を起動する直前（session ID を adapter に渡す前）に、`session_agents[resume_target]` と今回の `step.agent` を比べる。違えば agent を起動せずに `SessionAgentMismatchError`（`HarnessError` の派生）で止める。メッセージには step・resume 先・記録の agent・今回の agent・プロファイル名と、「`kaji run <wf> <issue> --from <resume 先>` で生成元の step からやり直す」案内を入れる。
-- **記録が無い session**（この機能より前に保存された session）: 生成元の agent が分からないので検査せず、今までどおり渡す。この機能より前の run は直接形だけで、プロファイルによる agent の変化が起きていないため。
+- **記録が無い session**（この機能より前に保存された session）: 生成元の agent を判定できないので **互換性不明として不一致と同じく起動前に止める**（fail-closed）。旧版で保存した session も、移行後のプロファイル選択と再開時点の定義によって別 agent の step に渡り得る（例: 旧版の直接形で Claude の `design` → `review-design` で失敗 → tier の YAML と `codex-only` に移行して `--from review-design` → RETRY → `fix-design` が旧 Claude session を Codex に渡す）。今回の workflow 内の L2 は `design` と `fix-design` がともに Codex なので止めない。メッセージは `SessionAgentMismatchError` と同じ形で、記録の agent を `unknown`（記録なし）と示し、生成元 step（resume 先）から `kaji run <wf> <issue> --from <resume 先>` でやり直す案内を出す。生成元 step を再実行すれば新しい session と agent の記録が保存され、以後は通常の照合になる。
+  - 過去の attempt の成果物などから生成元 agent を推定する方式は採らない。推定の誤りがそのまま不適合な session の引き渡しになるため、判定できないときは止める（ADR 008 の後方互換の層を持たない方針とも整合）。
+  - 影響はこの機能の導入時点で resume 待ちの session を持つ run だけで、生成元 step を 1 回やり直せば解消する。CHANGELOG の Migration に書く。
 - **自動の再開との関係**: この停止は同じ設定のまま何度再開しても同じ結果になる設定由来の失敗なので、自動の再開（`kaji recover`・`kaji watch retry`・series の再開）の安全ゲートで再試行を拒否し、人に渡す（既存の `GateHit` に `session_agent_mismatch` を足す）。
 - **失敗した step 自体が `resume:` を持つ場合**の既存の巻き戻し（生成元 step からの再開）は変えない。上の検出は、巻き戻しの後の遷移で古い session に到達する経路を受け持つ。
 
@@ -328,7 +330,7 @@ runner = WorkflowRunner(workflow=resolved, profile_selection=selection, ...)
 | timeout | プロファイルに入れず、dev の implement を 6000 | Issue「仮定」 | `fix-code` は 3600 のまま |
 | exec 系 step | tier を持たない | Issue「仮定」 | `_EXEC_FORBIDDEN_KEYS` に `tier`。exec_script skill の step は「agent 無し」形 |
 | series | `--profile` を足さない、dry-run に名前 | Issue「仮定」 | series の再開も `--recovery-parent` 経路なので名前を引き継ぐ（決定事項 9 と同じ規則）。member ごとの実効プロファイルを preflight・再開判断・子 argv で揃える（review-design Finding 4） |
-| 再開時の session の互換性 | 生成元 agent を記録し、不一致なら起動前に止めて人に渡す | 決定事項 9（中身は再開時点の設定）からの補完。停止を選んだのは **AI 仮定**: 別 agent の session を渡すと失敗か誤動作になり、黙って新しい session を始めると resume の前提（前の文脈）が崩れるため。記録の無い旧 session は検査しない。review-design Finding 3 への対応として verify-design で確認 | `session_agents` の記録、`SessionAgentMismatchError`、`session_agent_mismatch` ゲート |
+| 再開時の session の互換性 | 生成元 agent を記録し、不一致なら起動前に止めて人に渡す | 決定事項 9（中身は再開時点の設定）からの補完。停止を選んだのは **AI 仮定**: 別 agent の session を渡すと失敗か誤動作になり、黙って新しい session を始めると resume の前提（前の文脈）が崩れるため。記録の無い旧 session は互換性不明として同じく止める（verify-design の Finding 3 残件への対応。推定はしない）。verify-design で確認 | `session_agents` の記録、`SessionAgentMismatchError`、`session_agent_mismatch` ゲート |
 | 追跡済み series の参照 | `dev-thorough` → `official/dev.yaml`、選択は local の `[execution] profile` | 決定事項 7 と設計前の影響確認コメント（issuecomment-7459379813） | series ファイルに選択は書かない（series に `--profile` が無いという Issue「仮定」に従う） |
 | 各プロファイルの具体値 | 既存 variant の値から写す | **AI 仮定**（モデルの選定は範囲外のため、新しい値を選ばず既存の値を写す）。`.kaji/config.toml` の値なので安く直せる。review-design で確認 | 方針の表 |
 | 削除した variant への参照の掃除範囲 | README・skill・docs・tests・labels | 完了条件 | `CHANGELOG.md` の過去の版の記述と `experiments/` の計測記録は履歴なので書き換えない（下の AI 仮定） |
@@ -353,7 +355,7 @@ runner = WorkflowRunner(workflow=resolved, profile_selection=selection, ...)
 - 解決後の L2: resume 先と agent が食い違うプロファイルで、プロファイル名付きのエラー。未解決の tier step が `validate_workflow` に届いたら拒否する。
 - 表の整形と `profile.json` の内容（tier 形・直接形・agent 無しの行、`profile: null`）。
 - 再開の argv: `build_child_argv` と series の再開が、親の記録の名前を `--profile` で渡す。記録が無い・null なら渡さない。
-- session の互換性: `session_agents` の保存と読み込み（記録の無い旧 state も読める）。resume 先の記録の agent と今回の agent が違えば adapter を呼ぶ前に `SessionAgentMismatchError`（step・resume 先・両 agent・プロファイル名・`--from` の案内を含む）。一致・記録無しは今までどおり session ID を渡す。安全ゲートが `session_agent_mismatch` で再試行を拒否する。
+- session の互換性: `session_agents` の保存と読み込み（記録の無い旧 state も読める）。resume 先の記録の agent と今回の agent が違えば adapter を呼ぶ前に `SessionAgentMismatchError`（step・resume 先・両 agent・プロファイル名・`--from` の案内を含む）。一致したときだけ今までどおり session ID を渡す。記録の無い session（`session_agents` を持たない旧形式の state、または該当 step の記録が無い）は agent が同じでも違っても起動前に `SessionAgentMismatchError`（記録の agent は `unknown`）で止まる。安全ゲートが `session_agent_mismatch` で再試行を拒否する。
 - series の実効プロファイルの決定: fresh / pending は現在の選択、failed / interrupted の再開は親の記録の名前、記録が無ければ現在の選択。
 
 #### Medium テスト
@@ -365,7 +367,7 @@ runner = WorkflowRunner(workflow=resolved, profile_selection=selection, ...)
 - 直接形の既存の YAML・tests がそのまま通る（回帰）。
 - 移行の網羅性: 移行対象の 5 workflow で、agent を使う step（exec / exec_script の step を除く）がすべて tier 形であること。`claude-only` / `codex-only` で解決すると、全 agent step がそれぞれ `claude` / `codex` だけになること（`docs.pr-fix` のような漏れを検出する）。
 - 追跡済み series: `git ls-files .kaji/series` の全 series が、存在する workflow だけを参照し、`kaji validate-series` を通ること（`validate-workflows` は `.kaji/wf` しか見ないため別に確かめる）。
-- 再開の結合（Medium、agent はスタブ）: (a) 親の run が `claude-only` → 自動再開の子が `--profile claude-only` で起動し、再開時点の設定の model / effort が adapter に渡る。(b) 人が手で `kaji run --from` すると継承せず現在の選択を使う。(c) Claude で `design` → `review-design` 失敗 → create 系を Codex に変えた設定で再開 → RETRY で `fix-design` に進むと、Codex の resume argv を組み立てる前に `SessionAgentMismatchError` で止まる。(d) 手で別プロファイルを選んで `--from review-design` した場合も (c) と同じく止まる。
+- 再開の結合（Medium、agent はスタブ）: (a) 親の run が `claude-only` → 自動再開の子が `--profile claude-only` で起動し、再開時点の設定の model / effort が adapter に渡る。(b) 人が手で `kaji run --from` すると継承せず現在の選択を使う。(c) Claude で `design` → `review-design` 失敗 → create 系を Codex に変えた設定で再開 → RETRY で `fix-design` に進むと、Codex の resume argv を組み立てる前に `SessionAgentMismatchError` で止まる。(d) 手で別プロファイルを選んで `--from review-design` した場合も (c) と同じく止まる。(e) 旧形式の state（`session_agents` 無し、`design` の旧 Claude session ID だけ）を用意し、tier の `dev.yaml` と `codex-only` で `--from review-design` → RETRY → `fix-design` に進むと、Codex の resume argv を組み立てる前に記録なし（`unknown`）として止まり、`--from design` が案内される。続けて `--from design` で再開すると `design` が新しい session と agent を記録し、その後の `fix-design` は止まらずに resume する。
 - series の結合（Medium、CLI の `cmd_run_series` / `cmd_validate_series`、子 run はスタブ）: (a) 再開する member の親が `claude-only` で現在の選択が別のとき、その member は `claude-only` で preflight・起動され、dry-run に `inherited` と表示される。(b) 現在の選択だけが当該 workflow の tier を持たないとき、継承名で再開する member は通り、同じ workflow の未着手 member は member・プロファイル名付きで止まる。(c) 継承名が設定から削除されていれば、どの member も起動する前に止まる。(d) `--resume` 無しと `validate-series` は全 member が現在の選択。
 
 #### Large テスト
@@ -389,7 +391,7 @@ runner = WorkflowRunner(workflow=resolved, profile_selection=selection, ...)
 | README.md / README.ja.md / llms.txt / docs/README(.ja).md | あり | variant の列挙をプロファイルの説明に置き換える |
 | .claude/skills/ | あり | `review`・`review-poll`・`issue-small-change-execute` の SKILL.md の `dev-thorough*` の言及 |
 | .github/labels.yml | あり | `wf:dev-thorough` の定義を削除 |
-| CHANGELOG.md | あり | `[Unreleased]` に追加・削除と **Migration**（直接形の部分指定はエラーになる、tier の標準 YAML を取り込むなら `.kaji/config.toml` に `[profiles]` を足す、variant は `--profile` / `[execution] profile` に置き換える） |
+| CHANGELOG.md | あり | `[Unreleased]` に追加・削除と **Migration**（直接形の部分指定はエラーになる、tier の標準 YAML を取り込むなら `.kaji/config.toml` に `[profiles]` を足す、variant は `--profile` / `[execution] profile` に置き換える、導入前に保存された session を resume する step は互換性不明で止まるので生成元 step から `--from` でやり直す） |
 | AGENTS.md | なし | 規約・ルーティングは変わらない |
 
 ## 参照情報（Primary Sources）
