@@ -61,17 +61,17 @@ _STATE_LABELS = {
     "state:hold",
     "state:needs-maintainer",
 }
-_WF_LABELS = {"wf:dev", "wf:dev-thorough", "wf:dev-small", "wf:docs"}
+_WF_LABELS = {"wf:dev", "wf:dev-small", "wf:docs"}
 
 
 @pytest.mark.small
 def test_watch_label_contract(labels_config: dict[str, Any]) -> None:
-    """state:* 6 個と wf:* 4 個だけが定義され、未定義と決めたラベルがない（#543 D2）。"""
+    """state:* 6 個と wf:* 3 個だけが定義され、未定義と決めたラベルがない（#543 D2）。"""
     names = {label["name"] for label in labels_config["labels"]}
     assert {n for n in names if n.startswith("state:")} == _STATE_LABELS
     assert {n for n in names if n.startswith("wf:")} == _WF_LABELS
     assert not any(n.startswith("prio:") for n in names)
-    assert len(names) == 39
+    assert len(names) == 38
 
 
 @pytest.mark.small

@@ -20,6 +20,7 @@ from ..errors import (
     WorkflowValidationError,
 )
 from ..models import Workflow
+from ..profiles import ProfileSelection, apply_profile, select_profile
 from ..providers import IssueProvider, actual_provider_type, get_provider, normalize_id
 from ..providers.context import format_issue_ref
 from ..recovery.handler import RecoveryHandler
@@ -177,6 +178,13 @@ def cmd_run(args: argparse.Namespace) -> int:
 
     try:
         workflow = load_workflow(workflow_path)
+        profile_selection = select_profile(
+            getattr(args, "profile", None),
+            config.execution.profile,
+            config.execution.profile_source,
+            config.profiles,
+        )
+        workflow = apply_profile(workflow, profile_selection, config.profiles)
     except WorkflowValidationError as e:
         print(f"Error: {e}", file=sys.stderr)
         return EXIT_DEFINITION_ERROR
@@ -214,6 +222,7 @@ def cmd_run(args: argparse.Namespace) -> int:
             artifacts_dir=artifacts_dir,
             start_dir=start_dir,
             launch_records=launch_records,
+            profile_selection=profile_selection,
         )
     finally:
         for path in launch_records:
@@ -232,6 +241,7 @@ def _run_with_launch_records(
     artifacts_dir: Path,
     start_dir: Path,
     launch_records: list[Path],
+    profile_selection: ProfileSelection,
 ) -> int:
     """workflow を実行し、失敗時は triage まで行って exit code を返す。"""
     project_root = config.repo_root
@@ -250,6 +260,7 @@ def _run_with_launch_records(
         recovery_parent=args.recovery_parent,
         recovery_trigger=getattr(args, "recovery_trigger", None),
         launch_records=launch_records,
+        profile_selection=profile_selection,
     )
     try:
         state = runner.run()

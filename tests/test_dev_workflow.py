@@ -5,7 +5,7 @@ Verifies:
   routing. Issue: #158
 
 The legacy feature-development workflows were consolidated into the 5-file
-operation (dev / dev-thorough / docs / dev-local / docs-local) in Issue #247.
+operation (dev / docs / dev-local / docs-local) in Issue #247.
 The structural guarantee that remains meaningful — the #158 final-check
 BACK_DESIGN / BACK_IMPLEMENT split — is asserted here against dev.yaml.
 
@@ -24,6 +24,7 @@ import pytest
 
 from kaji_harness.commands.main import main
 from kaji_harness.workflow import load_workflow, validate_workflow
+from tests.repo_profiles import load_repo_workflow, repo_profile_names
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEV_WORKFLOW_PATH = REPO_ROOT / ".kaji" / "wf" / "official" / "dev.yaml"
@@ -40,8 +41,8 @@ class TestDevWorkflowStructure:
     @pytest.mark.medium
     def test_workflow_passes_validation(self) -> None:
         """Workflow must pass validate_workflow."""
-        wf = load_workflow(DEV_WORKFLOW_PATH)
-        validate_workflow(wf)
+        for profile in repo_profile_names():
+            validate_workflow(load_repo_workflow(DEV_WORKFLOW_PATH, profile))
 
     @pytest.mark.medium
     def test_final_check_back_design_maps_to_design(self) -> None:

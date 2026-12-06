@@ -162,6 +162,7 @@ while it is running (Issue #540). `kaji status` reads them to tell a live run fr
 | `interactive_terminal_close_on_verdict` | Optional | bool | `true` | Non-bool is `ConfigLoadError` | `config.py` `KajiConfig._parse_execution` (`raw_close`) |
 | `failure_triage` | Optional | bool | `true` | Non-bool is `ConfigLoadError` | `config.py` `KajiConfig._parse_execution` (`parse_bool`) |
 | `auto_recover` | Optional | bool | `false` | Non-bool is `ConfigLoadError` | `config.py` `KajiConfig._parse_execution` (`parse_bool`) |
+| `profile` | Optional | str | unset (→ the profile named `default`) | Non-empty string; the name must be defined in `[profiles]` when it is used | `config.py` `KajiConfig._parse_execution` (`raw_profile`) |
 
 - `agent_runner` selects whether agent steps launch via a headless CLI or an interactive CLI inside a
   Herdr pane. `interactive_terminal_backend` accepts only `herdr` (the default); it is inert for the
@@ -202,6 +203,47 @@ while it is running (Issue #540). `kaji status` reads them to tell a live run fr
 The `timeout` resolution order is step.timeout → workflow.default_timeout →
 `config.execution.default_timeout` (see [Workflow authoring](../dev/workflow-authoring.md) § step fields).
 
+- `profile` selects the profile that resolves workflow step `tier:` values (Issue #612). It is the
+  usual way for a developer to choose a profile in `.kaji/config.local.toml`. See `[profiles]` below.
+
+### `[profiles]`
+
+Maps the `tier` that a workflow step declares to the agent, model, and effort that run it
+(Issue #612, [ADR 014](../adr/014-workflow-step-tier-profiles.md)). Define profiles only in the
+tracked `.kaji/config.toml`; `[profiles]` in `.kaji/config.local.toml` is a `ConfigLoadError`
+(the overlay can only select a profile with `[execution] profile`).
+
+```toml
+[profiles.default.tiers]
+create-strong   = { agent = "claude", model = "opus",        effort = "high" }
+check-strong    = { agent = "codex",  model = "gpt-6.1-sol", effort = "high" }
+routine         = { agent = "codex",  model = "gpt-6-luna",  effort = "medium" }
+
+[profiles.claude-only.tiers]
+create-strong   = { agent = "claude", model = "opus",   effort = "high" }
+check-strong    = { agent = "claude", model = "opus",   effort = "high" }
+routine         = { agent = "claude", model = "sonnet", effort = "medium" }
+```
+
+| Item | Rule |
+|------|------|
+| Profile and tier names | `^[a-z][a-z0-9-]*$`. A repository may add any tier name; kaji has no built-in tier names, mapping, or model names |
+| Tier entry | Exactly `agent`, `model`, `effort` (`extra="forbid"`). `agent` is a known agent, `model` is non-empty, `effort` is allowed for that agent |
+| Empty profile | A profile without tiers is a `ConfigLoadError` |
+| No `[profiles]` | Zero profiles. Workflows whose steps all set `agent` / `model` / `effort` directly keep working |
+
+Selection precedence: `kaji run --profile` (also passed by automatic resumes) >
+`[execution] profile` in `config.local.toml` > `[execution] profile` in `config.toml` > the profile
+named `default`. A name selected by one of the first three that is not defined is an error even for
+workflows without tiers. With no selection and no `default` profile, a workflow that uses tiers fails
+at `kaji validate` / `kaji run` start.
+
+`kaji validate` checks every profile (or only `--profile <name>`) and `--show-resolved` prints the
+resolved table. `kaji run` prints the same table at start and writes `runs/<run_id>/profile.json`
+(`schema_version`, `profile`, `source`, `workflow`, and every step's `tier` / `agent` / `model` /
+`effort`). `kaji recover`, `kaji watch retry`, and `kaji run-series --resume` pass the recorded
+profile **name** on with `--profile`; the mapping itself is read from the config at resume time.
+
 ### `[execution]` CLI overrides for `kaji run`
 
 `kaji run` accepts per-run overrides with the same precedence as `--agent-runner`
@@ -211,6 +253,7 @@ The `timeout` resolution order is step.timeout → workflow.default_timeout →
 |------|-----------|
 | `--failure-triage` / `--no-failure-triage` | `execution.failure_triage` |
 | `--auto-recover` / `--no-auto-recover` | `execution.auto_recover` |
+| `--profile <name>` | `execution.profile` (see `[profiles]`) |
 
 `--recovery-root <run_id>` / `--recovery-parent <run_id>` propagate the recovery chain identity and
 are normally added by the handler itself when it starts a child run. `--recovery-parent` without

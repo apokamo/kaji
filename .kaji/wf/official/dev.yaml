@@ -1,7 +1,8 @@
 name: dev
 description: |
   type:feature / type:bug / type:refactor 等の開発作業に対する series 自動選択の標準 workflow。
-  GitHub Issue から PR review / close まで進める。品質優先 variant は明示 override で選ぶ。
+  GitHub Issue から PR review / close まで進める。品質優先・担当の入れ替えはプロファイルで選ぶ
+  （kaji run --profile か .kaji/config.local.toml の [execution] profile。.kaji/config.toml の [profiles]）。
   issue-create は事前に完了していることが前提。
   review-ready が RETRY の場合は fix-ready で Issue 本文を修正してから再試行する。
 execution_policy: auto
@@ -47,9 +48,7 @@ cycles:
 steps:
   - id: review-ready
     skill: issue-review-ready
-    agent: codex
-    model: gpt-6.1-sol
-    effort: high
+    tier: check-strong
     on:
       PASS: start
       RETRY: fix-ready
@@ -57,9 +56,7 @@ steps:
 
   - id: fix-ready
     skill: issue-fix-ready
-    agent: claude
-    model: opus
-    effort: high
+    tier: create-strong
     on:
       PASS: review-ready
       ABORT: end
@@ -72,18 +69,14 @@ steps:
 
   - id: design
     skill: issue-design
-    agent: claude
-    model: opus
-    effort: high
+    tier: create-strong
     on:
       PASS: review-design
       ABORT: end
 
   - id: review-design
     skill: issue-review-design
-    agent: codex
-    model: gpt-6.1-sol
-    effort: high
+    tier: check-strong
     on:
       PASS: baseline
       RETRY: fix-design
@@ -91,9 +84,7 @@ steps:
 
   - id: fix-design
     skill: issue-fix-design
-    agent: claude
-    model: opus
-    effort: medium
+    tier: create-standard
     resume: design
     on:
       PASS: verify-design
@@ -101,9 +92,7 @@ steps:
 
   - id: verify-design
     skill: issue-verify-design
-    agent: codex
-    model: gpt-6.1-sol
-    effort: medium
+    tier: check-standard
     on:
       PASS: baseline
       RETRY: fix-design
@@ -118,10 +107,8 @@ steps:
 
   - id: implement
     skill: issue-implement
-    agent: claude
-    model: opus
-    effort: high
-    timeout: 3600
+    tier: create-strong
+    timeout: 6000
     on:
       PASS: review-code
       RETRY: implement
@@ -130,9 +117,7 @@ steps:
 
   - id: review-code
     skill: issue-review-code
-    agent: codex
-    model: gpt-6.1-sol
-    effort: high
+    tier: check-strong
     on:
       PASS: final-check
       RETRY: fix-code
@@ -142,9 +127,7 @@ steps:
 
   - id: fix-code
     skill: issue-fix-code
-    agent: claude
-    model: opus
-    effort: high
+    tier: create-strong
     timeout: 3600
     on:
       PASS: verify-code
@@ -152,9 +135,7 @@ steps:
 
   - id: verify-code
     skill: issue-verify-code
-    agent: codex
-    model: gpt-6.1-sol
-    effort: high
+    tier: check-strong
     on:
       PASS: final-check
       RETRY: fix-code
@@ -162,9 +143,7 @@ steps:
 
   - id: final-check
     skill: i-dev-final-check
-    agent: codex
-    model: gpt-6.1-sol
-    effort: medium
+    tier: check-standard
     on:
       PASS: pr
       RETRY: final-check
@@ -174,9 +153,7 @@ steps:
 
   - id: pr
     skill: i-pr
-    agent: codex
-    model: gpt-6-luna
-    effort: medium
+    tier: routine
     on:
       PASS: review-poll
       RETRY: pr
@@ -192,9 +169,7 @@ steps:
 
   - id: review
     skill: review
-    agent: codex
-    model: gpt-6.1-sol
-    effort: high
+    tier: check-strong
     on:
       PASS: close
       RETRY: pr-fix
@@ -202,18 +177,14 @@ steps:
 
   - id: pr-fix
     skill: pr-fix
-    agent: claude
-    model: opus
-    effort: high
+    tier: create-strong
     on:
       PASS: pr-verify
       ABORT: end
 
   - id: pr-verify
     skill: pr-verify
-    agent: codex
-    model: gpt-6.1-sol
-    effort: medium
+    tier: check-standard
     on:
       PASS: close
       RETRY: pr-fix
@@ -221,9 +192,7 @@ steps:
 
   - id: close
     skill: issue-close
-    agent: codex
-    model: gpt-6-luna
-    effort: medium
+    tier: routine
     on:
       PASS: end
       ABORT: end

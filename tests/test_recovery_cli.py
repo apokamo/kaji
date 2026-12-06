@@ -191,7 +191,7 @@ def _repo(tmp_path: Path, execution_extra: str = "") -> Path:
         "steps:\n"
         "  - id: implement\n"
         "    skill: issue-implement\n"
-        "    agent: claude\n"
+        "    agent: claude\n    model: test-model\n    effort: medium\n"
         "    on:\n"
         "      PASS: end\n"
         "      ABORT: end\n"
@@ -452,8 +452,8 @@ class TestCmdRecover:
             (repo / "wf.yaml")
             .read_text()
             .replace(
-                "    agent: claude\n    on:\n",
-                "    agent: claude\n    inject_verdict: true\n    on:\n",
+                "    agent: claude\n    model: test-model\n    effort: medium\n    on:\n",
+                "    agent: claude\n    model: test-model\n    effort: medium\n    inject_verdict: true\n    on:\n",
             ),
             encoding="utf-8",
         )

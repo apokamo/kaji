@@ -78,7 +78,13 @@ _STEP_REQUIRED_KEYS = ("id",)
 
 # exec-step が拒否する agent 専用フィールド。exec-step は LLM を呼ばないため
 # これらは無意味であり、同時指定は parse 時に fail-fast する（Issue #205）。
-_EXEC_FORBIDDEN_KEYS = ("agent", "model", "effort", "resume", "max_budget_usd")
+_EXEC_FORBIDDEN_KEYS = ("tier", "agent", "model", "effort", "resume", "max_budget_usd")
+
+# step の担当を直接書くキー（直接形）。tier 形とは排他で、書くなら 3 つすべて（Issue #612）。
+_DIRECT_ASSIGNMENT_KEYS = ("agent", "model", "effort")
+
+# tier 名・プロファイル名の形式（Issue #612）。
+TIER_NAME_PATTERN = re.compile(r"^[a-z][a-z0-9-]*$")
 
 # 削除済み step キー → 移行手順。unknown-key 一般の拒否ではなく、過去に受理していた
 # キーだけを named error で止める（ADR 008: fail-fast、互換層なし）。sid 確定直後・
@@ -153,6 +159,46 @@ def _require_non_empty_str(value: Any, label: str, context: str) -> str:
     if not text:
         raise WorkflowValidationError(f"{context} '{label}' must not be empty")
     return text
+
+
+def _parse_step_tier(step_data: dict[str, Any], sid: str) -> str | None:
+    """Parse ``tier`` and enforce the exclusive step assignment forms (Issue #612).
+
+    A step declares ``tier`` only, all of ``agent`` / ``model`` / ``effort``
+    (direct form), or none of them (agent-less step).
+
+    Args:
+        step_data: Raw step mapping from the workflow YAML.
+        sid: Step ID used in error messages.
+
+    Returns:
+        The tier name, or None when the step does not declare one.
+
+    Raises:
+        WorkflowValidationError: If the forms are mixed, the direct form is
+            partial, or the tier name is malformed.
+    """
+    # 明示の null（``agent: null``）は書いていないのと同じに扱う（agent 無しの step）。
+    direct_keys = [key for key in _DIRECT_ASSIGNMENT_KEYS if step_data.get(key) is not None]
+    if "tier" not in step_data:
+        if direct_keys and len(direct_keys) != len(_DIRECT_ASSIGNMENT_KEYS):
+            missing = [key for key in _DIRECT_ASSIGNMENT_KEYS if key not in direct_keys]
+            raise WorkflowValidationError(
+                f"Step '{sid}' sets {', '.join(direct_keys)} but not {', '.join(missing)}: "
+                "write either 'tier' only or all of 'agent', 'model' and 'effort'"
+            )
+        return None
+    if direct_keys:
+        raise WorkflowValidationError(
+            f"Step '{sid}' must not set 'tier' together with {', '.join(direct_keys)}: "
+            "write either 'tier' only or all of 'agent', 'model' and 'effort'"
+        )
+    raw_tier = step_data["tier"]
+    if not isinstance(raw_tier, str) or not TIER_NAME_PATTERN.fullmatch(raw_tier):
+        raise WorkflowValidationError(
+            f"Step '{sid}' 'tier' must match {TIER_NAME_PATTERN.pattern}, got {raw_tier!r}"
+        )
+    return raw_tier
 
 
 def _parse_workflow(data: dict[str, Any]) -> Workflow:
@@ -262,6 +308,8 @@ def _parse_workflow(data: dict[str, Any]) -> Workflow:
                 )
             raw_step_workdir = str(expanded_step_workdir)
 
+        raw_tier = _parse_step_tier(step_data, sid)
+
         raw_agent = step_data.get("agent")
         if raw_agent is not None and not isinstance(raw_agent, str):
             raise WorkflowValidationError(
@@ -332,6 +380,7 @@ def _parse_workflow(data: dict[str, Any]) -> Workflow:
                 id=step_data["id"],
                 skill=raw_skill,
                 exec=exec_argv,
+                tier=raw_tier,
                 agent=raw_agent,
                 model=raw_model,
                 effort=raw_effort,
@@ -541,12 +590,25 @@ def validate_workflow(workflow: Workflow) -> None:
                 "which does not support capability 'resume'"
             )
 
+        # 未解決の tier（Issue #612）: 下流は解決後の Step だけを扱う。プロファイルを
+        # 当てはめずに tier 形の step が届いたら、agent 無しとして走らせずに拒否する。
+        if (
+            step.tier is not None
+            and step.exec is None
+            and (step.agent is None or step.model is None or step.effort is None)
+        ):
+            errors.append(
+                f"Step '{step.id}' uses tier '{step.tier}' which has not been resolved by a profile"
+            )
+
         # スキーマ: skill / exec の排他（_parse_workflow() を経由せず手組みした
         # Workflow でも担保する defense-in-depth ミラー。Issue #205）。
         if (step.skill is None) == (step.exec is None):
             errors.append(f"Step '{step.id}' must declare exactly one of 'skill' or 'exec'")
         elif step.exec is not None:
             # exec-step は agent 専用フィールドを持てない。
+            if step.tier is not None:
+                errors.append(f"Step '{step.id}' with 'exec' must not set 'tier'")
             if step.agent is not None:
                 errors.append(f"Step '{step.id}' with 'exec' must not set 'agent'")
             if step.model is not None:

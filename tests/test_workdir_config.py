@@ -82,6 +82,8 @@ class TestWorkflowWorkdirParsing:
               - id: s1
                 skill: sk
                 agent: claude
+                model: test-model
+                effort: medium
                 on:
                   PASS: end
         """)
@@ -98,6 +100,8 @@ class TestWorkflowWorkdirParsing:
               - id: s1
                 skill: sk
                 agent: claude
+                model: test-model
+                effort: medium
                 on:
                   PASS: end
         """)
@@ -115,6 +119,8 @@ class TestWorkflowWorkdirParsing:
               - id: s1
                 skill: sk
                 agent: claude
+                model: test-model
+                effort: medium
                 on:
                   PASS: end
         """)
@@ -133,6 +139,8 @@ class TestWorkflowWorkdirParsing:
               - id: s1
                 skill: sk
                 agent: claude
+                model: test-model
+                effort: medium
                 on:
                   PASS: end
         """)
@@ -150,6 +158,8 @@ class TestWorkflowWorkdirParsing:
               - id: s1
                 skill: sk
                 agent: claude
+                model: test-model
+                effort: medium
                 on:
                   PASS: end
         """)
@@ -167,6 +177,8 @@ class TestWorkflowWorkdirParsing:
               - id: s1
                 skill: sk
                 agent: claude
+                model: test-model
+                effort: medium
                 on:
                   PASS: end
         """)
@@ -188,6 +200,8 @@ class TestStepWorkdirParsing:
               - id: s1
                 skill: sk
                 agent: claude
+                model: test-model
+                effort: medium
                 workdir: /home/user/project/apps/web
                 on:
                   PASS: end
@@ -205,6 +219,8 @@ class TestStepWorkdirParsing:
               - id: s1
                 skill: sk
                 agent: claude
+                model: test-model
+                effort: medium
                 on:
                   PASS: end
         """)
@@ -221,6 +237,8 @@ class TestStepWorkdirParsing:
               - id: s1
                 skill: sk
                 agent: claude
+                model: test-model
+                effort: medium
                 workdir: ~/project/apps/web
                 on:
                   PASS: end
@@ -238,6 +256,8 @@ class TestStepWorkdirParsing:
               - id: s1
                 skill: sk
                 agent: claude
+                model: test-model
+                effort: medium
                 workdir: ""
                 on:
                   PASS: end
@@ -254,6 +274,8 @@ class TestStepWorkdirParsing:
               - id: s1
                 skill: sk
                 agent: claude
+                model: test-model
+                effort: medium
                 workdir: 42
                 on:
                   PASS: end
@@ -270,6 +292,8 @@ class TestStepWorkdirParsing:
               - id: s1
                 skill: sk
                 agent: claude
+                model: test-model
+                effort: medium
                 workdir: apps/web
                 on:
                   PASS: end
@@ -288,6 +312,8 @@ class TestStepWorkdirParsing:
               - id: s1
                 skill: sk
                 agent: claude
+                model: test-model
+                effort: medium
                 workdir: /home/user/project/apps/web
                 on:
                   PASS: end
@@ -652,6 +678,8 @@ class TestWorkdirConfigE2E:
               - id: step1
                 skill: test-skill
                 agent: claude
+                model: test-model
+                effort: medium
                 workdir: /tmp
                 on:
                   PASS: end
@@ -695,6 +723,8 @@ class TestWorkdirConfigE2E:
               - id: step1
                 skill: test-skill
                 agent: claude
+                model: test-model
+                effort: medium
                 on:
                   PASS: end
         """)

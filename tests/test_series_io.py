@@ -92,7 +92,7 @@ def test_load_series_member_with_removed_inject_verdict_key_raises(tmp_path: Pat
         "steps:\n"
         "  - id: done\n"
         "    skill: member-skill\n"
-        "    agent: claude\n"
+        "    agent: claude\n    model: test-model\n    effort: medium\n"
         "    inject_verdict: true\n"
         "    on:\n"
         "      PASS: end\n",
@@ -160,7 +160,7 @@ def test_load_series_distinguishes_workflow_io_error(tmp_path: Path) -> None:
 
     with (
         patch(
-            "kaji_harness.series.loader.preflight_workflow_path",
+            "kaji_harness.series.loader.preflight_workflow",
             side_effect=OSError("disk error"),
         ),
         pytest.raises(SeriesValidationError, match="could not be loaded"),
@@ -178,7 +178,9 @@ def test_load_series_aggregates_all_invalid_members(tmp_path: Path) -> None:
     l3_path.write_text(
         l3_path.read_text(encoding="utf-8")
         .replace('exec: ["true"]', "skill: missing-skill")
-        .replace("    on:", "    agent: claude\n    on:"),
+        .replace(
+            "    on:", "    agent: claude\n    model: test-model\n    effort: medium\n    on:"
+        ),
         encoding="utf-8",
     )
     path = tmp_path / "series.yaml"

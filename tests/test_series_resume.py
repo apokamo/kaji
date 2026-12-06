@@ -47,12 +47,16 @@ steps:
   - id: start
     skill: issue-start
     agent: claude
+    model: test-model
+    effort: medium
     on:
       PASS: implement
       ABORT: end
   - id: implement
     skill: issue-implement
     agent: claude
+    model: test-model
+    effort: medium
     on:
       PASS: end
       ABORT: end

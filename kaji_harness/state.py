@@ -44,6 +44,9 @@ class SessionState:
     issue_number: str
     artifacts_dir: Path
     sessions: dict[str, str] = field(default_factory=dict)
+    # Issue #612: session を生成した agent（step_id → agent）。この機能より前に保存された
+    # state には無く、記録の無い session は resume 時に互換性不明として扱う。
+    session_agents: dict[str, str] = field(default_factory=dict)
     step_history: list[StepRecord] = field(default_factory=list)
     cycle_counts: dict[str, int] = field(default_factory=dict)
     last_completed_step: str | None = None
@@ -77,10 +80,24 @@ class SessionState:
     def _state_dir(self) -> Path:
         return self.artifacts_dir / self.issue_number
 
-    def save_session_id(self, step_id: str, session_id: str) -> None:
-        """ステップのセッション ID を保存し、即時永続化する。"""
+    def save_session_id(self, step_id: str, session_id: str, agent: str | None) -> None:
+        """ステップのセッション ID と生成元 agent を保存し、即時永続化する。
+
+        Args:
+            step_id: session を生成した step。
+            session_id: agent が返した session ID。
+            agent: session を生成した agent。None なら生成元の記録を消す。
+        """
         self.sessions[step_id] = session_id
+        if agent is None:
+            self.session_agents.pop(step_id, None)
+        else:
+            self.session_agents[step_id] = agent
         self._persist()
+
+    def get_session_agent(self, step_id: str) -> str | None:
+        """session を生成した agent を返す。記録が無ければ None。"""
+        return self.session_agents.get(step_id)
 
     def get_session_id(self, resume_target: str | None) -> str | None:
         """resume 対象のセッション ID を取得する。"""
@@ -153,6 +170,7 @@ class SessionState:
         data = {
             "issue_number": self.issue_number,
             "sessions": self.sessions,
+            "session_agents": self.session_agents,
             "step_history": [asdict(r) for r in self.step_history],
             "cycle_counts": self.cycle_counts,
             "last_completed_step": self.last_completed_step,

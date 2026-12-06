@@ -104,14 +104,14 @@ def _invalid_workflow(reason: str) -> str:
         return (
             "name: invalid\ndescription: invalid\nrequires_provider: github\n"
             "execution_policy: auto\nsteps:\n  - id: broken\n"
-            "    skill: missing-skill\n    agent: claude\n    on:\n      PASS: end\n"
+            "    skill: missing-skill\n    agent: claude\n    model: test-model\n    effort: medium\n    on:\n      PASS: end\n"
         )
     return (
         "name: invalid\ndescription: invalid\nrequires_provider: github\n"
         "execution_policy: auto\nsteps:\n"
-        "  - id: first\n    skill: test-skill\n    agent: claude\n"
+        "  - id: first\n    skill: test-skill\n    agent: claude\n    model: test-model\n    effort: medium\n"
         "    on:\n      PASS: second\n"
-        "  - id: second\n    skill: test-skill\n    agent: codex\n"
+        "  - id: second\n    skill: test-skill\n    agent: codex\n    model: test-model\n    effort: medium\n"
         "    resume: first\n    on:\n      PASS: end\n"
     )
 

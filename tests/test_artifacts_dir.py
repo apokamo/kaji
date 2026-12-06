@@ -168,6 +168,8 @@ steps:
   - id: step1
     skill: test-skill
     agent: claude
+    model: test-model
+    effort: medium
     on:
       PASS: end
       ABORT: end
@@ -242,7 +244,7 @@ class TestLogsSurviveWorktreeRemoval:
         assert artifacts_path == main_wt.resolve() / ".kaji-artifacts"
 
         state = SessionState.load_or_create("test-issue", artifacts_path)
-        state.save_session_id("step1", "session-abc")
+        state.save_session_id("step1", "session-abc", "claude")
 
         target = main_wt.resolve() / ".kaji-artifacts" / "test-issue" / "session-state.json"
         assert target.exists()

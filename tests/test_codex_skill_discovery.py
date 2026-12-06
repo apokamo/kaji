@@ -433,6 +433,8 @@ steps:
   - id: review
     skill: review
     agent: codex
+    model: test-model
+    effort: medium
     on:
       PASS: end
       ABORT: end
@@ -483,7 +485,8 @@ def _git(*args: str | Path) -> None:
 
 def _codex_workflow_yaml(workdir: Path) -> str:
     return _CODEX_WORKFLOW_YAML.replace(
-        "    agent: codex\n", f"    agent: codex\n    workdir: {workdir}\n"
+        "    agent: codex\n    model: test-model\n    effort: medium\n",
+        f"    agent: codex\n    model: test-model\n    effort: medium\n    workdir: {workdir}\n",
     )
 
 

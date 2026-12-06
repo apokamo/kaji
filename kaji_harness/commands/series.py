@@ -17,7 +17,14 @@ from ..errors import (
 )
 from ..providers import actual_provider_type, get_provider
 from ..providers.github import GitHubProviderError
-from ..series import SeriesRunner, load_series, series_fingerprint
+from ..series import (
+    SeriesRunner,
+    inherited_member_profiles,
+    load_series,
+    member_profiles,
+    series_fingerprint,
+    series_state_path,
+)
 from .exit_codes import (
     EXIT_ABORT,
     EXIT_INVALID_INPUT,
@@ -64,18 +71,34 @@ def cmd_run_series(args: argparse.Namespace) -> int:
         provider = get_provider(config)
         if actual_provider_type(config) != "github":
             raise SeriesInputError("run-series requires provider.type='github'")
-        series = load_series(args.series.resolve(), config)
+        # Issue #612: --resume で再開する member は親 run の記録の名前、それ以外は現在の選択。
+        # 同じ名前で preflight・dry-run の表示・子 run の argv をそろえる。
+        resume_artifacts_dir = resolve_artifacts_dir(config) if args.resume else None
+        series = load_series(args.series.resolve(), config, resume_artifacts_dir)
+        inherited = (
+            inherited_member_profiles(
+                series_state_path(resume_artifacts_dir, series.id), resume_artifacts_dir
+            )
+            if resume_artifacts_dir is not None
+            else {}
+        )
         fingerprint = series_fingerprint(series)
         if args.dry_run:
+            profiles = member_profiles(series, config, inherited)
             print(f"✓ {args.series} ({len(series.members)} members)")
             print(f"fingerprint: {fingerprint}")
             for index, member in enumerate(series.members, start=1):
-                print(f"{index}. issue #{member.issue}: {member.workflow}")
+                profile = profiles[index - 1]
+                name = profile.selection.name or "(none)"
+                print(
+                    f"{index}. issue #{member.issue}: {member.workflow} "
+                    f"profile={name} ({profile.origin})"
+                )
             return EXIT_OK
         runner = SeriesRunner(
             config=series,
             repo_root=config.repo_root,
-            artifacts_dir=resolve_artifacts_dir(config),
+            artifacts_dir=resume_artifacts_dir or resolve_artifacts_dir(config),
             provider=provider,
             quiet=args.quiet,
         )

@@ -31,3 +31,53 @@ language = "ja"
 # series の監視（kaji watch）の opt-in。表があること自体が宣言（docs/cli-guides/watch.md）。
 # 通知は未設定（必要になったら notify_command = ["<script>"] を足す）。
 [watch]
+
+# workflow の step が宣言する tier（役割と強さ）から agent・model・effort への対応（Issue #612）。
+# 使うプロファイルは `kaji run --profile <name>` か .kaji/config.local.toml の
+# [execution] profile = "<name>" で選ぶ。どちらも無ければ "default"。
+# config.local.toml ではプロファイルを定義できない（選ぶだけ）。
+# 仕様: docs/reference/configuration.md § [profiles]
+[profiles.default.tiers]
+create-strong   = { agent = "claude", model = "opus",        effort = "high" }
+create-standard = { agent = "claude", model = "opus",        effort = "medium" }
+check-strong    = { agent = "codex",  model = "gpt-6.1-sol", effort = "high" }
+check-standard  = { agent = "codex",  model = "gpt-6.1-sol", effort = "medium" }
+routine         = { agent = "codex",  model = "gpt-6-luna",  effort = "medium" }
+
+[profiles.claude-only.tiers]
+create-strong   = { agent = "claude", model = "opus",   effort = "high" }
+create-standard = { agent = "claude", model = "opus",   effort = "medium" }
+check-strong    = { agent = "claude", model = "opus",   effort = "high" }
+check-standard  = { agent = "claude", model = "opus",   effort = "medium" }
+routine         = { agent = "claude", model = "sonnet", effort = "medium" }
+
+[profiles.codex-only.tiers]
+create-strong   = { agent = "codex", model = "gpt-6-astra", effort = "high" }
+create-standard = { agent = "codex", model = "gpt-6-astra", effort = "high" }
+check-strong    = { agent = "codex", model = "gpt-6-astra", effort = "high" }
+check-standard  = { agent = "codex", model = "gpt-6-astra", effort = "medium" }
+routine         = { agent = "codex", model = "gpt-6-luna",  effort = "medium" }
+
+# 旧 dev-thorough（品質優先）
+[profiles.thorough.tiers]
+create-strong   = { agent = "claude", model = "opus",        effort = "xhigh" }
+create-standard = { agent = "claude", model = "opus",        effort = "xhigh" }
+check-strong    = { agent = "codex",  model = "gpt-6-astra", effort = "high" }
+check-standard  = { agent = "codex",  model = "gpt-6-astra", effort = "medium" }
+routine         = { agent = "codex",  model = "gpt-6-luna",  effort = "medium" }
+
+# 旧 dev-thorough-codex（品質優先で作る側と確かめる側を入れ替え）
+[profiles.thorough-swapped.tiers]
+create-strong   = { agent = "codex",  model = "gpt-6-astra", effort = "xhigh" }
+create-standard = { agent = "codex",  model = "gpt-6-astra", effort = "high" }
+check-strong    = { agent = "claude", model = "opus",        effort = "xhigh" }
+check-standard  = { agent = "claude", model = "opus",        effort = "high" }
+routine         = { agent = "codex",  model = "gpt-6-luna",  effort = "medium" }
+
+# 旧 docs-codex（作る側と確かめる側を入れ替え）
+[profiles.swapped.tiers]
+create-strong   = { agent = "codex",  model = "gpt-6.1-sol", effort = "high" }
+create-standard = { agent = "codex",  model = "gpt-6.1-sol", effort = "medium" }
+check-strong    = { agent = "claude", model = "opus",        effort = "high" }
+check-standard  = { agent = "claude", model = "opus",        effort = "high" }
+routine         = { agent = "claude", model = "sonnet",      effort = "medium" }

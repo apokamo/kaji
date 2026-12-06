@@ -21,6 +21,7 @@ from ..errors import (
 )
 from ..interactive_terminal_herdr import inspect_agent_pane
 from ..models import Workflow
+from ..profiles import read_profile_name
 from ..providers import IssueProvider
 from ..recovery.classify import classify_failure
 from ..recovery.gates import (
@@ -41,6 +42,7 @@ from ..runstate.launch import write_launch_record
 from ..runstate.process import HostProbe, current_process_record
 from ..self_command import kaji_argv, kaji_command_prefix
 from ..workflow import load_workflow
+from .loader import series_state_path
 from .lock import SeriesLock
 from .models import SeriesConfig, evaluate_member_gate, series_fingerprint
 from .state import MemberState, SeriesState
@@ -133,7 +135,7 @@ class SeriesRunner:
     @property
     def state_path(self) -> Path:
         """Return this series' durable state path."""
-        return self.state_dir / "state.json"
+        return series_state_path(self.artifacts_dir, self.config.id)
 
     @property
     def lock_path(self) -> Path:
@@ -273,6 +275,8 @@ class SeriesRunner:
         except LaunchRecordError as exc:
             self._stop_before_start(state, f"member {member.issue} could not start: {exc}")
         plan = prepared.plan
+        # Issue #612: 親 run の記録にあるプロファイル名だけを引き継ぐ（中身は再開時点の設定）。
+        inherited_profile = read_profile_name(plan.run_dir) if plan.run_dir is not None else None
 
         def base_decision(snapshot: FailureSnapshot) -> RecoveryDecision:
             return plan_recovery(
@@ -283,6 +287,7 @@ class SeriesRunner:
                 issue_id=issue_id,
                 auto_recover=False,
                 now=datetime.now(UTC),
+                profile=inherited_profile,
             )
 
         recorder = RetryRecorder(
@@ -318,6 +323,8 @@ class SeriesRunner:
             "--recovery-trigger",
             "series_resume",
         ]
+        if inherited_profile is not None:
+            extra_argv += ["--profile", inherited_profile]
         print(
             f"series {self.config.id}: member {member.issue} resumes from {plan.resume_from} "
             f"(run {plan.run_id})"

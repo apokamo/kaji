@@ -418,12 +418,16 @@ def _setup_fake_agent_env(
               - id: step1
                 skill: test-skill
                 agent: claude
+                model: test-model
+                effort: medium
                 on:
                   PASS: step2
                   ABORT: end
               - id: step2
                 skill: test-skill
                 agent: claude
+                model: test-model
+                effort: medium
                 on:
                   PASS: end
                   ABORT: end
@@ -439,6 +443,8 @@ def _setup_fake_agent_env(
               - id: step1
                 skill: test-skill
                 agent: claude
+                model: test-model
+                effort: medium
                 on:
                   PASS: end
                   ABORT: end

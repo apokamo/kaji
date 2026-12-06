@@ -80,11 +80,15 @@ def test_kaji_validate_rejects_antigravity_resume_with_context(tmp_path: Path) -
               - id: design
                 skill: issue-design
                 agent: antigravity
+                model: test-model
+                effort: medium
                 on:
                   PASS: implement
               - id: implement
                 skill: issue-implement
                 agent: antigravity
+                model: test-model
+                effort: medium
                 resume: design
                 on:
                   PASS: end

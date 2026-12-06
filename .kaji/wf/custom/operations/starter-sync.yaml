@@ -24,18 +24,14 @@ cycles:
 steps:
   - id: update-starter
     skill: update-starter
-    agent: claude
-    model: opus
-    effort: high
+    tier: create-strong
     on:
       PASS: review-starter-update
       ABORT: end
 
   - id: review-starter-update      # update-starter と別 session（resume を持たない）
     skill: review-starter-update
-    agent: codex
-    model: gpt-6.1-sol
-    effort: high
+    tier: check-strong
     on:
       PASS: release-starter
       RETRY: update-starter
@@ -45,9 +41,7 @@ steps:
                                     # 停止しない場合、publish 前承認は skill 内 instruction のみが
                                     # 拠り所（workflow に機械可読 gate なし）。上記 description 参照
     skill: release-starter
-    agent: claude
-    model: opus
-    effort: high
+    tier: create-strong
     on:
       PASS: end
       ABORT: end

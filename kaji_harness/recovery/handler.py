@@ -31,6 +31,7 @@ from typing import IO, TYPE_CHECKING
 from ..config import IncidentConfig
 from ..logger import RunLogger
 from ..models import Workflow
+from ..profiles import read_profile_name
 from ..providers.base import IncidentSearchCapable
 from .classify import classify_failure
 from .gates import (
@@ -132,12 +133,19 @@ def _non_resumable_skill_hits(
 
 
 def _build_resume_command(
-    *, workflow_path: Path, issue_id: str, resume_from: str, root_run_id: str, run_id: str
+    *,
+    workflow_path: Path,
+    issue_id: str,
+    resume_from: str,
+    root_run_id: str,
+    run_id: str,
+    profile: str | None,
 ) -> str:
-    return (
+    command = (
         f"kaji run {workflow_path} {issue_id} --from {resume_from} "
         f"--recovery-root {root_run_id} --recovery-parent {run_id}"
     )
+    return f"{command} --profile {profile}" if profile is not None else command
 
 
 def plan_recovery(
@@ -149,8 +157,12 @@ def plan_recovery(
     issue_id: str,
     auto_recover: bool,
     now: datetime,
+    profile: str | None = None,
 ) -> RecoveryDecision:
     """snapshot と classification から ``RecoveryDecision`` を決定する（純関数）。
+
+    ``profile`` は失敗 run の ``profile.json`` の名前（Issue #612）。提示する再開
+    コマンドに ``--profile`` で引き継ぐ。
 
     判定は上から順に確定する:
 
@@ -269,6 +281,7 @@ def plan_recovery(
         resume_from=resume_from,
         root_run_id=root_run_id,
         run_id=snapshot.run_id,
+        profile=profile,
     )
     if not auto_recover:
         return build(
@@ -348,6 +361,7 @@ class RecoveryHandler:
             issue_id=self.issue_id,
             auto_recover=self.auto_recover,
             now=datetime.now(UTC),
+            profile=read_profile_name(self.run_dir),
         )
         self._record(decision)
 
@@ -682,4 +696,5 @@ class RecoveryHandler:
             root_run_id=decision.recovery_root_run_id,
             parent_run_id=decision.run_id,
             workdir=self.workdir,
+            profile=read_profile_name(self.run_dir),
         )

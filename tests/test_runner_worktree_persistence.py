@@ -354,7 +354,7 @@ class TestRunnerBackfillAndOverride:
             "steps:\n"
             "  - id: poll\n"
             "    skill: rp\n"
-            "    agent: claude\n"
+            "    agent: claude\n    model: test-model\n    effort: medium\n"
             "    on: {PASS: end, ABORT: end}\n"
         )
 

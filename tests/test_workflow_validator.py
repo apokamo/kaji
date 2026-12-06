@@ -13,7 +13,8 @@ import pytest
 from kaji_harness.adapters import ADAPTERS
 from kaji_harness.errors import WorkflowValidationError
 from kaji_harness.models import CycleDefinition, Step, Workflow
-from kaji_harness.workflow import VALID_AGENTS, load_workflow, validate_workflow
+from kaji_harness.workflow import VALID_AGENTS, validate_workflow
+from tests.repo_profiles import load_repo_workflow, repo_profile_names
 
 # ============================================================
 # Helpers for building test Workflow objects
@@ -821,5 +822,5 @@ class TestDuplicateStepIdValidation:
 
         assert workflows
         for workflow_path in workflows:
-            workflow = load_workflow(workflow_path)
-            validate_workflow(workflow)
+            for profile in repo_profile_names():
+                validate_workflow(load_repo_workflow(workflow_path, profile))

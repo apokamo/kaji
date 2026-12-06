@@ -153,6 +153,7 @@ boot id・hostname）と `<artifacts_dir>/<issue>/launches/` の launch record �
 | `interactive_terminal_close_on_verdict` | 任意 | bool | `true` | bool 以外は `ConfigLoadError` | `config.py` `KajiConfig._parse_execution` (`raw_close`) |
 | `failure_triage` | 任意 | bool | `true` | bool 以外は `ConfigLoadError` | `config.py` `KajiConfig._parse_execution` (`parse_bool`) |
 | `auto_recover` | 任意 | bool | `false` | bool 以外は `ConfigLoadError` | `config.py` `KajiConfig._parse_execution` (`parse_bool`) |
+| `profile` | 任意 | str | 未設定（→ `default` という名前のプロファイル） | 空でない文字列。使うときは `[profiles]` に定義が必要 | `config.py` `KajiConfig._parse_execution` (`raw_profile`) |
 
 - `agent_runner` は agent step を headless CLI で起動するか Herdr pane 上の対話 CLI で起動するかを選ぶ。
   `interactive_terminal_backend` は `herdr`（既定）のみ受理する。環境による自動判定や暗黙 fallback は
@@ -179,6 +180,43 @@ boot id・hostname）と `<artifacts_dir>/<issue>/launches/` の launch record �
 
 `timeout` の解決順位は step.timeout → workflow.default_timeout → `config.execution.default_timeout`
 （[ワークフロー作成](../dev/workflow-authoring.md) § ステップフィールド 参照）。
+
+`profile` は workflow の step の `tier:` を解決するプロファイルを選ぶ（Issue #612）。開発者は通常
+`.kaji/config.local.toml` で選ぶ。`kaji run --profile <name>` はこれより優先する。
+
+### `[profiles]`
+
+workflow の step が宣言する `tier` から、実行する agent・model・effort への対応（Issue #612、
+[ADR 014](../adr/014-workflow-step-tier-profiles.md)）。プロファイルは追跡される `.kaji/config.toml` にだけ定義する。
+`.kaji/config.local.toml` の `[profiles]` は `ConfigLoadError`（overlay は `[execution] profile` で選ぶだけ）。
+
+```toml
+[profiles.default.tiers]
+create-strong   = { agent = "claude", model = "opus",        effort = "high" }
+check-strong    = { agent = "codex",  model = "gpt-6.1-sol", effort = "high" }
+routine         = { agent = "codex",  model = "gpt-6-luna",  effort = "medium" }
+
+[profiles.claude-only.tiers]
+create-strong   = { agent = "claude", model = "opus",   effort = "high" }
+check-strong    = { agent = "claude", model = "opus",   effort = "high" }
+routine         = { agent = "claude", model = "sonnet", effort = "medium" }
+```
+
+| 項目 | 規則 |
+|------|------|
+| プロファイル名・tier 名 | `^[a-z][a-z0-9-]*$`。tier 名は repository が自由に足せる。kaji 本体は tier 名・既定の対応・モデル名を持たない |
+| tier の値 | `agent`・`model`・`effort` の 3 キーだけ（`extra="forbid"`）。`agent` は既知の agent、`model` は空でない、`effort` はその agent が受け付ける値 |
+| 空のプロファイル | tier を持たないプロファイルは `ConfigLoadError` |
+| `[profiles]` 無し | プロファイル 0 個。すべての step が `agent`・`model`・`effort` を直接書く workflow は今までどおり動く |
+
+選択の優先順位: `kaji run --profile`（自動の再開が渡すものを含む）＞ `config.local.toml` の `[execution] profile` ＞
+`config.toml` の `[execution] profile` ＞ `default` という名前のプロファイル。最初の 3 つで選ばれた名前が未定義なら、
+tier を使わない workflow でもエラー。選択も `default` も無いとき、tier を使う workflow は `kaji validate` と `kaji run` の開始時にエラー。
+
+`kaji validate` はすべてのプロファイル（`--profile <name>` ならその 1 つ）で確かめ、`--show-resolved` で当てはめた後の表を出す。
+`kaji run` は開始時に同じ表を出し、`runs/<run_id>/profile.json`（`schema_version`・`profile`・`source`・`workflow`・
+全 step の `tier`・`agent`・`model`・`effort`）を書く。`kaji recover`・`kaji watch retry`・`kaji run-series --resume` は
+記録のプロファイル **名** を `--profile` で引き継ぎ、対応の中身は再開時点の設定から読む。
 
 ### `[incident]`
 

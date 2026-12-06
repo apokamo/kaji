@@ -51,18 +51,24 @@ steps:
   - id: start
     skill: issue-start
     agent: claude
+    model: test-model
+    effort: medium
     on:
       PASS: implement
       ABORT: end
   - id: implement
     skill: issue-implement
     agent: claude
+    model: test-model
+    effort: medium
     on:
       PASS: review
       ABORT: end
   - id: review
     skill: issue-review-code
     agent: claude
+    model: test-model
+    effort: medium
     resume: implement
     on:
       PASS: end

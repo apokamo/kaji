@@ -27,6 +27,8 @@ steps:
   - id: step1
     skill: test-skill
     agent: claude
+    model: test-model
+    effort: medium
     on:
       PASS: end
       ABORT: end
@@ -40,6 +42,8 @@ steps:
   - id: step1
     skill: nonexistent-skill-xyz
     agent: claude
+    model: test-model
+    effort: medium
     on:
       PASS: end
       ABORT: end
@@ -53,6 +57,8 @@ steps:
   - id: step1
     skill: test-skill
     agent: claude
+    model: test-model
+    effort: medium
     inject_verdict: "yes"
     on:
       PASS: end
@@ -67,6 +73,8 @@ steps:
   - id: step1
     skill: ../escape
     agent: claude
+    model: test-model
+    effort: medium
     on:
       PASS: end
       ABORT: end
@@ -92,6 +100,8 @@ steps:
   - id: collect-metrics
     exec: python -m kaji_harness.scripts.collect_metrics
     agent: claude
+    model: test-model
+    effort: medium
     on:
       PASS: end
       ABORT: end
@@ -110,6 +120,8 @@ steps:
   - id: step1
     skill: test-skill
     agent: claude
+    model: test-model
+    effort: medium
     on:
       PASS: end
 """
@@ -129,6 +141,8 @@ steps:
   - id: done
     skill: test-skill
     agent: claude
+    model: test-model
+    effort: medium
     on:
       PASS: missing
 """
@@ -141,6 +155,8 @@ steps:
   - id: done
     skill: nonexistent-skill-xyz
     agent: claude
+    model: test-model
+    effort: medium
     on:
       PASS: missing
 """
@@ -153,6 +169,8 @@ steps:
   - id: root
     skill: test-skill
     agent: cladue
+    model: test-model
+    effort: medium
     on:
       ABORT: end
   - id: orphan
@@ -169,16 +187,22 @@ steps:
   - id: alpha
     skill: test-skill
     agent: claude
+    model: test-model
+    effort: medium
     on:
       PASS: beta
   - id: beta
     skill: test-skill
     agent: claude
+    model: test-model
+    effort: medium
     on:
       PASS: end
   - id: alpha
     skill: test-skill
     agent: codex
+    model: test-model
+    effort: medium
     on:
       PASS: end
 """
@@ -191,6 +215,8 @@ steps:
   - id: [alpha, beta]
     skill: test-skill
     agent: claude
+    model: test-model
+    effort: medium
     on:
       PASS: end
 """
@@ -203,6 +229,8 @@ steps:
   - id: step1
     skill: test-skill
     agent: claude
+    model: test-model
+    effort: medium
     inject_verdict: true
     on:
       PASS: end
@@ -217,6 +245,7 @@ steps:
   - id: poll
     skill: poll-skill
     agent: claude
+    effort: medium
     model: sonnet
     on:
       PASS: end

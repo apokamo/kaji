@@ -19,6 +19,7 @@ from ..errors import (
 from ..interactive_terminal_herdr import inspect_agent_pane
 from ..models import Workflow
 from ..preflight import preflight_workflow
+from ..profiles import apply_profile, read_profile_name, select_profile
 from ..providers import get_provider
 from ..providers.github import GitHubProviderError
 from ..recovery.classify import classify_failure
@@ -84,12 +85,37 @@ def cmd_recover(args: argparse.Namespace) -> int:
     except WorkflowValidationError as e:
         print(f"Error: {e}", file=sys.stderr)
         return EXIT_DEFINITION_ERROR
+
     try:
+        issue_context = resolve_recover_issue_context(config, provider, args.issue)
+    except (ValueError, HarnessError, GitHubProviderError) as e:
+        print(f"Error: cannot resolve issue {args.issue!r}: {e}", file=sys.stderr)
+        return EXIT_INVALID_INPUT
+
+    artifacts_dir = resolve_artifacts_dir(config)
+    runs_dir = artifacts_dir / issue_context.issue_id / "runs"
+
+    # Issue #612: 自動の再開は失敗 run の記録にあるプロファイル名を引き継ぐ。recover 自身の
+    # preflight も同じ名前（記録が無ければ現在の選択）で解決してから行う。
+    try:
+        workflow = apply_profile(
+            workflow,
+            select_profile(
+                _inherited_profile(runs_dir, args.run_id),
+                config.execution.profile,
+                config.execution.profile_source,
+                config.profiles,
+            ),
+            config.profiles,
+        )
         preflight = preflight_workflow(
             workflow,
             project_root=config.repo_root,
             skill_dir=config.paths.skill_dir,
         )
+    except WorkflowValidationError as e:
+        print(f"Error: {e}", file=sys.stderr)
+        return EXIT_DEFINITION_ERROR
     except OSError as e:
         print(f"Error: {e}", file=sys.stderr)
         return EXIT_DEFINITION_ERROR
@@ -103,14 +129,6 @@ def cmd_recover(args: argparse.Namespace) -> int:
     if rc != EXIT_OK:
         return rc
 
-    try:
-        issue_context = resolve_recover_issue_context(config, provider, args.issue)
-    except (ValueError, HarnessError, GitHubProviderError) as e:
-        print(f"Error: cannot resolve issue {args.issue!r}: {e}", file=sys.stderr)
-        return EXIT_INVALID_INPUT
-
-    artifacts_dir = resolve_artifacts_dir(config)
-    runs_dir = artifacts_dir / issue_context.issue_id / "runs"
     if getattr(args, "retry_failed_step", False):
         if args.run_id is not None and not (runs_dir / args.run_id).is_dir():
             print(f"Error: run dir not found: {runs_dir / args.run_id}", file=sys.stderr)
@@ -147,6 +165,21 @@ def cmd_recover(args: argparse.Namespace) -> int:
         print(f"Error: failure triage failed: {type(exc).__name__}: {exc}", file=sys.stderr)
         return EXIT_RUNTIME_ERROR
     return EXIT_OK
+
+
+def _inherited_profile(runs_dir: Path, run_id: str | None) -> str | None:
+    """Return the profile name recorded by the run that ``kaji recover`` targets.
+
+    An explicit ``--run-id`` names the run; otherwise the latest run (the default
+    target of both triage and ``--retry-failed-step``). None when there is no
+    run or no record.
+    """
+    if run_id is not None:
+        return read_profile_name(runs_dir / run_id)
+    if not runs_dir.is_dir():
+        return None
+    candidates = sorted(path for path in runs_dir.iterdir() if path.is_dir())
+    return read_profile_name(candidates[-1]) if candidates else None
 
 
 def inspect_pane(pane: PaneRef) -> AgentPaneState:
@@ -230,6 +263,7 @@ def retry_failed_step(
         parent_run_id=plan.run_id,
         workdir=workdir,
         trigger="retry_failed_step",
+        profile=read_profile_name(plan.run_dir) if plan.run_dir is not None else None,
     )
     try:
         process = default_child_popen(argv, workdir)

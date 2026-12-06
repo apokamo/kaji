@@ -69,6 +69,8 @@ steps:
   - id: step1
     skill: test-skill
     agent: claude
+    model: test-model
+    effort: medium
     on:
       PASS: end
       ABORT: end

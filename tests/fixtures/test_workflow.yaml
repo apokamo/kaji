@@ -16,6 +16,8 @@ steps:
   - id: design
     skill: test-design
     agent: claude
+    model: test-model
+    effort: medium
     on:
       PASS: review
       ABORT: end
@@ -23,6 +25,8 @@ steps:
   - id: review
     skill: test-review
     agent: codex
+    model: test-model
+    effort: medium
     on:
       PASS: done
       RETRY: fix
@@ -31,6 +35,8 @@ steps:
   - id: fix
     skill: test-fix
     agent: claude
+    model: test-model
+    effort: medium
     on:
       PASS: verify
       ABORT: end
@@ -38,6 +44,8 @@ steps:
   - id: verify
     skill: test-verify
     agent: codex
+    model: test-model
+    effort: medium
     on:
       PASS: done
       RETRY: fix
@@ -46,5 +54,7 @@ steps:
   - id: done
     skill: test-done
     agent: claude
+    model: test-model
+    effort: medium
     on:
       PASS: end
