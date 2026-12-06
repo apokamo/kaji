@@ -118,6 +118,17 @@ kaji recover .kaji/wf/official/dev.yaml 288
 kaji recover .kaji/wf/official/dev.yaml 288 --run-id 260710120000
 ```
 
+### Profiles on resume (Issue #612)
+
+`kaji run` records the selected profile in `runs/<run_id>/profile.json` (profile name, how it was
+selected, and the resolved agent / model / effort of every step). Automatic resumes — `kaji recover`,
+`--retry-failed-step` / `kaji watch` retry, and `kaji run-series --resume` — pass only the recorded
+profile **name** on with `--profile`; the tier mapping is read from `.kaji/config.toml` at resume time.
+Runs without `profile.json` resume with the normal selection. Before resuming a session, the runner
+checks that the agent that created it (`session_agents` in `session-state.json`) is the step's agent
+under the current mapping; a different or unrecorded agent stops with `SessionAgentMismatchError`
+before any agent starts (the `session_agent_mismatch` gate).
+
 ## `kaji recover --retry-failed-step` (Issue #540)
 
 Retries one failed run once, from its failed step, after kaji itself checks the safety
@@ -187,6 +198,7 @@ contract; `kaji run-series --resume` uses the same gates.
 | `non_resumable_skill` | The failed step or the actual restart step runs `issue-start` / `i-pr` / `issue-close` (for a stopped `start` step, re-run `kaji issue start <issue_id>` in the main checkout — it verifies and reuses the matching worktree and does not repeat the NOTE or the same start report — then resume from the next step) |
 | `agent_declared_abort` / `cycle_exhausted` / `user_interrupted` / `ambiguous_worktree_abort` | The triage cause is one of these |
 | `sensitive_failure_pattern` | The error text matches an auth / permission pattern |
+| `session_agent_mismatch` | The failure is a `SessionAgentMismatchError`: the step resumes a session made by another agent (or an unrecorded one) under the current profile (Issue #612). Retrying would hit the same check; restart from the resume target with `kaji run <workflow> <issue> --from <step>` |
 | `worktree_unavailable` / `branch_mismatch` | The worktree in `session-state.json` is missing / its branch differs |
 | `provider_unavailable` | The provider cannot be resolved (shared with triage; for retry this is normally an exit 2 before the gates) |
 | `agent_pane_alive` | The failed step's latest Herdr pane is owned by kaji and still has a foreground agent process |

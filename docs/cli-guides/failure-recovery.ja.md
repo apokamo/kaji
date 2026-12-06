@@ -96,6 +96,15 @@ kaji recover .kaji/wf/official/dev.yaml 288
 kaji recover .kaji/wf/official/dev.yaml 288 --run-id 260710120000
 ```
 
+### 再開時のプロファイル（Issue #612）
+
+`kaji run` は選んだプロファイルを `runs/<run_id>/profile.json` に残す（プロファイル名・選ばれ方・全 step の
+当てはめた後の agent / model / effort）。自動の再開（`kaji recover`、`--retry-failed-step` / `kaji watch` の再試行、
+`kaji run-series --resume`）は記録の**プロファイル名だけ**を `--profile` で引き継ぎ、tier の対応は再開の時点の
+`.kaji/config.toml` から読む。`profile.json` の無い run は通常の選び方で再開する。runner は session を resume する前に、
+その session を作った agent（`session-state.json` の `session_agents`）が今の対応での step の agent と同じかを確かめ、
+違うか記録が無ければ agent を起動する前に `SessionAgentMismatchError` で止める（`session_agent_mismatch` ゲート）。
+
 ## `kaji recover --retry-failed-step`（Issue #540）
 
 失敗した run を、kaji 自身が安全ゲートを判定したうえで、失敗した step から 1 回やり直す。
@@ -161,6 +170,7 @@ retry-gate: branch_mismatch worktree=feat/9 state=feat/540
 | `non_resumable_skill` | 失敗 step か実際の再開先が `issue-start` / `i-pr` / `issue-close` を実行する（`start` で止まった場合は main checkout で `kaji issue start <issue_id>` を再実行する。一致する worktree を検証して再利用し、NOTE と同一の start 報告を重複させない。その後、次の step から再開する） |
 | `agent_declared_abort` / `cycle_exhausted` / `user_interrupted` / `ambiguous_worktree_abort` | triage の cause がこれら |
 | `sensitive_failure_pattern` | エラー文字列が認証・権限の pattern に一致する |
+| `session_agent_mismatch` | 失敗が `SessionAgentMismatchError`（今のプロファイルで、別の agent が作った session か生成元の記録が無い session を resume しようとした。Issue #612）。再試行しても同じ確認で止まるので、`kaji run <workflow> <issue> --from <resume 先の step>` でやり直す |
 | `worktree_unavailable` / `branch_mismatch` | `session-state.json` の worktree が無い / branch が異なる |
 | `provider_unavailable` | provider を解決できない（triage と共有。retry では通常ゲート前の exit 2 になる） |
 | `agent_pane_alive` | 失敗 step の最新 attempt の Herdr pane が kaji 所有で、前景に agent プロセスが残る |
