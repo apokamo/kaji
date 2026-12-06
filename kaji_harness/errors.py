@@ -317,6 +317,19 @@ class RecoveryTargetError(HarnessError):
     """A requested recovery run is absent or not eligible for failure triage."""
 
 
+class ProfileRecordError(HarnessError):
+    """Issue #612: 存在する ``profile.json`` を読めない、または検証に失敗した。
+
+    記録が無い・``profile`` が null のときは現在の選択へ戻すが、存在する記録が壊れている
+    ときは親の名前を確定できないので、自動の再開を子の起動前に止める。
+    """
+
+    def __init__(self, path: Path, cause: str):
+        self.path = path
+        self.cause = cause
+        super().__init__(f"profile record is unreadable or invalid: {path}: {cause}")
+
+
 class LaunchRecordError(HarnessError):
     """Issue #540: 生存記録（launch record 等）を書けず、先へ進めない。"""
 
@@ -329,6 +342,37 @@ class MissingResumeSessionError(HarnessError):
         self.resume_target = resume_target
         super().__init__(
             f"Step '{step_id}' requires resume from '{resume_target}' but no session ID found"
+        )
+
+
+class SessionAgentMismatchError(HarnessError):
+    """resume 先の session を作った agent と、今回 resume する step の agent が違う。
+
+    再開時点のプロファイルの定義で解決するため、保存済みの session が別の agent の
+    step に渡り得る（Issue #612）。記録の無い session（この機能より前に保存）は
+    互換性不明として ``recorded_agent=None`` で同じく止める（fail-closed）。
+    """
+
+    def __init__(
+        self,
+        step_id: str,
+        resume_target: str,
+        recorded_agent: str | None,
+        agent: str | None,
+        profile: str | None,
+    ):
+        self.step_id = step_id
+        self.resume_target = resume_target
+        self.recorded_agent = recorded_agent
+        self.agent = agent
+        self.profile = profile
+        recorded = recorded_agent if recorded_agent is not None else "unknown"
+        profile_label = profile if profile is not None else "(none)"
+        super().__init__(
+            f"[profile {profile_label}] Step '{step_id}' resumes the session of "
+            f"'{resume_target}' created by agent '{recorded}', but step '{step_id}' "
+            f"now uses agent '{agent}'. Re-run from the session's origin step: "
+            f"kaji run <workflow> <issue> --from {resume_target}"
         )
 
 

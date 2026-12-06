@@ -24,21 +24,36 @@ Not covered by kaji's pytest regression tests. Only the L1/L2/L3 static validati
 
 | File | provider | Purpose |
 |----------|----------|------|
-| `.kaji/wf/custom/dev/dev-thorough.yaml` | github | Thorough dev workflow (same skeleton as dev.yaml, with heavier model / effort) |
-| `.kaji/wf/custom/dev/dev-thorough-codex.yaml` | github | Role-reversed variant of dev-thorough (generation/fixes by Codex, review/verification by Claude) |
 | `.kaji/wf/custom/dev/dev-small.yaml` | github | Lightweight dev workflow for small fixes whose design decisions are already made (on trial; § dev-small) |
-| `.kaji/wf/custom/docs/docs-codex.yaml` | github | Codex variant of the docs workflow |
-| `.kaji/wf/custom/docs/docs-thorough-codex.yaml` | github | Codex variant of the thorough docs workflow |
 | `.kaji/wf/custom/operations/starter-sync.yaml` | github | Managed starter sync (`update-starter` → `review-starter-update` → `release-starter`). Not part of normal operation (started by hand) |
 
 - The `name:` of each YAML matches the file name without `.yaml`.
+
+### Profiles (who runs each step)
+
+Agent steps declare a `tier` (`create-strong` / `create-standard` / `check-strong` / `check-standard` /
+`routine`), and the profiles in `.kaji/config.toml` map tiers to agent / model / effort (Issue #612,
+[configuration.md § `[profiles]`](../reference/configuration.md)). The former value-only variants are profiles now:
+
+| Profile | Replaces | Use |
+|---------|----------|-----|
+| `default` | (standard) | Create with Claude, check with Codex |
+| `claude-only` | – | Without Codex |
+| `codex-only` | `docs-thorough-codex` | Without Claude |
+| `thorough` | `dev-thorough` | Code changes you want to proceed with carefully |
+| `thorough-swapped` | `dev-thorough-codex` | Thorough, create with Codex and check with Claude |
+| `swapped` | `docs-codex` | Create with Codex, check with Claude |
+
+Select one with `kaji run <workflow> <issue> --profile <name>` or `[execution] profile = "<name>"` in
+`.kaji/config.local.toml` (series have no `--profile`; use the local setting). `kaji validate --show-resolved`
+prints the resolved agent / model / effort of every step.
 
 ## Workflow selection table
 
 | Kind of work | workflow |
 |----------|----------|
 | Feature additions, bug fixes, refactoring | `official/dev.yaml` |
-| Code changes you want to proceed with carefully | `custom/dev/dev-thorough.yaml` (custom variant specific to this repository) |
+| Code changes you want to proceed with carefully | `official/dev.yaml` with `--profile thorough` (§ Profiles) |
 | Small fixes whose design decisions are already made (explicit choice) | `custom/dev/dev-small.yaml` (custom variant on trial; § dev-small applicability conditions) |
 | Improving skill files | `official/dev.yaml` |
 | Documentation fixes only | `official/docs.yaml` |
@@ -112,7 +127,6 @@ The provider type that each builtin workflow requires. When `kaji run` starts, i
 | `official/dev.yaml` | official | `github` | `issue-close` | Forge required. Includes review-poll → close |
 | `official/docs.yaml` | official | `github` | `issue-close` | Forge required. docs-only |
 | `official/incident.yaml` | official | `github` | `report` | Failure triage layer 2, not normal operation (started by hand). Investigation → review → fix → verification → final proposal. Ends in a "proposal" and has no close step (§ Layer 2: investigation and proposals) |
-| `custom/dev/dev-thorough.yaml` | custom | `github` | `issue-close` | Forge required. Thorough version. Not covered by kaji's pytest regression tests |
 | `custom/dev/dev-small.yaml` | custom | `github` | `issue-close` | Forge required. For small fixes whose design decisions are already made (on trial). Not covered by kaji's pytest regression tests |
 | `custom/operations/starter-sync.yaml` | custom | `github` | `release-starter` | Managed starter sync, not normal operation (started by hand). Ends in publish and has no close step. Not covered by kaji's pytest regression tests |
 
@@ -121,7 +135,7 @@ Adding `requires_provider` to custom workflows is recommended (see [workflow-aut
 
 ## Post-PR-review phase (starting midway)
 
-The official `dev` / `docs` and the custom `dev-thorough` family and `dev-small` include the review axis (the `review-poll` step +
+The official `dev` / `docs` and the custom `dev-small` include the review axis (the `review-poll` step +
 the PR review cycle: `entry: review-poll` / `loop: [pr-fix, pr-verify]` /
 `max_iterations: 3` / `on_exhaust: ABORT`; in `dev-small` the cycle is named `small-pr-review`). When you want to run only
 the PR review convergence, do not add a dedicated workflow; start `official/dev.yaml` midway with `--from review-poll`.
@@ -135,7 +149,7 @@ The sequence of steps from review onward is the same in all of these, so canonic
 | Stop at PR creation (do not enter review) | `kaji run .kaji/wf/official/dev.yaml <id> --before review-poll` | ❌ |
 | `/review-cycle <id>` | Slash command wrapper that runs the review → fix → verify loop with one command (internally starts `dev.yaml --from review-poll --before close`). After it ends, it prints guidance to run `/issue-close` | ❌ (manual) |
 
-> **review-poll prerequisites**: `official/dev.yaml` / `official/docs.yaml` and the custom dev-thorough family and dev-small are designed on the assumption of a GitHub environment where the auto-review of `chatgpt-codex-connector[bot]` (id `199175422`) runs. `requires_provider: github` is fixed. When the auto-review does not run because of insufficient credits or similar, `review-poll` returns `BACK_FALLBACK` after `NO_REACTION_TIMEOUT_SEC` (60s) and falls back to the existing `review` skill (active review by a codex agent). review-poll returns `PASS` only for the combination of completion for the current head shown by the bot's review summary comment (`completed` with no findings in `codex-review-state:v1`) and a subsequent `+1`; a `+1` alone is not an approval. A `security_review` that the bot has returned since 2026-11 with `completed` and `has_any_findings: null` is accepted as having no findings only when it is for the head and there is neither an unresolved head bot thread nor an Issue comment other than the bot's summary (Issue #557); any other null becomes `BACK_FALLBACK`. When a state exists but cannot be parsed, it returns `BACK_FALLBACK` without waiting. If the `code_review` / `security_review` for the current head (full SHA match) is `failed` (the bot could not complete the review), it returns `BACK_FALLBACK` without waiting even if `eyes` remains (`RETRY` for `completed` with findings takes precedence; Issue #572). A summary with no state does not lead to PASS / RETRY; it becomes `BACK_FALLBACK` (60s) or `ABORT` (1800s after `eyes` is observed) through the existing timeouts. On `PASS`, it saves structured evidence `review-poll-evidence.json` holding the PR number, the 40-character head SHA, and the IDs of the approval signals in the step attempt, and `issue-close` checks it against the current PR and then merges with `--match-head-commit`. For details, see [`.claude/skills/review-poll/SKILL.md`](../../.claude/skills/review-poll/SKILL.md) and [`.claude/skills/issue-close/SKILL.md`](../../.claude/skills/issue-close/SKILL.md).
+> **review-poll prerequisites**: `official/dev.yaml` / `official/docs.yaml` and the custom dev-small are designed on the assumption of a GitHub environment where the auto-review of `chatgpt-codex-connector[bot]` (id `199175422`) runs. `requires_provider: github` is fixed. When the auto-review does not run because of insufficient credits or similar, `review-poll` returns `BACK_FALLBACK` after `NO_REACTION_TIMEOUT_SEC` (60s) and falls back to the existing `review` skill (active review by a codex agent). review-poll returns `PASS` only for the combination of completion for the current head shown by the bot's review summary comment (`completed` with no findings in `codex-review-state:v1`) and a subsequent `+1`; a `+1` alone is not an approval. A `security_review` that the bot has returned since 2026-11 with `completed` and `has_any_findings: null` is accepted as having no findings only when it is for the head and there is neither an unresolved head bot thread nor an Issue comment other than the bot's summary (Issue #557); any other null becomes `BACK_FALLBACK`. When a state exists but cannot be parsed, it returns `BACK_FALLBACK` without waiting. If the `code_review` / `security_review` for the current head (full SHA match) is `failed` (the bot could not complete the review), it returns `BACK_FALLBACK` without waiting even if `eyes` remains (`RETRY` for `completed` with findings takes precedence; Issue #572). A summary with no state does not lead to PASS / RETRY; it becomes `BACK_FALLBACK` (60s) or `ABORT` (1800s after `eyes` is observed) through the existing timeouts. On `PASS`, it saves structured evidence `review-poll-evidence.json` holding the PR number, the 40-character head SHA, and the IDs of the approval signals in the step attempt, and `issue-close` checks it against the current PR and then merges with `--match-head-commit`. For details, see [`.claude/skills/review-poll/SKILL.md`](../../.claude/skills/review-poll/SKILL.md) and [`.claude/skills/issue-close/SKILL.md`](../../.claude/skills/issue-close/SKILL.md).
 
 ## Starting midway, stopping midway, single-step runs (`--from` / `--before` / `--step` / `--reset-cycle`)
 
@@ -144,7 +158,7 @@ Starting midway, stopping midway, and single-step runs are done with `kaji run` 
 ```bash
 # Normal operation (GitHub)
 kaji run .kaji/wf/official/dev.yaml 247              # standard dev
-kaji run .kaji/wf/custom/dev/dev-thorough.yaml 247     # thorough version
+kaji run .kaji/wf/official/dev.yaml 247 --profile thorough   # thorough version
 kaji run .kaji/wf/custom/dev/dev-small.yaml 247        # small fix with design decisions already made (on trial; § dev-small)
 kaji run .kaji/wf/official/docs.yaml 247             # docs-only
 
@@ -353,17 +367,17 @@ kaji run .kaji/wf/official/dev.yaml 247 --agent-runner headless
 
 For details, see the [Interactive Terminal Runner guide](../cli-guides/interactive-terminal-runner.md).
 
-## dev (official) / dev-thorough (custom)
+## dev (official)
 
 The workflow for Issues that involve code changes. Design → design review → deterministic baseline → implementation → code review →
-final check → PR → review-poll → close. `custom/dev/dev-thorough.yaml` is a custom variant specific to this
-repository that uses the same skeleton with heavier model / effort (not covered by kaji's pytest regression tests).
+final check → PR → review-poll → close. To proceed carefully, run it with the `thorough` profile
+(§ Profiles; formerly the custom `dev-thorough.yaml`).
 For the `BACK` family that the final check (`i-dev-final-check` / `i-doc-final-check`) uses to send back to an earlier
 phase, from the 2nd time on the reason is limited to the 3 in [`_shared/rebuttal.md`](../../.claude/skills/_shared/rebuttal.md) § 6 (unmet completion criteria, findings from the previous round that are not closed, regressions caused by the latest fix). The final-check's own `RETRY` is not counted.
 For the assignment of each step, see [§ Model assignment rules](#model-assignment-rules).
 
-`official/dev.yaml` and the custom dev-thorough family
-run the shared
+`official/dev.yaml` (with any profile)
+runs the shared
 `baseline-precheck` script step once, right after the design is approved. For the artifact and the known-failure policy, see
 [baseline-check.md](baseline-check.md).
 
@@ -517,34 +531,36 @@ a starting point, with no obligation to follow them. However, § When changing a
    (`codex / gpt-6-luna` or `claude / sonnet`). start is an exec_script step that does not start an agent
    (`issue-start` → `kaji_harness.scripts.issue_start`; Issue #569) and has no model.
 4. **Set an explicit timeout for long steps**: with `default_timeout` (2400 seconds) in `.kaji/config.toml`, some runs of
-   opus / high implement do not fit (measured average 21.8 minutes, maximum 46.4 minutes). implement / fix-code use 3600 seconds.
+   opus / high implement do not fit (measured average 21.8 minutes, maximum 46.4 minutes). implement uses 6000 seconds (so that
+   the `thorough` profile fits; Issue #612) and fix-code 3600 seconds. Timeouts are not part of profiles.
 
 ### Reference table (official/dev.yaml)
 
-dev-thorough (custom) is listed alongside as reference values for the thorough version.
+Each agent step declares a tier; the values below are what the `default` profile and, for reference, the
+`thorough` profile (formerly `dev-thorough`) resolve to (`kaji validate --show-resolved` prints the current values).
+`start` and `baseline` are exec_script steps without an agent.
 
-| step | Role | dev | dev-thorough (reference) |
-|------|------|-----|----------------------|
-| review-ready | Issue review | codex / gpt-6.1-sol / high | Same |
-| fix-ready | Issue fix | claude / opus / high | Same |
-| start | Routine (exec_script, no agent) | None (`skill: issue-start` only) | Same |
-| pr / close | Routine | codex / gpt-6-luna / medium | Same |
-| design | Generation | claude / opus / high | claude / opus / xhigh |
-| review-design | Review | codex / gpt-6.1-sol / high | codex / gpt-6-astra / high |
-| fix-design | Fix | claude / opus / medium | claude / opus / xhigh |
-| verify-design | Verification | codex / gpt-6.1-sol / medium | codex / gpt-6-astra / medium |
-| implement | Generation | claude / opus / high (3600s) | claude / opus / xhigh (6000s) |
-| review-code | Review | codex / gpt-6.1-sol / high | codex / gpt-6-astra / high |
-| fix-code | Fix | claude / opus / high (3600s) | Same |
-| verify-code | Verification (final gate of implementation) | codex / gpt-6.1-sol / high | Same |
-| final-check | Verification | codex / gpt-6.1-sol / medium | Same |
-| review | Review (fallback of review-poll) | codex / gpt-6.1-sol / high | Same |
-| pr-fix | Fix | claude / opus / high | Same |
-| pr-verify | Verification | codex / gpt-6.1-sol / medium | codex / gpt-6.1-sol / high |
+| step | tier | `default` | `thorough` (reference) |
+|------|------|-----------|------------------------|
+| review-ready | `check-strong` | codex / gpt-6.1-sol / high | codex / gpt-6-astra / high |
+| fix-ready | `create-strong` | claude / opus / high | claude / opus / xhigh |
+| design | `create-strong` | claude / opus / high | claude / opus / xhigh |
+| review-design | `check-strong` | codex / gpt-6.1-sol / high | codex / gpt-6-astra / high |
+| fix-design | `create-standard` | claude / opus / medium | claude / opus / xhigh |
+| verify-design | `check-standard` | codex / gpt-6.1-sol / medium | codex / gpt-6-astra / medium |
+| implement | `create-strong` | claude / opus / high (6000s) | claude / opus / xhigh (6000s) |
+| review-code | `check-strong` | codex / gpt-6.1-sol / high | codex / gpt-6-astra / high |
+| fix-code | `create-strong` | claude / opus / high (3600s) | claude / opus / xhigh (3600s) |
+| verify-code | `check-strong` | codex / gpt-6.1-sol / high | codex / gpt-6-astra / high |
+| final-check | `check-standard` | codex / gpt-6.1-sol / medium | codex / gpt-6-astra / medium |
+| pr / close | `routine` | codex / gpt-6-luna / medium | codex / gpt-6-luna / medium |
+| review | `check-strong` | codex / gpt-6.1-sol / high | codex / gpt-6-astra / high |
+| pr-fix | `create-strong` | claude / opus / high | claude / opus / xhigh |
+| pr-verify | `check-standard` | codex / gpt-6.1-sol / medium | codex / gpt-6-astra / medium |
 
 `official/docs.yaml` maps doc-update / doc-review / doc-fix / doc-verify to the 4 design steps.
-However, doc-fix is a step that fixes the artifact itself, so it uses high. Routine steps use `claude / sonnet / medium`.
-`official/incident.yaml` puts investigate / fix / report on Claude (opus) and review / verify on Codex (gpt-6.1-sol).
+However, doc-fix is a step that fixes the artifact itself, so it uses `create-strong`. Routine steps (pr / close) use `routine`.
+`official/incident.yaml` puts investigate / fix on `create-strong`, report on `create-standard`, review on `check-strong`, and verify on `check-standard`.
 
 ### When changing assignments
 

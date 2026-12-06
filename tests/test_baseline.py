@@ -23,7 +23,8 @@ from kaji_harness.baseline import (
 )
 from kaji_harness.providers.github import GitHubProvider
 from kaji_harness.scripts import baseline_precheck
-from kaji_harness.workflow import load_workflow, validate_workflow
+from kaji_harness.workflow import validate_workflow
+from tests.repo_profiles import load_repo_workflow
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 # official のみを対象とする（custom variant の routing は kaji の pytest で保証しない。
@@ -228,7 +229,7 @@ class TestBaselineArtifact:
 @pytest.mark.medium
 def test_dev_workflows_route_design_approval_through_agentless_baseline() -> None:
     for relative_path in OFFICIAL_DEV_WORKFLOWS:
-        workflow = load_workflow(REPO_ROOT / ".kaji" / "wf" / "official" / relative_path)
+        workflow = load_repo_workflow(REPO_ROOT / ".kaji" / "wf" / "official" / relative_path)
         validate_workflow(workflow)
         baseline = workflow.find_step("baseline")
         assert baseline is not None

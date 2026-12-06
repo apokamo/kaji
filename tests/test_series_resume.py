@@ -47,12 +47,16 @@ steps:
   - id: start
     skill: issue-start
     agent: claude
+    model: test-model
+    effort: medium
     on:
       PASS: implement
       ABORT: end
   - id: implement
     skill: issue-implement
     agent: claude
+    model: test-model
+    effort: medium
     on:
       PASS: end
       ABORT: end
@@ -303,6 +307,45 @@ def test_resume_launcher_record_failure_stops_with_exit_3(repo: Path) -> None:
     assert _saved(repo).members[0].status == "failed"
 
 
+_RECORD = (
+    '{"schema_version": 1, "profile": "claude-only", "source": "config", '
+    '"workflow": "w", "steps": []}'
+)
+
+
+def test_resume_passes_the_parent_profile_name(repo: Path) -> None:
+    """Issue #612: the resumed member's child run inherits the parent's profile name."""
+    run_dir = _failed_run(repo)
+    (run_dir / "profile.json").write_text(_RECORD, encoding="utf-8")
+    _failed_member_state(repo)
+    calls: list[list[str]] = []
+    provider = FakeProvider({10: _issue(10), 11: _issue(11)})
+    assert _runner(repo, provider, calls).run(resume=True) == 0
+    assert kaji_tail(calls[0])[-2:] == ["--profile", "claude-only"]
+    assert "--profile" not in kaji_tail(calls[1])
+
+
+@pytest.mark.parametrize("status", ["failed", "running"])
+def test_corrupt_parent_profile_record_stops_with_exit_3_without_launch(
+    repo: Path, status: str
+) -> None:
+    """Issue #612 review Finding 2: a broken record stops before the child is launched."""
+    run_dir = _failed_run(repo)
+    record = run_dir / "profile.json"
+    record.write_text('{"schema_version": 1, "profile": "claude-only",', encoding="utf-8")
+    _failed_member_state(repo, status)
+    calls: list[list[str]] = []
+    provider = FakeProvider({10: _issue(10), 11: _issue(11)})
+    with pytest.raises(SeriesRuntimeError, match="could not start") as exc:
+        _runner(repo, provider, calls).run(resume=True)
+    assert str(record) in str(exc.value)
+    assert calls == []
+    state = _saved(repo)
+    assert state.status == "stopped"
+    assert state.members[0].status in ("failed", "interrupted")
+    assert list((_artifacts(repo) / "10" / "launches").glob("*.json")) == []
+
+
 def test_issue_is_alive_before_child_pid_is_saved(repo: Path) -> None:
     """#1909 形: Popen 前に launcher record があり、child_pid 保存前も生存が見える。"""
     observed: list[tuple[bool | None, bool | None]] = []
@@ -501,7 +544,8 @@ def _cmd_run_series_without_python(repo: Path, *, resume: bool, provider: FakePr
     with (
         patch("kaji_harness.commands.series.KajiConfig.discover", return_value=config),
         patch("kaji_harness.commands.series.get_provider", return_value=provider),
-        patch("kaji_harness.commands.series.load_series", return_value=_config()),
+        patch("kaji_harness.commands.series.parse_series", return_value=_config()),
+        patch("kaji_harness.commands.series.validate_series_members"),
         patch("kaji_harness.commands.series.resolve_artifacts_dir", return_value=_artifacts(repo)),
         patch("kaji_harness.series.runner.kaji_command_prefix", _raise_self_command_error),
     ):

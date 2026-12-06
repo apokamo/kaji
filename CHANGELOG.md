@@ -53,6 +53,42 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   - How to tell if you are affected: search your own scripts for `経路`
     (for example `grep -rn '経路' <your scripts>`).
   - What to do: match `^- \*\*(Route|経路)\*\*:` instead.
+- **Workflow steps declare a `tier`, and profiles pick the agent, model, and
+  effort** (#612, [ADR 014](docs/adr/014-workflow-step-tier-profiles.md),
+  supersedes ADR 011). A step writes either `tier:` only, or all of `agent`,
+  `model`, and `effort`. `[profiles.<profile>.tiers.<tier>]` in
+  `.kaji/config.toml` maps each tier to `{ agent, model, effort }`. Choose the
+  profile with `kaji run --profile <name>` or `[execution] profile` in
+  `.kaji/config.local.toml` (which can only select, not define, profiles);
+  otherwise the profile named `default` is used. `kaji validate` checks every
+  profile (or only `--profile`) and `--show-resolved` prints the resolved
+  table; `kaji run` prints the same table at start and writes
+  `runs/<run_id>/profile.json`. Automatic resumes (`kaji recover`,
+  `kaji watch retry`, series `--resume`) pass the recorded profile name on.
+  kaji's official `dev` / `docs` / `incident` and custom `dev-small` /
+  `starter-sync` workflows use the tiers `create-strong`, `create-standard`,
+  `check-strong`, `check-standard`, and `routine`. The variants
+  `dev-thorough`, `dev-thorough-codex`, `docs-codex`, and
+  `docs-thorough-codex` are removed (and the `wf:dev-thorough` label); use the
+  profiles `thorough`, `thorough-swapped`, `swapped`, or `codex-only` instead.
+  The `implement` step of `dev` now has a 6000-second timeout.
+  - What breaks: a step that sets only some of `agent` / `model` / `effort`
+    fails to load. Adopting the new official YAML without `[profiles]` fails
+    with `[profile default] ... no profile is selected`. A resumed step whose
+    saved session was created before this change, or by a different agent
+    than the step now resolves to, stops before the agent starts
+    (`SessionAgentMismatchError`).
+  - How to tell if you are affected: `kaji validate .kaji/wf/**/*.yaml`
+    reports `write either 'tier' only or all of 'agent', 'model' and
+    'effort'`, or `tier` errors that name a profile.
+  - **Migration**: complete partial steps with all three keys (or switch them
+    to `tier:`). Before taking the tier-based official YAML, add a
+    `[profiles.default.tiers]` table with the five tiers to
+    `.kaji/config.toml` (see `docs/reference/configuration.md`). Replace
+    `.kaji/wf/custom/dev/dev-thorough.yaml` and the other removed variants
+    with the official workflow plus `--profile` / `[execution] profile`. For a
+    stopped resume, re-run from the session's origin step with
+    `kaji run <workflow> <issue> --from <step>`.
 
 ### Changed / Docs / Internal
 

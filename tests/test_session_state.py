@@ -68,7 +68,7 @@ class TestSaveSessionId:
         state = _make_state()
 
         with patch.object(state, "_persist"):
-            state.save_session_id("design", "sess-abc")
+            state.save_session_id("design", "sess-abc", "claude")
 
         assert state.sessions["design"] == "sess-abc"
 

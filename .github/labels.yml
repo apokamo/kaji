@@ -179,10 +179,6 @@ labels:
     color: "b4befe"
     description: "既定の workflow: dev"
 
-  - name: "wf:dev-thorough"
-    color: "b4befe"
-    description: "既定の workflow: dev-thorough"
-
   - name: "wf:dev-small"
     color: "b4befe"
     description: "既定の workflow: dev-small"

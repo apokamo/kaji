@@ -2,7 +2,11 @@
 
 ## ステータス
 
-提案（2026-07-23、Issue #331）— 本 ADR は research の成果物であり、この文書を含む PR を
+置き換え済み（Superseded by [ADR 014](014-workflow-step-tier-profiles.md)、2026-12-06、Issue #612）。
+variant の値（`agent`・`model`・`effort`）は step の tier と `.kaji/config.toml` のプロファイルで表し、
+overlay は実装しない。以下は当時の記録として残す。
+
+当初: 提案（2026-07-23、Issue #331）— 本 ADR は research の成果物であり、この文書を含む PR を
 人間が merge した時点で承認とみなす。既存 ADR は `Accepted` / `承認` のみを使うため、
 merge 前は「提案」であることを本節で明示する。
 

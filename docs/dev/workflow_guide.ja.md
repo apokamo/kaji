@@ -24,21 +24,35 @@ kaji の pytest 回帰対象外。`make validate-workflows` の L1/L2/L3 静的�
 
 | ファイル | provider | 用途 |
 |----------|----------|------|
-| `.kaji/wf/custom/dev/dev-thorough.yaml` | github | 丁寧版 dev workflow（dev.yaml と同じ骨格でモデル / effort を厚めに） |
-| `.kaji/wf/custom/dev/dev-thorough-codex.yaml` | github | dev-thorough の役割反転 variant（生成/修正を Codex、レビュー/検証を Claude） |
 | `.kaji/wf/custom/dev/dev-small.yaml` | github | 設計判断済み小修正向けの軽量 dev workflow（試験導入。§ dev-small） |
-| `.kaji/wf/custom/docs/docs-codex.yaml` | github | docs workflow の codex variant |
-| `.kaji/wf/custom/docs/docs-thorough-codex.yaml` | github | 丁寧版 docs workflow の codex variant |
 | `.kaji/wf/custom/operations/starter-sync.yaml` | github | managed starter 同期（`update-starter` → `review-starter-update` → `release-starter`）。通常運用には含めない（手動起動） |
 
 - 各 YAML の `name:` はファイル名から `.yaml` を除いた値と一致する。
+
+### プロファイル（各 step の担当）
+
+agent の step は `tier`（`create-strong` / `create-standard` / `check-strong` / `check-standard` /
+`routine`）を宣言し、`.kaji/config.toml` のプロファイルが tier を agent・model・effort に対応させる（Issue #612、
+[configuration.ja.md § `[profiles]`](../reference/configuration.ja.md)）。値だけが違った variant はプロファイルに置き換えた。
+
+| プロファイル | 置き換えた variant | 用途 |
+|---|---|---|
+| `default` | （標準） | 作成は Claude、検査は Codex |
+| `claude-only` | – | Codex を使わない |
+| `codex-only` | `docs-thorough-codex` | Claude を使わない |
+| `thorough` | `dev-thorough` | 丁寧に進めたいコード変更 |
+| `thorough-swapped` | `dev-thorough-codex` | 丁寧版で、作成を Codex・検査を Claude |
+| `swapped` | `docs-codex` | 作成を Codex・検査を Claude |
+
+`kaji run <workflow> <issue> --profile <name>` か `.kaji/config.local.toml` の `[execution] profile = "<name>"` で選ぶ
+（series には `--profile` が無いので local の設定を使う）。`kaji validate --show-resolved` で全 step の当てはめた後の値を確かめられる。
 
 ## ワークフロー選択表
 
 | 作業種類 | workflow |
 |----------|----------|
 | 機能追加・バグ修正・リファクタ | `official/dev.yaml` |
-| 丁寧に進めたいコード変更 | `custom/dev/dev-thorough.yaml`（このリポジトリ固有の custom variant） |
+| 丁寧に進めたいコード変更 | `official/dev.yaml` を `--profile thorough` で（§ プロファイル） |
 | 設計判断が済んだ小修正（明示選択） | `custom/dev/dev-small.yaml`（試験導入の custom variant。§ dev-small の適用条件） |
 | スキルファイルの改善 | `official/dev.yaml` |
 | ドキュメント修正のみ | `official/docs.yaml` |
@@ -111,7 +125,6 @@ usage limit・repo の中のダイアログ・分類 1・2 の質問・環境が
 | `official/dev.yaml` | official | `github` | `issue-close` | forge 必須。review-poll → close まで内包 |
 | `official/docs.yaml` | official | `github` | `issue-close` | forge 必須。docs-only |
 | `official/incident.yaml` | official | `github` | `report` | 通常運用ではない failure triage 第2層（手動起動）。調査 → 査読 → 修正 → 確認 → 最終提案。終端は「提案」で close step を持たない（§ 第2層: 調査・提案） |
-| `custom/dev/dev-thorough.yaml` | custom | `github` | `issue-close` | forge 必須。丁寧版。kaji の pytest 回帰対象外 |
 | `custom/dev/dev-small.yaml` | custom | `github` | `issue-close` | forge 必須。設計判断済み小修正向け（試験導入）。kaji の pytest 回帰対象外 |
 | `custom/operations/starter-sync.yaml` | custom | `github` | `release-starter` | 通常運用ではない managed starter 同期（手動起動）。終端は publish で close step を持たない。kaji の pytest 回帰対象外 |
 
@@ -120,7 +133,7 @@ custom workflow への `requires_provider` 追加は推奨（[workflow-authoring
 
 ## PR レビュー後フェーズ（途中起動）
 
-official の `dev` / `docs` と custom の `dev-thorough` 系・`dev-small` は review 軸（`review-poll` step +
+official の `dev` / `docs` と custom の `dev-small` は review 軸（`review-poll` step +
 PR review cycle: `entry: review-poll` / `loop: [pr-fix, pr-verify]` /
 `max_iterations: 3` / `on_exhaust: ABORT`。`dev-small` の cycle 名は `small-pr-review`）を内包している。PR review の収束だけを
 回したい場合は専用 workflow を増やさず、`official/dev.yaml` を `--from review-poll` で
@@ -134,7 +147,7 @@ PR review cycle: `entry: review-poll` / `loop: [pr-fix, pr-verify]` /
 | PR 作成で停止（review に入らない） | `kaji run .kaji/wf/official/dev.yaml <id> --before review-poll` | ❌ |
 | `/review-cycle <id>` | review → 修正 → 確認ループを 1 コマンドで回す slash command wrapper（内部で `dev.yaml --from review-poll --before close` を起動）。終了後に `/issue-close` 案内を出力 | ❌（手動） |
 
-> **review-poll の前提**: `official/dev.yaml` / `official/docs.yaml` と custom の dev-thorough 系・dev-small は `chatgpt-codex-connector[bot]` (id `199175422`) の auto-review が走っている GitHub 環境を前提に設計されている。`requires_provider: github` 固定。auto-review がクレジット不足等で走らない場合は、`review-poll` が `NO_REACTION_TIMEOUT_SEC` (60s) 経過で `BACK_FALLBACK` を返し、既存 `review` skill (codex agent による能動レビュー) に fallback する。review-poll の `PASS` は、bot の review summary comment が示す現在 head の完了（`codex-review-state:v1` の `completed`・指摘なし）と、その後の `+1` を組み合わせた場合だけで、`+1` 単独では承認にならない。2026-11 以降 bot が返す `security_review` の `completed`・`has_any_findings: null` は、head 向けで、未解決の head bot thread と bot の summary 以外の Issue comment がともにない場合に限って指摘なしとして受け入れ（Issue #557）、それ以外の null は `BACK_FALLBACK` になる。state があるのに解析できない場合は待たずに `BACK_FALLBACK` を返す。現在 head（full SHA 一致）の `code_review` / `security_review` が `failed`（bot がレビューを完了できなかった）なら、`eyes` が残っていても待たずに `BACK_FALLBACK` を返す（`completed`・指摘ありの `RETRY` が優先。Issue #572）。state がない summary では PASS / RETRY にならず、既存の timeout で `BACK_FALLBACK`（60s）か `ABORT`（`eyes` 観測後 1800s）になる。`PASS` 時は PR 番号・40 桁の head SHA・承認シグナルの ID を持つ構造化証跡 `review-poll-evidence.json` を step attempt に保存し、`issue-close` が現在の PR と照合したうえで `--match-head-commit` 付きで merge する。詳細は [`.claude/skills/review-poll/SKILL.md`](../../.claude/skills/review-poll/SKILL.md) と [`.claude/skills/issue-close/SKILL.md`](../../.claude/skills/issue-close/SKILL.md) を参照。
+> **review-poll の前提**: `official/dev.yaml` / `official/docs.yaml` と custom の dev-small は `chatgpt-codex-connector[bot]` (id `199175422`) の auto-review が走っている GitHub 環境を前提に設計されている。`requires_provider: github` 固定。auto-review がクレジット不足等で走らない場合は、`review-poll` が `NO_REACTION_TIMEOUT_SEC` (60s) 経過で `BACK_FALLBACK` を返し、既存 `review` skill (codex agent による能動レビュー) に fallback する。review-poll の `PASS` は、bot の review summary comment が示す現在 head の完了（`codex-review-state:v1` の `completed`・指摘なし）と、その後の `+1` を組み合わせた場合だけで、`+1` 単独では承認にならない。2026-11 以降 bot が返す `security_review` の `completed`・`has_any_findings: null` は、head 向けで、未解決の head bot thread と bot の summary 以外の Issue comment がともにない場合に限って指摘なしとして受け入れ（Issue #557）、それ以外の null は `BACK_FALLBACK` になる。state があるのに解析できない場合は待たずに `BACK_FALLBACK` を返す。現在 head（full SHA 一致）の `code_review` / `security_review` が `failed`（bot がレビューを完了できなかった）なら、`eyes` が残っていても待たずに `BACK_FALLBACK` を返す（`completed`・指摘ありの `RETRY` が優先。Issue #572）。state がない summary では PASS / RETRY にならず、既存の timeout で `BACK_FALLBACK`（60s）か `ABORT`（`eyes` 観測後 1800s）になる。`PASS` 時は PR 番号・40 桁の head SHA・承認シグナルの ID を持つ構造化証跡 `review-poll-evidence.json` を step attempt に保存し、`issue-close` が現在の PR と照合したうえで `--match-head-commit` 付きで merge する。詳細は [`.claude/skills/review-poll/SKILL.md`](../../.claude/skills/review-poll/SKILL.md) と [`.claude/skills/issue-close/SKILL.md`](../../.claude/skills/issue-close/SKILL.md) を参照。
 
 ## 途中開始・途中終了・単発実行（`--from` / `--before` / `--step` / `--reset-cycle`）
 
@@ -143,7 +156,7 @@ PR review cycle: `entry: review-poll` / `loop: [pr-fix, pr-verify]` /
 ```bash
 # 通常運用（GitHub）
 kaji run .kaji/wf/official/dev.yaml 247              # 標準 dev
-kaji run .kaji/wf/custom/dev/dev-thorough.yaml 247     # 丁寧版
+kaji run .kaji/wf/official/dev.yaml 247 --profile thorough   # 丁寧版
 kaji run .kaji/wf/custom/dev/dev-small.yaml 247        # 設計判断済み小修正（試験導入。§ dev-small）
 kaji run .kaji/wf/official/docs.yaml 247             # docs-only
 
@@ -346,16 +359,16 @@ kaji run .kaji/wf/official/dev.yaml 247 --agent-runner headless
 
 詳細は [Interactive Terminal Runner ガイド](../cli-guides/interactive-terminal-runner.md) を参照。
 
-## dev（official）/ dev-thorough（custom）
+## dev（official）
 
 コード変更を伴う Issue のワークフロー。設計 → 設計レビュー → deterministic baseline → 実装 → コードレビュー →
-最終チェック → PR → review-poll → close。`custom/dev/dev-thorough.yaml` は同じ骨格を
-モデル / effort を厚めにした、このリポジトリ固有の custom variant（kaji の pytest 回帰対象外）。
+最終チェック → PR → review-poll → close。丁寧に進めるときは `thorough` プロファイルで回す
+（§ プロファイル。以前の custom `dev-thorough.yaml`）。
 最終チェック（`i-dev-final-check` / `i-doc-final-check`）が前段へ戻す `BACK` 系は、2 回目以降は理由を
 [`_shared/rebuttal.md`](../../.claude/skills/_shared/rebuttal.md) § 6 の 3 つ（未充足の完了条件・閉じていない前回の指摘・直前の修正による退行）に限る。final-check 自身の `RETRY` は回数に数えない。
 各 step の割り当ては [§ モデル割り当てルール](#モデル割り当てルール) を参照。
 
-`official/dev.yaml` と custom の dev-thorough 系は
+`official/dev.yaml`（どのプロファイルでも）は
 設計承認直後に共通の
 `baseline-precheck` script step を 1 回実行する。artifact と既知 failure ポリシーは
 [baseline-check.md](baseline-check.md) を参照する。
@@ -499,34 +512,36 @@ custom は利用者が自由に作る場所なので、本節の原則と基準�
    （`codex / gpt-6-luna` または `claude / sonnet`）。start は agent を起動しない exec_script step
    （`issue-start` → `kaji_harness.scripts.issue_start`。Issue #569）で、model を持たない。
 4. **長い step は timeout を明示する**: `.kaji/config.toml` の `default_timeout`（2400 秒）では opus / high の
-   implement が収まらない run がある（実測で平均 21.8 分・最大 46.4 分）。implement / fix-code は 3600 秒とする。
+   implement が収まらない run がある（実測で平均 21.8 分・最大 46.4 分）。implement は 6000 秒（`thorough`
+   プロファイルでも収まるように。Issue #612）、fix-code は 3600 秒とする。timeout はプロファイルに含めない。
 
 ### 基準表（official/dev.yaml）
 
-dev-thorough（custom）は丁寧版の参考値として併記する。
+agent の step は tier を宣言する。下の値は `default` プロファイルと、参考として `thorough` プロファイル（以前の
+`dev-thorough`）が当てはめる値（現在の値は `kaji validate --show-resolved` で出せる）。`start` と `baseline` は
+agent を持たない exec_script の step。
 
-| step | 役割 | dev | dev-thorough（参考） |
-|------|------|-----|----------------------|
-| review-ready | Issue レビュー | codex / gpt-6.1-sol / high | 同左 |
-| fix-ready | Issue 修正 | claude / opus / high | 同左 |
-| start | 定型（exec_script・agent なし） | なし（`skill: issue-start` のみ） | 同左 |
-| pr / close | 定型 | codex / gpt-6-luna / medium | 同左 |
-| design | 生成 | claude / opus / high | claude / opus / xhigh |
-| review-design | レビュー | codex / gpt-6.1-sol / high | codex / gpt-6-astra / high |
-| fix-design | 修正 | claude / opus / medium | claude / opus / xhigh |
-| verify-design | 確認 | codex / gpt-6.1-sol / medium | codex / gpt-6-astra / medium |
-| implement | 生成 | claude / opus / high（3600s） | claude / opus / xhigh（6000s） |
-| review-code | レビュー | codex / gpt-6.1-sol / high | codex / gpt-6-astra / high |
-| fix-code | 修正 | claude / opus / high（3600s） | 同左 |
-| verify-code | 確認（実装の最終ゲート） | codex / gpt-6.1-sol / high | 同左 |
-| final-check | 確認 | codex / gpt-6.1-sol / medium | 同左 |
-| review | レビュー（review-poll の fallback） | codex / gpt-6.1-sol / high | 同左 |
-| pr-fix | 修正 | claude / opus / high | 同左 |
-| pr-verify | 確認 | codex / gpt-6.1-sol / medium | codex / gpt-6.1-sol / high |
+| step | tier | `default` | `thorough`（参考） |
+|------|------|-----------|--------------------|
+| review-ready | `check-strong` | codex / gpt-6.1-sol / high | codex / gpt-6-astra / high |
+| fix-ready | `create-strong` | claude / opus / high | claude / opus / xhigh |
+| design | `create-strong` | claude / opus / high | claude / opus / xhigh |
+| review-design | `check-strong` | codex / gpt-6.1-sol / high | codex / gpt-6-astra / high |
+| fix-design | `create-standard` | claude / opus / medium | claude / opus / xhigh |
+| verify-design | `check-standard` | codex / gpt-6.1-sol / medium | codex / gpt-6-astra / medium |
+| implement | `create-strong` | claude / opus / high（6000s） | claude / opus / xhigh（6000s） |
+| review-code | `check-strong` | codex / gpt-6.1-sol / high | codex / gpt-6-astra / high |
+| fix-code | `create-strong` | claude / opus / high（3600s） | claude / opus / xhigh（3600s） |
+| verify-code | `check-strong` | codex / gpt-6.1-sol / high | codex / gpt-6-astra / high |
+| final-check | `check-standard` | codex / gpt-6.1-sol / medium | codex / gpt-6-astra / medium |
+| pr / close | `routine` | codex / gpt-6-luna / medium | codex / gpt-6-luna / medium |
+| review | `check-strong` | codex / gpt-6.1-sol / high | codex / gpt-6-astra / high |
+| pr-fix | `create-strong` | claude / opus / high | claude / opus / xhigh |
+| pr-verify | `check-standard` | codex / gpt-6.1-sol / medium | codex / gpt-6-astra / medium |
 
 `official/docs.yaml` は doc-update / doc-review / doc-fix / doc-verify を design 系 4 step に対応させる。
-ただし doc-fix は成果物そのものを直す step なので high とする。定型 step は `claude / sonnet / medium`。
-`official/incident.yaml` は investigate / fix / report を Claude（opus）、review / verify を Codex（gpt-6.1-sol）に置く。
+ただし doc-fix は成果物そのものを直す step なので `create-strong` とする。定型 step（pr / close）は `routine`。
+`official/incident.yaml` は investigate / fix を `create-strong`、report を `create-standard`、review を `check-strong`、verify を `check-standard` に置く。
 
 ### 割り当てを変えるとき
 

@@ -1,10 +1,12 @@
+# 品質優先（旧 dev-thorough）で回すときは、series に --profile が無いため、実行する人が
+# .kaji/config.local.toml の [execution] profile = "thorough" で選ぶ（Issue #612）。
 id: 568-570-verdict-start-research
 strategy: sequential
 members:
   - issue: 568
-    workflow: .kaji/wf/custom/dev/dev-thorough.yaml
+    workflow: .kaji/wf/official/dev.yaml
   - issue: 569
-    workflow: .kaji/wf/custom/dev/dev-thorough.yaml
+    workflow: .kaji/wf/official/dev.yaml
   - issue: 570
     workflow: .kaji/wf/official/docs.yaml
 on_failure: stop

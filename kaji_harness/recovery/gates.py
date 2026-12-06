@@ -144,6 +144,7 @@ def safety_gate_hits(snapshot: FailureSnapshot, resume_from: str | None) -> list
         gates.append(GateHit("artifact_unreadable"))
     if resume_from is None:
         gates.append(GateHit("unknown_failed_step"))
+    gates.extend(session_agent_mismatch_hits(snapshot))
     if snapshot.newer_run_ids:
         newer = ", ".join(snapshot.newer_run_ids)
         gates.append(
@@ -154,6 +155,17 @@ def safety_gate_hits(snapshot: FailureSnapshot, resume_from: str | None) -> list
             )
         )
     return gates
+
+
+def session_agent_mismatch_hits(snapshot: FailureSnapshot) -> list[GateHit]:
+    """resume 先 session の生成元 agent との不一致で止まった run を拒否する（Issue #612）。
+
+    同じ設定のまま何度再開しても同じ結果になる設定由来の失敗なので、自動の再開
+    （``kaji recover``・``kaji watch retry``・series の再開）では再試行せず人に渡す。
+    """
+    if snapshot.workflow_end_exception_type == "SessionAgentMismatchError":
+        return [GateHit("session_agent_mismatch")]
+    return []
 
 
 def _step_skill(workflow: Workflow, step_id: str | None) -> str | None:
@@ -196,8 +208,14 @@ def build_child_argv(
     parent_run_id: str,
     workdir: Path,
     trigger: str | None = None,
+    profile: str | None = None,
 ) -> list[str]:
-    """recovery child の argv。``kaji`` entry point ではなく module 実行で PATH 非依存にする。"""
+    """recovery child の argv。``kaji`` entry point ではなく module 実行で PATH 非依存にする。
+
+    ``profile`` は親 run の ``profile.json`` に記録されたプロファイル名（Issue #612）。
+    名前だけを ``--profile`` で引き継ぎ、対応の中身は子が再開時点の設定から読む。
+    None（記録の無い run）なら付けず、子は通常の選択規則に従う。
+    """
     argv = [
         sys.executable,
         "-m",
@@ -214,6 +232,8 @@ def build_child_argv(
     ]
     if trigger is not None:
         argv += ["--recovery-trigger", trigger]
+    if profile is not None:
+        argv += ["--profile", profile]
     return [*argv, "--workdir", str(workdir)]
 
 
@@ -379,6 +399,7 @@ class RetryPlanner:
             plan.gates.append(GateHit(failure.cause))
         if is_sensitive_failure_text(snapshot.failure_error_text):
             plan.gates.append(GateHit("sensitive_failure_pattern"))
+        plan.gates.extend(session_agent_mismatch_hits(snapshot))
         if not snapshot.state_worktree_dir or not snapshot.git.available:
             plan.gates.append(
                 GateHit("worktree_unavailable", f"worktree={snapshot.state_worktree_dir}")

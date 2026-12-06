@@ -211,6 +211,8 @@ class TestWorkflowDefaultTimeoutParsing:
               - id: s1
                 skill: sk
                 agent: claude
+                model: test-model
+                effort: medium
                 on:
                   PASS: end
         """)
@@ -227,6 +229,8 @@ class TestWorkflowDefaultTimeoutParsing:
               - id: s1
                 skill: sk
                 agent: claude
+                model: test-model
+                effort: medium
                 on:
                   PASS: end
         """)
@@ -244,6 +248,8 @@ class TestWorkflowDefaultTimeoutParsing:
               - id: s1
                 skill: sk
                 agent: claude
+                model: test-model
+                effort: medium
                 on:
                   PASS: end
         """)
@@ -261,6 +267,8 @@ class TestWorkflowDefaultTimeoutParsing:
               - id: s1
                 skill: sk
                 agent: claude
+                model: test-model
+                effort: medium
                 on:
                   PASS: end
         """)
@@ -278,6 +286,8 @@ class TestWorkflowDefaultTimeoutParsing:
               - id: s1
                 skill: sk
                 agent: claude
+                model: test-model
+                effort: medium
                 on:
                   PASS: end
         """)
@@ -295,6 +305,8 @@ class TestWorkflowDefaultTimeoutParsing:
               - id: s1
                 skill: sk
                 agent: claude
+                model: test-model
+                effort: medium
                 on:
                   PASS: end
         """)
@@ -320,6 +332,8 @@ class TestStepTimeoutParsing:
               - id: s1
                 skill: sk
                 agent: claude
+                model: test-model
+                effort: medium
                 timeout: "slow"
                 on:
                   PASS: end
@@ -336,6 +350,8 @@ class TestStepTimeoutParsing:
               - id: s1
                 skill: sk
                 agent: claude
+                model: test-model
+                effort: medium
                 timeout: true
                 on:
                   PASS: end
@@ -352,6 +368,8 @@ class TestStepTimeoutParsing:
               - id: s1
                 skill: sk
                 agent: claude
+                model: test-model
+                effort: medium
                 timeout: 3.5
                 on:
                   PASS: end
@@ -368,6 +386,8 @@ class TestStepTimeoutParsing:
               - id: s1
                 skill: sk
                 agent: claude
+                model: test-model
+                effort: medium
                 timeout: 0
                 on:
                   PASS: end
@@ -384,6 +404,8 @@ class TestStepTimeoutParsing:
               - id: s1
                 skill: sk
                 agent: claude
+                model: test-model
+                effort: medium
                 timeout: -5
                 on:
                   PASS: end
@@ -401,6 +423,8 @@ class TestStepTimeoutParsing:
               - id: s1
                 skill: sk
                 agent: claude
+                model: test-model
+                effort: medium
                 timeout: 3600
                 on:
                   PASS: end
@@ -767,6 +791,8 @@ class TestConfigMissingExecutionErrorPath:
               - id: s1
                 skill: test-skill
                 agent: claude
+                model: test-model
+                effort: medium
                 on:
                   PASS: end
         """)
@@ -877,6 +903,8 @@ class TestTimeoutConfigE2E:
               - id: step1
                 skill: test-skill
                 agent: claude
+                model: test-model
+                effort: medium
                 timeout: 3600
                 on:
                   PASS: end
@@ -928,6 +956,8 @@ class TestTimeoutConfigE2E:
               - id: step1
                 skill: test-skill
                 agent: claude
+                model: test-model
+                effort: medium
                 on:
                   PASS: end
         """)
@@ -984,6 +1014,8 @@ class TestTimeoutConfigE2E:
               - id: step1
                 skill: test-skill
                 agent: claude
+                model: test-model
+                effort: medium
                 on:
                   PASS: end
         """)

@@ -26,11 +26,15 @@ MINIMAL_WORKFLOW_YAML = dedent("""\
       - id: step_a
         skill: analyse
         agent: claude
+        model: test-model
+        effort: medium
         on:
           PASS: step_b
       - id: step_b
         skill: review
         agent: codex
+        model: test-model
+        effort: medium
         on:
           PASS: end
           RETRY: step_a
@@ -54,6 +58,7 @@ FULL_WORKFLOW_YAML = dedent("""\
       - id: implement
         skill: implement
         agent: claude
+        effort: medium
         model: claude-sonnet-4-20250514
         resume: design
         on:
@@ -62,6 +67,8 @@ FULL_WORKFLOW_YAML = dedent("""\
       - id: review
         skill: review
         agent: codex
+        model: test-model
+        effort: medium
         on:
           PASS: end
           RETRY: implement
@@ -135,6 +142,8 @@ class TestWorkflowParsing:
               - id: step1
                 skill: s
                 agent: claude
+                model: test-model
+                effort: medium
                 on:
                   PASS: end
         """)
@@ -149,8 +158,7 @@ class TestWorkflowParsing:
 
         step_a = wf.find_step("step_a")
         assert step_a is not None
-        assert step_a.model is None
-        assert step_a.effort is None
+        assert step_a.tier is None
         assert step_a.max_budget_usd is None
         assert step_a.timeout is None
         assert step_a.resume is None
@@ -172,6 +180,8 @@ class TestWorkflowParsing:
               - id: step1
                 skill: s
                 agent: claude
+                model: test-model
+                effort: medium
                 on:
                   PASS: end
         """)
@@ -197,6 +207,8 @@ class TestWorkflowParsing:
               - id: step1
                 skill: s
                 agent: claude
+                model: test-model
+                effort: medium
                 max_turns: 10
                 on:
                   PASS: end
@@ -217,6 +229,8 @@ class TestWorkflowParsing:
               - id: step1
                 skill: s
                 agent: claude
+                model: test-model
+                effort: medium
                 on:
                   PASS: end
         """)
@@ -245,6 +259,8 @@ class TestRemovedStepKeys:
               - id: step1
                 skill: s
                 agent: claude
+                model: test-model
+                effort: medium
                 inject_verdict: true
                 on:
                   PASS: end
@@ -269,6 +285,8 @@ class TestRemovedStepKeys:
               - id: step1
                 skill: s
                 agent: claude
+                model: test-model
+                effort: medium
                 inject_verdict: false
                 on:
                   PASS: end
@@ -287,6 +305,8 @@ class TestRemovedStepKeys:
               - id: step1
                 skill: s
                 agent: claude
+                model: test-model
+                effort: medium
                 inject_verdict: "yes"
                 on:
                   PASS: end
@@ -326,7 +346,7 @@ class TestRemovedStepKeys:
         """改行 / U+2028 を含む step ID でも repr() エスケープにより 1 行のまま（#381 Must Fix）。"""
         yaml_str = (
             "name: test\nexecution_policy: auto\nsteps:\n"
-            f"  - id: {step_id!r}\n    skill: s\n    agent: claude\n"
+            f"  - id: {step_id!r}\n    skill: s\n    agent: claude\n    model: test-model\n    effort: medium\n"
             "    inject_verdict: true\n    on:\n      PASS: end\n"
         )
 
@@ -346,6 +366,8 @@ class TestRemovedStepKeys:
               - id: step1
                 skill: s
                 agent: claude
+                model: test-model
+                effort: medium
                 bogus_key: 1
                 on:
                   PASS: end
@@ -462,10 +484,11 @@ class TestParsingErrors:
         workflow_field = field in {"name", "description", "execution_policy"}
         workflow_value = f"{field}: {yaml_value}\n" if workflow_field else ""
         step_value = f"    {field}: {yaml_value}\n" if not workflow_field else ""
+        model_line = "" if field == "model" else "    model: test-model\n"
         yaml_str = (
             f"name: test\ndescription: test\nexecution_policy: auto\n{workflow_value}"
             f"steps:\n  - id: only\n    skill: test-skill\n{step_value}"
-            "    agent: claude\n    on:\n      PASS: end\n"
+            f"    agent: claude\n{model_line}    effort: medium\n    on:\n      PASS: end\n"
         )
 
         with pytest.raises(WorkflowValidationError, match=field):
@@ -476,7 +499,8 @@ class TestParsingErrors:
         """A max_budget_usd too large for float raises WorkflowValidationError, not OverflowError."""
         yaml_str = (
             "name: t\ndescription: t\nexecution_policy: auto\nsteps:\n  - id: s\n"
-            "    skill: x\n    agent: claude\n    max_budget_usd: " + "9" * 1000 + "\n"
+            "    skill: x\n    agent: claude\n    model: test-model\n    effort: medium\n"
+            "    max_budget_usd: " + "9" * 1000 + "\n"
             "    on: {PASS: end}\n"
         )
 
@@ -529,6 +553,8 @@ class TestParsingErrors:
             steps:
               - skill: s
                 agent: claude
+                model: test-model
+                effort: medium
         """)
 
         with pytest.raises(WorkflowValidationError, match="missing required key.*id"):
@@ -546,6 +572,8 @@ class TestParsingErrors:
             steps:
               - id: step1
                 agent: claude
+                model: test-model
+                effort: medium
         """)
 
         with pytest.raises(WorkflowValidationError, match="exactly one of 'skill' or 'exec'"):
@@ -590,6 +618,8 @@ class TestParsingErrors:
               - id: step1
                 skill: s
                 agent: claude
+                model: test-model
+                effort: medium
                 on:
                   PASS: end
         """)
@@ -608,6 +638,8 @@ class TestParsingErrors:
                   - id: step1
                     skill: s
                     agent: claude
+                    model: test-model
+                    effort: medium
                     on:
                       PASS: end
             """)
@@ -623,6 +655,8 @@ class TestParsingErrors:
               - id: step1
                 skill: s
                 agent: claude
+                model: test-model
+                effort: medium
                 on:
                   PASS: end
             cycles:
@@ -642,6 +676,8 @@ class TestParsingErrors:
               - id: step1
                 skill: s
                 agent: claude
+                model: test-model
+                effort: medium
         """)
 
         with pytest.raises(WorkflowValidationError, match="missing required key 'on'"):
@@ -656,6 +692,8 @@ class TestParsingErrors:
               - id: step1
                 skill: s
                 agent: claude
+                model: test-model
+                effort: medium
                 on: null
         """)
 
@@ -671,6 +709,8 @@ class TestParsingErrors:
               - id: step1
                 skill: s
                 agent: claude
+                model: test-model
+                effort: medium
                 on: {}
         """)
 
@@ -686,6 +726,8 @@ class TestParsingErrors:
               - id: step1
                 skill: s
                 agent: claude
+                model: test-model
+                effort: medium
                 on: nope
         """)
 
@@ -701,6 +743,8 @@ class TestParsingErrors:
               - id: step1
                 skill: s
                 agent: claude
+                model: test-model
+                effort: medium
                 on:
                   - PASS
         """)
@@ -717,6 +761,8 @@ class TestParsingErrors:
               - id: step1
                 skill: s
                 agent: claude
+                model: test-model
+                effort: medium
                 on:
                   PASS: end
             cycles:
@@ -739,6 +785,8 @@ class TestParsingErrors:
               - id: step1
                 skill: s
                 agent: claude
+                model: test-model
+                effort: medium
                 on:
                   PASS: end
             cycles:
@@ -761,6 +809,8 @@ class TestParsingErrors:
               - id: step1
                 skill: s
                 agent: claude
+                model: test-model
+                effort: medium
                 on:
                   PASS: end
             cycles:
@@ -784,6 +834,8 @@ class TestParsingErrors:
               - id: step1
                 skill: s
                 agent: claude
+                model: test-model
+                effort: medium
                 on:
                   PASS: end
             cycles:
@@ -807,6 +859,8 @@ class TestParsingErrors:
               - id: step1
                 skill: s
                 agent: claude
+                model: test-model
+                effort: medium
                 on:
                   PASS: end
             cycles:
@@ -838,6 +892,8 @@ class TestStepIdAndVerdictTypeGuards:
               - id: [a, b]
                 skill: s
                 agent: claude
+                model: test-model
+                effort: medium
                 on:
                   PASS: end
         """)
@@ -857,6 +913,8 @@ class TestStepIdAndVerdictTypeGuards:
               - id: null
                 skill: s
                 agent: claude
+                model: test-model
+                effort: medium
                 on:
                   PASS: end
         """)
@@ -877,6 +935,8 @@ class TestStepIdAndVerdictTypeGuards:
               - id: ""
                 skill: s
                 agent: claude
+                model: test-model
+                effort: medium
                 on:
                   PASS: end
         """)
@@ -896,6 +956,8 @@ class TestStepIdAndVerdictTypeGuards:
               - id: 1
                 skill: s
                 agent: claude
+                model: test-model
+                effort: medium
                 on:
                   PASS: end
         """)
@@ -915,6 +977,8 @@ class TestStepIdAndVerdictTypeGuards:
               - id: true
                 skill: s
                 agent: claude
+                model: test-model
+                effort: medium
                 on:
                   PASS: end
         """)
@@ -935,6 +999,8 @@ class TestStepIdAndVerdictTypeGuards:
               - id: a
                 skill: s
                 agent: claude
+                model: test-model
+                effort: medium
                 resume: [x]
                 on:
                   PASS: end
@@ -956,6 +1022,8 @@ class TestStepIdAndVerdictTypeGuards:
               - id: a
                 skill: s
                 agent: claude
+                model: test-model
+                effort: medium
                 resume: ""
                 on:
                   PASS: end
@@ -975,6 +1043,8 @@ class TestStepIdAndVerdictTypeGuards:
               - id: a
                 skill: s
                 agent: claude
+                model: test-model
+                effort: medium
                 on:
                   null: end
         """)
@@ -995,6 +1065,8 @@ class TestStepIdAndVerdictTypeGuards:
               - id: a
                 skill: s
                 agent: claude
+                model: test-model
+                effort: medium
                 on:
                   1: end
         """)
@@ -1014,6 +1086,8 @@ class TestStepIdAndVerdictTypeGuards:
               - id: a
                 skill: s
                 agent: claude
+                model: test-model
+                effort: medium
                 on:
                   PASS: end
             cycles:
@@ -1041,6 +1115,8 @@ class TestStepIdAndVerdictTypeGuards:
               - id: a
                 skill: s
                 agent: claude
+                model: test-model
+                effort: medium
                 on:
                   PASS: end
             cycles:
@@ -1066,6 +1142,8 @@ class TestStepIdAndVerdictTypeGuards:
               - id: a
                 skill: s
                 agent: claude
+                model: test-model
+                effort: medium
                 on:
                   PASS: end
             cycles:
@@ -1094,6 +1172,8 @@ class TestStepIdAndVerdictTypeGuards:
               - id: a
                 skill: s
                 agent: claude
+                model: test-model
+                effort: medium
                 on:
                   PASS: end
             cycles:
@@ -1122,6 +1202,8 @@ class TestStepIdAndVerdictTypeGuards:
               - id: a
                 skill: s
                 agent: claude
+                model: test-model
+                effort: medium
                 on:
                   PASS: end
             cycles:
@@ -1149,6 +1231,8 @@ class TestStepIdAndVerdictTypeGuards:
               - id: a
                 skill: s
                 agent: claude
+                model: test-model
+                effort: medium
                 on:
                   PASS: end
             cycles:
@@ -1175,6 +1259,8 @@ class TestStepIdAndVerdictTypeGuards:
               - id: a
                 skill: s
                 agent: claude
+                model: test-model
+                effort: medium
                 on:
                   PASS: end
                   "": end
@@ -1218,6 +1304,8 @@ class TestValidationErrors:
               - id: step1
                 skill: s
                 agent: claude
+                model: test-model
+                effort: medium
                 on:
                   PASS: end
             cycles:
@@ -1450,6 +1538,7 @@ def _effort_workflow_yaml(agent: str, effort: object) -> str:
           - id: only
             skill: s
             agent: {agent}
+            model: test-model
             effort: {effort_repr}
             on:
               PASS: end
@@ -1535,6 +1624,7 @@ class TestEffortValidator:
               - id: only
                 skill: s
                 agent: claude
+                model: test-model
                 effort: 42
                 on:
                   PASS: end
@@ -1546,8 +1636,8 @@ class TestEffortValidator:
             load_workflow_from_str(yaml_str)
 
     @pytest.mark.small
-    def test_parse_accepts_missing_effort(self) -> None:
-        """effort 未指定 (None) は validator 対象外で PASS."""
+    def test_parse_rejects_missing_effort_in_direct_form(self) -> None:
+        """直接形で effort だけを省くと L1 エラー（Issue #612 決定事項 2）."""
         yaml_str = dedent("""\
             name: t
             execution_policy: auto
@@ -1555,11 +1645,12 @@ class TestEffortValidator:
               - id: only
                 skill: s
                 agent: codex
+                model: test-model
                 on:
                   PASS: end
         """)
-        wf = load_workflow_from_str(yaml_str)
-        assert wf.find_step("only").effort is None  # type: ignore[union-attr]
+        with pytest.raises(WorkflowValidationError, match="sets agent, model but not effort"):
+            load_workflow_from_str(yaml_str)
 
     @pytest.mark.small
     @pytest.mark.parametrize("effort", ["low", "medium", "high"])

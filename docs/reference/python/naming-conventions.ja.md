@@ -159,7 +159,7 @@ tests/
 │   └── docs.yaml
 └── custom/              # リポジトリ固有・利用者管理
     └── dev/
-        └── dev-thorough.yaml
+        └── dev-small.yaml
 
 .claude/skills/
 ├── issue-start/

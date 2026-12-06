@@ -53,11 +53,16 @@ class Step:
     両形式を受け付けるが、parse 境界で ``shlex.split`` を通して
     ``list[str]`` に正規化されるため、内部表現は常に正規化済み argv となる
     （Issue #205 設計 § Step dataclass の表現）。
+
+    ``tier`` は tier 形の step（Issue #612）が宣言する役割と強さの区分。
+    プロファイルの解決（``kaji_harness.profiles.apply_profile``）で
+    ``agent`` / ``model`` / ``effort`` が埋まる。下流は解決後の値だけを見る。
     """
 
     id: str
     skill: str | None = None
     exec: list[str] | None = None
+    tier: str | None = None
     agent: str | None = None
     model: str | None = None
     effort: str | None = None

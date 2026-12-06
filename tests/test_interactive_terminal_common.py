@@ -884,7 +884,7 @@ def _banner(
     attempt = f"{workdir}/.kaji/artifacts/2017/runs/{run_id}/steps/review-ready/attempt-001"
     return (
         "kaji interactive terminal runner\n"
-        "agent: codex\n"
+        "agent: codex\nmodel: test-model\neffort: medium\n"
         f"workdir: {workdir}\n"
         f"prompt_path: {attempt}/prompt.txt\n"
         f"verdict_path: {attempt}/verdict.yaml\n"

@@ -18,6 +18,7 @@ from pydantic import BaseModel, ConfigDict, ValidationError, field_validator, mo
 
 from .design_dir import validate_design_dir
 from .errors import ConfigLoadError, ConfigNotFoundError, ProviderTypeRemovedError
+from .profiles import Profile, parse_profiles
 
 _console = logging.getLogger("kaji.config")
 
@@ -62,6 +63,8 @@ class ExecutionConfig:
     interactive_terminal_close_on_verdict: bool = True
     failure_triage: bool = True
     auto_recover: bool = False
+    profile: str | None = None
+    profile_source: Literal["config", "config.local"] | None = None
 
 
 # Issue #515: config エラーと CLI usage error で共有する tmux backend 削除の案内。
@@ -239,6 +242,7 @@ class KajiConfig:
     incident: IncidentConfig = field(default_factory=IncidentConfig)
     watch: WatchConfig | None = None
     output: OutputConfig = field(default_factory=OutputConfig)
+    profiles: dict[str, Profile] = field(default_factory=dict)
 
     @property
     def artifacts_dir(self) -> Path:
@@ -320,6 +324,8 @@ class KajiConfig:
 
         output = cls._parse_output(path, data)
 
+        profiles = cls._parse_profiles(path, data, overlay_data, local_overlay_path)
+
         return cls(
             repo_root=repo_root,
             paths=paths,
@@ -329,7 +335,35 @@ class KajiConfig:
             incident=incident,
             watch=watch,
             output=output,
+            profiles=profiles,
         )
+
+    @staticmethod
+    def _parse_profiles(
+        path: Path,
+        data: dict[str, object],
+        overlay_data: dict[str, object] | None,
+        local_overlay_path: Path,
+    ) -> dict[str, Profile]:
+        """Parse ``[profiles]`` from the tracked config only (Issue #612).
+
+        Returns:
+            Profiles keyed by name in definition order. Empty when undeclared.
+
+        Raises:
+            ConfigLoadError: If ``config.local.toml`` defines ``[profiles]`` or a
+                profile is invalid (the message names the profile).
+        """
+        if overlay_data is not None and "profiles" in overlay_data:
+            raise ConfigLoadError(
+                local_overlay_path,
+                "[profiles] cannot be defined in config.local.toml: define profiles in "
+                '.kaji/config.toml and select one with [execution] profile = "<name>"',
+            )
+        try:
+            return parse_profiles(data.get("profiles"))
+        except ValueError as e:
+            raise ConfigLoadError(path, str(e)) from e
 
     @staticmethod
     def _parse_design_dir(path: Path, paths_data: dict[str, object], repo_root: Path) -> str:
@@ -592,6 +626,16 @@ class KajiConfig:
                 )
             return raw
 
+        raw_profile = merged.get("profile")
+        profile_source: Literal["config", "config.local"] | None = None
+        if raw_profile is not None:
+            if not isinstance(raw_profile, str) or not raw_profile.strip():
+                raise ConfigLoadError(
+                    source("profile"),
+                    f"execution.profile must be a non-empty string, got {raw_profile!r}",
+                )
+            profile_source = "config.local" if source("profile") != path else "config"
+
         return ExecutionConfig(
             default_timeout=raw_timeout,
             agent_runner=raw_agent_runner,  # type: ignore[arg-type]
@@ -599,6 +643,8 @@ class KajiConfig:
             interactive_terminal_close_on_verdict=raw_close,
             failure_triage=parse_bool("failure_triage", True),
             auto_recover=parse_bool("auto_recover", False),
+            profile=raw_profile,
+            profile_source=profile_source,
         )
 
     @staticmethod

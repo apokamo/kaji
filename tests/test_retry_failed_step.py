@@ -19,6 +19,7 @@ from kaji_harness.commands.exit_codes import (
     EXIT_RUNTIME_ERROR,
 )
 from kaji_harness.commands.main import main
+from kaji_harness.commands.recover import retry_failed_step
 from kaji_harness.providers.base import Comment
 from kaji_harness.providers.github import GitHubProvider
 from kaji_harness.recovery.gates import REFUSING_CAUSES, GateHit, RetryPlanner, prepare_retry
@@ -51,18 +52,24 @@ steps:
   - id: start
     skill: issue-start
     agent: claude
+    model: test-model
+    effort: medium
     on:
       PASS: implement
       ABORT: end
   - id: implement
     skill: issue-implement
     agent: claude
+    model: test-model
+    effort: medium
     on:
       PASS: review
       ABORT: end
   - id: review
     skill: issue-review-code
     agent: claude
+    model: test-model
+    effort: medium
     resume: implement
     on:
       PASS: end
@@ -278,6 +285,19 @@ class TestPlannerGates:
     ) -> None:
         _failed_run(repo, kind=kind, exception=exception, end_status=end_status)
         assert _names(_planner(repo).plan().gates) == [gate]
+
+    def test_session_agent_mismatch_refuses_retry(self, repo: Path) -> None:
+        """Issue #612: a stop by the session's origin agent repeats on retry, so hand it to a person."""
+        _failed_run(
+            repo,
+            kind="workflow_exception",
+            exception="SessionAgentMismatchError",
+            error=(
+                "Step 'implement' resumes 'design' whose session was made by 'unknown', "
+                "but the step now runs on 'codex'"
+            ),
+        )
+        assert _names(_planner(repo).plan().gates) == ["session_agent_mismatch"]
 
     @pytest.mark.parametrize(
         ("exception", "detail"),
@@ -517,6 +537,64 @@ class TestRecoverCommand:
             assert main(_recover_argv(repo)) == EXIT_RUNTIME_ERROR
         retries = json.loads((run_dir / "recovery.json").read_text())["retries"]
         assert retries[-1]["outcome"] == "launch_failed"
+
+    @pytest.mark.parametrize("retry", [True, False], ids=["retry-failed-step", "triage"])
+    def test_corrupt_profile_record_exits_3_without_launch(
+        self, repo: Path, retry: bool, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """Issue #612 review Finding 2: a broken record is not treated as "no record"."""
+        run_dir = _failed_run(repo)
+        record = run_dir / "profile.json"
+        record.write_text('{"schema_version": 1, "profile": "claude-only",', encoding="utf-8")
+        argv = (
+            _recover_argv(repo)
+            if retry
+            else ["recover", str(repo / "wf.yaml"), ISSUE, "--workdir", str(repo)]
+        )
+        with patch("kaji_harness.commands.recover.default_child_popen") as popen:
+            assert main(argv) == EXIT_RUNTIME_ERROR
+        popen.assert_not_called()
+        assert str(record) in capsys.readouterr().err
+        assert not (run_dir / "recovery.json").exists()
+        assert list((_artifacts(repo) / ISSUE / "launches").glob("*.json")) == []
+
+    def _retry_directly(self, repo: Path) -> int:
+        return retry_failed_step(
+            workflow=load_workflow(repo / "wf.yaml"),
+            workflow_path=repo / "wf.yaml",
+            issue_id=ISSUE,
+            artifacts_dir=_artifacts(repo),
+            workdir=repo,
+            run_id=None,
+        )
+
+    def test_retry_failed_step_passes_the_recorded_profile(self, repo: Path) -> None:
+        run_dir = _failed_run(repo)
+        (run_dir / "profile.json").write_text(
+            '{"schema_version": 1, "profile": "claude-only", "source": "config", '
+            '"workflow": "w", "steps": []}',
+            encoding="utf-8",
+        )
+        with patch(
+            "kaji_harness.commands.recover.default_child_popen", return_value=_FakeChild(0)
+        ) as popen:
+            assert self._retry_directly(repo) == 0
+        argv = popen.call_args.args[0]
+        assert argv[argv.index("--profile") + 1] == "claude-only"
+
+    def test_retry_failed_step_refuses_corrupt_record_before_launch(
+        self, repo: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """The guard holds even when the caller skipped ``cmd_recover``'s preflight."""
+        run_dir = _failed_run(repo)
+        record = run_dir / "profile.json"
+        record.write_text('{"schema_version": 1, "profile": "claude-only",', encoding="utf-8")
+        with patch("kaji_harness.commands.recover.default_child_popen") as popen:
+            assert self._retry_directly(repo) == EXIT_RUNTIME_ERROR
+        popen.assert_not_called()
+        assert str(record) in capsys.readouterr().err
+        assert not (run_dir / "recovery.json").exists()
+        assert list((_artifacts(repo) / ISSUE / "launches").glob("*.json")) == []
 
     def test_plain_recover_still_rejects_unterminated_run(self, repo: Path) -> None:
         write_run(

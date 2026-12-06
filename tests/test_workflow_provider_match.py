@@ -39,6 +39,8 @@ steps:
   - id: only
     skill: noop
     agent: claude
+    model: test-model
+    effort: medium
     on:
       PASS: end
 """
@@ -96,8 +98,8 @@ def test_cmd_run_rejects_removed_inject_verdict_key(tmp_path: Path) -> None:
     wf = _setup(tmp_path, provider="github", requires="github")
     wf.write_text(
         wf.read_text().replace(
-            "    agent: claude\n    on:\n",
-            "    agent: claude\n    inject_verdict: true\n    on:\n",
+            "    agent: claude\n    model: test-model\n    effort: medium\n    on:\n",
+            "    agent: claude\n    model: test-model\n    effort: medium\n    inject_verdict: true\n    on:\n",
         )
     )
     rc, _, stderr = _run(["run", str(wf), "1", "--workdir", str(tmp_path)])

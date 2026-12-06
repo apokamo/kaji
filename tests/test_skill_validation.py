@@ -279,6 +279,8 @@ steps:
   - id: design
     skill: issue-design
     agent: claude
+    model: test-model
+    effort: medium
     on:
       PASS: end
       ABORT: end
@@ -343,6 +345,8 @@ steps:
   - id: step1
     skill: my-skill
     agent: claude
+    model: test-model
+    effort: medium
     on:
       PASS: end
       ABORT: end
@@ -400,6 +404,8 @@ steps:
   - id: step1
     skill: my-skill
     agent: claude
+    model: test-model
+    effort: medium
     on:
       PASS: end
 """

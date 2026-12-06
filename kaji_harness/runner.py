@@ -29,6 +29,7 @@ from .errors import (
     LaunchRecordError,
     MissingResumeSessionError,
     ScriptExecutionError,
+    SessionAgentMismatchError,
     StepTimeoutError,
     TmpDirPreparationError,
     VerdictNotFound,
@@ -40,6 +41,14 @@ from .interactive_terminal import HERDR_UNTRACKED_SESSIONS_FILENAME, execute_int
 from .logger import RunLogger
 from .models import CLIResult, CostInfo, CycleDefinition, Step, Verdict, Workflow
 from .preflight import preflight_workflow
+from .profiles import (
+    ProfileSelection,
+    format_resolved_table,
+    format_selection,
+    prefix_profile_errors,
+    uses_tiers,
+    write_profile_record,
+)
 from .prompt import build_prompt, language_rules_path
 from .providers import IssueContext, IssueProvider, PRContext, get_provider, normalize_id
 from .providers.github import GitHubProviderError
@@ -403,6 +412,7 @@ class _StepExecutor:
     project_root: Path
     verbose: bool
     resolve_pr_context: Callable[[IssueProvider, str], PRContext | None]
+    profile_name: str | None = None
 
     def execute(
         self,
@@ -417,6 +427,14 @@ class _StepExecutor:
         session_id = self.state.get_session_id(step.resume) if step.resume else None
         if step.resume and session_id is None:
             raise MissingResumeSessionError(step.id, step.resume)
+        if step.resume:
+            # Issue #612: 再開時点のプロファイルで解決した agent が、session を作った
+            # agent と違えば adapter に渡す前に止める（記録の無い旧 session も止める）。
+            recorded_agent = self.state.get_session_agent(step.resume)
+            if recorded_agent is None or recorded_agent != step.agent:
+                raise SessionAgentMismatchError(
+                    step.id, step.resume, recorded_agent, step.agent, self.profile_name
+                )
 
         # step.id は workflow.py で非空文字列としか検査されない。artifacts 配下に
         # dir を作る前に拒否し、不正 ID で project 外へ副作用を残さない（#407）。
@@ -451,7 +469,7 @@ class _StepExecutor:
             )
             attempt_started_at = attempt_started_at_ref[0]
             if result.session_id:
-                self.state.save_session_id(step.id, result.session_id)
+                self.state.save_session_id(step.id, result.session_id, step.agent)
             result_session_id = result.session_id
             exit_code = result.exit_code
             signal_name = result.signal
@@ -850,6 +868,9 @@ class WorkflowRunner:
     # Issue #540: ``cmd_run`` が provider 解決前に書いた launch record のパス。run dir 採番後に
     # ``run_id`` を設定する。canonical id 側に追加で書いた記録もここへ追記される。
     launch_records: list[Path] = field(default_factory=list)
+    # Issue #612: ``cmd_run`` が選んだプロファイル。``workflow`` は解決済みで渡される。
+    # None は選択の無い呼び出し（直接形だけの workflow を手組みする tests など）。
+    profile_selection: ProfileSelection | None = None
     # Phase 3-d preflight: ``run()`` 完了後に外部から参照される canonical id。
     # ``cmd_run()`` の成功表示などが利用する。``run()`` 起動前は ``None``。
     canonical_issue_id: str | None = field(default=None, init=False)
@@ -1014,8 +1035,27 @@ class WorkflowRunner:
         for warning in result.warnings:
             sys.stderr.write(f"{warning}\n")
         if result.errors:
-            raise WorkflowValidationError(result.errors)
+            raise WorkflowValidationError(
+                prefix_profile_errors(result.errors, self._tier_profile_name())
+            )
         return result.skill_metadata
+
+    def _selection(self) -> ProfileSelection:
+        return self.profile_selection or ProfileSelection(name=None, source="none")
+
+    def _tier_profile_name(self) -> str | None:
+        """Return the profile name that resolved tier steps, or None if none did."""
+        return self._selection().name if uses_tiers(self.workflow) else None
+
+    def _record_profile(self, run_dir: Path) -> None:
+        """Write ``profile.json`` and print the resolved step table (Issue #612).
+
+        The table is printed even with ``--quiet``: it is short and shown once.
+        """
+        selection = self._selection()
+        write_profile_record(run_dir, selection, self.workflow)
+        print(format_selection(selection))
+        print(format_resolved_table(self.workflow), flush=True)
 
     def _validate_before_step(self) -> None:
         """Validate a pre-dispatch barrier without touching run artifacts."""
@@ -1183,6 +1223,7 @@ class WorkflowRunner:
         run_dir = allocate_run_dir(self.artifacts_dir / run_ctx.canonical_id / "runs")
         self.last_run_dir = run_dir
         self._record_process(run_dir)
+        self._record_profile(run_dir)
         # Issue #288: recovery child は起動直後に chain identity を artifact 化する。
         # 親 handler はこれを見て child run を特定し、child 自身の handler は
         # budget guard の入力にする。
@@ -1239,6 +1280,7 @@ class WorkflowRunner:
                 project_root=self.project_root,
                 verbose=self.verbose,
                 resolve_pr_context=self._resolve_pr_context_safe,
+                profile_name=self._selection().name,
             )
 
             # 7. メインループ

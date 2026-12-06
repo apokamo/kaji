@@ -41,9 +41,7 @@ cycles:
 steps:
   - id: review-ready
     skill: issue-review-ready
-    agent: codex
-    model: gpt-6.1-sol
-    effort: high
+    tier: check-strong
     on:
       PASS: start
       RETRY: fix-ready
@@ -51,9 +49,7 @@ steps:
 
   - id: fix-ready
     skill: issue-fix-ready
-    agent: claude
-    model: opus
-    effort: high
+    tier: create-strong
     on:
       PASS: review-ready
       ABORT: end
@@ -73,9 +69,7 @@ steps:
 
   - id: change
     skill: issue-small-change-execute
-    agent: claude
-    model: opus
-    effort: high
+    tier: create-strong
     on:
       PASS: review-change
       RETRY: change
@@ -83,9 +77,7 @@ steps:
 
   - id: review-change
     skill: issue-small-change-review
-    agent: codex
-    model: gpt-6.1-sol
-    effort: high
+    tier: check-strong
     on:
       PASS: pr
       RETRY: fix-change
@@ -93,18 +85,14 @@ steps:
 
   - id: fix-change
     skill: issue-small-change-execute
-    agent: claude
-    model: opus
-    effort: medium
+    tier: create-standard
     on:
       PASS: verify-change
       ABORT: end
 
   - id: verify-change
     skill: issue-small-change-review
-    agent: codex
-    model: gpt-6.1-sol
-    effort: medium
+    tier: check-standard
     on:
       PASS: pr
       RETRY: fix-change
@@ -112,9 +100,7 @@ steps:
 
   - id: pr
     skill: i-pr
-    agent: codex
-    model: gpt-6-luna
-    effort: medium
+    tier: routine
     on:
       PASS: review-poll
       RETRY: pr
@@ -130,9 +116,7 @@ steps:
 
   - id: review
     skill: review
-    agent: codex
-    model: gpt-6.1-sol
-    effort: high
+    tier: check-strong
     on:
       PASS: close
       RETRY: pr-fix
@@ -140,18 +124,14 @@ steps:
 
   - id: pr-fix
     skill: pr-fix
-    agent: claude
-    model: opus
-    effort: high
+    tier: create-strong
     on:
       PASS: pr-verify
       ABORT: end
 
   - id: pr-verify
     skill: pr-verify
-    agent: codex
-    model: gpt-6.1-sol
-    effort: medium
+    tier: check-standard
     on:
       PASS: close
       RETRY: pr-fix
@@ -159,9 +139,7 @@ steps:
 
   - id: close
     skill: issue-close
-    agent: codex
-    model: gpt-6-luna
-    effort: medium
+    tier: routine
     on:
       PASS: end
       ABORT: end

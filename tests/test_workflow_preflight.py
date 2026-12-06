@@ -55,7 +55,7 @@ def test_preflight_path_aggregates_l2_and_l3_errors(tmp_path: Path) -> None:
         tmp_path,
         "  - id: broken\n"
         "    skill: missing-skill\n"
-        "    agent: claude\n"
+        "    agent: claude\n    model: test-model\n    effort: medium\n"
         "    on:\n"
         "      PASS: missing-step\n",
     )
@@ -200,7 +200,7 @@ class TestNoDeprecationWarningAfterRemoval:
     @pytest.mark.small
     def test_warnings_empty_without_inject_verdict(self) -> None:
         workflow = _workflow_from_yaml(
-            "  - id: a\n    skill: s\n    agent: claude\n    on:\n      PASS: end\n"
+            "  - id: a\n    skill: s\n    agent: claude\n    model: test-model\n    effort: medium\n    on:\n      PASS: end\n"
         )
 
         result = _preflight_no_io(workflow)
@@ -210,7 +210,7 @@ class TestNoDeprecationWarningAfterRemoval:
     @pytest.mark.small
     def test_exec_script_warning_still_emitted(self) -> None:
         workflow = _workflow_from_yaml(
-            "  - id: a\n    skill: poll\n    agent: claude\n    on:\n      PASS: end\n"
+            "  - id: a\n    skill: poll\n    agent: claude\n    model: test-model\n    effort: medium\n    on:\n      PASS: end\n"
         )
 
         result = _preflight_no_io(workflow, exec_script_skills=frozenset({"poll"}))

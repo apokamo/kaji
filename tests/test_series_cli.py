@@ -104,14 +104,14 @@ def _invalid_workflow(reason: str) -> str:
         return (
             "name: invalid\ndescription: invalid\nrequires_provider: github\n"
             "execution_policy: auto\nsteps:\n  - id: broken\n"
-            "    skill: missing-skill\n    agent: claude\n    on:\n      PASS: end\n"
+            "    skill: missing-skill\n    agent: claude\n    model: test-model\n    effort: medium\n    on:\n      PASS: end\n"
         )
     return (
         "name: invalid\ndescription: invalid\nrequires_provider: github\n"
         "execution_policy: auto\nsteps:\n"
-        "  - id: first\n    skill: test-skill\n    agent: claude\n"
+        "  - id: first\n    skill: test-skill\n    agent: claude\n    model: test-model\n    effort: medium\n"
         "    on:\n      PASS: second\n"
-        "  - id: second\n    skill: test-skill\n    agent: codex\n"
+        "  - id: second\n    skill: test-skill\n    agent: codex\n    model: test-model\n    effort: medium\n"
         "    resume: first\n    on:\n      PASS: end\n"
     )
 
@@ -150,7 +150,8 @@ def test_dry_run_does_not_access_provider_or_artifacts(
     with (
         patch("kaji_harness.commands.series.KajiConfig.discover", return_value=_config(tmp_path)),
         patch("kaji_harness.commands.series.get_provider", return_value=provider),
-        patch("kaji_harness.commands.series.load_series", return_value=_series()),
+        patch("kaji_harness.commands.series.parse_series", return_value=_series()),
+        patch("kaji_harness.commands.series.validate_series_members"),
         patch("kaji_harness.commands.series.resolve_artifacts_dir") as artifacts,
         patch("kaji_harness.commands.series.SeriesRunner") as runner,
     ):
@@ -185,7 +186,8 @@ def test_run_series_maps_runner_failures_to_public_exit_codes(
     with (
         patch("kaji_harness.commands.series.KajiConfig.discover", return_value=_config(tmp_path)),
         patch("kaji_harness.commands.series.get_provider", return_value=MagicMock()),
-        patch("kaji_harness.commands.series.load_series", return_value=_series()),
+        patch("kaji_harness.commands.series.parse_series", return_value=_series()),
+        patch("kaji_harness.commands.series.validate_series_members"),
         patch("kaji_harness.commands.series.resolve_artifacts_dir", return_value=tmp_path),
         patch("kaji_harness.commands.series.SeriesRunner", return_value=runner),
     ):

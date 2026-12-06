@@ -142,3 +142,11 @@ it keeps. `kaji recover --retry-failed-step` and `kaji run-series` write a
 behind by a killed process is harmless: liveness probing reports it as not alive.
 If `kaji run` cannot write its first launch record it exits 3 before it resolves the
 Issue.
+
+### Profile record (Issue #612)
+
+At start, `kaji run` prints the profile selection (`profile=<name> (source=<source>)`) and the
+resolved STEP / TIER / AGENT / MODEL / EFFORT table, and writes `runs/<run_id>/profile.json`
+(`schema_version: 1`, the profile name, how it was selected — `cli` / `config.local` / `config` /
+`default` / `none` — and every step's resolved values; the name is `null` when no profile is selected). `kaji run-status` does not read it; automatic
+resumes use its profile name ([failure-recovery.md](failure-recovery.md) § Profiles on resume).

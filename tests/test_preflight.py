@@ -61,7 +61,7 @@ def _make_runner(repo: Path, issue: str):
     wf_path = repo / "wf.yaml"
     wf_path.write_text(
         "name: t\ndescription: t\nexecution_policy: auto\n"
-        "steps:\n  - id: s\n    skill: x\n    agent: claude\n"
+        "steps:\n  - id: s\n    skill: x\n    agent: claude\n    model: test-model\n    effort: medium\n"
         "    on:\n      PASS: end\n      ABORT: end\n"
     )
     cfg = KajiConfig.discover(start_dir=repo)

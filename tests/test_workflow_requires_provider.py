@@ -23,6 +23,8 @@ steps:
   - id: s1
     skill: noop
     agent: claude
+    model: test-model
+    effort: medium
     on:
       PASS: end
 """

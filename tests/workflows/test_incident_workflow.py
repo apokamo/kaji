@@ -16,6 +16,7 @@ import pytest
 import yaml
 
 from kaji_harness.workflow import load_workflow, validate_workflow
+from tests.repo_profiles import load_repo_workflow, repo_profile_names
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 WF_PATH = REPO_ROOT / ".kaji" / "wf" / "official" / "incident.yaml"
@@ -40,8 +41,9 @@ def _load_frontmatter_model(md_path: Path) -> str:
 @pytest.mark.medium
 class TestIncidentWorkflowStructure:
     def test_loads_and_validates(self) -> None:
+        for profile in repo_profile_names():
+            validate_workflow(load_repo_workflow(WF_PATH, profile))  # raises on violation
         wf = load_workflow(WF_PATH)
-        validate_workflow(wf)  # raises on invariant violation
         assert wf.name == "incident"
 
     def test_workflow_level_invariants(self) -> None:
@@ -100,7 +102,7 @@ class TestIncidentWorkflowTransitions:
 class TestIncidentModelSeparation:
     def test_investigate_and_reviewer_models_differ(self) -> None:
         """提案役（investigate）と査読役（agent frontmatter）のデフォルトモデルが異なること。"""
-        wf = load_workflow(WF_PATH)
+        wf = load_repo_workflow(WF_PATH)
         investigate = wf.find_step("investigate")
         assert investigate is not None
         reviewer_model = _load_frontmatter_model(AGENT_PATH)

@@ -69,6 +69,8 @@ steps:
   - id: step1
     skill: test-skill
     agent: claude
+    model: test-model
+    effort: medium
     on:
       PASS: end
       ABORT: end
@@ -477,6 +479,97 @@ class TestCmdRunMedium:
             assert call_kwargs.kwargs.get("verbose") is False or (
                 len(call_kwargs.args) > 0 and not call_kwargs.kwargs.get("verbose", True)
             )
+
+    @pytest.mark.medium
+    @pytest.mark.parametrize(
+        ("cli_args", "local", "expected"),
+        [
+            (["--profile", "slim"], '[execution]\nprofile = "wide"\n', ("slim", "cli")),
+            ([], '[execution]\nprofile = "wide"\n', ("wide", "config.local")),
+            ([], None, ("default", "default")),
+        ],
+    )
+    def test_profile_resolves_tier_steps_before_runner(
+        self,
+        tmp_path: Path,
+        workdir: Path,
+        cli_args: list[str],
+        local: str | None,
+        expected: tuple[str, str],
+    ) -> None:
+        """Issue #612: the selected profile fills tier steps; precedence cli > local > default."""
+        config = workdir / ".kaji" / "config.toml"
+        config.write_text(
+            config.read_text()
+            + '\n[profiles.default.tiers]\nt = { agent = "claude", model = "d", effort = "low" }\n'
+            + '[profiles.wide.tiers]\nt = { agent = "claude", model = "w", effort = "high" }\n'
+            + '[profiles.slim.tiers]\nt = { agent = "codex", model = "s", effort = "medium" }\n'
+        )
+        if local is not None:
+            (workdir / ".kaji" / "config.local.toml").write_text(local)
+        wf = tmp_path / "tier.yaml"
+        wf.write_text(
+            "name: t\nexecution_policy: auto\nsteps:\n  - id: only\n    skill: s\n"
+            "    tier: t\n    on:\n      PASS: end\n"
+        )
+        with patch("kaji_harness.commands.run.WorkflowRunner") as mock_runner:
+            mock_runner.return_value.last_run_dir = None
+            mock_runner.return_value.run.return_value = MagicMock(
+                last_transition_verdict=Verdict("PASS", "", "", "")
+            )
+            assert cmd_run_with_args(str(wf), "1", "--workdir", str(workdir), *cli_args) == 0
+        kwargs = mock_runner.call_args.kwargs
+        selection = kwargs["profile_selection"]
+        assert (selection.name, selection.source) == expected
+        step = kwargs["workflow"].steps[0]
+        models = {"slim": "s", "wide": "w", "default": "d"}
+        assert step.model == models[expected[0]]
+
+    @pytest.mark.medium
+    def test_manual_from_does_not_inherit_parent_profile(
+        self, tmp_path: Path, workdir: Path
+    ) -> None:
+        """Issue #612: a hand-run ``--from`` uses the current selection, not the parent's record."""
+        config = workdir / ".kaji" / "config.toml"
+        config.write_text(
+            config.read_text()
+            + '\n[profiles.default.tiers]\nt = { agent = "claude", model = "d", effort = "low" }\n'
+            + '[profiles.slim.tiers]\nt = { agent = "codex", model = "s", effort = "medium" }\n'
+        )
+        parent = workdir / ".kaji" / "artifacts" / "1" / "runs" / "260101000000"
+        parent.mkdir(parents=True)
+        (parent / "profile.json").write_text(
+            '{"schema_version": 1, "profile": "slim", "source": "cli", '
+            '"workflow": "t", "steps": []}'
+        )
+        wf = tmp_path / "tier.yaml"
+        wf.write_text(
+            "name: t\nexecution_policy: auto\nsteps:\n  - id: only\n    skill: s\n"
+            "    tier: t\n    on:\n      PASS: end\n"
+        )
+        with patch("kaji_harness.commands.run.WorkflowRunner") as mock_runner:
+            mock_runner.return_value.last_run_dir = None
+            mock_runner.return_value.run.return_value = MagicMock(
+                last_transition_verdict=Verdict("PASS", "", "", "")
+            )
+            exit_code = cmd_run_with_args(str(wf), "1", "--workdir", str(workdir), "--from", "only")
+        assert exit_code == 0
+        kwargs = mock_runner.call_args.kwargs
+        selection = kwargs["profile_selection"]
+        assert (selection.name, selection.source) == ("default", "default")
+        assert kwargs["workflow"].steps[0].model == "d"
+
+    @pytest.mark.medium
+    def test_undefined_profile_fails_before_runner(
+        self, workflow_file: Path, workdir: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        with patch("kaji_harness.commands.run.WorkflowRunner") as mock_runner:
+            exit_code = cmd_run_with_args(
+                str(workflow_file), "1", "--workdir", str(workdir), "--profile", "nope"
+            )
+        assert exit_code == 2
+        mock_runner.assert_not_called()
+        assert "[profile nope]" in capsys.readouterr().err
 
     @pytest.mark.medium
     def test_config_not_found_exit_2(

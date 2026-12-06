@@ -3,7 +3,15 @@
 from __future__ import annotations
 
 from .generator import generate_series_yaml
-from .loader import load_series
+from .loader import (
+    MemberProfile,
+    inherited_member_profiles,
+    load_series,
+    member_profiles,
+    parse_series,
+    series_state_path,
+    validate_series_members,
+)
 from .lock import SeriesLock
 from .models import (
     GateResult,
@@ -18,6 +26,7 @@ from .state import MemberState, SeriesState
 
 __all__ = [
     "GateResult",
+    "MemberProfile",
     "SeriesConfig",
     "SeriesLock",
     "SeriesMember",
@@ -26,7 +35,12 @@ __all__ = [
     "MemberState",
     "evaluate_member_gate",
     "generate_series_yaml",
+    "inherited_member_profiles",
     "is_valid_series_id",
     "load_series",
+    "member_profiles",
+    "parse_series",
     "series_fingerprint",
+    "series_state_path",
+    "validate_series_members",
 ]

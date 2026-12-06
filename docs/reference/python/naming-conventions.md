@@ -159,7 +159,7 @@ tests/
 │   └── docs.yaml
 └── custom/              # Repository-specific, managed by the user
     └── dev/
-        └── dev-thorough.yaml
+        └── dev-small.yaml
 
 .claude/skills/
 ├── issue-start/

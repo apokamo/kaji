@@ -29,8 +29,10 @@ from pathlib import Path
 from typing import IO, TYPE_CHECKING
 
 from ..config import IncidentConfig
+from ..errors import ProfileRecordError
 from ..logger import RunLogger
 from ..models import Workflow
+from ..profiles import read_profile_name
 from ..providers.base import IncidentSearchCapable
 from .classify import classify_failure
 from .gates import (
@@ -132,12 +134,19 @@ def _non_resumable_skill_hits(
 
 
 def _build_resume_command(
-    *, workflow_path: Path, issue_id: str, resume_from: str, root_run_id: str, run_id: str
+    *,
+    workflow_path: Path,
+    issue_id: str,
+    resume_from: str,
+    root_run_id: str,
+    run_id: str,
+    profile: str | None,
 ) -> str:
-    return (
+    command = (
         f"kaji run {workflow_path} {issue_id} --from {resume_from} "
         f"--recovery-root {root_run_id} --recovery-parent {run_id}"
     )
+    return f"{command} --profile {profile}" if profile is not None else command
 
 
 def plan_recovery(
@@ -149,8 +158,12 @@ def plan_recovery(
     issue_id: str,
     auto_recover: bool,
     now: datetime,
+    profile: str | None = None,
 ) -> RecoveryDecision:
     """snapshot と classification から ``RecoveryDecision`` を決定する（純関数）。
+
+    ``profile`` は失敗 run の ``profile.json`` の名前（Issue #612）。提示する再開
+    コマンドに ``--profile`` で引き継ぐ。
 
     判定は上から順に確定する:
 
@@ -269,6 +282,7 @@ def plan_recovery(
         resume_from=resume_from,
         root_run_id=root_run_id,
         run_id=snapshot.run_id,
+        profile=profile,
     )
     if not auto_recover:
         return build(
@@ -323,6 +337,8 @@ class RecoveryHandler:
     child_launcher: ChildLauncher = field(default_factory=lambda: _default_child_launcher)
     stderr: IO[str] = field(default_factory=lambda: sys.stderr)
     _run_logger: RunLogger = field(init=False, repr=False)
+    # Issue #612: 失敗 run の ``profile.json`` の名前。``run()`` が 1 回だけ読む。
+    _profile: str | None = field(init=False, repr=False, default=None)
 
     def __post_init__(self) -> None:
         self._run_logger = RunLogger(log_path=self.run_dir / "run.log")
@@ -340,6 +356,13 @@ class RecoveryHandler:
             provider_available=self.provider is not None,
         )
         classification = classify_failure(snapshot)
+        # Issue #612: 失敗 run の記録の名前を再開に引き継ぐ。存在する記録が壊れていれば
+        # 名前を確定できないので、triage は続けたうえで再開（自動・提示とも）を止める。
+        profile_error: ProfileRecordError | None = None
+        try:
+            self._profile = read_profile_name(self.run_dir)
+        except ProfileRecordError as exc:
+            profile_error = exc
         decision = plan_recovery(
             snapshot=snapshot,
             classification=classification,
@@ -348,7 +371,21 @@ class RecoveryHandler:
             issue_id=self.issue_id,
             auto_recover=self.auto_recover,
             now=datetime.now(UTC),
+            profile=self._profile,
         )
+        if profile_error is not None and decision.resume_command is not None:
+            decision = replace(
+                decision,
+                decision="not_resumable",
+                recoverable=False,
+                resume_from=None,
+                resume_mode=None,
+                resume_command=None,
+                resume_scheduled_at=None,
+                discarded_resume_session=False,
+                reason=f"cannot inherit the failed run's profile: {profile_error}",
+                evidence=[*decision.evidence, f"profile record: {profile_error}"],
+            )
         self._record(decision)
 
         if decision.decision == "bug_issue_created":
@@ -682,4 +719,5 @@ class RecoveryHandler:
             root_run_id=decision.recovery_root_run_id,
             parent_run_id=decision.run_id,
             workdir=self.workdir,
+            profile=self._profile,
         )

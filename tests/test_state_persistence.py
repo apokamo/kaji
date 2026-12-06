@@ -24,7 +24,7 @@ class TestStatePersistence:
     def test_save_and_load(self, tmp_path: Path) -> None:
         """State saved to disk can be loaded back."""
         state = SessionState.load_or_create(42, artifacts_dir=tmp_path)
-        state.save_session_id("design", "sess-design-001")
+        state.save_session_id("design", "sess-design-001", "claude")
         verdict = Verdict(status="PASS", reason="all good", evidence="tests pass", suggestion="")
         state.record_step("design", verdict)
 
@@ -87,7 +87,7 @@ class TestStatePersistence:
     def test_session_id_persisted_immediately(self, tmp_path: Path) -> None:
         """save_session_id persists immediately without needing record_step."""
         state = SessionState.load_or_create(301, artifacts_dir=tmp_path)
-        state.save_session_id("design", "sess-abc-123")
+        state.save_session_id("design", "sess-abc-123", "claude")
 
         # Load from disk without any record_step
         loaded = SessionState.load_or_create(301, artifacts_dir=tmp_path)
@@ -277,7 +277,7 @@ class TestStateJsonStructure:
     def test_json_structure(self, tmp_path: Path) -> None:
         """session-state.json has expected structure."""
         state = SessionState.load_or_create(600, artifacts_dir=tmp_path)
-        state.save_session_id("design", "sess-123")
+        state.save_session_id("design", "sess-123", "claude")
         state.record_step(
             "design",
             Verdict(status="PASS", reason="ok", evidence="ok", suggestion=""),

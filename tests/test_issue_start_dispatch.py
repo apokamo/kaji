@@ -18,10 +18,11 @@ import pytest
 from kaji_harness.commands.issue import _handle_issue
 from kaji_harness.config import KajiConfig
 from kaji_harness.models import CLIResult, Step, Workflow
-from kaji_harness.preflight import preflight_workflow_path
+from kaji_harness.preflight import preflight_workflow
 from kaji_harness.providers.github import GitHubProvider
 from kaji_harness.runner import WorkflowRunner
 from kaji_harness.skill import load_skill_metadata
+from tests.repo_profiles import load_repo_workflow
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 _ENTRY_MODULE = "kaji_harness.scripts.issue_start"
@@ -29,10 +30,6 @@ _WORKFLOWS = [
     ".kaji/wf/official/dev.yaml",
     ".kaji/wf/official/docs.yaml",
     ".kaji/wf/custom/dev/dev-small.yaml",
-    ".kaji/wf/custom/dev/dev-thorough.yaml",
-    ".kaji/wf/custom/dev/dev-thorough-codex.yaml",
-    ".kaji/wf/custom/docs/docs-codex.yaml",
-    ".kaji/wf/custom/docs/docs-thorough-codex.yaml",
 ]
 
 
@@ -181,8 +178,8 @@ class TestIssueStartCli:
 @pytest.mark.medium
 @pytest.mark.parametrize("rel", _WORKFLOWS)
 def test_changed_workflows_pass_preflight(rel: str) -> None:
-    result = preflight_workflow_path(
-        _REPO_ROOT / rel, project_root=_REPO_ROOT, skill_dir=".claude/skills"
+    result = preflight_workflow(
+        load_repo_workflow(_REPO_ROOT / rel), project_root=_REPO_ROOT, skill_dir=".claude/skills"
     )
     assert result.errors == []
     assert not [w for w in result.warnings if "'start'" in w]

@@ -301,6 +301,14 @@ def _add_recovery_arguments(p: argparse.ArgumentParser) -> None:
         default=None,
         help="Direct parent run_id (requires --recovery-root).",
     )
+    p.add_argument(
+        "--profile",
+        default=None,
+        help=(
+            "Profile that resolves step tiers to agent / model / effort "
+            "(default: [execution] profile in config.local.toml / config.toml, then 'default')"
+        ),
+    )
 
 
 def _register_recover(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
@@ -464,6 +472,16 @@ def _register_validate(
         type=Path,
         default=None,
         help="Project root for skill lookup (default: auto-detect from config or pyproject.toml)",
+    )
+    p.add_argument(
+        "--profile",
+        default=None,
+        help="Validate with this profile only (default: every profile in .kaji/config.toml)",
+    )
+    p.add_argument(
+        "--show-resolved",
+        action="store_true",
+        help="Print each step's agent / model / effort after applying the profile(s)",
     )
 
 

@@ -461,7 +461,7 @@ class TestSessionStateWithArtifactsDir:
 
         arts_dir = tmp_path / "arts"
         state = SessionState.load_or_create(77, artifacts_dir=arts_dir)
-        state.save_session_id("design", "sess-abc")
+        state.save_session_id("design", "sess-abc", "claude")
         state.record_step(
             "design",
             Verdict(status="PASS", reason="done", evidence="ev", suggestion=""),
@@ -638,7 +638,7 @@ class TestCLIConfigIntegration:
         wf.write_text(
             "name: test\ndescription: test\nexecution_policy: auto\n"
             "steps:\n  - id: s1\n    skill: test-skill\n"
-            "    agent: claude\n    on:\n      PASS: end\n"
+            "    agent: claude\n    model: test-model\n    effort: medium\n    on:\n      PASS: end\n"
         )
 
         with patch("kaji_harness.commands.run.WorkflowRunner") as mock_runner:
@@ -666,7 +666,7 @@ class TestCLIConfigIntegration:
         wf.write_text(
             "name: test\ndescription: test\nexecution_policy: auto\n"
             "steps:\n  - id: s1\n    skill: test-skill\n"
-            "    agent: claude\n    on:\n      PASS: end\n"
+            "    agent: claude\n    model: test-model\n    effort: medium\n    on:\n      PASS: end\n"
         )
 
         parser = create_parser()
@@ -687,7 +687,7 @@ class TestCLIConfigIntegration:
         wf.write_text(
             "name: test\ndescription: test\nexecution_policy: auto\n"
             "steps:\n  - id: s1\n    skill: test-skill\n"
-            "    agent: claude\n    on:\n      PASS: end\n"
+            "    agent: claude\n    model: test-model\n    effort: medium\n    on:\n      PASS: end\n"
         )
 
         (outside_project_tmp_path / "pyproject.toml").write_text("")
@@ -717,7 +717,7 @@ class TestCLIConfigIntegration:
         wf.write_text(
             "name: test\ndescription: test\nexecution_policy: auto\n"
             "steps:\n  - id: s1\n    skill: test-skill\n"
-            "    agent: claude\n    on:\n      PASS: end\n"
+            "    agent: claude\n    model: test-model\n    effort: medium\n    on:\n      PASS: end\n"
         )
 
         parser = create_parser()
@@ -747,7 +747,7 @@ class TestCLIConfigIntegration:
         wf.write_text(
             "name: test\ndescription: test\nexecution_policy: auto\n"
             "steps:\n  - id: s1\n    skill: test-skill\n"
-            "    agent: claude\n    on:\n      PASS: end\n"
+            "    agent: claude\n    model: test-model\n    effort: medium\n    on:\n      PASS: end\n"
         )
 
         with patch("kaji_harness.commands.run.WorkflowRunner") as mock_runner:
@@ -782,7 +782,7 @@ class TestCLIConfigIntegration:
         wf.write_text(
             "name: test\ndescription: test\nexecution_policy: auto\n"
             "steps:\n  - id: s1\n    skill: test-skill\n"
-            "    agent: claude\n    on:\n      PASS: end\n"
+            "    agent: claude\n    model: test-model\n    effort: medium\n    on:\n      PASS: end\n"
         )
 
         with patch("kaji_harness.commands.run.WorkflowRunner") as mock_runner:
@@ -813,7 +813,7 @@ class TestCLIConfigIntegration:
         wf.write_text(
             "name: test\ndescription: test\nexecution_policy: auto\n"
             "steps:\n  - id: s1\n    skill: test-skill\n"
-            "    agent: claude\n    on:\n      PASS: end\n"
+            "    agent: claude\n    model: test-model\n    effort: medium\n    on:\n      PASS: end\n"
         )
 
         parser = create_parser()
@@ -843,7 +843,7 @@ class TestCLIConfigIntegration:
         wf.write_text(
             "name: test\ndescription: test\nexecution_policy: auto\n"
             "steps:\n  - id: s1\n    skill: test-skill\n"
-            "    agent: claude\n    on:\n      PASS: end\n"
+            "    agent: claude\n    model: test-model\n    effort: medium\n    on:\n      PASS: end\n"
         )
 
         # Skill at repo root (not at .kaji/workflows/)
@@ -922,7 +922,7 @@ class TestConfigE2E:
         wf.write_text(
             "name: test\ndescription: test\nexecution_policy: auto\n"
             "steps:\n  - id: s1\n    skill: test-skill\n"
-            "    agent: claude\n    on:\n      PASS: end\n"
+            "    agent: claude\n    model: test-model\n    effort: medium\n    on:\n      PASS: end\n"
         )
 
         # Create skill
@@ -968,7 +968,7 @@ class TestConfigE2E:
         wf.write_text(
             "name: test\ndescription: test\nexecution_policy: auto\n"
             "steps:\n  - id: s1\n    skill: test-skill\n"
-            "    agent: claude\n    on:\n      PASS: end\n"
+            "    agent: claude\n    model: test-model\n    effort: medium\n    on:\n      PASS: end\n"
         )
 
         result = subprocess.run(
@@ -1000,7 +1000,7 @@ class TestConfigE2E:
         wf.write_text(
             "name: test\ndescription: test\nexecution_policy: auto\n"
             "steps:\n  - id: s1\n    skill: test-skill\n"
-            "    agent: claude\n    on:\n      PASS: end\n"
+            "    agent: claude\n    model: test-model\n    effort: medium\n    on:\n      PASS: end\n"
         )
 
         result = subprocess.run(
@@ -1044,7 +1044,7 @@ class TestConfigE2E:
         wf.write_text(
             "name: test\ndescription: test\nexecution_policy: auto\n"
             "steps:\n  - id: s1\n    skill: test-skill\n"
-            "    agent: claude\n    on:\n      PASS: end\n"
+            "    agent: claude\n    model: test-model\n    effort: medium\n    on:\n      PASS: end\n"
         )
 
         skill_dir = tmp_path / ".claude" / "skills" / "test-skill"
@@ -1116,7 +1116,7 @@ class TestConfigE2E:
         wf.write_text(
             "name: test\ndescription: test\nexecution_policy: auto\n"
             "steps:\n  - id: s1\n    skill: test-skill\n"
-            "    agent: claude\n    on:\n      PASS: end\n"
+            "    agent: claude\n    model: test-model\n    effort: medium\n    on:\n      PASS: end\n"
         )
 
         skill_dir = workdir / ".claude" / "skills" / "test-skill"
@@ -1223,7 +1223,7 @@ class TestConfigE2E:
         wf.write_text(
             "name: test\ndescription: test\nexecution_policy: auto\n"
             "steps:\n  - id: s1\n    skill: test-skill\n"
-            "    agent: claude\n    on:\n      PASS: end\n"
+            "    agent: claude\n    model: test-model\n    effort: medium\n    on:\n      PASS: end\n"
         )
 
         skill_dir = repo_dir / ".claude" / "skills" / "test-skill"
@@ -1281,7 +1281,7 @@ class TestConfigE2E:
         wf.write_text(
             "name: test\ndescription: test\nexecution_policy: auto\n"
             "steps:\n  - id: s1\n    skill: test-skill\n"
-            "    agent: claude\n    on:\n      PASS: end\n"
+            "    agent: claude\n    model: test-model\n    effort: medium\n    on:\n      PASS: end\n"
         )
         skill_dir = outside_project_tmp_path / ".claude" / "skills" / "test-skill"
         skill_dir.mkdir(parents=True)

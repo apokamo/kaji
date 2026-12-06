@@ -82,8 +82,9 @@ series に投入した Issue の実行段階。`[watch]` を宣言した repo �
 ### wf:* (4) — `/run-watched` の既定 workflow（人間が起票時に任意で付与）
 
 `wf:<name>` の `<name>` は workflow YAML の `name:`。`.kaji/wf/**/*.yaml` のうち `name:` が一致するものが
-ちょうど 1 個のときだけ解決する。kaji の repo では `wf:dev` / `wf:dev-thorough` / `wf:dev-small` / `wf:docs`
-を定義する（Issue から指定する運用のない `incident` / `starter-sync` / `*-codex` は定義しない）。kaji は書かない。
+ちょうど 1 個のときだけ解決する。kaji の repo では `wf:dev` / `wf:dev-small` / `wf:docs`
+を定義する（Issue から指定する運用のない `incident` / `starter-sync` は定義しない。担当の agent・model・effort は
+workflow ではなくプロファイルで選ぶ）。kaji は書かない。
 
 管理対象ラベル数: type:* (11) + meta (10) + incident (8) + state:* (6) + wf:* (4) = 39。
 

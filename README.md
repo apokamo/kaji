@@ -174,8 +174,11 @@ Workflow files are run from `.kaji/wf/` in each repository, split by ownership:
 copy it into `custom/**` instead (see
 [workflow-authoring.md](https://github.com/apokamo/kaji/blob/main/docs/dev/workflow-authoring.md#file-layout)). This repository
 ships `.kaji/wf/official/dev.yaml` and `.kaji/wf/official/docs.yaml` as the official
-GitHub-backed workflow set, plus repository-specific variants such as
-`.kaji/wf/custom/dev/dev-thorough.yaml`. To start a new project with these
+GitHub-backed workflow set, plus repository-specific workflows such as
+`.kaji/wf/custom/dev/dev-small.yaml`. Steps declare a `tier`, and the profiles in
+`.kaji/config.toml` (`[profiles]`) pick the agent, model, and effort; choose one with
+`kaji run --profile <name>` or `[execution] profile` in `.kaji/config.local.toml`
+(see [configuration.md](https://github.com/apokamo/kaji/blob/main/docs/reference/configuration.md)). To start a new project with these
 workflows preconfigured, use the
 [Python starter](https://github.com/apokamo/kaji-starter-python) or the
 [TypeScript starter](https://github.com/apokamo/kaji-starter-typescript).

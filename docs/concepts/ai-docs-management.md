@@ -40,7 +40,7 @@ The primary source for deciding whether documentation updates are needed is
 [documentation_update_criteria.md](../dev/documentation_update_criteria.md).
 This section describes how that decision is integrated into workflows.
 
-### dev / dev-thorough
+### dev
 
 Documentation consistency is protected by three lines of defense:
 

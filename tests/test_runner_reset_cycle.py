@@ -52,6 +52,8 @@ steps:
   - id: step1
     skill: test-skill
     agent: claude
+    model: test-model
+    effort: medium
     on:
       PASS: end
       ABORT: end
@@ -527,20 +529,20 @@ class TestCmdRunResetCycleE2E:
             "steps:\n"
             "  - id: review\n"
             "    skill: s-rev\n"
-            "    agent: codex\n"
+            "    agent: codex\n    model: test-model\n    effort: medium\n"
             "    on:\n"
             "      PASS: end\n"
             "      RETRY: fix\n"
             "      ABORT: end\n"
             "  - id: fix\n"
             "    skill: s-fix\n"
-            "    agent: claude\n"
+            "    agent: claude\n    model: test-model\n    effort: medium\n"
             "    on:\n"
             "      PASS: verify\n"
             "      ABORT: end\n"
             "  - id: verify\n"
             "    skill: s-ver\n"
-            "    agent: codex\n"
+            "    agent: codex\n    model: test-model\n    effort: medium\n"
             "    on:\n"
             "      PASS: end\n"
             "      RETRY: fix\n"

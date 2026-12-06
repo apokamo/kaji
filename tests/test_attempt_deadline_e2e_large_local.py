@@ -133,7 +133,7 @@ def _make_repo(tmp_path: Path, step_timeout: int) -> Path:
         "steps:\n"
         "  - id: implement\n"
         "    skill: e2e-impl\n"
-        "    agent: claude\n"
+        "    agent: claude\n    model: test-model\n    effort: medium\n"
         f"    timeout: {step_timeout}\n"
         "    on:\n"
         "      PASS: end\n"

@@ -90,7 +90,7 @@ def test_fingerprint_is_canonical_and_order_sensitive() -> None:
     changed_workflow = config.model_copy(
         update={
             "members": [
-                SeriesMember(issue=10, workflow=".kaji/wf/custom/dev/dev-thorough.yaml"),
+                SeriesMember(issue=10, workflow=".kaji/wf/custom/dev/dev-small.yaml"),
                 config.members[1],
             ]
         }

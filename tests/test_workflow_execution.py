@@ -5,18 +5,25 @@ Verifies state transitions, retry cycles, abort handling, --from resume,
 --step single execution, MissingResumeSessionError, and run log terminal state.
 """
 
+import json
 import logging
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 
 from kaji_harness.config import KajiConfig
 from kaji_harness.console_log import configure_console_logging
-from kaji_harness.errors import MissingResumeSessionError, WorkflowValidationError
+from kaji_harness.errors import (
+    MissingResumeSessionError,
+    SessionAgentMismatchError,
+    WorkflowValidationError,
+)
 from kaji_harness.models import CLIResult, CostInfo, CycleDefinition, Step, Workflow
+from kaji_harness.profiles import ProfileSelection, apply_profile, parse_profiles
 from kaji_harness.providers.github import GitHubProvider
 from kaji_harness.runner import WorkflowRunner
+from kaji_harness.state import SessionState
 
 pytestmark = pytest.mark.usefixtures("stub_github_issue")
 
@@ -544,3 +551,137 @@ class TestConsoleProgress:
         assert "workflow_end" in events
         for ev in events:
             assert not ev.startswith("[kaji]")
+
+
+@pytest.mark.medium
+class TestSessionAgentCompatibility:
+    """Resume stops before dispatch when the session's origin agent differs (Issue #612)."""
+
+    def _seed(self, tmp_path: Path, agent: str | None) -> None:
+        state = SessionState(issue_number="99", artifacts_dir=tmp_path / ".kaji-artifacts")
+        state.save_session_id("implement", "old-session", agent)
+
+    def _run_fix(self, tmp_path: Path) -> MagicMock:
+        cli = MagicMock(return_value=_make_cli_result("PASS"))
+        with (
+            patch("kaji_harness.runner.execute_cli", cli),
+            patch("kaji_harness.runner.validate_skill_exists"),
+        ):
+            runner = _make_runner(
+                tmp_path,
+                _cycle_workflow(),
+                from_step="fix",
+                profile_selection=ProfileSelection("codex-only", "cli"),
+            )
+            with pytest.raises(SessionAgentMismatchError) as exc_info:
+                runner.run()
+        self.error = exc_info.value
+        return cli
+
+    def test_different_origin_agent_stops_before_dispatch(self, tmp_path: Path) -> None:
+        self._seed(tmp_path, "codex")
+        cli = self._run_fix(tmp_path)
+        cli.assert_not_called()
+        assert self.error.recorded_agent == "codex"
+        assert self.error.agent == "claude"
+        assert "[profile codex-only]" in str(self.error)
+        assert "--from implement" in str(self.error)
+
+    def test_unrecorded_session_stops_before_dispatch(self, tmp_path: Path) -> None:
+        self._seed(tmp_path, None)
+        cli = self._run_fix(tmp_path)
+        cli.assert_not_called()
+        assert self.error.recorded_agent is None
+        assert "'unknown'" in str(self.error)
+
+    def test_matching_origin_agent_resumes(self, tmp_path: Path) -> None:
+        self._seed(tmp_path, "claude")
+        results = [_make_cli_result("PASS"), _make_cli_result("PASS")]
+        calls: list[dict[str, object]] = []
+
+        def mock_execute_cli(**kwargs: object) -> CLIResult:
+            calls.append(kwargs)
+            return results[len(calls) - 1]
+
+        with (
+            patch("kaji_harness.runner.execute_cli", side_effect=mock_execute_cli),
+            patch("kaji_harness.runner.validate_skill_exists"),
+        ):
+            _make_runner(tmp_path, _cycle_workflow(), from_step="fix").run()
+        assert calls[0]["session_id"] == "old-session"
+
+    def test_restart_from_origin_records_agent_and_resume_proceeds(self, tmp_path: Path) -> None:
+        """After the guided ``--from implement``, the new session is recorded and fix resumes."""
+        self._seed(tmp_path, None)
+        results = [
+            _make_cli_result("PASS", session_id="new-session"),  # implement
+            _make_cli_result("RETRY", session_id="review-session"),  # review
+            _make_cli_result("PASS", session_id="new-session"),  # fix (resume)
+            _make_cli_result("PASS", session_id="verify-session"),  # verify
+        ]
+        calls: list[dict[str, object]] = []
+
+        def mock_execute_cli(**kwargs: object) -> CLIResult:
+            calls.append(kwargs)
+            return results[len(calls) - 1]
+
+        with (
+            patch("kaji_harness.runner.execute_cli", side_effect=mock_execute_cli),
+            patch("kaji_harness.runner.validate_skill_exists"),
+        ):
+            _make_runner(tmp_path, _cycle_workflow(), from_step="implement").run()
+        assert len(calls) == 4
+        assert calls[2]["session_id"] == "new-session"
+        state = SessionState.load_or_create("99", artifacts_dir=tmp_path / ".kaji-artifacts")
+        assert state.get_session_agent("implement") == "claude"
+
+
+@pytest.mark.medium
+class TestProfileRecord:
+    """``kaji run`` records the profile and prints the resolved table (Issue #612)."""
+
+    def test_profile_json_and_table(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        with (
+            patch("kaji_harness.runner.execute_cli", return_value=_make_cli_result("PASS")),
+            patch("kaji_harness.runner.validate_skill_exists"),
+        ):
+            runner = _make_runner(
+                tmp_path,
+                _simple_workflow(),
+                profile_selection=ProfileSelection("claude-only", "config.local"),
+            )
+            runner.run()
+        assert runner.last_run_dir is not None
+        record = json.loads((runner.last_run_dir / "profile.json").read_text(encoding="utf-8"))
+        assert record["profile"] == "claude-only"
+        assert record["source"] == "config.local"
+        assert [step["id"] for step in record["steps"]] == ["design", "review"]
+        out = capsys.readouterr().out
+        assert "profile=claude-only (source=config.local)" in out
+
+    def test_adapter_receives_resolved_values(self, tmp_path: Path) -> None:
+        """Tier steps reach the adapter with the profile's agent / model / effort."""
+        raw = Workflow(
+            name="tiered",
+            description="Test",
+            execution_policy="auto",
+            steps=[Step(id="design", skill="issue-design", tier="t", on={"PASS": "end"})],
+        )
+        profiles = parse_profiles(
+            {"p": {"tiers": {"t": {"agent": "codex", "model": "m1", "effort": "low"}}}}
+        )
+        selection = ProfileSelection("p", "cli")
+        cli = MagicMock(return_value=_make_cli_result("PASS"))
+        with (
+            patch("kaji_harness.runner.execute_cli", cli),
+            patch("kaji_harness.runner.validate_skill_exists"),
+        ):
+            _make_runner(
+                tmp_path,
+                apply_profile(raw, selection, profiles),
+                profile_selection=selection,
+            ).run()
+        step = cli.call_args.kwargs["step"]
+        assert (step.agent, step.model, step.effort) == ("codex", "m1", "low")

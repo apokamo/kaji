@@ -91,6 +91,7 @@ kaji_harness/
   config.py       # Discovery and parsing of .kaji/config.toml (KajiConfig, PathsConfig, ExecutionConfig)
   models.py       # Data classes: Workflow, Step, CycleDefinition, Verdict, CLIResult
   workflow.py     # YAML parser & validator
+  profiles.py     # Profile selection, tier resolution, resolved table and profile.json (ADR 014)
   verdict.py      # Verdict parser (3-stage fallback) and serialization with a round-trip guarantee (dump_verdict_yaml)
   verdict_publish.py  # Verdict publication contract for agent steps and the body of `kaji verdict publish` (#568)
   adapters.py     # CLI event adapters (Claude/Codex/Antigravity)
@@ -168,6 +169,11 @@ classification, decisions, and side effects belong to the handler in the CLI lay
 ---
 
 ## Data flow
+
+`cmd_run` loads the workflow and selects a profile, then calls `apply_profile()` before
+constructing `WorkflowRunner`. The runner and its preflight receive resolved steps.
+See [ADR 014](adr/014-workflow-step-tier-profiles.md) and the
+[configuration reference](reference/configuration.md#profiles) for the selection rules.
 
 ```
 WorkflowRunner.run()
@@ -466,10 +472,14 @@ relative to the main worktree. `state.json` holds the series fingerprint and, pe
 workflow / child PID / run ID / exit code / success gate; `lock` is used for non-blocking exclusion of the same series ID
 via `fcntl.flock`. The series definition itself stays in `.kaji/series/<series-id>.yaml` and is not mixed with the state.
 
-Before creating the state / lock, `load_series()` validates every member workflow referenced by the current plan
-with `preflight_workflow_path()` through L1 (parse/schema) / L2 (reference consistency) / L3 (skill metadata).
-`validate-series`, dry-run, and normal execution use the same entry point, so if even one member is invalid,
-no member subprocess is started, and normal execution does not depend on past dry-run results.
+Before creating the state / lock, `validate_series_members()` loads every member workflow referenced by the
+current plan, resolves its tiers with its effective profile, and calls `preflight_workflow()` for L2 (reference
+consistency) and L3 (skill metadata), after L1 (parse/schema) in `load_workflow()`.
+Resumed members inherit their parent run's profile name; other members use the current selection.
+`validate-series` goes through `load_series()` (current selection only). `kaji run-series` (dry-run and normal
+execution) uses `parse_series()` → `inherited_member_profiles()` (`--resume` only; a member whose Issue is already
+closed is not resumed, so its parent record is not read) → `validate_series_members()`. So if even one member is
+invalid, no member subprocess is started, and normal execution does not depend on past dry-run results.
 
 ```text
 <artifacts_dir>/<issue>/
@@ -478,6 +488,7 @@ no member subprocess is started, and normal execution does not depend on past dr
   launches/                       # launch records and .lock of running processes (Issue #540)
   runs/<run_id>/
     run.log                       # log of the whole workflow
+    profile.json                  # selected profile name/source and resolved step values (ADR 014)
     recovery.json                 # failure triage decision result (failed runs only. Issue #288)
     recovery-chain.json           # chain identity of a recovery child run (only runs created by auto recovery, retry, series resume)
     process.json                  # liveness record of the run (pid, start ticks, boot id, hostname. Issue #540)

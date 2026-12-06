@@ -25,6 +25,7 @@ _DEFINITION_EXCEPTIONS = frozenset(
     {
         "WorkflowValidationError",
         "MissingResumeSessionError",
+        "SessionAgentMismatchError",
         "InvalidTransition",
         "WorkdirNotFoundError",
     }

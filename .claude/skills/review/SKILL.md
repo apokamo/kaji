@@ -1,5 +1,5 @@
 ---
-description: Performs the initial code review of a PR and posts Approve / Changes Requested. For new reviews only (use /pr-verify to confirm fixes). In the `dev` / `dev-thorough` / `dev-small` / `docs` workflows it is called as the fallback step after `review-poll` returns `BACK_FALLBACK`.
+description: Performs the initial code review of a PR and posts Approve / Changes Requested. For new reviews only (use /pr-verify to confirm fixes). In the `dev` / `dev-small` / `docs` workflows it is called as the fallback step after `review-poll` returns `BACK_FALLBACK`.
 name: review
 ---
 

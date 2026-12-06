@@ -93,10 +93,6 @@ _START_WORKFLOWS: dict[str, dict[str, str]] = {
     ".kaji/wf/official/dev.yaml": {"PASS": "design", "ABORT": "end"},
     ".kaji/wf/official/docs.yaml": {"PASS": "doc-update", "ABORT": "end"},
     ".kaji/wf/custom/dev/dev-small.yaml": {"PASS": "baseline", "ABORT": "end"},
-    ".kaji/wf/custom/dev/dev-thorough.yaml": {"PASS": "design", "ABORT": "end"},
-    ".kaji/wf/custom/dev/dev-thorough-codex.yaml": {"PASS": "design", "ABORT": "end"},
-    ".kaji/wf/custom/docs/docs-codex.yaml": {"PASS": "doc-update", "ABORT": "end"},
-    ".kaji/wf/custom/docs/docs-thorough-codex.yaml": {"PASS": "doc-update", "ABORT": "end"},
 }
 
 

@@ -34,7 +34,7 @@ _VALID_WORKFLOW = (
     "steps:\n"
     "  - id: only\n"
     "    skill: noop\n"
-    "    agent: claude\n"
+    "    agent: claude\n    model: test-model\n    effort: medium\n"
     "    on:\n"
     "      PASS: end\n"
 )

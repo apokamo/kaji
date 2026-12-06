@@ -96,6 +96,8 @@ steps:
   - id: implement
     skill: e2e-impl
     agent: claude
+    model: test-model
+    effort: medium
     on:
       PASS: end
       RETRY: end

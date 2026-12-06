@@ -231,8 +231,10 @@ status. `--dry-run` and `validate-series` output and exit codes are unchanged.
 `validate-series` and `--dry-run` fully preflight every member workflow in the current plan: YAML
 schema, workflow references, and skill metadata. A normal run repeats the same preflight at startup
 instead of trusting an earlier dry-run. If any member is invalid, no member process, series state, or
-lock is created. Dry-run reads and validates workflows but does not access provider APIs or mutate
-Issues, artifacts, state, locks, or member executions.
+lock is created. Dry-run reads and validates workflows but does not mutate Issues, artifacts, state,
+locks, or member executions. It does not access provider APIs, except that `--dry-run --resume` reads
+(read-only) the Issue state of members it would resume, because a member whose Issue is already closed
+is not resumed and does not inherit its parent run's profile (Issue #612).
 
 `/series-create <issues...> --id <id>` generates the YAML, runs validation and dry-run, and stops.
 Use `--workflow <issue>=<path>` for a non-standard workflow variant. The skill reads Issue metadata

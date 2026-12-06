@@ -265,7 +265,7 @@ def test_headless_agent_child_uses_attempt_tmp_dir(tmp_path: Path) -> None:
         "steps:\n"
         "  - id: implement\n"
         "    skill: e2e-impl\n"
-        "    agent: claude\n"
+        "    agent: claude\n    model: test-model\n    effort: medium\n"
         "    on:\n"
         "      PASS: end\n"
         "      ABORT: end\n",
