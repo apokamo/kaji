@@ -8,6 +8,14 @@ from pathlib import Path
 import pytest
 
 from kaji_harness.commands.main import main
+from kaji_harness.config import KajiConfig
+from kaji_harness.errors import SeriesValidationError
+from kaji_harness.series import (
+    SeriesConfig,
+    member_profiles,
+    parse_series,
+    validate_series_members,
+)
 from kaji_harness.workflow import load_workflow
 from tests.repo_profiles import REPO_ROOT, load_repo_workflow, repo_profile_names
 
@@ -148,3 +156,59 @@ class TestRepositoryMigration:
         ).stdout.split()
         assert tracked
         assert main(["validate-series", "--workdir", str(REPO_ROOT), *tracked]) == 0
+
+
+_SERIES = """\
+id: s
+strategy: sequential
+members:
+  - issue: 1
+    workflow: w.yaml
+  - issue: 2
+    workflow: w.yaml
+on_failure: stop
+"""
+
+
+@pytest.mark.medium
+class TestSeriesMemberProfiles:
+    """Series resume uses the parent's profile name per member (Issue #612)."""
+
+    def _load(self, tmp_path: Path, local: str | None = None) -> tuple[SeriesConfig, KajiConfig]:
+        _repo(tmp_path, local=local)
+        (tmp_path / "s.yaml").write_text(_SERIES, encoding="utf-8")
+        return parse_series(tmp_path / "s.yaml"), KajiConfig.discover(start_dir=tmp_path)
+
+    def test_resumed_member_keeps_inherited_profile(self, tmp_path: Path) -> None:
+        series, config = self._load(tmp_path, local='[execution]\nprofile = "slim"\n')
+        resolved = member_profiles(series, config, {0: "default"})
+        assert [(m.selection.name, m.origin) for m in resolved] == [
+            ("default", "inherited"),
+            ("slim", "current"),
+        ]
+
+    def test_without_resume_every_member_uses_current_selection(self, tmp_path: Path) -> None:
+        series, config = self._load(tmp_path)
+        resolved = member_profiles(series, config, {})
+        assert [(m.selection.name, m.origin) for m in resolved] == [
+            ("default", "current"),
+            ("default", "current"),
+        ]
+
+    def test_deleted_inherited_profile_stops_before_any_member(self, tmp_path: Path) -> None:
+        series, config = self._load(tmp_path)
+        with pytest.raises(SeriesValidationError) as exc_info:
+            member_profiles(series, config, {0: "gone"})
+        assert "members.0 (issue #1) inherited profile" in str(exc_info.value)
+        assert "[profile gone]" in str(exc_info.value)
+
+    def test_current_selection_lacking_tier_stops_only_unstarted_member(
+        self, tmp_path: Path
+    ) -> None:
+        series, config = self._load(tmp_path, local='[execution]\nprofile = "slim"\n')
+        with pytest.raises(SeriesValidationError) as exc_info:
+            validate_series_members(series, config, {0: "default"})
+        message = str(exc_info.value)
+        assert "members.1" in message
+        assert "[profile slim]" in message
+        assert "members.0" not in message

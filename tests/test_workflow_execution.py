@@ -610,6 +610,31 @@ class TestSessionAgentCompatibility:
             _make_runner(tmp_path, _cycle_workflow(), from_step="fix").run()
         assert calls[0]["session_id"] == "old-session"
 
+    def test_restart_from_origin_records_agent_and_resume_proceeds(self, tmp_path: Path) -> None:
+        """After the guided ``--from implement``, the new session is recorded and fix resumes."""
+        self._seed(tmp_path, None)
+        results = [
+            _make_cli_result("PASS", session_id="new-session"),  # implement
+            _make_cli_result("RETRY", session_id="review-session"),  # review
+            _make_cli_result("PASS", session_id="new-session"),  # fix (resume)
+            _make_cli_result("PASS", session_id="verify-session"),  # verify
+        ]
+        calls: list[dict[str, object]] = []
+
+        def mock_execute_cli(**kwargs: object) -> CLIResult:
+            calls.append(kwargs)
+            return results[len(calls) - 1]
+
+        with (
+            patch("kaji_harness.runner.execute_cli", side_effect=mock_execute_cli),
+            patch("kaji_harness.runner.validate_skill_exists"),
+        ):
+            _make_runner(tmp_path, _cycle_workflow(), from_step="implement").run()
+        assert len(calls) == 4
+        assert calls[2]["session_id"] == "new-session"
+        state = SessionState.load_or_create("99", artifacts_dir=tmp_path / ".kaji-artifacts")
+        assert state.get_session_agent("implement") == "claude"
+
 
 @pytest.mark.medium
 class TestProfileRecord:

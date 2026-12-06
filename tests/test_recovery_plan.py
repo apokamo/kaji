@@ -540,3 +540,25 @@ def test_kaji_bug_suspected_with_evidence_plans_bug_issue() -> None:
 def test_kaji_bug_suspected_without_evidence_is_not_resumable() -> None:
     d = _plan(_snapshot(state_loaded=False, evidence=()))
     assert d.decision == "not_resumable"
+
+
+def test_resume_command_carries_recorded_profile_name() -> None:
+    """Issue #612: an automatic resume passes only the recorded profile name on."""
+    d = plan_recovery(
+        snapshot=_snapshot(),
+        classification=classify_failure(_snapshot()),
+        workflow=_workflow(),
+        workflow_path=_WORKFLOW_PATH,
+        issue_id="288",
+        auto_recover=True,
+        now=_NOW,
+        profile="claude-only",
+    )
+    assert d.resume_command is not None
+    assert d.resume_command.endswith("--profile claude-only")
+
+
+def test_resume_command_without_profile_record_has_no_profile() -> None:
+    d = _plan(_snapshot())
+    assert d.resume_command is not None
+    assert "--profile" not in d.resume_command
