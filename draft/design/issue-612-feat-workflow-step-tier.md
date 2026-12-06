@@ -165,6 +165,7 @@ design         create-strong   claude  opus    high
 
 - 自動の再開の子 `kaji run` の argv を組み立てる箇所（`recovery/gates.py::build_child_argv` — 呼び出し元は `commands/recover.py` と失敗時の自動 triage の `recovery/handler.py`。`kaji watch retry` は `watch/service.py` から `kaji recover` を起動するのでここを通る — と、`series/runner.py` の再開経路、`recovery/handler.py` が表示する再開コマンド）で、元の run の `runs/<parent_run_id>/profile.json` の `profile` を読み、値があれば `--profile <name>` を足す。
 - 記録が無い（この機能より前の run）、または `profile` が `null` のときは `--profile` を足さない（子は通常の選択規則に従う）。
+- 記録が存在するのに読めない・検証に失敗したときは、親の名前を確定できないので現在の選択へ戻さない。`ProfileRecordError`（パスと原因）で子の起動前に止める（code review Finding 2）。`kaji recover` は exit 3、失敗時の triage は decision を `not_resumable` に落として再開コマンドを提示しない、series は preflight で `SeriesValidationError`、member の再開では起動前停止。
 - 引き継いだ名前が再開時点の設定に無ければ、子の `kaji run` が「1〜3 で明示された名前が無い」エラーで止まる（名前付き）。
 - 人が手で `kaji run --from ...` するときは引き継がない（argv を組み立てるのは人だから）。
 
@@ -187,7 +188,7 @@ series は `--profile` を持たないので、member ごとに次の「実効�
 | member の状態 | 実効プロファイル | 子 `kaji run` の argv |
 |---|---|---|
 | 未着手（fresh / pending）、`kaji validate-series`、`--resume` 無しの run | 現在の選択（`select_profile(cli=None)`） | `--profile` を付けない（子も同じ規則で同じ名前を選ぶ） |
-| `--resume` で再開する failed / interrupted の member | 既存の再開判断（`RetryPlan`）が特定する親 run の `profile.json` の名前。記録が無い・null なら現在の選択 | 継承名を `--profile` で付ける |
+| `--resume` で再開する failed / interrupted の member（停止した series に `running` のまま残り、`_reconcile_resume` が `interrupted` にする member を含む） | 既存の再開判断（`RetryPlan`）が特定する親 run の `profile.json` の名前。記録が無い・null なら現在の選択。記録が壊れていれば起動前に止める | 継承名を `--profile` で付ける |
 
 - **順序**: 現在の `cmd_run_series` は `load_series` で全 member を preflight してから `--resume` の state を処理する。これを「series の state を読み、再開する member の親 run を特定 → member ごとの実効プロファイルを決める → その名前で解決して preflight（`load_series` に member ごとの選択を渡す）→ 実行」の順に変える。`--resume` でないときは state を読まず、全 member が現在の選択。
 - **現在の選択と継承名が違う**: 再開する member は継承名で検査・実行し、未着手の member は現在の選択で検査・実行する。dry-run と開始時の表示に member ごとの名前と出どころ（`current` / `inherited`）を出す。
@@ -356,7 +357,7 @@ runner = WorkflowRunner(workflow=resolved, profile_selection=selection, ...)
 - 表の整形と `profile.json` の内容（tier 形・直接形・agent 無しの行、`profile: null`）。
 - 再開の argv: `build_child_argv` と series の再開が、親の記録の名前を `--profile` で渡す。記録が無い・null なら渡さない。
 - session の互換性: `session_agents` の保存と読み込み（記録の無い旧 state も読める）。resume 先の記録の agent と今回の agent が違えば adapter を呼ぶ前に `SessionAgentMismatchError`（step・resume 先・両 agent・プロファイル名・`--from` の案内を含む）。一致したときだけ今までどおり session ID を渡す。記録の無い session（`session_agents` を持たない旧形式の state、または該当 step の記録が無い）は agent が同じでも違っても起動前に `SessionAgentMismatchError`（記録の agent は `unknown`）で止まる。安全ゲートが `session_agent_mismatch` で再試行を拒否する。
-- series の実効プロファイルの決定: fresh / pending は現在の選択、failed / interrupted の再開は親の記録の名前、記録が無ければ現在の選択。
+- series の実効プロファイルの決定: fresh / pending は現在の選択、failed / interrupted（と `running` のまま残った member）の再開は親の記録の名前、記録が無ければ現在の選択、記録が壊れていれば起動前に止める。
 
 #### Medium テスト
 

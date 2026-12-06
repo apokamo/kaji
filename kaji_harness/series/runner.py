@@ -14,6 +14,7 @@ from typing import Protocol
 
 from ..errors import (
     LaunchRecordError,
+    ProfileRecordError,
     SeriesAbortedError,
     SeriesInputError,
     SeriesRuntimeError,
@@ -276,7 +277,15 @@ class SeriesRunner:
             self._stop_before_start(state, f"member {member.issue} could not start: {exc}")
         plan = prepared.plan
         # Issue #612: 親 run の記録にあるプロファイル名だけを引き継ぐ（中身は再開時点の設定）。
-        inherited_profile = read_profile_name(plan.run_dir) if plan.run_dir is not None else None
+        # 記録が存在するのに読めない・壊れているときは名前を確定できないので起動前に止める。
+        try:
+            inherited_profile = (
+                read_profile_name(plan.run_dir) if plan.run_dir is not None else None
+            )
+        except ProfileRecordError as exc:
+            if prepared.launcher_record is not None:
+                release_launcher_record(prepared.launcher_record)
+            self._stop_before_start(state, f"member {member.issue} could not start: {exc}")
 
         def base_decision(snapshot: FailureSnapshot) -> RecoveryDecision:
             return plan_recovery(

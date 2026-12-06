@@ -248,8 +248,14 @@ class TestSeriesCliProfiles:
         *,
         local_profile: str | None,
         parent_profile: str | None,
+        member_status: str = "failed",
+        record_text: str | None = None,
     ) -> tuple[Path, Path]:
-        """Create a repo with a 2-member series whose first member failed under ``parent_profile``."""
+        """Create a repo with a 2-member series whose first member failed under ``parent_profile``.
+
+        ``member_status`` is the saved status of the first member; ``record_text``
+        replaces the parent's ``profile.json`` content as is.
+        """
         (tmp_path / ".kaji").mkdir()
         # 絶対パスにする: tmp_path が別の git worktree の中にあると、相対パスは
         # その main worktree 基準で解決されてしまう（resolve_artifacts_dir）。
@@ -271,12 +277,14 @@ class TestSeriesCliProfiles:
         series_path.write_text(_SERIES, encoding="utf-8")
         if parent_profile is not None:
             state = SeriesState.create(parse_series(series_path))
-            state.members[0].status = "failed"
+            state.members[0].status = member_status  # type: ignore[assignment]
             state.save(series_state_path(artifacts, "s"))
             run_dir = artifacts / "1" / "runs" / "260101000000"
             run_dir.mkdir(parents=True)
             (run_dir / "profile.json").write_text(
-                '{"schema_version": 1, "profile": "' + parent_profile + '", '
+                record_text
+                if record_text is not None
+                else '{"schema_version": 1, "profile": "' + parent_profile + '", '
                 '"source": "config", "workflow": "w", "steps": []}',
                 encoding="utf-8",
             )
@@ -291,6 +299,56 @@ class TestSeriesCliProfiles:
         out = capsys.readouterr().out
         assert "1. issue #1: w.yaml profile=default (inherited)" in out
         assert "2. issue #2: w.yaml profile=alt (current)" in out
+
+    def test_member_left_running_inherits_like_interrupted(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """Review Finding 1: a stopped series leaves ``running``; reconcile resumes it.
+
+        ``SeriesRunner._reconcile_resume`` turns such a member into ``interrupted`` and
+        ``_resume_member`` passes the parent's name, so preflight and dry-run use it too.
+        """
+        repo, series = self._write(
+            tmp_path, local_profile="alt", parent_profile="default", member_status="running"
+        )
+        args = ["run-series", str(series), "--dry-run", "--resume", "--workdir", str(repo)]
+        assert main(args) == 0
+        out = capsys.readouterr().out
+        assert "1. issue #1: w.yaml profile=default (inherited)" in out
+        assert "2. issue #2: w.yaml profile=alt (current)" in out
+
+    def test_member_left_running_is_preflighted_with_inherited_profile(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """Review Finding 1: the current ``slim`` lacks a tier only the unstarted member hits."""
+        repo, series = self._write(
+            tmp_path, local_profile="slim", parent_profile="default", member_status="running"
+        )
+        args = ["run-series", str(series), "--dry-run", "--resume", "--workdir", str(repo)]
+        assert main(args) == 2
+        err = capsys.readouterr().err
+        assert "members.1" in err
+        assert "[profile slim]" in err
+        assert "members.0" not in err
+
+    @pytest.mark.parametrize("status", ["failed", "running"])
+    def test_corrupt_parent_record_stops_before_runner(
+        self, tmp_path: Path, status: str, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """Review Finding 2: an existing but broken record is not "no record"."""
+        repo, series = self._write(
+            tmp_path,
+            local_profile="alt",
+            parent_profile="default",
+            member_status=status,
+            record_text='{"schema_version": 1, "profile": "claude-only",',
+        )
+        with patch("kaji_harness.commands.series.SeriesRunner") as runner:
+            assert main(["run-series", str(series), "--resume", "--workdir", str(repo)]) == 2
+        runner.assert_not_called()
+        err = capsys.readouterr().err
+        assert "members.0 (issue #1) inherited profile" in err
+        assert str(tmp_path / "artifacts" / "1" / "runs" / "260101000000" / "profile.json") in err
 
     def test_resumed_member_passes_preflight_before_runner(self, tmp_path: Path) -> None:
         repo, series = self._write(tmp_path, local_profile="alt", parent_profile="default")

@@ -13,6 +13,7 @@ from ..errors import (
     ConfigLoadError,
     ConfigNotFoundError,
     HarnessError,
+    ProfileRecordError,
     RecoveryTargetError,
     WorkflowValidationError,
 )
@@ -113,6 +114,10 @@ def cmd_recover(args: argparse.Namespace) -> int:
             project_root=config.repo_root,
             skill_dir=config.paths.skill_dir,
         )
+    except ProfileRecordError as e:
+        # 存在する記録が壊れていると引き継ぐ名前を確定できない。triage も子の起動もしない。
+        print(f"Error: cannot inherit the failed run's profile: {e}", file=sys.stderr)
+        return EXIT_RUNTIME_ERROR
     except WorkflowValidationError as e:
         print(f"Error: {e}", file=sys.stderr)
         return EXIT_DEFINITION_ERROR
@@ -224,6 +229,15 @@ def retry_failed_step(
         print(f"Error: {exc}", file=sys.stderr)
         return EXIT_RUNTIME_ERROR
     plan = prepared.plan
+    # Issue #612: 親 run の記録の名前を子の argv に引き継ぐ。存在する記録が壊れていれば
+    # 名前を確定できないので、起動の記録より前に止める（何も起動しない）。
+    try:
+        profile = read_profile_name(plan.run_dir) if plan.run_dir is not None else None
+    except ProfileRecordError as exc:
+        if prepared.launcher_record is not None:
+            _warn(release_launcher_record(prepared.launcher_record))
+        print(f"Error: cannot inherit the failed run's profile: {exc}", file=sys.stderr)
+        return EXIT_RUNTIME_ERROR
 
     def base_decision(snapshot: FailureSnapshot) -> RecoveryDecision:
         return plan_recovery(
@@ -263,7 +277,7 @@ def retry_failed_step(
         parent_run_id=plan.run_id,
         workdir=workdir,
         trigger="retry_failed_step",
-        profile=read_profile_name(plan.run_dir) if plan.run_dir is not None else None,
+        profile=profile,
     )
     try:
         process = default_child_popen(argv, workdir)

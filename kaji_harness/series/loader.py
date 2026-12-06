@@ -11,7 +11,7 @@ import yaml
 from pydantic import ValidationError
 
 from ..config import KajiConfig
-from ..errors import SeriesValidationError, WorkflowValidationError
+from ..errors import ProfileRecordError, SeriesValidationError, WorkflowValidationError
 from ..preflight import preflight_workflow
 from ..profiles import (
     ProfileSelection,
@@ -24,6 +24,10 @@ from ..profiles import (
 from ..workflow import load_workflow
 from .models import SeriesConfig
 from .state import SeriesState
+
+#: Member statuses that ``--resume`` resumes from the parent run (see
+#: ``SeriesRunner.run`` and ``SeriesRunner._reconcile_resume``).
+_RESUMED_STATUSES: frozenset[str] = frozenset({"failed", "interrupted", "running"})
 
 
 @dataclass(frozen=True)
@@ -142,10 +146,14 @@ def member_profiles(
 
 
 def inherited_member_profiles(state_path: Path, artifacts_dir: Path) -> dict[int, str]:
-    """Read the profile names that ``--resume`` inherits for failed / interrupted members.
+    """Read the profile names that ``--resume`` inherits for the members it resumes.
 
-    The parent run is the latest run of the member's Issue, the same run that the
-    retry planner resumes. Members without a record are absent (current selection).
+    The resumed members are the failed / interrupted ones and a member left
+    ``running`` by a stopped series: ``SeriesRunner._reconcile_resume`` turns the
+    latter into ``interrupted`` (then resumed) or ``completed`` (then skipped, so
+    the inherited name is unused). The parent run is the latest run of the
+    member's Issue, the same run that the retry planner resumes. Members without
+    a record, or whose record has ``profile: null``, are absent (current selection).
 
     Args:
         state_path: The series' ``state.json``. Absent → no inheritance.
@@ -153,21 +161,34 @@ def inherited_member_profiles(state_path: Path, artifacts_dir: Path) -> dict[int
 
     Returns:
         Member index → inherited profile name.
+
+    Raises:
+        SeriesValidationError: A parent run's ``profile.json`` exists but cannot be
+            read or validated (the inherited name is unknown).
     """
     if not state_path.is_file():
         return {}
     state = SeriesState.load(state_path)
     inherited: dict[int, str] = {}
+    errors: list[str] = []
     for index, member in enumerate(state.members):
-        if member.status not in ("failed", "interrupted"):
+        if member.status not in _RESUMED_STATUSES:
             continue
         runs_dir = artifacts_dir / str(member.issue) / "runs"
         if not runs_dir.is_dir():
             continue
         candidates = sorted(path for path in runs_dir.iterdir() if path.is_dir())
-        name = read_profile_name(candidates[-1]) if candidates else None
+        if not candidates:
+            continue
+        try:
+            name = read_profile_name(candidates[-1])
+        except ProfileRecordError as exc:
+            errors.append(f"members.{index} (issue #{member.issue}) inherited profile: {exc}")
+            continue
         if name is not None:
             inherited[index] = name
+    if errors:
+        raise SeriesValidationError(errors)
     return inherited
 
 

@@ -21,7 +21,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
 from .agents import AGENT_CAPABILITIES
-from .errors import WorkflowValidationError
+from .errors import ProfileRecordError, WorkflowValidationError
 from .models import Workflow
 from .workflow import TIER_NAME_PATTERN, validate_workflow
 
@@ -371,13 +371,24 @@ def read_profile_name(run_dir: Path) -> str | None:
 
     Returns:
         The recorded profile name. None when the record is missing (runs made
-        before Issue #612), unreadable, or records no profile.
+        before Issue #612) or records no profile (``profile: null``).
+
+    Raises:
+        ProfileRecordError: The record exists but cannot be read or does not
+            validate. The parent's profile name is then unknown, so callers stop
+            the automatic resume before launching a child run.
     """
     path = run_dir / PROFILE_RECORD_FILENAME
-    if not path.is_file():
+    if not path.exists():
         return None
     try:
         record = ProfileRecord.model_validate_json(path.read_text(encoding="utf-8"))
-    except (OSError, ValidationError):
-        return None
+    except OSError as exc:
+        raise ProfileRecordError(path, f"{type(exc).__name__}: {exc}") from exc
+    except ValidationError as exc:
+        messages = "; ".join(
+            f"{'.'.join(str(part) for part in item['loc']) or 'record'}: {item['msg']}"
+            for item in exc.errors(include_url=False)
+        )
+        raise ProfileRecordError(path, messages) from exc
     return record.profile

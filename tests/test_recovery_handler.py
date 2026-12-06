@@ -925,3 +925,65 @@ def test_capacity_second_triage_of_same_run_is_exhausted_without_relaunch(
     assert len(launched) == 1
     persisted = read_recovery_json(run_dir / RECOVERY_FILE)
     assert persisted.decision == "exhausted"
+
+
+# --- Issue #612: 失敗 run の profile.json ---
+
+_PROFILE_RECORD = (
+    '{"schema_version": 1, "profile": "claude-only", "source": "config", '
+    '"workflow": "dev", "steps": []}'
+)
+
+
+def test_resume_child_inherits_recorded_profile(tmp_path: Path) -> None:
+    wt = _git_repo(tmp_path)
+    _seed_state(tmp_path, wt)
+    run_dir = _build_run(tmp_path)
+    (run_dir / "profile.json").write_text(_PROFILE_RECORD, encoding="utf-8")
+    launched: list[list[str]] = []
+    handler = _handler(
+        tmp_path,
+        run_dir,
+        provider=_FakeProvider(),
+        child_launcher=lambda argv, _cwd: (launched.append(argv), 0)[1],
+    )
+    result = handler.run()
+    assert result.decision.decision == "resume"
+    assert result.decision.resume_command is not None
+    assert result.decision.resume_command.endswith("--profile claude-only")
+    argv = launched[0]
+    assert argv[argv.index("--profile") + 1] == "claude-only"
+
+
+@pytest.mark.parametrize("auto_recover", [True, False])
+def test_corrupt_profile_record_blocks_resume_but_keeps_triage(
+    tmp_path: Path, auto_recover: bool
+) -> None:
+    """Review Finding 2: a broken record must not fall back to the current selection."""
+    wt = _git_repo(tmp_path)
+    _seed_state(tmp_path, wt)
+    run_dir = _build_run(tmp_path)
+    record = run_dir / "profile.json"
+    record.write_text('{"schema_version": 1, "profile": "claude-only",', encoding="utf-8")
+    launched: list[list[str]] = []
+    provider = _FakeProvider()
+    handler = _handler(
+        tmp_path,
+        run_dir,
+        provider=provider,
+        auto_recover=auto_recover,
+        child_launcher=lambda argv, _cwd: (launched.append(argv), 0)[1],
+    )
+    result = handler.run()
+    assert launched == []
+    assert result.child_exit_code is None
+    decision = result.decision
+    assert decision.decision == "not_resumable"
+    assert decision.recoverable is False
+    assert decision.resume_command is None
+    assert decision.resume_scheduled_at is None
+    assert str(record) in decision.reason
+    assert any(str(record) in item for item in decision.evidence)
+    persisted = read_recovery_json(run_dir / RECOVERY_FILE)
+    assert persisted.decision == "not_resumable"
+    assert len(provider.comments) == 1

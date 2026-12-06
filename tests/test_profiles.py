@@ -8,7 +8,12 @@ from pathlib import Path
 import pytest
 
 from kaji_harness.config import KajiConfig
-from kaji_harness.errors import ConfigLoadError, SessionAgentMismatchError, WorkflowValidationError
+from kaji_harness.errors import (
+    ConfigLoadError,
+    ProfileRecordError,
+    SessionAgentMismatchError,
+    WorkflowValidationError,
+)
 from kaji_harness.profiles import (
     ProfileSelection,
     apply_profile,
@@ -345,6 +350,39 @@ class TestResolvedOutputs:
 
     def test_missing_record(self, tmp_path: Path) -> None:
         assert read_profile_name(tmp_path) is None
+
+    def test_explicit_null_profile(self, tmp_path: Path) -> None:
+        (tmp_path / "profile.json").write_text(
+            '{"schema_version": 1, "profile": null, "source": "none", "workflow": "w", '
+            '"steps": []}',
+            encoding="utf-8",
+        )
+        assert read_profile_name(tmp_path) is None
+
+    @pytest.mark.parametrize(
+        "content",
+        [
+            '{"schema_version": 1, "profile": "claude-only",',
+            '{"schema_version": 2, "profile": "claude-only", "source": "cli", '
+            '"workflow": "w", "steps": []}',
+            '{"schema_version": 1, "profile": 3, "source": "cli", "workflow": "w", "steps": []}',
+            "",
+        ],
+        ids=["truncated", "unknown-schema", "wrong-type", "empty"],
+    )
+    def test_existing_invalid_record_raises(self, tmp_path: Path, content: str) -> None:
+        """Issue #612 review: a corrupt record is not treated as a missing one."""
+        path = tmp_path / "profile.json"
+        path.write_text(content, encoding="utf-8")
+        with pytest.raises(ProfileRecordError) as exc:
+            read_profile_name(tmp_path)
+        assert exc.value.path == path
+        assert str(path) in str(exc.value)
+
+    def test_unreadable_record_raises(self, tmp_path: Path) -> None:
+        (tmp_path / "profile.json").mkdir()
+        with pytest.raises(ProfileRecordError, match="IsADirectoryError"):
+            read_profile_name(tmp_path)
 
 
 @pytest.mark.small

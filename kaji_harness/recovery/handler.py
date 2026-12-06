@@ -29,6 +29,7 @@ from pathlib import Path
 from typing import IO, TYPE_CHECKING
 
 from ..config import IncidentConfig
+from ..errors import ProfileRecordError
 from ..logger import RunLogger
 from ..models import Workflow
 from ..profiles import read_profile_name
@@ -336,6 +337,8 @@ class RecoveryHandler:
     child_launcher: ChildLauncher = field(default_factory=lambda: _default_child_launcher)
     stderr: IO[str] = field(default_factory=lambda: sys.stderr)
     _run_logger: RunLogger = field(init=False, repr=False)
+    # Issue #612: 失敗 run の ``profile.json`` の名前。``run()`` が 1 回だけ読む。
+    _profile: str | None = field(init=False, repr=False, default=None)
 
     def __post_init__(self) -> None:
         self._run_logger = RunLogger(log_path=self.run_dir / "run.log")
@@ -353,6 +356,13 @@ class RecoveryHandler:
             provider_available=self.provider is not None,
         )
         classification = classify_failure(snapshot)
+        # Issue #612: 失敗 run の記録の名前を再開に引き継ぐ。存在する記録が壊れていれば
+        # 名前を確定できないので、triage は続けたうえで再開（自動・提示とも）を止める。
+        profile_error: ProfileRecordError | None = None
+        try:
+            self._profile = read_profile_name(self.run_dir)
+        except ProfileRecordError as exc:
+            profile_error = exc
         decision = plan_recovery(
             snapshot=snapshot,
             classification=classification,
@@ -361,8 +371,21 @@ class RecoveryHandler:
             issue_id=self.issue_id,
             auto_recover=self.auto_recover,
             now=datetime.now(UTC),
-            profile=read_profile_name(self.run_dir),
+            profile=self._profile,
         )
+        if profile_error is not None and decision.resume_command is not None:
+            decision = replace(
+                decision,
+                decision="not_resumable",
+                recoverable=False,
+                resume_from=None,
+                resume_mode=None,
+                resume_command=None,
+                resume_scheduled_at=None,
+                discarded_resume_session=False,
+                reason=f"cannot inherit the failed run's profile: {profile_error}",
+                evidence=[*decision.evidence, f"profile record: {profile_error}"],
+            )
         self._record(decision)
 
         if decision.decision == "bug_issue_created":
@@ -696,5 +719,5 @@ class RecoveryHandler:
             root_run_id=decision.recovery_root_run_id,
             parent_run_id=decision.run_id,
             workdir=self.workdir,
-            profile=read_profile_name(self.run_dir),
+            profile=self._profile,
         )

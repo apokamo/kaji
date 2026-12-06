@@ -101,7 +101,10 @@ kaji recover .kaji/wf/official/dev.yaml 288 --run-id 260710120000
 `kaji run` は選んだプロファイルを `runs/<run_id>/profile.json` に残す（プロファイル名・選ばれ方・全 step の
 当てはめた後の agent / model / effort）。自動の再開（`kaji recover`、`--retry-failed-step` / `kaji watch` の再試行、
 `kaji run-series --resume`）は記録の**プロファイル名だけ**を `--profile` で引き継ぎ、tier の対応は再開の時点の
-`.kaji/config.toml` から読む。`profile.json` の無い run は通常の選び方で再開する。runner は session を resume する前に、
+`.kaji/config.toml` から読む。`profile.json` の無い run と、記録の `profile` が `null` の run は通常の選び方で再開する。
+存在する `profile.json` を読めない・検証できないときは、ファイルと原因を示して子の run を起動する前に止める（`kaji recover` は
+exit 3、失敗時の triage は `not_resumable` を記録、`kaji run-series --resume` は preflight で exit 2、member の再開で exit 3）。
+停止した series に `running` のまま残った member は、中断した member と同じく引き継ぐ。runner は session を resume する前に、
 その session を作った agent（`session-state.json` の `session_agents`）が今の対応での step の agent と同じかを確かめ、
 違うか記録が無ければ agent を起動する前に `SessionAgentMismatchError` で止める（`session_agent_mismatch` ゲート）。
 

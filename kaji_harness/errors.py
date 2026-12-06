@@ -317,6 +317,19 @@ class RecoveryTargetError(HarnessError):
     """A requested recovery run is absent or not eligible for failure triage."""
 
 
+class ProfileRecordError(HarnessError):
+    """Issue #612: 存在する ``profile.json`` を読めない、または検証に失敗した。
+
+    記録が無い・``profile`` が null のときは現在の選択へ戻すが、存在する記録が壊れている
+    ときは親の名前を確定できないので、自動の再開を子の起動前に止める。
+    """
+
+    def __init__(self, path: Path, cause: str):
+        self.path = path
+        self.cause = cause
+        super().__init__(f"profile record is unreadable or invalid: {path}: {cause}")
+
+
 class LaunchRecordError(HarnessError):
     """Issue #540: 生存記録（launch record 等）を書けず、先へ進めない。"""
 
