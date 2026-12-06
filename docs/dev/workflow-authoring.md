@@ -236,7 +236,8 @@ When unspecified, it is `any` (to avoid breaking existing workflows).
   change)
 
 `kaji validate` verifies the **validity of the value** (enum) of `requires_provider`, but the check against
-`config.provider.type` happens only in `kaji run` (because `kaji validate` does not depend on the config).
+`config.provider.type` happens only in `kaji run`. `kaji validate` uses the configuration to resolve tiers
+with profiles, without checking the provider match.
 
 ## Step fields
 
@@ -245,11 +246,11 @@ When unspecified, it is `any` (to avoid breaking existing workflows).
 | `id` | str | ✅ | Step ID. Alphanumerics and hyphens. Must be unique within the workflow (duplicates raise `WorkflowValidationError`). **Validation scope**: only the type (non-empty str) is enforced at parse time (Issue #357). The alphanumerics-and-hyphens format is a documented contract but is not enforced by validation |
 | `skill` | str | △ | Skill name (lookup key for `<agent>.skills/<name>`). Mutually exclusive with `exec` (see "skill-step and exec-step" below) |
 | `exec` | str \| list[str] | △ | Command/argv to run directly. Mutually exclusive with `skill`. See "exec-step (script step)" |
-| `agent` | str | △ | `claude` / `codex` / `antigravity`. Required for skill-steps (non-exec_script). Cannot be specified for exec-steps / may be omitted for exec_script skills |
+| `agent` | str | △ | `claude` / `codex` / `antigravity`. Required together with `model` and `effort` in direct form; omitted in tier form. Cannot be specified for exec-steps / may be omitted for exec_script skills |
 | `on` | mapping | ✅ | Mapping from verdict → next step ID. Must be non-empty |
 | `tier` | str | — | Role-and-strength class resolved by the selected profile (Issue #612). Exclusive with `agent` / `model` / `effort`. Cannot be specified for exec-steps |
-| `model` | str | — | Model name. Cannot be specified for exec-steps |
-| `effort` | str | — | Written with the allowed values for each agent. See "effort values" below. Cannot be specified for exec-steps |
+| `model` | str | △ | Model name. Required in direct form; omitted in tier form. Cannot be specified for exec-steps |
+| `effort` | str | △ | Required in direct form; omitted in tier form. Written with the allowed values for each agent. See "effort values" below. Cannot be specified for exec-steps |
 | `max_budget_usd` | float | — | Cost cap (USD). Cannot be specified for exec-steps |
 | `timeout` | int | — | Timeout (seconds). Fallback: step.timeout → workflow.default_timeout → config.execution.default_timeout. For agent steps, a hard deadline measured from the start of the attempt (see "Timeout and attempt deadline" below) |
 | `workdir` | str | — | Working directory (absolute path). Fallback: step.workdir → workflow.workdir → project_root |

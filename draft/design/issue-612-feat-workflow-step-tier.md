@@ -6,6 +6,8 @@ Issue: #612
 
 workflow の step が `tier:`（役割と相対の強さの区分）だけを宣言し、tier から agent・model・effort への対応を `.kaji/config.toml` の「プロファイル」で決められるようにする。開発者は `config.local.toml` の `[execution] profile` か `kaji run --profile` でプロファイルを選び、1 つの標準 YAML を Claude だけ・Codex だけなどの環境で回せる。
 
+> 主要な設計判断は [ADR 014](../../docs/adr/014-workflow-step-tier-profiles.md) に永続化した。設定・運用の仕様は既存の reference と CLI guide に反映している。
+
 ## 背景・目的
 
 kaji 自身の標準 workflow は「作る側 = Claude、確かめる側 = Codex」で agent・model・effort を step ごとに直接書いている。そのため次の問題がある（Issue 本文「背景」）。

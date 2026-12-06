@@ -236,8 +236,8 @@ Phase 4 で導入。workflow が要求する provider を宣言する。`kaji ru
   workflow の意味的な動作は変わらない）
 
 `kaji validate` は `requires_provider` の **値の妥当性**（enum）を検証するが、
-`config.provider.type` との突合は `kaji run` でのみ行う（`kaji validate` は
-config 非依存のため）。
+`config.provider.type` との突合は `kaji run` でのみ行う。`kaji validate` は
+tier の解決に設定のプロファイルを使い、provider との突合は行わない。
 
 ## ステップフィールド
 
@@ -246,11 +246,11 @@ config 非依存のため）。
 | `id` | str | ✅ | ステップ ID。英数字とハイフン。workflow 内で一意でなければならない（重複は `WorkflowValidationError`）。**検証範囲**: parse 時に強制されるのは型（非空 str）のみ（Issue #357）。英数字とハイフンという書式は文書契約だが validation では未強制 |
 | `skill` | str | △ | スキル名（`<agent>.skills/<name>` のルックアップキー）。`exec` と相互排他（後述「skill-step と exec-step」） |
 | `exec` | str \| list[str] | △ | 直接実行する command/argv。`skill` と相互排他。後述「exec-step（script step）」 |
-| `agent` | str | △ | `claude` / `codex` / `antigravity`。skill-step（非 exec_script）で必須。exec-step / exec_script skill では指定不可 / 省略可 |
+| `agent` | str | △ | `claude` / `codex` / `antigravity`。直接形では `model`・`effort` とともに必須、tier 形では省略する。exec-step / exec_script skill では指定不可 / 省略可 |
 | `on` | mapping | ✅ | verdict → next step ID のマッピング。非空必須 |
 | `tier` | str | — | 役割と強さの区分。選ばれたプロファイルで解決する（Issue #612）。`agent` / `model` / `effort` と排他。exec-step では指定不可 |
-| `model` | str | — | モデル名。exec-step では指定不可 |
-| `effort` | str | — | エージェント別の許容値で書く。後述「effort 値」参照。exec-step では指定不可 |
+| `model` | str | △ | モデル名。直接形では必須、tier 形では省略する。exec-step では指定不可 |
+| `effort` | str | △ | 直接形では必須、tier 形では省略する。エージェント別の許容値で書く。後述「effort 値」参照。exec-step では指定不可 |
 | `max_budget_usd` | float | — | コスト上限（USD）。exec-step では指定不可 |
 | `timeout` | int | — | タイムアウト（秒）。フォールバック: step.timeout → workflow.default_timeout → config.execution.default_timeout。agent step では attempt 開始を起点とする hard deadline（後述「timeout と attempt deadline」） |
 | `workdir` | str | — | 作業ディレクトリ（絶対パス）。フォールバック: step.workdir → workflow.workdir → project_root |
