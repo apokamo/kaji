@@ -38,12 +38,7 @@ Workflow YAMLs are split into two lines by ownership. This section is the source
 │   └── incident.yaml
 └── custom/                         # Repository-specific, managed by the user
     ├── dev/
-    │   ├── dev-small.yaml             # For small fixes whose design decisions are already made (on trial)
-    │   ├── dev-thorough.yaml
-    │   └── dev-thorough-codex.yaml
-    ├── docs/
-    │   ├── docs-codex.yaml
-    │   └── docs-thorough-codex.yaml
+    │   └── dev-small.yaml             # For small fixes whose design decisions are already made (on trial)
     └── operations/
         └── starter-sync.yaml
 ```
@@ -252,7 +247,8 @@ When unspecified, it is `any` (to avoid breaking existing workflows).
 | `exec` | str \| list[str] | △ | Command/argv to run directly. Mutually exclusive with `skill`. See "exec-step (script step)" |
 | `agent` | str | △ | `claude` / `codex` / `antigravity`. Required for skill-steps (non-exec_script). Cannot be specified for exec-steps / may be omitted for exec_script skills |
 | `on` | mapping | ✅ | Mapping from verdict → next step ID. Must be non-empty |
-| `model` | str | — | Model name (agent default when omitted). Cannot be specified for exec-steps |
+| `tier` | str | — | Role-and-strength class resolved by the selected profile (Issue #612). Exclusive with `agent` / `model` / `effort`. Cannot be specified for exec-steps |
+| `model` | str | — | Model name. Cannot be specified for exec-steps |
 | `effort` | str | — | Written with the allowed values for each agent. See "effort values" below. Cannot be specified for exec-steps |
 | `max_budget_usd` | float | — | Cost cap (USD). Cannot be specified for exec-steps |
 | `timeout` | int | — | Timeout (seconds). Fallback: step.timeout → workflow.default_timeout → config.execution.default_timeout. For agent steps, a hard deadline measured from the start of the attempt (see "Timeout and attempt deadline" below) |
@@ -262,6 +258,14 @@ When unspecified, it is `any` (to avoid breaking existing workflows).
 > **`△` for `skill` / `exec` (exactly one required)**: a step must be **exactly one** of a **skill-step** with
 > `skill` or an **exec-step** with `exec`. Specifying both / neither raises
 > `WorkflowValidationError` (fail-fast both at parse and in `validate_workflow`).
+
+> **Who runs a step (Issue #612)**: write exactly one of three forms. (1) **tier form**: `tier:` only
+> (`^[a-z][a-z0-9-]*$`); the profile selected by `kaji run --profile` / `[execution] profile` maps it to
+> `agent` / `model` / `effort` (see [configuration.md § `[profiles]`](../reference/configuration.md)).
+> (2) **direct form**: all of `agent`, `model`, and `effort` (pins the assignment). (3) **agent-less**: none
+> of them (exec-steps and `exec_script` skills). Mixing `tier` with any direct key, or writing only one or
+> two of the direct keys, is a `WorkflowValidationError` at load time. `kaji validate` checks tier
+> workflows with every profile; `--show-resolved` prints the resolved table.
 
 When `agent` is specified, it must be one of `claude` / `codex` / `antigravity`.
 Model names vary by agent, so they are not subject to enum validation.

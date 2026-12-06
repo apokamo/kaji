@@ -94,8 +94,10 @@ ownership: `.kaji/wf/official/**` is provided/updated/regression-tested by kaji,
 of editing it in place). Canonical contract: docs/dev/workflow-authoring.md
 section "File layout". This repository currently includes
 `.kaji/wf/official/dev.yaml` and `.kaji/wf/official/docs.yaml` as official
-GitHub-backed workflows, plus custom variants such as
-`.kaji/wf/custom/dev/dev-thorough.yaml`. Template distribution
+GitHub-backed workflows, plus custom workflows such as
+`.kaji/wf/custom/dev/dev-small.yaml`. Steps declare a `tier`; profiles in
+`.kaji/config.toml` (`[profiles]`) map tiers to agent / model / effort, selected
+with `kaji run --profile` or `[execution] profile` in `.kaji/config.local.toml`. Template distribution
 and first-time setup details are tracked in:
 https://github.com/apokamo/kaji/issues/242
 

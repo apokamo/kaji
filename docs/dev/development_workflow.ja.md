@@ -13,8 +13,8 @@
 
 docs-only の Issue は [docs_maintenance_workflow.md](./docs_maintenance_workflow.md) を使用する。
 
-本書の規定（設計フェーズ、Pre-Handoff Review、設計書の扱い、final-check）は標準 dev（`official/dev.yaml`、
-custom の dev-thorough 系）に適用する。設計判断済み小修正向けの custom
+本書の規定（設計フェーズ、Pre-Handoff Review、設計書の扱い、final-check）は標準 dev（`official/dev.yaml`。
+`thorough` などどのプロファイルで回しても同じ）に適用する。設計判断済み小修正向けの custom
 `dev-small`（試験導入）は設計書・Pre-Handoff Review・final-check の独立工程を持たず、
 [workflow_guide.md § dev-small](./workflow_guide.md) に従う。
 

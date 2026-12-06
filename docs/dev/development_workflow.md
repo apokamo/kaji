@@ -14,7 +14,7 @@ For the entry points and shared principles, see [workflow_overview.md](./workflo
 For docs-only Issues, use [docs_maintenance_workflow.md](./docs_maintenance_workflow.md).
 
 The rules in this document (design phase, Pre-Handoff Review, handling of design documents, final-check) apply to standard dev (`official/dev.yaml`,
-the custom dev-thorough family). The custom
+with any profile such as `thorough`). The custom
 `dev-small` (on trial) for small fixes whose design decisions are already made has no separate design document, Pre-Handoff Review, or final-check steps,
 and follows [workflow_guide.md § dev-small](./workflow_guide.md).
 

@@ -163,7 +163,10 @@ workflow fileは各リポジトリの `.kaji/wf/` から実行します。配置
 コピーして管理してください（正本:
 [workflow-authoring.md](docs/dev/workflow-authoring.md#file-layout)）。このリポジトリでは
 GitHub前提の公式workflowとして `.kaji/wf/official/dev.yaml`、`.kaji/wf/official/docs.yaml` を、
-リポジトリ固有のvariantとして `.kaji/wf/custom/dev/dev-thorough.yaml` などを置いています。
+リポジトリ固有のworkflowとして `.kaji/wf/custom/dev/dev-small.yaml` などを置いています。
+step は `tier` を宣言し、担当の agent・model・effort は `.kaji/config.toml` の `[profiles]` で決めます。
+プロファイルは `kaji run --profile <name>` か `.kaji/config.local.toml` の `[execution] profile` で選びます
+（[configuration.ja.md](docs/reference/configuration.ja.md)）。
 設定済みの新規プロジェクトには
 [kaji-starter-python](https://github.com/apokamo/kaji-starter-python) または
 [kaji-starter-typescript](https://github.com/apokamo/kaji-starter-typescript)

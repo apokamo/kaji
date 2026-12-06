@@ -36,7 +36,7 @@ kaji における Docs-as-Code 運用ルール。ドキュメントはコード�
 
 ドキュメント更新の要否判断は [documentation_update_criteria.md](../dev/documentation_update_criteria.md) を一次情報源とする。本節はそのワークフローへの組み込みを述べる。
 
-### dev / dev-thorough
+### dev
 
 ドキュメント整合性は 3 段階の防衛線で担保する:
 

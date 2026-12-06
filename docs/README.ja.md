@@ -22,7 +22,7 @@ kaji のドキュメント一覧。[Diataxis フレームワーク](https://diat
 | ドキュメント | 概要 |
 |-------------|------|
 | [ワークフロー概要](dev/workflow_overview.md) | Issue 種別から workflow を選択するエントリポイント |
-| [dev / dev-thorough](dev/development_workflow.md) | TDD ベースで設計 → 実装 → レビュー → PR → close まで進める開発ワークフロー |
+| [dev](dev/development_workflow.md) | TDD ベースで設計 → 実装 → レビュー → PR → close まで進める開発ワークフロー |
 | [docs](dev/docs_maintenance_workflow.md) | コード変更を含まない docs-only Issue 専用ワークフロー |
 | [ワークフローガイド](dev/workflow_guide.md) | dev / docs-only の選択基準とスキル選択指針 |
 | [完了条件](dev/workflow_completion_criteria.md) | 各フェーズで PASS とみなすための具体的チェックリスト |

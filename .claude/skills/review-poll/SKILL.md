@@ -16,7 +16,7 @@ information from env and delegates to the polling body `kaji_harness.scripts.cod
 
 There are two start paths, and both join at the same entry module:
 
-- **builtin workflow (`dev` / `dev-thorough` / `docs`)**:
+- **builtin workflow (`dev` / `docs`)**:
   Each YAML starts it through the installed `kaji` CLI with `exec: [kaji, pr, review-poll]`,
   and the CLI side (`kaji pr review-poll`) delegates to the same entry module (`review_poll_entry.main`).
   The source of truth for dispatch is the `exec` step in the YAML; agent / model / effort cannot be

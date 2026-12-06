@@ -16,7 +16,7 @@ Write human-readable output in the output language: follow [_shared/output-langu
 | Timing | This skill |
 |--------|------------|
 | dev-small `change` (first run, RETRY re-entry) / `fix-change` (after a review-side RETRY) | ✅ |
-| Implementation in standard dev (`dev.yaml` / `dev-thorough*`) | ❌ `/issue-implement` |
+| Implementation in standard dev (`dev.yaml`, any profile) | ❌ `/issue-implement` |
 | docs-only (`type:docs`) | ❌ docs workflow |
 
 **Position in the workflow**: start → baseline → **change** → review-change → (**fix-change** → verify-change) → pr → close

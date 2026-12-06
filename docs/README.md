@@ -21,7 +21,7 @@ Documents are managed as "base name = English (source of truth), `.ja.md` = opti
 | Document | Summary |
 |-------------|------|
 | [Workflow overview](dev/workflow_overview.md) | Entry point for choosing a workflow from the Issue type ([日本語](dev/workflow_overview.ja.md)) |
-| [dev / dev-thorough](dev/development_workflow.md) | TDD-based development workflow from design → implementation → review → PR → close ([日本語](dev/development_workflow.ja.md)) |
+| [dev](dev/development_workflow.md) | TDD-based development workflow from design → implementation → review → PR → close ([日本語](dev/development_workflow.ja.md)) |
 | [docs](dev/docs_maintenance_workflow.md) | Workflow dedicated to docs-only Issues with no code changes ([日本語](dev/docs_maintenance_workflow.ja.md)) |
 | [Workflow guide](dev/workflow_guide.md) | Criteria for choosing dev / docs-only and guidance for choosing skills ([日本語](dev/workflow_guide.ja.md)) |
 | [Completion criteria](dev/workflow_completion_criteria.md) | Concrete checklists for treating each phase as PASS ([日本語](dev/workflow_completion_criteria.ja.md)) |
