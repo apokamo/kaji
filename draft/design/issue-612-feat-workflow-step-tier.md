@@ -90,7 +90,7 @@ routine         = { agent = "codex",  model = "gpt-6-luna",  effort = "medium" }
 |---|---|
 | `kaji run <wf> <issue> --profile <name>` | 新オプション。使うプロファイルを明示する |
 | `kaji validate <files...> [--profile <name>] [--show-resolved]` | `--profile` 無しは共有の設定のすべてのプロファイルで確かめる。有りはその 1 つだけ。`--show-resolved` で当てはめた後の表を出す |
-| `kaji run-series --dry-run` / `kaji validate-series` | dry-run の計画の表示にプロファイル名（と選ばれた出どころ）を足す。member の preflight は選択中のプロファイルで解決してから行う。`--profile` は足さない |
+| `kaji run-series [--resume] [--dry-run]` / `kaji validate-series` | member ごとに「実効プロファイル」（下の「series の実効プロファイル」）で解決してから preflight する。dry-run の計画に member ごとのプロファイル名と出どころを足す。`--profile` は足さない |
 | `kaji recover` / `kaji watch retry` / series の再開 | 子の `kaji run` の argv に、元の run の記録にあるプロファイル名を `--profile` で渡す |
 
 ### 出力
@@ -168,6 +168,30 @@ design         create-strong   claude  opus    high
 - 引き継いだ名前が再開時点の設定に無ければ、子の `kaji run` が「1〜3 で明示された名前が無い」エラーで止まる（名前付き）。
 - 人が手で `kaji run --from ...` するときは引き継がない（argv を組み立てるのは人だから）。
 
+#### 再開時の session と agent の互換性（決定事項 9 の補完）
+
+再開時点の定義で解決するため、同じプロファイル名でも、過去に session を作った agent と今回 resume する step の agent が違うことがある（例: Claude で `design` を完了 → `review-design` で失敗 → create 系を Codex に変えて自動再開 → RETRY で `fix-design` が古い Claude の session ID を Codex の `exec resume` に渡す）。L2 の検査は今回の workflow 内の resume 元・先の比較であり、保存済み session の生成元は見ないので、この経路を防げない。
+
+- **記録**: `session-state.json`（`state.py` の `SessionState`）に、session ID と並べて生成した agent を `session_agents: {step_id: agent}` として保存する。`save_session_id(step_id, session_id, agent)` で同時に書く。
+- **検出**: runner が resume する step を起動する直前（session ID を adapter に渡す前）に、`session_agents[resume_target]` と今回の `step.agent` を比べる。違えば agent を起動せずに `SessionAgentMismatchError`（`HarnessError` の派生）で止める。メッセージには step・resume 先・記録の agent・今回の agent・プロファイル名と、「`kaji run <wf> <issue> --from <resume 先>` で生成元の step からやり直す」案内を入れる。
+- **記録が無い session**（この機能より前に保存された session）: 生成元の agent が分からないので検査せず、今までどおり渡す。この機能より前の run は直接形だけで、プロファイルによる agent の変化が起きていないため。
+- **自動の再開との関係**: この停止は同じ設定のまま何度再開しても同じ結果になる設定由来の失敗なので、自動の再開（`kaji recover`・`kaji watch retry`・series の再開）の安全ゲートで再試行を拒否し、人に渡す（既存の `GateHit` に `session_agent_mismatch` を足す）。
+- **失敗した step 自体が `resume:` を持つ場合**の既存の巻き戻し（生成元 step からの再開）は変えない。上の検出は、巻き戻しの後の遷移で古い session に到達する経路を受け持つ。
+
+#### series の実効プロファイル（決定事項 9 の補完）
+
+series は `--profile` を持たないので、member ごとに次の「実効プロファイル」を決め、**事前検査（preflight）・再開の判断・子 run の argv のすべてで同じ名前を使う**。
+
+| member の状態 | 実効プロファイル | 子 `kaji run` の argv |
+|---|---|---|
+| 未着手（fresh / pending）、`kaji validate-series`、`--resume` 無しの run | 現在の選択（`select_profile(cli=None)`） | `--profile` を付けない（子も同じ規則で同じ名前を選ぶ） |
+| `--resume` で再開する failed / interrupted の member | 既存の再開判断（`RetryPlan`）が特定する親 run の `profile.json` の名前。記録が無い・null なら現在の選択 | 継承名を `--profile` で付ける |
+
+- **順序**: 現在の `cmd_run_series` は `load_series` で全 member を preflight してから `--resume` の state を処理する。これを「series の state を読み、再開する member の親 run を特定 → member ごとの実効プロファイルを決める → その名前で解決して preflight（`load_series` に member ごとの選択を渡す）→ 実行」の順に変える。`--resume` でないときは state を読まず、全 member が現在の選択。
+- **現在の選択と継承名が違う**: 再開する member は継承名で検査・実行し、未着手の member は現在の選択で検査・実行する。dry-run と開始時の表示に member ごとの名前と出どころ（`current` / `inherited`）を出す。
+- **現在の選択だけが当該 workflow に合わない**（例: その workflow の tier を持たない）: 継承名で再開する member は通り、同じ workflow を現在の選択で使う未着手の member があればその member の検査で止まる（member とプロファイル名付き）。
+- **継承名が再開時点の設定から削除された**: どの member も起動する前に、member・継承名付きのエラーで止める（`kaji run` の「明示名が無い」と同じ規則）。
+
 ### 使用例
 
 ```bash
@@ -203,6 +227,8 @@ runner = WorkflowRunner(workflow=resolved, profile_selection=selection, ...)
 | 選択なし（source=none）で tier 形の step がある | 同上（`default` を名前として示す） | 同上 |
 | step の tier がプロファイルに無い | 同上（プロファイル名・step・tier 付き） | 同上 |
 | 解決後の L2 エラー（resume 先と agent が違う等） | 同上（プロファイル名を前置） | 同上 |
+| resume 先の session を作った agent と今回の step の agent が違う | `SessionAgentMismatchError`（step・resume 先・両 agent・プロファイル名・`--from` の案内付き）。自動の再開はゲートで拒否 | runner が resume する step を起動する直前 |
+| series の再開で継承名が設定に無い | `SeriesInputError`（member・継承名付き） | `kaji run-series --resume` の preflight 前 |
 | `kaji validate` で `.kaji/config.toml` が見つからず、tier 形の step がある | 既存の config エラーの表示に「tier の解決には設定が必要」を添える | `kaji validate` |
 
 ## 制約・前提条件
@@ -221,7 +247,8 @@ runner = WorkflowRunner(workflow=resolved, profile_selection=selection, ...)
 |---|---|
 | 新規 | `kaji_harness/profiles.py`（`TierBinding`・`Profile`・`ProfileSelection`・`select_profile`・`apply_profile`・`resolved_rows`・`format_resolved_table`・`write_profile_record`・`read_profile_name`） |
 | 変更 | `kaji_harness/models.py`（`Step.tier`）、`kaji_harness/workflow.py`（L1 の排他規則、`_EXEC_FORBIDDEN_KEYS`、未解決 tier の防御）、`kaji_harness/config.py`（`[profiles]` の Pydantic 解析、`[execution] profile` と出どころ、local の `[profiles]` 拒否）、`kaji_harness/commands/parser.py`（`--profile`・`--show-resolved`）、`kaji_harness/commands/validate.py`、`kaji_harness/commands/run.py`、`kaji_harness/runner.py`（表の表示と `profile.json`）、`kaji_harness/commands/recover.py`（失敗 run の記録の名前で解決してから preflight）、`kaji_harness/recovery/gates.py`・`recovery/handler.py`・`series/runner.py`（`--profile` の引き継ぎ）、`kaji_harness/series/loader.py`・`commands/series.py`（解決して preflight、dry-run に名前） |
-| 設定・YAML | `.kaji/config.toml`（6 プロファイル）、official 3 本・custom 2 本の tier 移行、variant 4 本の削除、`.github/labels.yml` の `wf:dev-thorough` 削除 |
+| 設定・YAML | `.kaji/config.toml`（6 プロファイル）、official 3 本・custom 2 本の tier 移行、variant 4 本の削除、`.github/labels.yml` の `wf:dev-thorough` 削除、追跡済み series `.kaji/series/568-570-verdict-start-research.yaml` の参照の移行（下の「追跡済み series の移行」） |
+| 変更（再開・series） | `kaji_harness/state.py`（`session_agents`）、`kaji_harness/runner.py`（resume 前の agent 照合）、`kaji_harness/errors.py`（`SessionAgentMismatchError`）、`kaji_harness/recovery/gates.py`（`session_agent_mismatch` ゲート）、`kaji_harness/commands/series.py`・`series/loader.py`・`series/runner.py`（member ごとの実効プロファイル） |
 | docs | 下の「影響ドキュメント」 |
 
 ### 処理の流れ
@@ -231,7 +258,7 @@ runner = WorkflowRunner(workflow=resolved, profile_selection=selection, ...)
 3. **解決**: `apply_profile` が tier 形の step を埋めた新しい `Workflow` を返す。tier が無ければ名前付きエラー。続けて呼び出し側が `validate_workflow`（L2）と `preflight_workflow`（L3）を解決後の workflow に対して呼び、エラーにプロファイル名を前置する。
 4. **validate**: `--profile` 無しなら `config.profiles` の全名前（定義順）で 3 を繰り返す。プロファイルが 0 個で tier 形の step がある workflow はエラー。プロファイルが 0 個で直接形だけなら、今までどおり 1 回だけ確かめる。加えて、選択中の名前（config.local / config）が未定義ならエラー。
 5. **run**: `cmd_run` が `select_profile(cli=args.profile, ...)` → `apply_profile` → 既存の provider 整合検証 → runner。runner は run_dir を確保した直後に `profile.json` を書き、表を表示する。
-6. **再開**: argv を組み立てる 3 か所が親の `profile.json` から名前を読み、`--profile` を足す。`kaji recover` 自身の preflight も、失敗 run の記録の名前で解決してから行う。
+6. **再開**: argv を組み立てる 3 か所が親の `profile.json` から名前を読み、`--profile` を足す。`kaji recover` 自身の preflight も、失敗 run の記録の名前で解決してから行う。runner は resume の直前に session の生成元 agent を照合する（「再開時の session と agent の互換性」）。series は member ごとの実効プロファイルを先に決めてから preflight する（「series の実効プロファイル」）。
 
 ### workflow の移行（決定事項 7）
 
@@ -248,11 +275,12 @@ runner = WorkflowRunner(workflow=resolved, profile_selection=selection, ...)
 | workflow | create-strong | create-standard | check-strong | check-standard | routine |
 |---|---|---|---|---|---|
 | `dev` | fix-ready, design, implement, fix-code, pr-fix | fix-design | review-ready, review-design, review-code, verify-code, review | verify-design, final-check, pr-verify | pr, close |
-| `docs` | fix-ready, doc-update, doc-fix | – | review-ready, doc-review, review | doc-verify, final-check, pr-verify | pr, close |
+| `docs` | fix-ready, doc-update, doc-fix, pr-fix | – | review-ready, doc-review, review | doc-verify, final-check, pr-verify | pr, close |
 | `incident` | investigate, fix | report | review | verify | – |
 | `dev-small` | fix-ready, change, pr-fix | fix-change | review-ready, review-change, review | verify-change, pr-verify | pr, close |
 | `starter-sync` | update-starter, release-starter | – | review-starter-update | – | – |
 
+- 移行対象の 5 workflow では、agent を使う step をすべて tier 形にする（直接形を残さない）。上の表は現行 YAML の agent step と 1 対 1 に対応する（漏れは tests で検出する。テスト戦略）。
 - resume の組（`fix-design`→`design`、`doc-fix`→`doc-update`、`doc-verify`→`doc-review`、incident の `fix`→`investigate`）は、すべてのプロファイルで同じ agent になるように対応を決める。崩れれば `kaji validate` の全プロファイル検査がプロファイル名付きで落とす。
 - `dev` の `implement` の `timeout` を 6000 にする（`dev-thorough` を消すため。仮定）。`fix-code` は 3600 のまま。
 - 移行で値が変わる step（例: `docs` の `pr`・`close` は claude/sonnet から routine = codex/gpt-6-luna へ）は許容する（決定事項 7）。
@@ -271,6 +299,11 @@ runner = WorkflowRunner(workflow=resolved, profile_selection=selection, ...)
 
 `[execution] profile` は `config.toml` に書かない（`default` という名前の既定に任せる）。
 
+### 追跡済み series の移行（決定事項 7 の補完）
+
+- `.kaji/series/568-570-verdict-start-research.yaml` の `workflow: .kaji/wf/custom/dev/dev-thorough.yaml`（2 か所）を `.kaji/wf/official/dev.yaml` に置き換える。品質優先で回したいときは、series に `--profile` が無いため、実行する人が `config.local.toml` の `[execution] profile = "thorough"` で選ぶ（series ファイル自体には選択を書かない）。ファイルの先頭にこの選び方をコメントで残す。
+- 実装時に `git ls-files .kaji/series` で追跡済みの series を列挙し直し、削除する variant を参照するものが他にもあれば同じ規則で移す。追跡されていない手元の series（`main` の checkout にある未追跡ファイル）は対象外。
+
 ### 実装の順序（implement の attempt の上限内で区切れるように）
 
 1. `Step.tier` と L1 規則 → 2. 設定（profiles・profile 選択）→ 3. `profiles.py`（選択・解決・表・記録）→ 4. validate / run / runner → 5. 再開の引き継ぎ・series → 6. YAML 移行・variant 削除・`config.toml` → 7. docs・ADR・CHANGELOG。各段で tests を足してコミットする。
@@ -287,14 +320,16 @@ runner = WorkflowRunner(workflow=resolved, profile_selection=selection, ...)
 | local の扱い | 選択だけ | 決定事項 6 | `config.local.toml` の `[profiles]` は `ConfigLoadError`（下の AI 仮定） |
 | 移行の範囲 | official 3 + custom 2 を tier へ、variant 4 本削除 | 決定事項 7 | 6 プロファイルで variant を置き換え。`wf:dev-thorough` ラベル定義と docs の参照も消す |
 | validate の範囲 | 全プロファイル／`--profile` で 1 つ | 決定事項 8 | 0 個のときの扱い、選択中の名前の未定義検査を追加 |
-| 自動の再開 | 名前だけ引き継ぎ、中身は再開時点 | 決定事項 9 | 子 argv に `--profile` を足す方式。記録が無い・null なら足さない |
+| 自動の再開 | 名前だけ引き継ぎ、中身は再開時点 | 決定事項 9 | 子 argv に `--profile` を足す方式。記録が無い・null なら足さない。session の生成元 agent との不一致は起動前に止める（下の行） |
 | 見せ方 3 か所 | validate のオプション、run 開始時、run の記録 | 決定事項 10 | `--show-resolved`、stdout の表、`runs/<run_id>/profile.json`（schema_version 1） |
 | local の `[profiles]` | エラー | **AI 仮定**（Issue が「設計で決める」と委任）。根拠: 既存の `[watch]` は local で警告して無視する（`config.py::_parse_watch`）が、プロファイルは無視すると「選んだ名前が無い」という別の場所のエラーになり原因が分かりにくい。1 行で直せるため fail-loud を選ぶ。review-design で確認 | メッセージで定義場所と選び方を案内 |
 | 選択の優先順位 | `--profile` ＞ local ＞ tracked ＞ `default` | Issue「仮定」（AI 仮定として Issue に記載済み） | 出どころ `source` を記録・表示。明示名の未定義は常にエラー |
 | 表示オプション名・記録ファイル名 | `--show-resolved`、`profile.json` | **AI 仮定**（Issue「設計で決める」）。名前は後で安く変えられる two-way door。review-design で確認 | 形式は上記 JSON |
 | timeout | プロファイルに入れず、dev の implement を 6000 | Issue「仮定」 | `fix-code` は 3600 のまま |
 | exec 系 step | tier を持たない | Issue「仮定」 | `_EXEC_FORBIDDEN_KEYS` に `tier`。exec_script skill の step は「agent 無し」形 |
-| series | `--profile` を足さない、dry-run に名前 | Issue「仮定」 | series の再開も `--recovery-parent` 経路なので名前を引き継ぐ（決定事項 9 と同じ規則） |
+| series | `--profile` を足さない、dry-run に名前 | Issue「仮定」 | series の再開も `--recovery-parent` 経路なので名前を引き継ぐ（決定事項 9 と同じ規則）。member ごとの実効プロファイルを preflight・再開判断・子 argv で揃える（review-design Finding 4） |
+| 再開時の session の互換性 | 生成元 agent を記録し、不一致なら起動前に止めて人に渡す | 決定事項 9（中身は再開時点の設定）からの補完。停止を選んだのは **AI 仮定**: 別 agent の session を渡すと失敗か誤動作になり、黙って新しい session を始めると resume の前提（前の文脈）が崩れるため。記録の無い旧 session は検査しない。review-design Finding 3 への対応として verify-design で確認 | `session_agents` の記録、`SessionAgentMismatchError`、`session_agent_mismatch` ゲート |
+| 追跡済み series の参照 | `dev-thorough` → `official/dev.yaml`、選択は local の `[execution] profile` | 決定事項 7 と設計前の影響確認コメント（issuecomment-7459379813） | series ファイルに選択は書かない（series に `--profile` が無いという Issue「仮定」に従う） |
 | 各プロファイルの具体値 | 既存 variant の値から写す | **AI 仮定**（モデルの選定は範囲外のため、新しい値を選ばず既存の値を写す）。`.kaji/config.toml` の値なので安く直せる。review-design で確認 | 方針の表 |
 | 削除した variant への参照の掃除範囲 | README・skill・docs・tests・labels | 完了条件 | `CHANGELOG.md` の過去の版の記述と `experiments/` の計測記録は履歴なので書き換えない（下の AI 仮定） |
 | 履歴の扱い | CHANGELOG の既存エントリ・`experiments/wf-token-usage/baseline.md` は残す | **AI 仮定**。根拠: 過去の事実の記録で、書き換えると履歴が壊れる。review-design で確認 | Unreleased に削除と移行手順を書く |
@@ -318,6 +353,8 @@ runner = WorkflowRunner(workflow=resolved, profile_selection=selection, ...)
 - 解決後の L2: resume 先と agent が食い違うプロファイルで、プロファイル名付きのエラー。未解決の tier step が `validate_workflow` に届いたら拒否する。
 - 表の整形と `profile.json` の内容（tier 形・直接形・agent 無しの行、`profile: null`）。
 - 再開の argv: `build_child_argv` と series の再開が、親の記録の名前を `--profile` で渡す。記録が無い・null なら渡さない。
+- session の互換性: `session_agents` の保存と読み込み（記録の無い旧 state も読める）。resume 先の記録の agent と今回の agent が違えば adapter を呼ぶ前に `SessionAgentMismatchError`（step・resume 先・両 agent・プロファイル名・`--from` の案内を含む）。一致・記録無しは今までどおり session ID を渡す。安全ゲートが `session_agent_mismatch` で再試行を拒否する。
+- series の実効プロファイルの決定: fresh / pending は現在の選択、failed / interrupted の再開は親の記録の名前、記録が無ければ現在の選択。
 
 #### Medium テスト
 
@@ -326,6 +363,10 @@ runner = WorkflowRunner(workflow=resolved, profile_selection=selection, ...)
 - `make check` の `validate-workflows`（tracked な `.kaji/wf/**/*.yaml` を `kaji validate` に渡す）が、`--profile` 無しの既定により全プロファイルでの検査になる。
 - 移行後の実 YAML: `.kaji/wf/` の全 workflow を `.kaji/config.toml` の全プロファイルで解決・検証して通る（既存の workflow inventory / contract テストを tier 対応に直す）。削除した variant を参照する tests（`test_dev_workflow.py`・`test_wf_token_usage.py`・`test_issue_start*.py`・`test_labels_yml.py`・`test_series_models.py` と series の fixture）を直す。
 - 直接形の既存の YAML・tests がそのまま通る（回帰）。
+- 移行の網羅性: 移行対象の 5 workflow で、agent を使う step（exec / exec_script の step を除く）がすべて tier 形であること。`claude-only` / `codex-only` で解決すると、全 agent step がそれぞれ `claude` / `codex` だけになること（`docs.pr-fix` のような漏れを検出する）。
+- 追跡済み series: `git ls-files .kaji/series` の全 series が、存在する workflow だけを参照し、`kaji validate-series` を通ること（`validate-workflows` は `.kaji/wf` しか見ないため別に確かめる）。
+- 再開の結合（Medium、agent はスタブ）: (a) 親の run が `claude-only` → 自動再開の子が `--profile claude-only` で起動し、再開時点の設定の model / effort が adapter に渡る。(b) 人が手で `kaji run --from` すると継承せず現在の選択を使う。(c) Claude で `design` → `review-design` 失敗 → create 系を Codex に変えた設定で再開 → RETRY で `fix-design` に進むと、Codex の resume argv を組み立てる前に `SessionAgentMismatchError` で止まる。(d) 手で別プロファイルを選んで `--from review-design` した場合も (c) と同じく止まる。
+- series の結合（Medium、CLI の `cmd_run_series` / `cmd_validate_series`、子 run はスタブ）: (a) 再開する member の親が `claude-only` で現在の選択が別のとき、その member は `claude-only` で preflight・起動され、dry-run に `inherited` と表示される。(b) 現在の選択だけが当該 workflow の tier を持たないとき、継承名で再開する member は通り、同じ workflow の未着手 member は member・プロファイル名付きで止まる。(c) 継承名が設定から削除されていれば、どの member も起動する前に止まる。(d) `--resume` 無しと `validate-series` は全 member が現在の選択。
 
 #### Large テスト
 
