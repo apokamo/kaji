@@ -6,6 +6,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.28.0] - 2026-12-07
+
 ### BREAKING CHANGE
 
 - **Agent prompts and harness reports are in English, and the output language
@@ -90,12 +92,57 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
     stopped resume, re-run from the session's origin step with
     `kaji run <workflow> <issue> --from <step>`.
 
+### Fixed
+
+- **`kaji pr reviews` and `kaji pr review-comments` return every page**
+  (#597). Both commands fetch and combine all GitHub API pages before
+  applying `--json` / `--jq`, so reviews and inline comments beyond the first
+  30 are no longer dropped. `pr-fix` and the shared review guidance no longer
+  stop at 30 items.
+- **Watch, series, triage, and retry tabs open in the launching pane's
+  workspace** (#627). kaji records the Herdr workspace of the pane that
+  started `kaji watch` / `/run-watched` and passes it to series members,
+  events, and retries, instead of using the workspace selected on screen. A
+  tab with the same name in another workspace is no longer reused.
+- **`issue-close` and `skill-tmp-resolve` select the default-branch checkout
+  safely** (#602, #608). Step 5.6 and the shared `skill-tmp-resolve` read
+  `git worktree list --porcelain -z`, so a worktree path that contains a
+  newline is no longer mistaken for another checkout. Steps 2, 4, and 5.6
+  receive the default branch name through a quoted here-document and map
+  control characters and `:` before it reaches the shell, so names that
+  contain `'` or a line matching the here-document terminator no longer run
+  as commands. When no checkout can be selected, nothing is deleted or
+  created.
+- **`issue-close` counts follow-up markers only on whole lines** (#618). A
+  marker quoted inside a sentence of the parent or follow-up Issue no longer
+  makes the skill `ABORT`; a trailing CR is tolerated.
+- **README links work on PyPI** (#615). File, directory, and in-page links
+  in `README.md` use absolute GitHub URLs, and
+  `tests/test_readme_links.py` keeps them that way.
+- **`make verify-docs` checks heading anchors the way GitHub renders them**
+  (#624). Headings are extracted from rendered Markdown (code blocks, inline
+  code, and comments no longer produce anchors; setext and HTML headings do)
+  and slugs follow GitHub's rules, so links to anchors that do not exist on
+  GitHub are reported. The 21 links that relied on the old slugs are fixed.
+
 ### Changed / Docs / Internal
 
 - Workflow Codex models move to `gpt-6.1-sol` (Sol steps) and `gpt-6-astra`
   (Astra steps) in `.kaji/wf/official/` and `.kaji/wf/custom/` (#622).
   Agents, effort, transitions, and the `gpt-6-luna` steps are unchanged; the
   assignment table in `docs/dev/workflow_guide.md` is updated to match.
+- kaji's documents (except ADRs and RFCs) are now written in English, with
+  the Japanese versions kept as `.ja.md` and language switch links (#583).
+  `docs/README.md` describes the translation policy.
+- The README opening is restructured so a first-time reader can decide to try
+  kaji from the first screen, and the new `docs/reference/stability.md`
+  states what may change before 1.0 (#581).
+- `docs/reference/configuration.md` documents `kaji config provider-type` and
+  `kaji config artifacts-dir` (#630).
+- The `show-and-grill` skill (v0.2.0) is vendored as an alternative to
+  `grill-me` that shows a page of figures and tables for each question.
+- `i-dev-final-check` Step 7.5-1 detects the design document attachment with
+  a one-line whole-line `grep` again (#621).
 
 ## [0.27.0] - 2026-11-29
 
