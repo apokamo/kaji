@@ -118,7 +118,7 @@ Under this premise:
   close the Issue unintentionally when the commit reaches the default branch
 
 For the source of truth of the convention and the grep procedure, see
-[docs/dev/shared_skill_rules.md § Auto-close keyword avoidance](../dev/shared_skill_rules.md#autoclose-keyword-avoidance).
+[docs/dev/shared_skill_rules.md § Auto-close keyword avoidance](../dev/shared_skill_rules.md#auto-close-keyword-avoidance).
 
 #### Addressing PR review findings (the pr-fix flow)
 

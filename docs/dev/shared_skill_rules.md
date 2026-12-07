@@ -83,7 +83,6 @@ kaji **does not write backward-compatibility layers**.
 - A fail-safe that does not perform destructive operations in an ambiguous state (e.g. do not overwrite and ABORT when detection is impossible) is
   a permanent safety design, not backward compatibility, and is outside the scope of this rule (still recommended).
 
-<a id="verdict-marker-contract-producer-consumer"></a>
 ## Verdict marker contract (producer / consumer)
 
 Cross-skill contracts (BACK re-entry detection and the like) live in the **CLI / harness layer**,
@@ -157,7 +156,6 @@ agreed point for judgment comments. **The source of truth for the contract is th
 
 When adding or renaming a skill, update `.claude/skills/` first, then add a symlink in `.agents/skills/`. For a skill used by a codex step, a symlink is required somewhere between the step's workdir and the Git repo root (usually `.agents/skills/` at the repo root); if it is missing, preflight reports an error ([skill-authoring.md](./skill-authoring.md)).
 
-<a id="autoclose-keyword-avoidance"></a>
 ## Auto-close keyword avoidance
 
 ### GitHub specification (official)
