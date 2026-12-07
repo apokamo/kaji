@@ -39,8 +39,23 @@ _TAGFILTER_PATTERN = re.compile(
 
 _HEADING_TAGS = frozenset({"h1", "h2", "h3", "h4", "h5", "h6"})
 
-# Unicode categories kept in a GitHub heading slug (letters, marks, Nd, Nl, Pc).
+# A GitHub heading slug keeps the UTS #18 Annex C word characters (Alphabetic,
+# Mark, Decimal_Number, Connector_Punctuation, Join_Control) plus "-" and " ".
+# Python has no Alphabetic property, so it is split into the categories below
+# plus the two constants that fall outside them.
 _SLUG_KEPT_CATEGORIES = ("L", "M", "Nd", "Nl", "Pc")
+
+# Join_Control (U+200C ZWNJ, U+200D ZWJ): general category Cf, but GitHub keeps them.
+_JOIN_CONTROL_CHARS = frozenset({"\u200c", "\u200d"})
+
+# Other_Alphabetic code points outside L* / M* / N* (all So) in Unicode 15.0
+# PropList.txt: circled, squared, negative circled and negative squared Latin letters.
+_OTHER_ALPHABETIC_SYMBOL_RANGES = (
+    (0x24B6, 0x24E9),
+    (0x1F130, 0x1F149),
+    (0x1F150, 0x1F169),
+    (0x1F170, 0x1F189),
+)
 
 EXTERNAL_PREFIXES = ("https://", "http://", "mailto:", "tel:", "ftp://")
 
@@ -255,16 +270,22 @@ class _HeadingTextCollector(HTMLParser):
 def _github_slug(text: str) -> str:
     """Build the base heading slug the way GitHub does.
 
-    Lower-case the text, drop every character except letters, marks, Nd, Nl,
-    Pc, ``-`` and the ASCII space, then replace each space with ``-``. Runs of
-    hyphens are kept and the ends are not trimmed.
+    Lower-case the text, drop every character that is not a word character
+    (UTS #18 Annex C), ``-`` or the ASCII space, then replace each space with
+    ``-``. Runs of hyphens are kept and the ends are not trimmed.
     """
-    kept = (
-        c
-        for c in text.lower()
-        if c in "- " or unicodedata.category(c).startswith(_SLUG_KEPT_CATEGORIES)
-    )
+    kept = (c for c in text.lower() if _is_slug_char(c))
     return "".join(kept).replace(" ", "-")
+
+
+def _is_slug_char(char: str) -> bool:
+    """Return whether GitHub keeps ``char`` in a heading slug."""
+    if char in "- " or char in _JOIN_CONTROL_CHARS:
+        return True
+    if unicodedata.category(char).startswith(_SLUG_KEPT_CATEGORIES):
+        return True
+    code_point = ord(char)
+    return any(start <= code_point <= end for start, end in _OTHER_ALPHABETIC_SYMBOL_RANGES)
 
 
 def _unique_slug(base: str, occurrences: dict[str, int]) -> str:

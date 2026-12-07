@@ -88,6 +88,48 @@ class TestGitHubSlug:
     def test_base_slug(self, text: str, expected: str) -> None:
         assert _github_slug(text) == expected
 
+    @pytest.mark.parametrize(
+        ("text", "expected"),
+        [
+            # Join_Control (U+200D ZWJ / U+200C ZWNJ) is kept (review-code Finding 1).
+            ("\U0001f469\u200d\U0001f4bb Development", "\u200d-development"),
+            ("a\u200cb", "a\u200cb"),
+            ("x\u200dy z", "x\u200dy-z"),
+            # Other Cf characters are dropped.
+            ("a\u200bb", "ab"),
+            ("a\u00adb", "ab"),
+            ("a\ufeffb", "ab"),
+            ("a\u2060b", "ab"),
+            ("a\u200eb", "ab"),
+            # Variation selector (Mn) is kept; So and the skin tone modifier (Sk) are dropped.
+            ("a\u2764\ufe0fb", "a\ufe0fb"),
+            ("a\U0001f44d\U0001f3fbb", "ab"),
+            # Alphabetic So (circled / squared Latin letters) is kept; other So is dropped.
+            ("\u24b6 x", "\u24d0-x"),
+            ("\U0001f130 x", "\U0001f130-x"),
+            ("\U0001f170 x", "\U0001f170-x"),
+            ("\u249c x", "-x"),
+        ],
+        ids=[
+            "zwj-emoji",
+            "zwnj",
+            "zwj",
+            "zwsp",
+            "soft-hyphen",
+            "bom",
+            "word-joiner",
+            "lrm",
+            "variation-selector",
+            "skin-tone",
+            "circled-a",
+            "squared-a",
+            "negative-squared-a",
+            "parenthesized-a",
+        ],
+    )
+    def test_unicode_character_rules(self, text: str, expected: str) -> None:
+        assert _github_slug(text) == expected
+
 
 @pytest.mark.small
 class TestUniqueSlug:
@@ -989,6 +1031,20 @@ class TestGitHubHeadingAnchors:
         target = f"{ghost}\n# Ghost\n"
         self._assert_accepted(tmp_path, target, "ghost")
         self._assert_rejected(tmp_path, target, "ghost-1")
+
+    @pytest.mark.parametrize(
+        ("target", "accepted", "rejected"),
+        [
+            ("# \U0001f469\u200d\U0001f4bb Development\n", "\u200d-development", "-development"),
+            ("# a\u200cb\n", "a\u200cb", "ab"),
+        ],
+        ids=["zwj-emoji", "zwnj"],
+    )
+    def test_join_control_kept_in_fragment(
+        self, tmp_path: Path, target: str, accepted: str, rejected: str
+    ) -> None:
+        self._assert_accepted(tmp_path, target, accepted)
+        self._assert_rejected(tmp_path, target, rejected)
 
     @pytest.mark.parametrize(
         ("fragment", "ok"),
