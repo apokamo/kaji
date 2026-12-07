@@ -106,8 +106,14 @@ verify-docs の対象外にも、撤去する明示 anchor を指す参照があ
 | setext（`Setext Heading\n---`）、`> # quoted heading`、`- # list heading`、`<details>` 内の空行を挟んだ `# in details` | `setext-heading`、`quoted-heading`、`list-heading`、`in-details` | ATX 以外・コンテナ内の見出しにも ID が付く |
 | `# Trailing hashes ##` | `trailing-hashes` | ATX の閉じ `#` は含めない |
 | fenced code block 内・4スペース indented code block 内の `#` 行 | （ID なし） | code の内容は見出しではない |
+| `# 👩‍💻 Development`（絵文字の間に U+200D）、`# a‌b`、`# x‍y z` | `‍-development`、`a‌b`、`x‍y-z` | ZERO WIDTH JOINER（U+200D）と ZERO WIDTH NON-JOINER（U+200C）は残す（Join_Control。一般カテゴリは Cf）。review-code の Finding 1 の実測 |
+| `# a​b`、`# a­b`、`# a﻿b`、`# a⁠b`、`# a‎b` | いずれも `ab` | Join_Control 以外の Cf（ゼロ幅空白・ソフトハイフン・BOM・WORD JOINER・LRM）は消す |
+| `# a❤️b`、`# a👍\U0001F3FBb` | `a️b`、`ab` | 異体字セレクタ（U+FE0F、Mn）は残す。記号（So）と肌の色の修飾（U+1F3FB、Sk）は消す |
+| `# Ⓐ x`、`# \U0001F130 x`（🄰）、`# \U0001F170 x`（🅰）、`# ⒜ x` | `ⓐ-x`、`\U0001f130-x`、`\U0001f170-x`、`-x` | So のうち Unicode の Alphabetic 性質を持つ文字（丸囲み・四角囲みのラテン文字）は残す。Alphabetic でない So（括弧付きの `⒜`）は消す |
 
-この結果は、GitHub の見出し ID と同じ規則を実装した公開ライブラリ github-slugger の挙動（小文字化、許可しない文字の削除、空白を `-` に置換、衝突しない ID になるまでの採番）と一致する。
+表の `\uXXXX` / `\UXXXXXXXX` は、目に見えない文字や環境で表示が崩れる文字を示す Python の表記。
+
+文字の残し方は、Unicode の UTS #18 Annex C が定める単語構成文字（`\w`）の集合「Alphabetic ∪ 一般カテゴリ Mark ∪ Decimal_Number ∪ Connector_Punctuation ∪ Join_Control」に `-` と空白を加えたものと、上の実測のすべてで一致する。GitHub の旧来の見出し ID 生成（html-pipeline の `TableOfContentsFilter`）も、正規表現 `/[^\p{Word}\- ]/u` に当たる文字を消す実装で、同じ考え方である。重複の採番（衝突しない ID になるまで採番する）は公開ライブラリ github-slugger と一致する。ただし github-slugger は一般カテゴリ Format（Cf）を一律に消すため、U+200C / U+200D の扱いが GitHub の実測と違う。文字の残し方については github-slugger を根拠にしない。
 
 ## インターフェース
 
@@ -144,7 +150,7 @@ source .venv/bin/activate && make verify-docs
 ## 制約と前提
 
 - 依存を増やさない。見出し抽出には、すでに依存している markdown-it-py（`pyproject.toml`、#190 で導入）を使う。
-- GitHub の描画器そのものは手元で実行できない。規則は GitHub Markdown API の実測と github-slugger で裏付け、Small テストに固定値として持つ。
+- GitHub の描画器そのものは手元で実行できない。規則は GitHub Markdown API の実測で裏付け（文字の集合は UTS #18、重複採番は github-slugger と照合）、Small テストに固定値として持つ。
 - fragment の照合は従来どおり完全一致（大文字・小文字を区別し、パーセントエンコードを復号しない）。この Issue では扱いを変えない。
 - HTML の `<a id>` / `<a name>` は従来どおり見出し ID として集めない（後述の重要判断を参照）。
 - リンク抽出側（`_strip_code_segments()` などの code block 除外）は変更しない。
@@ -160,10 +166,20 @@ ID の元になる文字列（base slug）を次の手順で作る。
 base_slug(text):
     s = text.lower()
     s = s から次以外の文字を削除:
-          Unicode 一般カテゴリが L*（文字）/ M*（結合文字）/ Nd / Nl / Pc の文字、"-"、" "（U+0020）
+          Unicode 一般カテゴリが L*（文字）/ M*（結合文字）/ Nd / Nl / Pc の文字
+          Join_Control の文字（U+200C ZERO WIDTH NON-JOINER、U+200D ZERO WIDTH JOINER）
+          Other_Alphabetic を持つ So の文字（U+24B6..U+24E9、U+1F130..U+1F149、
+                                             U+1F150..U+1F169、U+1F170..U+1F189）
+          "-"、" "（U+0020）
     s = s の " " を 1 文字ずつ "-" に置換（連続をまとめない・両端を削らない）
     return s
 ```
+
+残す文字の集合は、UTS #18 Annex C の `\w`（Alphabetic ∪ Mark ∪ Decimal_Number ∪ Connector_Punctuation ∪ Join_Control）を Python の `unicodedata` で表したもの。Python の標準ライブラリには Alphabetic 性質がないため、Alphabetic = L* ∪ Nl ∪ Other_Alphabetic と分けて扱う。Other_Alphabetic の文字のうち L* / M* / N* のどれにも入らないのは、Unicode 15.0 の `PropList.txt` では上の So の4範囲だけである（Python 3.12 の `unicodedata.unidata_version` は 15.0.0。その他の Other_Alphabetic は Mn / Mc で、M* に含まれる）。この4範囲と Join_Control の2文字は、名前付きの定数として実装に持つ。
+
+Cf 全体を残してはいけない。U+200B・U+00AD・U+FEFF・U+2060・U+200E は GitHub で消える（実測）。
+
+GitHub が使う Unicode のバージョンは公開されておらず、Python の `unicodedata` のバージョンと一致する保証もない。新しい版で追加・変更された文字の扱いは違いうるが、対象の文書にそうした見出しはないため扱わない。
 
 重複の採番は、ファイルごとに `occurrences: dict[str, int]` を持って次のように行う。
 
@@ -214,7 +230,8 @@ Python の `str.lower()` と、GitHub（JavaScript の `toLowerCase()` 相当）
 
 | 判断 | 方針 | 出所または前提 | 設計での具体化 |
 |---|---|---|---|
-| 正とする見出し ID | GitHub の描画結果に合わせる | Issue #624 本文「Expected Behavior（EB）」（人の判断）。一次資料として GitHub Markdown API と GitHub Docs の節リンクの説明を指定 | API の実測（本設計「GitHub の見出し ID 規則（実測）」）と github-slugger の規則から、文字の残し方・空白の置換・重複採番・空 ID の扱いを決めた |
+| 正とする見出し ID | GitHub の描画結果に合わせる | Issue #624 本文「Expected Behavior（EB）」（人の判断）。一次資料として GitHub Markdown API と GitHub Docs の節リンクの説明を指定 | API の実測（本設計「GitHub の見出し ID 規則（実測）」）から、文字の残し方・空白の置換・重複採番・空 ID の扱いを決めた。重複採番は github-slugger と一致することも確かめた |
+| 見出し ID に残す文字の集合 | UTS #18 Annex C の `\w`（Alphabetic ∪ Mark ∪ Decimal_Number ∪ Connector_Punctuation ∪ Join_Control）に `-` と空白を加えた集合。Cf のうち残すのは Join_Control の U+200C / U+200D だけ | Issue #624 本文 EB（人の判断）。review-code の Finding 1（GitHub は U+200C / U+200D を残すという API 実測）と、本設計で追加した API 実測（Join_Control 以外の Cf を消し、Alphabetic な So を残す） | 以前の設計の「L* / M* / Nd / Nl / Pc」では、結合絵文字を含む見出しで正しいリンクを拒否し、誤ったリンクを受け入れていた。Python で表すため、Alphabetic を L* ∪ Nl ∪ Other_Alphabetic に分け、L* / M* / N* の外にある Other_Alphabetic（So の4範囲）と Join_Control の2文字を定数として持つ。GitHub の Unicode のバージョンとの違いは扱わない（AI の前提。対象文書に該当がなく、後から安く直せる。review-code で確認する） |
 | HTML 見出しと見出し中の HTML の扱い | GitHub の実描画に合わせ、HTML の見出し要素を ID の集合と重複採番に含め、tagfilter 対象のタグは文字として扱う | Issue #624 本文 EB「実在する見出しへのリンクを受け入れる」（人の判断）と、review-design の Finding 2・3 の API 実測 | 本設計「GitHub の見出し ID 規則（実測）」に実測を追加し、抽出方法（Markdown を描画し、tagfilter 対象のタグの `<` を `&lt;` に置き換えてから `html.parser` で見出し要素を文書順に取り出す、tagfilter のタグ一覧）を決めた。verify-design の Regression 2 を受け、tagfilter をタグ文字列の後付けではなく HTMLParser の前の置き換えにした。verify-design の Regression 1 を受け、生の文字列への正規表現をやめた。`<plaintext>` のように以降の全文を文字にするタグや、入れ子の見出しなどの壊れた HTML は GitHub と完全には一致しない可能性がある。対象文書に該当はなく、誤っても後から安く直せる（AI の前提、review-code で確認） |
 | fenced code block 内の見出しの扱い | anchor を生成しない | Issue #624 本文 EB・完了条件（人の判断） | markdown-it-py で描画した HTML から見出し要素を取り出し、code block（fenced / indented）とインライン code の中身は描画時のエスケープで除外する |
 | 明示 anchor 4つ | 削除し、リンクを GitHub の見出し ID に直す | Issue #624 本文「完了条件」6項目め（人の判断） | 削除対象の位置、置き換え後の ID、リンク元19件を表で特定した |
@@ -245,6 +262,7 @@ bug の再現テストは、実装前に Red を確認する。Issue #624 本文
 純粋な関数として、見出し ID の生成と見出し抽出を確かめる。期待値は本設計「GitHub の見出し ID 規則（実測）」の表の値をそのまま使う。
 
 - base slug: `-` と `_` を残すこと、空白を連続のまま `-` にすること（`producer / consumer` → `producer--consumer`、`a  b` → `a--b`）、全角の句読点・絵文字・上付き数字・タブ・全角空白を消すこと、全角英数字・`Ⅻ`・日本語を残すこと、記号だけなら空になること。
+- base slug の Unicode の文字規則（review-code の Finding 1 の回帰テスト）: U+200D / U+200C を残すこと（`👩‍💻 Development` → `‍-development`、`a‌b` → `a‌b`）。Join_Control 以外の Cf（U+200B・U+00AD・U+FEFF・U+2060・U+200E）を消すこと（いずれも `ab`）。異体字セレクタ U+FE0F を残し、肌の色の修飾 U+1F3FB を消すこと。Alphabetic な So（`Ⓐ x` → `ⓐ-x`、🄰・🅰）を残し、Alphabetic でない So（`⒜ x` → `-x`）を消すこと。期待値は「GitHub の見出し ID 規則（実測）」の表の値を使う。
 - 重複の採番: `foo, foo, foo-1, foo` → `foo, foo-1, foo-1-1, foo-2`。空の slug の採番（`""`, `-1`）。既存テスト `test_duplicate_headings_get_suffix` の `section, section-1, section-2` は維持する。
 - 見出し抽出（文字列からの抽出関数、またはファイルを使う場合は Medium）: fenced code block 内・indented code block 内の `#` 行を含めないこと。setext 見出し、block quote 内・リスト内の見出しを含めること。インライン code の中身を含め、リンクは表示文字列だけを使うこと。通常の raw HTML のタグ（`<br>`、`<b>`）と画像の alt を含めないこと。tagfilter 対象のタグ（`<script>`、`<textarea>`、`<style>`）は文字として含めること（`# Hi <script>ignored</script> there` → `hi-scriptignoredscript-there`）。tagfilter 対象のタグの中の実体参照を展開すること（`# Hi <script>&amp;</script> there` → `hi-scriptscript-there`、`style` も同様）。インライン code 内のタグ文字列（``# a `<script>` b`` → `a-script-b`）と大文字のタグ（`# <SCRIPT>x</SCRIPT>` → `scriptxscript`）。HTML の見出し要素（`html_block` 内・`<div>` 内・段落中・大文字タグ・複数行・中のタグと実体参照）を含めること。インライン code 内（``Example `<h2>Ghost</h2>` ``）、バックスラッシュでエスケープしたタグ（`Example \<h2>Ghost\</h2>`）、HTML コメント内（`<!-- <h2>Ghost</h2> -->`）の `<h2>` を見出しにしないこと。これらの後に `# Ghost` が続くとき、ID 列が `ghost` だけになること（偽の ID を作らず、後続の採番をずらさないこと）。前後の空白を trim しないこと（`<h2> spaced </h2>` → `-spaced-`）。HTML 見出しと同名の Markdown 見出しが続くとき、文書順に `html-heading`、`html-heading-1` となること。`id` 属性の値を集めないこと。ATX の閉じ `#` を含めないこと。YAML front matter を見出しにしないこと（閉じ行がない場合は front matter とみなさないこと）。
 - 既存の `TestSlugify` のうち、期待値が GitHub と違うもの（`***` → `section`）は GitHub の値（空）に直す。
@@ -259,6 +277,7 @@ bug の再現テストは、実装前に Red を確認する。Issue #624 本文
 - tagfilter 対象のタグを含む見出し: `#hi-scriptignoredscript-there` を受け入れ、`#hi-ignored-there` を拒否すること。`# Hi <script>&amp;</script> there` / `# Hi <style>&amp;</style> there` へのリンクで `#hi-scriptscript-there` / `#hi-stylestyle-there` を受け入れ、余分な `amp` を含む `#hi-scriptampscript-there` / `#hi-styleampstyle-there` を拒否すること。
 - 見出しにならない `<h2>`（インライン code 内・エスケープ・HTML コメント内）の後に `# Ghost` があるファイル: `#ghost` を受け入れ、`#ghost-1` を拒否すること。
 - HTML 見出しと Markdown 見出しの混在（`<h2>HTML heading</h2>` の後に `# HTML heading`）: `#html-heading` と `#html-heading-1` を受け入れ、`#html-heading-2` を拒否すること。
+- Join_Control を含む見出し（review-code の Finding 1 の再現）: `# 👩‍💻 Development` へのリンクで `#‍-development` を受け入れ、`#-development` を拒否すること。`# a‌b` へのリンクで `#a‌b` を受け入れ、`#ab` を拒否すること。修正前の実装（HEAD 47bc6f5）で Red になることを確かめる。
 - 既存の `TestAnchors`（`section-one`、自ファイル内の anchor）が引き続き通ること。
 
 #### Large テスト
@@ -291,7 +310,10 @@ bug の再現テストは、実装前に Red を確認する。Issue #624 本文
 |---|---|---|
 | GitHub Docs: Section links | https://docs.github.com/en/get-started/writing-on-github/getting-started-with-writing-and-formatting-on-github/basic-writing-and-formatting-syntax#section-links | 見出しから anchor を作る基本規則。引用: "Letters are converted to lower-case." / "Spaces are replaced by hyphens (`-`). Any other whitespace or punctuation characters are removed." / "Leading and trailing whitespace are removed." / "Markup formatting is removed, leaving only the contents" / 重複時は "appending a hyphen and an auto-incrementing integer"。タブ・全角空白を消す実測結果と、描画後のテキストから作る方針の根拠 |
 | GitHub Markdown API | https://docs.github.com/en/rest/markdown/markdown#render-a-markdown-document（`gh api markdown -f text=...`） | 本設計「GitHub の見出し ID 規則（実測）」の表の値。描画結果の `id="user-content-<slug>"` から `<slug>` を比べた。`mode=gfm` では見出し ID が出ないため、デフォルト mode を使う（Issue #624 本文の再現手順4） |
-| github-slugger | https://github.com/Flet/github-slugger | README: "Generate a slug just like GitHub does for markdown headings." / "It also ensures slugs are unique in the same way GitHub does it."。`slug()` は小文字化・許可しない文字の削除・空白の `-` 置換のあと、既出の ID と衝突しなくなるまで元の slug の出現回数で採番する。実測の `foo-1-1` などと一致する |
+| github-slugger | https://github.com/Flet/github-slugger | README: "It also ensures slugs are unique in the same way GitHub does it."。既出の ID と衝突しなくなるまで元の slug の出現回数で採番する。実測の `foo-1-1` などと一致する。一方、消す文字を決める `script/generate-regex.js`（https://github.com/Flet/github-slugger/blob/master/script/generate-regex.js）は一般カテゴリ `Format` を一律に消す（Alphabetic は除く）ため、U+200C / U+200D を残す GitHub の実測と合わない。文字の残し方の根拠にはしない |
+| UTS #18 Unicode Regular Expressions, Annex C | https://www.unicode.org/reports/tr18/ | Annex C の表で `word (\w)` を "\p{alpha} \p{gc=Mark} \p{digit} \p{gc=Connector_Punctuation} \p{Join_Control}" と定める。本文にも "The class of <word_character> includes all the Alphabetic values ... plus the decimals ... and the U+200C ZERO WIDTH NON-JOINER and U+200D ZERO WIDTH JOINER (Join_Control=True)" とある。本設計の残す文字の集合の根拠 |
+| Unicode 15.0 PropList.txt | https://www.unicode.org/Public/15.0.0/ucd/PropList.txt | `200C..200D ; Join_Control`。Other_Alphabetic の範囲。L* / M* / N* の外にある Other_Alphabetic は So の `24B6..24E9`、`1F130..1F149`、`1F150..1F169`、`1F170..1F189` だけ（本設計の段階で `unicodedata` と照合して抽出） |
+| html-pipeline の TableOfContentsFilter | https://github.com/gjtorikian/html-pipeline/blob/v2.14.3/lib/html/pipeline/toc_filter.rb | GitHub の旧来の見出し ID 生成。`PUNCTUATION_REGEXP = ... /[^\p{Word}\- ]/u` に当たる文字を消し、空白を `-` にする。単語構成文字・`-`・空白を残すという考え方の傍証。小文字化（`downcase(:ascii)` の分岐）は実測と合わないため根拠にしない |
 | GFM: Disallowed Raw HTML (extension) | https://github.github.com/gfm/#disallowed-raw-html-extension- | tagfilter 拡張。`title`、`textarea`、`style`、`xmp`、`iframe`、`noembed`、`noframes`、`script`、`plaintext` のタグは、先頭の `<` を `&lt;` に置き換えて文字として描画する。`# Hi <script>ignored</script> there` の実測と一致する |
 | Python `html.parser` | https://docs.python.org/3/library/html.parser.html | `HTMLParser` は開始・終了タグ、文字データ、コメントを別々のハンドラーで通知し、タグ名を小文字で渡す。`convert_charrefs=True` で文字参照を展開する。script／style の中身は raw text として扱い、`convert_charrefs` による展開の例外になる（本設計が tagfilter の置き換えを HTMLParser の前に行う理由） |
 | markdown-it-py の描画 | https://markdown-it-py.readthedocs.io/en/latest/using.html | `MarkdownIt.render()` は CommonMark に従って HTML を出力する。`html: True` では raw HTML をそのまま出力し、code の中身はエスケープする |
