@@ -97,6 +97,8 @@ verify-docs の対象外にも、撤去する明示 anchor を指す参照があ
 | `<div>` 内の `<h3>Nested <code>x</code> &amp; y</h3>`、複数行の `<h4 class="c">\nMulti\n</h4>`、段落中の `Text <h2>inline h2</h2> here`、`<H2>Upper</H2>` | `nested-x--y`、`multi`、`inline-h2`、`upper` | HTML 見出しはコンテナ内・段落中・大文字タグでも ID が付く。テキストはタグを除き、実体参照を展開し、前後の空白を除いたもの |
 | ``Example `<h2>Ghost</h2>` ``、`Example \<h2>Ghost\</h2>`、`<!-- <h2>Ghost</h2> -->`（いずれも後に `# Ghost`） | `ghost` のみ | インライン code・エスケープ・HTML コメント内の `<h2>` は見出しにならない（verify-design の Regression 1 の実測） |
 | `<h2> spaced </h2>` | `-spaced-` | HTML 見出しのテキストも前後の空白を trim しない |
+| `# Hi <script>&amp;</script> there`、`# Hi <style>&amp;</style> there` | `hi-scriptscript-there`、`hi-stylestyle-there` | tagfilter 対象のタグの中の実体参照も展開してから ID を作る（verify-design の Regression 2 の実測） |
+| ``# a `<script>` b``、`# <SCRIPT>x</SCRIPT>` | `a-script-b`、`scriptxscript` | インライン code 内のタグ文字列も文字として入る。tagfilter はタグ名の大文字・小文字を区別しない |
 | `<h2 id="custom">Has id</h2>` | `has-id`（加えて要素に `user-content-custom`） | 自動の ID は `id` 属性があっても付く。`id` 属性の値そのものは、明示 anchor と同じく集めない（重要判断を参照） |
 | `# ![img](a.png) after` | `-after` | 画像の alt は含めない |
 | `# x &amp; y` | `x--y` | 実体参照は展開後の文字で判定する |
@@ -186,10 +188,10 @@ Python の `str.lower()` と、GitHub（JavaScript の `toLowerCase()` 相当）
 1. **描画**: ファイル先頭の YAML front matter（1行目が `---` で、次の `---` または `...` の行まで）を空行に置き換えた本文を、markdown-it-py（`commonmark` プリセット、`html: True`）の `MarkdownIt.render()` で HTML にする。fence 判定用の既存 `_MD_PARSER`（`html: False`）は変更せず、見出し用に別のパーサーを持つ。閉じ行がなければ front matter とみなさない。
    - この段階で Markdown の構造は解決済みになる。fenced / indented code block とインライン code の中身は `<pre><code>` / `<code>` の中でエスケープ（`&lt;h2&gt;`）され、バックスラッシュでエスケープした `\<h2>` も `&lt;h2&gt;` になり、HTML コメントは `<!-- -->` のまま残る。どれも HTML の要素にはならない。
    - Markdown の見出し（ATX・setext・block quote 内・リスト内）は `<h1>`〜`<h6>` に、raw HTML の見出し（`html_block` 内・段落中・`<div>` 内）はそのまま `<h1>`〜`<h6>` として出力される。
-2. **見出し要素の取り出し**: 描画結果を標準ライブラリの `html.parser.HTMLParser`（`convert_charrefs=True`）で走査する。
+2. **見出し要素の取り出し**: 描画結果に下記の tagfilter の置き換えを施してから、標準ライブラリの `html.parser.HTMLParser`（`convert_charrefs=True`）で走査する。処理の順序は「描画 → tagfilter の置き換え → HTMLParser（ここで実体参照を1回だけ展開）」で固定する。描画時にエスケープ済みの code の中身（`&lt;script&gt;`）は置き換えの対象にならず、二重に展開されることもない。
    - `<h1>`〜`<h6>` の開始タグから対応する終了タグまでを1つの見出しとし、その間の文字データ（`handle_data`）を文書順につなげたものを見出しのテキストとする。タグ名の大文字・小文字は HTMLParser が区別しない。コメント（`handle_comment`）は使わない。
    - 実体参照は `convert_charrefs=True` で展開される（`&amp;` → `&`）。画像の alt は属性なので入らない。リンクは表示文字列だけが入る。`<b>` などのタグは捨て、中身の文字だけが残る。
-   - 見出しの中にある GFM tagfilter 対象のタグ（`title`、`textarea`、`style`、`xmp`、`iframe`、`noembed`、`noframes`、`script`、`plaintext`）は、GitHub がエスケープして文字として表示するため、開始タグは `get_starttag_text()` の文字列、終了タグは `</tag>` をテキストに含める（`# Hi <script>ignored</script> there` → `Hi <script>ignored</script> there`）。
+   - GFM tagfilter 対象のタグ（`title`、`textarea`、`style`、`xmp`、`iframe`、`noembed`、`noframes`、`script`、`plaintext`）は、GitHub がエスケープして文字として表示する。これを再現するため、**HTMLParser に渡す前に**、描画済み HTML の中でこれらのタグの開始・終了タグの先頭の `<` を `&lt;` に置き換える（GFM の tagfilter と同じ処理。正規表現 `<(?=/?(?:title|textarea|style|xmp|iframe|noembed|noframes|script|plaintext)(?=[\s/>]|$))`、大文字・小文字を区別しない）。こうすると HTMLParser はこれらを要素ではなく文字データとして扱い、script／style の raw text モードに入らない。中身の実体参照もほかの文字データと同じく `convert_charrefs=True` で1回だけ展開される（`# Hi <script>&amp;</script> there` → テキスト `Hi <script>&</script> there` → `hi-scriptscript-there`）。
    - テキストは trim しない。前後の空白は GitHub でも `-` になり（実測: `![img](a.png) after` → `-after`、`<h2> spaced </h2>` → `-spaced-`）、改行は base slug の規則で消える（`<h4>\nMulti\n</h4>` → `multi`）。
    - HTML 見出しの `id` 属性の値と `<a id>` / `<a name>` は従来どおり集めない。
 3. **採番**: 取り出した順に、Markdown 由来・HTML 由来を区別せず同じ `occurrences` で base slug を重複採番する（実測: `<h2>HTML heading</h2>` → `html-heading`、続く `# HTML heading` → `html-heading-1`）。偽の見出しを取り出さないため、後続の見出しの採番もずれない。
@@ -213,7 +215,7 @@ Python の `str.lower()` と、GitHub（JavaScript の `toLowerCase()` 相当）
 | 判断 | 方針 | 出所または前提 | 設計での具体化 |
 |---|---|---|---|
 | 正とする見出し ID | GitHub の描画結果に合わせる | Issue #624 本文「Expected Behavior（EB）」（人の判断）。一次資料として GitHub Markdown API と GitHub Docs の節リンクの説明を指定 | API の実測（本設計「GitHub の見出し ID 規則（実測）」）と github-slugger の規則から、文字の残し方・空白の置換・重複採番・空 ID の扱いを決めた |
-| HTML 見出しと見出し中の HTML の扱い | GitHub の実描画に合わせ、HTML の見出し要素を ID の集合と重複採番に含め、tagfilter 対象のタグは文字として扱う | Issue #624 本文 EB「実在する見出しへのリンクを受け入れる」（人の判断）と、review-design の Finding 2・3 の API 実測 | 本設計「GitHub の見出し ID 規則（実測）」に実測を追加し、抽出方法（Markdown を描画してから `html.parser` で見出し要素を文書順に取り出す、tagfilter のタグ一覧）を決めた。verify-design の Regression 1 を受け、生の文字列への正規表現をやめた。`<plaintext>` のように以降の全文を文字にするタグや、入れ子の見出しなどの壊れた HTML は GitHub と完全には一致しない可能性がある。対象文書に該当はなく、誤っても後から安く直せる（AI の前提、review-code で確認） |
+| HTML 見出しと見出し中の HTML の扱い | GitHub の実描画に合わせ、HTML の見出し要素を ID の集合と重複採番に含め、tagfilter 対象のタグは文字として扱う | Issue #624 本文 EB「実在する見出しへのリンクを受け入れる」（人の判断）と、review-design の Finding 2・3 の API 実測 | 本設計「GitHub の見出し ID 規則（実測）」に実測を追加し、抽出方法（Markdown を描画し、tagfilter 対象のタグの `<` を `&lt;` に置き換えてから `html.parser` で見出し要素を文書順に取り出す、tagfilter のタグ一覧）を決めた。verify-design の Regression 2 を受け、tagfilter をタグ文字列の後付けではなく HTMLParser の前の置き換えにした。verify-design の Regression 1 を受け、生の文字列への正規表現をやめた。`<plaintext>` のように以降の全文を文字にするタグや、入れ子の見出しなどの壊れた HTML は GitHub と完全には一致しない可能性がある。対象文書に該当はなく、誤っても後から安く直せる（AI の前提、review-code で確認） |
 | fenced code block 内の見出しの扱い | anchor を生成しない | Issue #624 本文 EB・完了条件（人の判断） | markdown-it-py で描画した HTML から見出し要素を取り出し、code block（fenced / indented）とインライン code の中身は描画時のエスケープで除外する |
 | 明示 anchor 4つ | 削除し、リンクを GitHub の見出し ID に直す | Issue #624 本文「完了条件」6項目め（人の判断） | 削除対象の位置、置き換え後の ID、リンク元19件を表で特定した |
 | 既存のリンク不整合 | 調査し、対応するか追跡先を記録する | Issue #624 本文「完了条件」5項目め（人の判断） | 試作で verify-docs 対象の19件、`git grep` で対象外の `.claude/agents/` の2件（計21件、すべて明示 anchor 起因）と特定し、この Issue で直す。実装時に再集計する |
@@ -244,7 +246,7 @@ bug の再現テストは、実装前に Red を確認する。Issue #624 本文
 
 - base slug: `-` と `_` を残すこと、空白を連続のまま `-` にすること（`producer / consumer` → `producer--consumer`、`a  b` → `a--b`）、全角の句読点・絵文字・上付き数字・タブ・全角空白を消すこと、全角英数字・`Ⅻ`・日本語を残すこと、記号だけなら空になること。
 - 重複の採番: `foo, foo, foo-1, foo` → `foo, foo-1, foo-1-1, foo-2`。空の slug の採番（`""`, `-1`）。既存テスト `test_duplicate_headings_get_suffix` の `section, section-1, section-2` は維持する。
-- 見出し抽出（文字列からの抽出関数、またはファイルを使う場合は Medium）: fenced code block 内・indented code block 内の `#` 行を含めないこと。setext 見出し、block quote 内・リスト内の見出しを含めること。インライン code の中身を含め、リンクは表示文字列だけを使うこと。通常の raw HTML のタグ（`<br>`、`<b>`）と画像の alt を含めないこと。tagfilter 対象のタグ（`<script>`、`<textarea>`、`<style>`）は文字として含めること（`# Hi <script>ignored</script> there` → `hi-scriptignoredscript-there`）。HTML の見出し要素（`html_block` 内・`<div>` 内・段落中・大文字タグ・複数行・中のタグと実体参照）を含めること。インライン code 内（``Example `<h2>Ghost</h2>` ``）、バックスラッシュでエスケープしたタグ（`Example \<h2>Ghost\</h2>`）、HTML コメント内（`<!-- <h2>Ghost</h2> -->`）の `<h2>` を見出しにしないこと。これらの後に `# Ghost` が続くとき、ID 列が `ghost` だけになること（偽の ID を作らず、後続の採番をずらさないこと）。前後の空白を trim しないこと（`<h2> spaced </h2>` → `-spaced-`）。HTML 見出しと同名の Markdown 見出しが続くとき、文書順に `html-heading`、`html-heading-1` となること。`id` 属性の値を集めないこと。ATX の閉じ `#` を含めないこと。YAML front matter を見出しにしないこと（閉じ行がない場合は front matter とみなさないこと）。
+- 見出し抽出（文字列からの抽出関数、またはファイルを使う場合は Medium）: fenced code block 内・indented code block 内の `#` 行を含めないこと。setext 見出し、block quote 内・リスト内の見出しを含めること。インライン code の中身を含め、リンクは表示文字列だけを使うこと。通常の raw HTML のタグ（`<br>`、`<b>`）と画像の alt を含めないこと。tagfilter 対象のタグ（`<script>`、`<textarea>`、`<style>`）は文字として含めること（`# Hi <script>ignored</script> there` → `hi-scriptignoredscript-there`）。tagfilter 対象のタグの中の実体参照を展開すること（`# Hi <script>&amp;</script> there` → `hi-scriptscript-there`、`style` も同様）。インライン code 内のタグ文字列（``# a `<script>` b`` → `a-script-b`）と大文字のタグ（`# <SCRIPT>x</SCRIPT>` → `scriptxscript`）。HTML の見出し要素（`html_block` 内・`<div>` 内・段落中・大文字タグ・複数行・中のタグと実体参照）を含めること。インライン code 内（``Example `<h2>Ghost</h2>` ``）、バックスラッシュでエスケープしたタグ（`Example \<h2>Ghost\</h2>`）、HTML コメント内（`<!-- <h2>Ghost</h2> -->`）の `<h2>` を見出しにしないこと。これらの後に `# Ghost` が続くとき、ID 列が `ghost` だけになること（偽の ID を作らず、後続の採番をずらさないこと）。前後の空白を trim しないこと（`<h2> spaced </h2>` → `-spaced-`）。HTML 見出しと同名の Markdown 見出しが続くとき、文書順に `html-heading`、`html-heading-1` となること。`id` 属性の値を集めないこと。ATX の閉じ `#` を含めないこと。YAML front matter を見出しにしないこと（閉じ行がない場合は front matter とみなさないこと）。
 - 既存の `TestSlugify` のうち、期待値が GitHub と違うもの（`***` → `section`）は GitHub の値（空）に直す。
 
 #### Medium テスト
@@ -254,7 +256,7 @@ bug の再現テストは、実装前に Red を確認する。Issue #624 本文
 - Issue #624 の3例: 誤った fragment（`autoclose-keyword-avoidance`、`verdict-marker-contract-producer-consumer`、fence 内の `manual-execution-slash-command`）を `missing anchor` として拒否すること。これが修正前に Red になる再現テスト。
 - 同じ見出しに対する正しい fragment（`auto-close-keyword-avoidance`、`verdict-marker-contract-producer--consumer`）を受け入れること。fence 内と同じ文字列の見出しがファイル内に実在する場合は受け入れること（fence 内の見出しと実際の見出しを区別できること）。
 - 重複見出しへのリンク: `#foo-1` / `#foo-2` を受け入れ、存在しない番号（`#foo-3`）を拒否すること。
-- tagfilter 対象のタグを含む見出し: `#hi-scriptignoredscript-there` を受け入れ、`#hi-ignored-there` を拒否すること。
+- tagfilter 対象のタグを含む見出し: `#hi-scriptignoredscript-there` を受け入れ、`#hi-ignored-there` を拒否すること。`# Hi <script>&amp;</script> there` / `# Hi <style>&amp;</style> there` へのリンクで `#hi-scriptscript-there` / `#hi-stylestyle-there` を受け入れ、余分な `amp` を含む `#hi-scriptampscript-there` / `#hi-styleampstyle-there` を拒否すること。
 - 見出しにならない `<h2>`（インライン code 内・エスケープ・HTML コメント内）の後に `# Ghost` があるファイル: `#ghost` を受け入れ、`#ghost-1` を拒否すること。
 - HTML 見出しと Markdown 見出しの混在（`<h2>HTML heading</h2>` の後に `# HTML heading`）: `#html-heading` と `#html-heading-1` を受け入れ、`#html-heading-2` を拒否すること。
 - 既存の `TestAnchors`（`section-one`、自ファイル内の anchor）が引き続き通ること。
@@ -291,7 +293,7 @@ bug の再現テストは、実装前に Red を確認する。Issue #624 本文
 | GitHub Markdown API | https://docs.github.com/en/rest/markdown/markdown#render-a-markdown-document（`gh api markdown -f text=...`） | 本設計「GitHub の見出し ID 規則（実測）」の表の値。描画結果の `id="user-content-<slug>"` から `<slug>` を比べた。`mode=gfm` では見出し ID が出ないため、デフォルト mode を使う（Issue #624 本文の再現手順4） |
 | github-slugger | https://github.com/Flet/github-slugger | README: "Generate a slug just like GitHub does for markdown headings." / "It also ensures slugs are unique in the same way GitHub does it."。`slug()` は小文字化・許可しない文字の削除・空白の `-` 置換のあと、既出の ID と衝突しなくなるまで元の slug の出現回数で採番する。実測の `foo-1-1` などと一致する |
 | GFM: Disallowed Raw HTML (extension) | https://github.github.com/gfm/#disallowed-raw-html-extension- | tagfilter 拡張。`title`、`textarea`、`style`、`xmp`、`iframe`、`noembed`、`noframes`、`script`、`plaintext` のタグは、先頭の `<` を `&lt;` に置き換えて文字として描画する。`# Hi <script>ignored</script> there` の実測と一致する |
-| Python `html.parser` | https://docs.python.org/3/library/html.parser.html | `HTMLParser` は開始・終了タグ、文字データ、コメントを別々のハンドラーで通知し、タグ名を小文字で渡す。`convert_charrefs=True` で文字参照を展開する。`get_starttag_text()` で開始タグの元の文字列を得られる |
+| Python `html.parser` | https://docs.python.org/3/library/html.parser.html | `HTMLParser` は開始・終了タグ、文字データ、コメントを別々のハンドラーで通知し、タグ名を小文字で渡す。`convert_charrefs=True` で文字参照を展開する。script／style の中身は raw text として扱い、`convert_charrefs` による展開の例外になる（本設計が tagfilter の置き換えを HTMLParser の前に行う理由） |
 | markdown-it-py の描画 | https://markdown-it-py.readthedocs.io/en/latest/using.html | `MarkdownIt.render()` は CommonMark に従って HTML を出力する。`html: True` では raw HTML をそのまま出力し、code の中身はエスケープする |
 | CommonMark 0.31.2 | https://spec.commonmark.org/0.31.2/ | ATX 見出し（§4.2）・setext 見出し（§4.3）・indented code block（§4.4）・fenced code block（§4.5）・HTML block（§4.6、`<h1>`〜`<h6>` は type 6 の HTML block になる）の定義。code block の中身は見出しにならない |
 | markdown-it-py | https://markdown-it-py.readthedocs.io/en/latest/using.html | `MarkdownIt.parse()` が返すトークン列（`heading_open` → `inline` → `heading_close`）と、`inline` の子トークン（`text` / `code_inline` / `html_inline` / `image` など）の構造 |
