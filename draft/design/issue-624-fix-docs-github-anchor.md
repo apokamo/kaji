@@ -63,18 +63,20 @@ Issue #624 本文の再現コードを実行すると、次の3件をいずれ�
 
 | 明示 anchor（撤去対象） | 置き場所 | GitHub の見出し ID | リンク元 |
 |---|---|---|---|
-| `autoclose-keyword-avoidance` | `docs/dev/shared_skill_rules.md:160` | `auto-close-keyword-avoidance` | `docs/guides/git-commit-flow.md:121`、`.claude/skills/issue-implement/references/pre-handoff-review.md:155`、`.claude/skills/issue-small-change-review/SKILL.md:64` |
+| `autoclose-keyword-avoidance` | `docs/dev/shared_skill_rules.md:160` | `auto-close-keyword-avoidance` | `docs/guides/git-commit-flow.md:121`、`.claude/skills/issue-implement/references/pre-handoff-review.md:155`、`.claude/skills/issue-small-change-review/SKILL.md:64`、verify-docs 対象外の `.claude/agents/kaji-code-reviewer.md:88`・`.claude/agents/kaji-incident-reviewer.md:129` |
 | `verdict-marker-contract-producer-consumer` | `docs/dev/shared_skill_rules.md:86` | `verdict-marker-contract-producer--consumer` | `.claude/skills/` の `i-doc-fix`、`i-doc-review`、`i-doc-update`、`i-doc-verify`、`issue-fix-code`、`issue-fix-design`、`issue-fix-ready`（159行）、`issue-review-ready`（280行）、`issue-verify-code`、`issue-verify-design` の各 `SKILL.md`（10件） |
 | `separating-inworkflow-completion-criteria-from-postworkflow-checks` | `docs/dev/workflow_completion_criteria.md:29` | `separating-in-workflow-completion-criteria-from-post-workflow-checks` | `.claude/skills/` の `issue-create`、`issue-design`、`issue-fix-ready`（144行）、`issue-review-ready`（76行）の各 `SKILL.md`（4件） |
 | `prehandoff-review` | `docs/dev/development_workflow.md:114` | `pre-handoff-review` | `docs/dev/workflow_guide.md:384`、`docs/dev/workflow_guide.ja.md:376` |
 
-19件以外に、既存リンクで新たに解決しなくなるものはなかった。Issue 本文の「75リンク中22件」は、#583 の HEAD で #583 の変更対象ファイルを GitHub Markdown API の結果と照合した数で、明示 anchor を入れる前の状態と対象ファイルの集合が違う。本設計の19件は現 main（aca3396）の verify-docs 対象全体を対象にした数である。実装時に同じ方法で再集計し、差があれば実装報告に記録する。
+19件以外に、verify-docs の対象内で新たに解決しなくなるものはなかった。
+
+verify-docs の対象外にも、撤去する明示 anchor を指す参照がある。`git grep -nE '#(autoclose-keyword-avoidance|verdict-marker-contract-producer-consumer|separating-inworkflow-completion-criteria-from-postworkflow-checks|prehandoff-review)\b' -- ':!draft/'` で追跡ファイル全体を検索すると、明示 anchor の定義行を除いて **21件**あり、19件に加えて `.claude/agents/kaji-code-reviewer.md:88` と `.claude/agents/kaji-incident-reviewer.md:129`（どちらも `shared_skill_rules.md#autoclose-keyword-avoidance`）が見つかった。明示 anchor を撤去するとこの2件も GitHub 上で解決しなくなるため、この Issue で合わせて直す（計21件）。Issue 本文の「75リンク中22件」は、#583 の HEAD で #583 の変更対象ファイルを GitHub Markdown API の結果と照合した数で、明示 anchor を入れる前の状態と対象ファイルの集合が違う。本設計の19件は現 main（aca3396）の verify-docs 対象全体を対象にした数である。実装時に同じ方法で再集計し、差があれば実装報告に記録する。
 
 試作で、もう1つの差を見つけた。markdown-it-py は SKILL.md 先頭の YAML front matter（`---` で囲んだ部分）の閉じ `---` を setext 見出しの下線と解釈し、front matter の中身を h2 見出しにする。GitHub はファイル表示で front matter を表として描画し、見出しにしない。トークンによる抽出へ切り替えるときに、この偽の見出しを入れないように front matter を除く必要がある。
 
 ## GitHub の見出し ID 規則（実測）
 
-2026-12-06 に `gh api markdown -f text='<見出し>'`（デフォルト mode）で得た `id="user-content-<slug>"` の `<slug>`。
+2026-12-06〜07 に `gh api markdown -f text='<見出し>'`（デフォルト mode）で得た `id="user-content-<slug>"` の `<slug>`。
 
 | 入力（Markdown） | GitHub の `<slug>` | 確かめた規則 |
 |---|---|---|
@@ -89,7 +91,11 @@ Issue #624 本文の再現コードを実行すると、次の3件をいずれ�
 | `# Ⅻ x` | `ⅻ-x` | ローマ数字（Nl）は残す |
 | `# ＡＢ１２＿x` | `ａｂ１２＿x` | 全角英数字と全角 `＿`（Pc）は残す |
 | `# a<TAB>b`、`# a<U+3000>b — c – d` | `ab`、`ab--c--d` | タブと全角空白は消す（`-` にしない）。ダッシュは消す |
-| `# A <br> tag` | `a--tag` | raw HTML のタグは含めない |
+| `# A <br> tag` | `a--tag` | 通常の raw HTML のタグは含めない |
+| `# Hi <script>ignored</script> there`、`# a <textarea>t</textarea> <b>bold</b> <style>s</style>` | `hi-scriptignoredscript-there`、`a-textareattextarea-bold-stylesstyle` | GFM の tagfilter 対象のタグ（`script`、`textarea`、`style` など）はエスケープされて文字として表示され、タグの文字列も ID に入る。`<b>` などはタグを除き中身だけを使う |
+| `<h2>HTML heading</h2>` の後に `# HTML heading` | `html-heading`、`html-heading-1` | HTML の見出し要素にも ID が付き、Markdown の見出しと文書順で同じ重複採番を共有する |
+| `<div>` 内の `<h3>Nested <code>x</code> &amp; y</h3>`、複数行の `<h4 class="c">\nMulti\n</h4>`、段落中の `Text <h2>inline h2</h2> here`、`<H2>Upper</H2>` | `nested-x--y`、`multi`、`inline-h2`、`upper` | HTML 見出しはコンテナ内・段落中・大文字タグでも ID が付く。テキストはタグを除き、実体参照を展開し、前後の空白を除いたもの |
+| `<h2 id="custom">Has id</h2>` | `has-id`（加えて要素に `user-content-custom`） | 自動の ID は `id` 属性があっても付く。`id` 属性の値そのものは、明示 anchor と同じく集めない（重要判断を参照） |
 | `# ![img](a.png) after` | `-after` | 画像の alt は含めない |
 | `# x &amp; y` | `x--y` | 実体参照は展開後の文字で判定する |
 | `# !!!` ×2、`# 💡` | ``（空）、`-1`、`-2` | 記号だけなら空の ID。空も重複採番の対象 |
@@ -174,18 +180,22 @@ Python の `str.lower()` と、GitHub（JavaScript の `toLowerCase()` 相当）
 ### 2. 見出し抽出（`_get_headings()` の置き換え）
 
 - 行ごとの正規表現をやめ、markdown-it-py（`commonmark` プリセット、`html: True`）でファイル全体を解析し、`heading_open` トークンの直後の `inline` トークンからテキストを作る。
-  - `html: True` にするのは、見出し中の raw HTML（`<br>` など）を `html_inline` として分け、ID の入力から外すため。fence 判定用の既存 `_MD_PARSER`（`html: False`）は変更せず、見出し用に別のパーサーを持つ。
-  - テキストは `inline` の子トークンのうち `text` と `code_inline` の `content` をつなげたもの。`html_inline`、画像（alt）、リンクの URL は含めない。リンクの表示文字列や強調の中身は `text` トークンとして含まれる。
+  - `html: True` にするのは、見出し中の raw HTML（`<br>` など）を `html_inline` として分けて扱いを決めるためと、HTML の見出し要素を `html_block` / `html_inline` として拾うため。fence 判定用の既存 `_MD_PARSER`（`html: False`）は変更せず、見出し用に別のパーサーを持つ。
+  - テキストは `inline` の子トークンのうち `text` と `code_inline` の `content` をつなげたもの。画像（alt）とリンクの URL は含めない。リンクの表示文字列や強調の中身は `text` トークンとして含まれる。
+  - `html_inline` は、タグ名（大文字・小文字を区別しない）が GFM の tagfilter 対象（`title`、`textarea`、`style`、`xmp`、`iframe`、`noembed`、`noframes`、`script`、`plaintext`）なら、GitHub がエスケープして文字として表示するため、その `content`（`<script>` などのタグ文字列）をテキストに含める。それ以外のタグは含めない（`<b>bold</b>` は `bold` だけが残る）。
   - つなげた後のテキストは trim しない。見出しの前後の空白は markdown-it-py が既に除いており、画像を除いた後に残る空白は GitHub でも `-` になる（実測: `![img](a.png) after` → `-after`）。
 - fenced / indented code block の中は `heading_open` にならないため、自然に除外される。setext 見出しと、block quote・リスト内の見出しは含まれる。
+- HTML の見出し要素（`<h1>`〜`<h6>`）も見出しとして扱う。トークン列を文書順にたどり、`heading_open` に加えて、`html_block` の `content` と、見出し以外の `inline` トークンの `content`（段落中の HTML）から、正規表現 `<h([1-6])\b[^>]*>(.*?)</h\1\s*>`（大文字・小文字を区別しない、改行をまたぐ）で要素を順に取り出す。テキストは中のタグを除き、`html.unescape()` で実体参照を展開し、前後の空白を除いたもの。code block の中は `html_block` / `inline` にならないため対象外になる。
+- Markdown の見出しと HTML の見出しは、出現順に同じ `occurrences` で重複採番する（実測: `<h2>HTML heading</h2>` → `html-heading`、続く `# HTML heading` → `html-heading-1`）。
+- HTML 見出しの `id` 属性の値と `<a id>` / `<a name>` は従来どおり集めない。
 - ファイル先頭の YAML front matter（1行目が `---` で、次の `---` または `...` の行まで）は、行数を保ったまま空行に置き換えてから解析する。閉じ行がなければ front matter とみなさない。
 - 生成した slug の集合をファイルごとに `heading_cache` に入れる点は変えない。`HEADING_PATTERN` は使われなくなるので削除する。
 
 ### 3. 既存リンクと明示 anchor の修正
 
 - 「同じ根本原因でほかに壊れている所の調査」の表の明示 anchor 4つ（`<a id="..."></a>` の行とその直後の空行の扱いを含む）を削除する。
-- 19件のリンクの fragment を GitHub の見出し ID に置き換える。
-- 実装後に `make verify-docs` を実行し、検出が0件であることを確かめる。新たな検出があれば、この Issue で直すか、直せない理由と追跡先（新しい Issue）を実装報告に記録する。
+- 21件のリンク（verify-docs 対象の19件と `.claude/agents/` の2件）の fragment を GitHub の見出し ID に置き換える。修正対象は上記の `git grep` で追跡ファイル全体（`draft/` を除く）から洗い出し、修正後に同じ `git grep` の結果が0件であることを確かめる。
+- 実装後に `make verify-docs` を実行し、検出が0件であることを確かめる。verify-docs の対象外である `.claude/agents/` は、`python3 scripts/check_doc_links.py .claude/agents/` を別に実行して検出0件を確かめる（Makefile の対象は変えない）。新たな検出があれば、この Issue で直すか、直せない理由と追跡先（新しい Issue）を実装報告に記録する。
 
 ### 4. 変更しないもの
 
@@ -197,9 +207,11 @@ Python の `str.lower()` と、GitHub（JavaScript の `toLowerCase()` 相当）
 | 判断 | 方針 | 出所または前提 | 設計での具体化 |
 |---|---|---|---|
 | 正とする見出し ID | GitHub の描画結果に合わせる | Issue #624 本文「Expected Behavior（EB）」（人の判断）。一次資料として GitHub Markdown API と GitHub Docs の節リンクの説明を指定 | API の実測（本設計「GitHub の見出し ID 規則（実測）」）と github-slugger の規則から、文字の残し方・空白の置換・重複採番・空 ID の扱いを決めた |
+| HTML 見出しと見出し中の HTML の扱い | GitHub の実描画に合わせ、HTML の見出し要素を ID の集合と重複採番に含め、tagfilter 対象のタグは文字として扱う | Issue #624 本文 EB「実在する見出しへのリンクを受け入れる」（人の判断）と、review-design の Finding 2・3 の API 実測 | 本設計「GitHub の見出し ID 規則（実測）」に実測を追加し、抽出方法（トークン順の走査、正規表現、tagfilter のタグ一覧）を決めた。正規表現による HTML 見出しの抽出は、入れ子の見出しや属性中の `>` など壊れた HTML を正確には扱わない。対象文書に該当はなく、誤っても後から安く直せる（AI の前提、review-code で確認） |
 | fenced code block 内の見出しの扱い | anchor を生成しない | Issue #624 本文 EB・完了条件（人の判断） | markdown-it-py のトークンで見出しを抽出し、indented code block も同じく除外する |
 | 明示 anchor 4つ | 削除し、リンクを GitHub の見出し ID に直す | Issue #624 本文「完了条件」6項目め（人の判断） | 削除対象の位置、置き換え後の ID、リンク元19件を表で特定した |
-| 既存のリンク不整合 | 調査し、対応するか追跡先を記録する | Issue #624 本文「完了条件」5項目め（人の判断） | 試作で19件（すべて明示 anchor 起因）と特定し、この Issue で直す。実装時に再集計する |
+| 既存のリンク不整合 | 調査し、対応するか追跡先を記録する | Issue #624 本文「完了条件」5項目め（人の判断） | 試作で verify-docs 対象の19件、`git grep` で対象外の `.claude/agents/` の2件（計21件、すべて明示 anchor 起因）と特定し、この Issue で直す。実装時に再集計する |
+| `.claude/agents/` を verify-docs の対象に加えるか | 加えない。この Issue では2参照を直し、checker の個別実行で確かめる | AI の前提。根拠: 完了条件が求めるのは参照の修正で、品質ゲートの対象拡張ではない。対象を広げると別の既存不整合が混ざりうる。後から安く足せる。verify-design / review-code で確認する | 実装報告に個別実行の結果を記録する |
 | 本 Issue の範囲 | 検査器の不具合と回帰テストを扱う。#583 の英訳とは分ける | Issue #624 本文「重要判断」（人の判断） | 文書側の変更は、明示 anchor の撤去とリンクの fragment 修正に限る |
 | HTML の `<a id>` / `<a name>` を anchor として扱うか | 扱わない（従来どおり） | AI の前提。根拠: Issue は対応を求めておらず、明示 anchor を撤去すると verify-docs の対象に `<a id>` / `<a name>` は残らない（`grep -rnE '<a (id\|name)='` で4件のみを確認）。扱いを足すのは後からでも安く直せる。review-design / review-code で確認する | `_get_headings()` は見出し ID だけを返す |
 | YAML front matter の扱い | 見出し抽出の対象から外す | AI の前提。根拠: GitHub はファイル表示で front matter を見出しにしない。markdown-it-py にそのまま渡すと SKILL.md の front matter が偽の h2 見出しになることを試作で確認した。誤っていても偽の ID が増えるだけで、後から安く直せる。review-code で確認する | 先頭の `---` から閉じ行までを空行に置き換えてから解析する |
@@ -226,7 +238,7 @@ bug の再現テストは、実装前に Red を確認する。Issue #624 本文
 
 - base slug: `-` と `_` を残すこと、空白を連続のまま `-` にすること（`producer / consumer` → `producer--consumer`、`a  b` → `a--b`）、全角の句読点・絵文字・上付き数字・タブ・全角空白を消すこと、全角英数字・`Ⅻ`・日本語を残すこと、記号だけなら空になること。
 - 重複の採番: `foo, foo, foo-1, foo` → `foo, foo-1, foo-1-1, foo-2`。空の slug の採番（`""`, `-1`）。既存テスト `test_duplicate_headings_get_suffix` の `section, section-1, section-2` は維持する。
-- 見出し抽出（文字列からの抽出関数、またはファイルを使う場合は Medium）: fenced code block 内・indented code block 内の `#` 行を含めないこと。setext 見出し、block quote 内・リスト内の見出しを含めること。インライン code の中身を含め、リンクは表示文字列だけを使うこと。raw HTML のタグと画像の alt を含めないこと。ATX の閉じ `#` を含めないこと。YAML front matter を見出しにしないこと（閉じ行がない場合は front matter とみなさないこと）。
+- 見出し抽出（文字列からの抽出関数、またはファイルを使う場合は Medium）: fenced code block 内・indented code block 内の `#` 行を含めないこと。setext 見出し、block quote 内・リスト内の見出しを含めること。インライン code の中身を含め、リンクは表示文字列だけを使うこと。通常の raw HTML のタグ（`<br>`、`<b>`）と画像の alt を含めないこと。tagfilter 対象のタグ（`<script>`、`<textarea>`、`<style>`）は文字として含めること（`# Hi <script>ignored</script> there` → `hi-scriptignoredscript-there`）。HTML の見出し要素（`html_block` 内・`<div>` 内・段落中・大文字タグ・複数行・中のタグと実体参照）を含めること。HTML 見出しと同名の Markdown 見出しが続くとき、文書順に `html-heading`、`html-heading-1` となること。`id` 属性の値を集めないこと。ATX の閉じ `#` を含めないこと。YAML front matter を見出しにしないこと（閉じ行がない場合は front matter とみなさないこと）。
 - 既存の `TestSlugify` のうち、期待値が GitHub と違うもの（`***` → `section`）は GitHub の値（空）に直す。
 
 #### Medium テスト
@@ -236,11 +248,13 @@ bug の再現テストは、実装前に Red を確認する。Issue #624 本文
 - Issue #624 の3例: 誤った fragment（`autoclose-keyword-avoidance`、`verdict-marker-contract-producer-consumer`、fence 内の `manual-execution-slash-command`）を `missing anchor` として拒否すること。これが修正前に Red になる再現テスト。
 - 同じ見出しに対する正しい fragment（`auto-close-keyword-avoidance`、`verdict-marker-contract-producer--consumer`）を受け入れること。fence 内と同じ文字列の見出しがファイル内に実在する場合は受け入れること（fence 内の見出しと実際の見出しを区別できること）。
 - 重複見出しへのリンク: `#foo-1` / `#foo-2` を受け入れ、存在しない番号（`#foo-3`）を拒否すること。
+- tagfilter 対象のタグを含む見出し: `#hi-scriptignoredscript-there` を受け入れ、`#hi-ignored-there` を拒否すること。
+- HTML 見出しと Markdown 見出しの混在（`<h2>HTML heading</h2>` の後に `# HTML heading`）: `#html-heading` と `#html-heading-1` を受け入れ、`#html-heading-2` を拒否すること。
 - 既存の `TestAnchors`（`section-one`、自ファイル内の anchor）が引き続き通ること。
 
 #### Large テスト
 
-- 既存の `TestRealRepo`（`@pytest.mark.large`）を使う。3件とも実リポジトリの文書に対して checker を実行し、終了コード0を確かめる。新しい規則の下でリンク19件を直さないとこのテストが失敗するため、リンク修正の完了をこのテストと `make verify-docs` で確かめる。
+- 既存の `TestRealRepo`（`@pytest.mark.large`）を使う。3件とも実リポジトリの文書に対して checker を実行し、終了コード0を確かめる。新しい規則の下でリンク19件（verify-docs 対象）を直さないとこのテストが失敗するため、リンク修正の完了をこのテストと `make verify-docs` で確かめる。
 - GitHub Markdown API と突き合わせる恒久テスト（`large_forge`）は追加しない。GitHub の描画器はバージョンを固定できず、このリポジトリの外の変更で失敗しうるため。代わりに、実装時の一時的な検証として、変更後の checker が生成する ID を `gh api markdown` の結果と照合する（Small テストの期待値の表を再確認する）。結果は実装報告に記録する。
 
 ### 長時間の受け入れの置き場所
@@ -258,6 +272,7 @@ bug の再現テストは、実装前に Red を確認する。Issue #624 本文
 | docs/reference/ | なし | 公開 API や規約は変わらない |
 | docs/cli-guides/ | なし | kaji CLI は変わらない |
 | .claude/skills/ | あり | 「同じ根本原因でほかに壊れている所の調査」の表にある SKILL.md と `issue-implement/references/pre-handoff-review.md` のリンクの fragment を直す |
+| .claude/agents/ | あり | `kaji-code-reviewer.md:88` と `kaji-incident-reviewer.md:129` のリンクの fragment を `auto-close-keyword-avoidance` に直す。Makefile の verify-docs 対象には加えず、実装時に checker を個別に実行して確かめる |
 | AGENTS.md | なし | 規約は変わらない |
 | starter（`docs/guides/python-starter*.md` が `check_doc_links.py` を案内） | なし | starter 側の同ファイルへの反映は、Release 後の `/update-starter` の範囲で扱う。この Issue では kaji 本体だけを直す |
 
@@ -268,7 +283,9 @@ bug の再現テストは、実装前に Red を確認する。Issue #624 本文
 | GitHub Docs: Section links | https://docs.github.com/en/get-started/writing-on-github/getting-started-with-writing-and-formatting-on-github/basic-writing-and-formatting-syntax#section-links | 見出しから anchor を作る基本規則。引用: "Letters are converted to lower-case." / "Spaces are replaced by hyphens (`-`). Any other whitespace or punctuation characters are removed." / "Leading and trailing whitespace are removed." / "Markup formatting is removed, leaving only the contents" / 重複時は "appending a hyphen and an auto-incrementing integer"。タブ・全角空白を消す実測結果と、描画後のテキストから作る方針の根拠 |
 | GitHub Markdown API | https://docs.github.com/en/rest/markdown/markdown#render-a-markdown-document（`gh api markdown -f text=...`） | 本設計「GitHub の見出し ID 規則（実測）」の表の値。描画結果の `id="user-content-<slug>"` から `<slug>` を比べた。`mode=gfm` では見出し ID が出ないため、デフォルト mode を使う（Issue #624 本文の再現手順4） |
 | github-slugger | https://github.com/Flet/github-slugger | README: "Generate a slug just like GitHub does for markdown headings." / "It also ensures slugs are unique in the same way GitHub does it."。`slug()` は小文字化・許可しない文字の削除・空白の `-` 置換のあと、既出の ID と衝突しなくなるまで元の slug の出現回数で採番する。実測の `foo-1-1` などと一致する |
-| CommonMark 0.31.2 | https://spec.commonmark.org/0.31.2/ | ATX 見出し（§4.2）・setext 見出し（§4.3）・indented code block（§4.4）・fenced code block（§4.5）の定義。code block の中身は見出しにならない |
+| GFM: Disallowed Raw HTML (extension) | https://github.github.com/gfm/#disallowed-raw-html-extension- | tagfilter 拡張。`title`、`textarea`、`style`、`xmp`、`iframe`、`noembed`、`noframes`、`script`、`plaintext` のタグは、先頭の `<` を `&lt;` に置き換えて文字として描画する。`# Hi <script>ignored</script> there` の実測と一致する |
+| Python `html.unescape` | https://docs.python.org/3/library/html.html#html.unescape | HTML 見出しのテキストの実体参照（`&amp;` など）を展開する |
+| CommonMark 0.31.2 | https://spec.commonmark.org/0.31.2/ | ATX 見出し（§4.2）・setext 見出し（§4.3）・indented code block（§4.4）・fenced code block（§4.5）・HTML block（§4.6、`<h1>`〜`<h6>` は type 6 の HTML block になる）の定義。code block の中身は見出しにならない |
 | markdown-it-py | https://markdown-it-py.readthedocs.io/en/latest/using.html | `MarkdownIt.parse()` が返すトークン列（`heading_open` → `inline` → `heading_close`）と、`inline` の子トークン（`text` / `code_inline` / `html_inline` / `image` など）の構造 |
 | 現行の検査器 | `scripts/check_doc_links.py:171-208` | `_get_headings()` の行正規表現と、`_slugify()` の句読点の全削除・`-` の連続のまとめ |
 | 既存テスト | `tests/test_check_doc_links.py`（`TestSlugify`、`TestAnchors`、`TestRealRepo`） | 変更・追加するテストの置き場所。`TestRealRepo` は verify-docs と同じ引数で実リポジトリを検査する |
