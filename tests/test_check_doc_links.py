@@ -30,7 +30,9 @@ _mod = _load_module()
 _is_external = _mod._is_external
 _is_hidden = _mod._is_hidden
 _index_to_line = _mod._index_to_line
-_slugify = _mod._slugify
+_github_slug = _mod._github_slug
+_unique_slug = _mod._unique_slug
+_heading_slugs = _mod._heading_slugs
 _strip_code_segments = _mod._strip_code_segments
 _fence_has_explicit_closing = _mod._fence_has_explicit_closing
 _MD_PARSER = _mod._MD_PARSER
@@ -52,35 +54,149 @@ def _write(path: Path, content: str) -> None:
 
 
 @pytest.mark.small
-class TestSlugify:
-    """_slugify: heading text → GitHub-compatible anchor slug."""
+class TestGitHubSlug:
+    """_github_slug: heading text → GitHub base slug (Issue #624 measured table)."""
 
-    def test_basic_heading(self) -> None:
-        counts: dict[str, int] = {}
-        assert _slugify("Hello World", counts) == "hello-world"
+    @pytest.mark.parametrize(
+        ("text", "expected"),
+        [
+            ("Hello World", "hello-world"),
+            ("What's New?", "whats-new"),
+            ("CamelCase Title", "camelcase-title"),
+            ("テスト戦略", "テスト戦略"),
+            ("a  b", "a--b"),
+            ("Foo_bar Baz", "foo_bar-baz"),
+            ("Auto-close keyword avoidance", "auto-close-keyword-avoidance"),
+            (
+                "Verdict marker contract (producer / consumer)",
+                "verdict-marker-contract-producer--consumer",
+            ),
+            ("テスト（例）：日本語、句読点", "テスト例日本語句読点"),
+            ("Ünïcode ✨ emoji 🚀 x", "ünïcode--emoji--x"),
+            ("1.2 Section²", "12-section"),
+            ("Ⅻ x", "ⅻ-x"),
+            ("ＡＢ１２＿x", "ａｂ１２＿x"),
+            ("a\tb", "ab"),
+            ("a　b — c – d", "ab--c--d"),
+            (" after", "-after"),
+            (" spaced ", "-spaced-"),
+            ("\nMulti\n", "multi"),
+            ("***", ""),
+            ("💡", ""),
+        ],
+    )
+    def test_base_slug(self, text: str, expected: str) -> None:
+        assert _github_slug(text) == expected
 
-    def test_punctuation_removed(self) -> None:
-        counts: dict[str, int] = {}
-        assert _slugify("What's New?", counts) == "whats-new"
+
+@pytest.mark.small
+class TestUniqueSlug:
+    """_unique_slug: github-slugger style duplicate numbering."""
 
     def test_duplicate_headings_get_suffix(self) -> None:
-        counts: dict[str, int] = {}
-        assert _slugify("Section", counts) == "section"
-        assert _slugify("Section", counts) == "section-1"
-        assert _slugify("Section", counts) == "section-2"
+        occurrences: dict[str, int] = {}
+        assert [_unique_slug("section", occurrences) for _ in range(3)] == [
+            "section",
+            "section-1",
+            "section-2",
+        ]
 
-    def test_empty_after_strip_becomes_section(self) -> None:
-        counts: dict[str, int] = {}
-        assert _slugify("***", counts) == "section"
+    def test_collision_with_existing_suffix(self) -> None:
+        occurrences: dict[str, int] = {}
+        bases = ["foo", "foo", "foo-1", "foo"]
+        assert [_unique_slug(b, occurrences) for b in bases] == [
+            "foo",
+            "foo-1",
+            "foo-1-1",
+            "foo-2",
+        ]
 
-    def test_japanese_heading(self) -> None:
-        counts: dict[str, int] = {}
-        result = _slugify("テスト戦略", counts)
-        assert result == "テスト戦略"
+    def test_empty_slug_is_numbered(self) -> None:
+        occurrences: dict[str, int] = {}
+        assert [_unique_slug("", occurrences) for _ in range(3)] == ["", "-1", "-2"]
 
-    def test_mixed_case_lowered(self) -> None:
-        counts: dict[str, int] = {}
-        assert _slugify("CamelCase Title", counts) == "camelcase-title"
+
+@pytest.mark.small
+class TestHeadingSlugs:
+    """_heading_slugs: headings as GitHub renders them, in document order."""
+
+    @pytest.mark.parametrize(
+        ("content", "expected"),
+        [
+            pytest.param("```markdown\n### Manual\n```\n", [], id="fenced-code"),
+            pytest.param("Para\n\n    # Indented\n", [], id="indented-code"),
+            pytest.param("Setext Heading\n---\n", ["setext-heading"], id="setext"),
+            pytest.param("> # quoted heading\n", ["quoted-heading"], id="block-quote"),
+            pytest.param("- # list heading\n", ["list-heading"], id="list-item"),
+            pytest.param("<details>\n\n# in details\n\n</details>\n", ["in-details"], id="details"),
+            pytest.param(
+                "# `code` and [link](x.md) *em*\n", ["code-and-link-em"], id="inline-markup"
+            ),
+            pytest.param("# A <br> tag\n", ["a--tag"], id="raw-html-tag"),
+            pytest.param("# ![img](a.png) after\n", ["-after"], id="image-alt"),
+            pytest.param("# x &amp; y\n", ["x--y"], id="entity"),
+            pytest.param("# Trailing hashes ##\n", ["trailing-hashes"], id="closing-hashes"),
+            pytest.param(
+                "# Hi <script>ignored</script> there\n",
+                ["hi-scriptignoredscript-there"],
+                id="tagfilter-script",
+            ),
+            pytest.param(
+                "# a <textarea>t</textarea> <b>bold</b> <style>s</style>\n",
+                ["a-textareattextarea-bold-stylesstyle"],
+                id="tagfilter-mixed",
+            ),
+            pytest.param(
+                "# Hi <script>&amp;</script> there\n",
+                ["hi-scriptscript-there"],
+                id="tagfilter-script-entity",
+            ),
+            pytest.param(
+                "# Hi <style>&amp;</style> there\n",
+                ["hi-stylestyle-there"],
+                id="tagfilter-style-entity",
+            ),
+            pytest.param("# a `<script>` b\n", ["a-script-b"], id="inline-code-tag"),
+            pytest.param("# <SCRIPT>x</SCRIPT>\n", ["scriptxscript"], id="tagfilter-upper"),
+            pytest.param(
+                "<h2>HTML heading</h2>\n\n# HTML heading\n",
+                ["html-heading", "html-heading-1"],
+                id="html-then-markdown",
+            ),
+            pytest.param(
+                "<div>\n<h3>Nested <code>x</code> &amp; y</h3>\n</div>\n",
+                ["nested-x--y"],
+                id="html-in-div",
+            ),
+            pytest.param('<h4 class="c">\nMulti\n</h4>\n', ["multi"], id="html-multiline"),
+            pytest.param("Text <h2>inline h2</h2> here\n", ["inline-h2"], id="html-inline"),
+            pytest.param("<H2>Upper</H2>\n", ["upper"], id="html-upper"),
+            pytest.param("<h2> spaced </h2>\n", ["-spaced-"], id="html-no-trim"),
+            pytest.param('<h2 id="custom">Has id</h2>\n', ["has-id"], id="html-id-attr"),
+            pytest.param('<a id="custom"></a>\n\n# Real\n', ["real"], id="explicit-anchor"),
+            pytest.param(
+                "Example `<h2>Ghost</h2>`\n\n# Ghost\n", ["ghost"], id="ghost-inline-code"
+            ),
+            pytest.param("Example \\<h2>Ghost\\</h2>\n\n# Ghost\n", ["ghost"], id="ghost-escaped"),
+            pytest.param("<!-- <h2>Ghost</h2> -->\n\n# Ghost\n", ["ghost"], id="ghost-comment"),
+            pytest.param("# !!!\n\n# !!!\n\n# 💡\n", ["", "-1", "-2"], id="empty-slugs"),
+            pytest.param(
+                "---\nname: skill\ndescription: x\n---\n\n# Title\n",
+                ["title"],
+                id="front-matter",
+            ),
+            pytest.param("---\nname: skill\n...\n\n# Title\n", ["title"], id="front-matter-dots"),
+            pytest.param("---\nname: skill\n\n# Title\n", ["title"], id="front-matter-unclosed"),
+        ],
+    )
+    def test_heading_slugs(self, content: str, expected: list[str]) -> None:
+        assert _heading_slugs(content) == expected
+
+    def test_unclosed_front_matter_is_not_blanked(self) -> None:
+        # Without a closing "---" / "..." line, the leading "---" is only a
+        # thematic break, so the setext heading after it is still extracted.
+        content = "---\nName\n===\n"
+        assert _heading_slugs(content) == ["name"]
 
 
 @pytest.mark.small
@@ -774,6 +890,118 @@ class TestCodeBlockExclusion:
         result = _run(tmp_path, "docs")
         assert result.returncode == 1
         assert "missing.md" in result.stderr
+
+
+@pytest.mark.medium
+class TestGitHubHeadingAnchors:
+    """Issue #624: fragments must match the heading IDs GitHub renders."""
+
+    @staticmethod
+    def _errors(tmp_path: Path, target: str, fragment: str) -> list[str]:
+        _write(tmp_path / "b.md", target)
+        source = tmp_path / "a.md"
+        _write(source, f"[go](b.md#{fragment})\n")
+        errors: list[str] = _mod.validate_all([source], tmp_path)
+        return errors
+
+    def _assert_accepted(self, tmp_path: Path, target: str, fragment: str) -> None:
+        assert self._errors(tmp_path, target, fragment) == []
+
+    def _assert_rejected(self, tmp_path: Path, target: str, fragment: str) -> None:
+        errors = self._errors(tmp_path, target, fragment)
+        assert len(errors) == 1
+        assert f"missing anchor '{fragment}'" in errors[0]
+
+    @pytest.mark.parametrize(
+        ("target", "fragment"),
+        [
+            ("# Auto-close keyword avoidance\n", "autoclose-keyword-avoidance"),
+            (
+                "# Verdict marker contract (producer / consumer)\n",
+                "verdict-marker-contract-producer-consumer",
+            ),
+            (
+                "```markdown\n### Manual execution (slash command)\n```\n",
+                "manual-execution-slash-command",
+            ),
+        ],
+        ids=["hyphen", "spacing", "fence"],
+    )
+    def test_issue_624_reproduction_rejected(
+        self, tmp_path: Path, target: str, fragment: str
+    ) -> None:
+        self._assert_rejected(tmp_path, target, fragment)
+
+    @pytest.mark.parametrize(
+        ("target", "fragment"),
+        [
+            ("# Auto-close keyword avoidance\n", "auto-close-keyword-avoidance"),
+            (
+                "# Verdict marker contract (producer / consumer)\n",
+                "verdict-marker-contract-producer--consumer",
+            ),
+        ],
+        ids=["hyphen", "spacing"],
+    )
+    def test_github_fragment_accepted(self, tmp_path: Path, target: str, fragment: str) -> None:
+        self._assert_accepted(tmp_path, target, fragment)
+
+    def test_real_heading_next_to_fenced_example_accepted(self, tmp_path: Path) -> None:
+        target = (
+            "```markdown\n### Manual execution (slash command)\n```\n\n"
+            "## Manual execution (slash command)\n"
+        )
+        self._assert_accepted(tmp_path, target, "manual-execution-slash-command")
+        # The fenced example does not consume a number, so no "-1" exists.
+        self._assert_rejected(tmp_path, target, "manual-execution-slash-command-1")
+
+    @pytest.mark.parametrize(
+        ("fragment", "ok"), [("foo-1", True), ("foo-2", True), ("foo-3", False)]
+    )
+    def test_duplicate_heading_numbering(self, tmp_path: Path, fragment: str, ok: bool) -> None:
+        target = "# foo\n\n# foo\n\n# foo-1\n\n# foo\n"
+        if ok:
+            self._assert_accepted(tmp_path, target, fragment)
+        else:
+            self._assert_rejected(tmp_path, target, fragment)
+
+    def test_tagfilter_tag_text_is_part_of_slug(self, tmp_path: Path) -> None:
+        target = "# Hi <script>ignored</script> there\n"
+        self._assert_accepted(tmp_path, target, "hi-scriptignoredscript-there")
+        self._assert_rejected(tmp_path, target, "hi-ignored-there")
+
+    @pytest.mark.parametrize("tag", ["script", "style"])
+    def test_tagfilter_entity_expanded_once(self, tmp_path: Path, tag: str) -> None:
+        target = f"# Hi <{tag}>&amp;</{tag}> there\n"
+        self._assert_accepted(tmp_path, target, f"hi-{tag}{tag}-there")
+        self._assert_rejected(tmp_path, target, f"hi-{tag}amp{tag}-there")
+
+    @pytest.mark.parametrize(
+        "ghost",
+        [
+            "Example `<h2>Ghost</h2>`\n",
+            "Example \\<h2>Ghost\\</h2>\n",
+            "<!-- <h2>Ghost</h2> -->\n",
+        ],
+        ids=["inline-code", "escaped", "comment"],
+    )
+    def test_non_rendered_html_heading_ignored(self, tmp_path: Path, ghost: str) -> None:
+        target = f"{ghost}\n# Ghost\n"
+        self._assert_accepted(tmp_path, target, "ghost")
+        self._assert_rejected(tmp_path, target, "ghost-1")
+
+    @pytest.mark.parametrize(
+        ("fragment", "ok"),
+        [("html-heading", True), ("html-heading-1", True), ("html-heading-2", False)],
+    )
+    def test_html_and_markdown_headings_share_numbering(
+        self, tmp_path: Path, fragment: str, ok: bool
+    ) -> None:
+        target = "<h2>HTML heading</h2>\n\n# HTML heading\n"
+        if ok:
+            self._assert_accepted(tmp_path, target, fragment)
+        else:
+            self._assert_rejected(tmp_path, target, fragment)
 
 
 # ===========================================================================

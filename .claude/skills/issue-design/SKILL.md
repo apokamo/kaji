@@ -639,7 +639,7 @@ Check the quality of the design document and whether the Issue's Completion crit
    - Whether technical constraints and assumptions are reflected in the design document
 
 4. **Check the separation between in-workflow and outside-workflow items**:
-   Following [workflow_completion_criteria.md § Separating in-workflow completion criteria from post-workflow checks](../../../docs/dev/workflow_completion_criteria.md#separating-inworkflow-completion-criteria-from-postworkflow-checks),
+   Following [workflow_completion_criteria.md § Separating in-workflow completion criteria from post-workflow checks](../../../docs/dev/workflow_completion_criteria.md#separating-in-workflow-completion-criteria-from-post-workflow-checks),
    check that the ordinary Completion criteria do not mix in items that cannot produce the same result independent of the environment when the workflow is RETRYed.
    If you find a misclassification, resolve the temporary file location `[skill_tmp_dir]` exactly once with
    [`_shared/skill-tmp-resolve.md`](../_shared/skill-tmp-resolve.md) (if it fails, `ABORT` without editing the body), and

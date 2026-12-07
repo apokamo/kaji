@@ -14,6 +14,7 @@ from __future__ import annotations
 import re
 import sys
 import unicodedata
+from html.parser import HTMLParser
 from pathlib import Path
 
 from markdown_it import MarkdownIt
@@ -25,9 +26,21 @@ DEFAULT_TARGET = "docs"
 # Matches [text](target) but NOT ![text](target)
 LINK_PATTERN = re.compile(r"(?<!\!)\[[^\]]*\]\(([^)\s]+(?:\s+\"[^\"]*\")?)\)")
 
-HEADING_PATTERN = re.compile(r"^ {0,3}(#{1,6})\s+(.*)$")
-
 _MD_PARSER = MarkdownIt("commonmark", {"html": False})
+
+# Heading extraction renders raw HTML so that HTML heading elements get IDs too.
+_HEADING_RENDERER = MarkdownIt("commonmark", {"html": True})
+
+# GFM tagfilter extension: these tags are escaped and rendered as text.
+_TAGFILTER_PATTERN = re.compile(
+    r"<(?=/?(?:title|textarea|style|xmp|iframe|noembed|noframes|script|plaintext)(?=[\s/>]|$))",
+    re.IGNORECASE,
+)
+
+_HEADING_TAGS = frozenset({"h1", "h2", "h3", "h4", "h5", "h6"})
+
+# Unicode categories kept in a GitHub heading slug (letters, marks, Nd, Nl, Pc).
+_SLUG_KEPT_CATEGORIES = ("L", "M", "Nd", "Nl", "Pc")
 
 EXTERNAL_PREFIXES = ("https://", "http://", "mailto:", "tel:", "ftp://")
 
@@ -173,39 +186,99 @@ def _get_headings(filepath: Path, cache: dict[Path, set[str]]) -> set[str]:
         return cache[filepath]
 
     content = filepath.read_text(encoding="utf-8")
-    slugs: set[str] = set()
-    slug_counts: dict[str, int] = {}
-
-    for line in content.split("\n"):
-        m = HEADING_PATTERN.match(line)
-        if not m:
-            continue
-        text = m.group(2).strip()
-        text = re.sub(r"\s+#+\s*$", "", text).strip()
-        if not text:
-            continue
-        slugs.add(_slugify(text, slug_counts))
-
+    slugs = set(_heading_slugs(content))
     cache[filepath] = slugs
     return slugs
 
 
-def _slugify(text: str, slug_counts: dict[str, int]) -> str:
-    slug = text.strip().lower()
-    # Remove control characters
-    slug = re.sub(r"[\x00-\x1f]", "", slug)
-    # Remove punctuation and symbols
-    slug = "".join(c for c in slug if not unicodedata.category(c).startswith(("P", "S")))
-    slug = re.sub(r"\s+", "-", slug)
-    slug = re.sub(r"-+", "-", slug)
-    slug = slug.strip("-")
+def _heading_slugs(content: str) -> list[str]:
+    """Return the heading IDs GitHub assigns to ``content``, in document order.
 
-    if not slug:
-        slug = "section"
+    Markdown and HTML headings share one duplicate counter, as on GitHub.
+    """
+    occurrences: dict[str, int] = {}
+    return [_unique_slug(_github_slug(text), occurrences) for text in _heading_texts(content)]
 
-    count = slug_counts.get(slug, 0)
-    slug_counts[slug] = count + 1
-    return slug if count == 0 else f"{slug}-{count}"
+
+def _heading_texts(content: str) -> list[str]:
+    """Extract the rendered text of every heading element in document order.
+
+    The Markdown is rendered to HTML first, so code blocks, inline code,
+    backslash escapes and HTML comments never produce headings. The GFM
+    tagfilter is applied before parsing so that filtered tags (e.g.
+    ``<script>``) count as text and their entities are expanded exactly once.
+    """
+    rendered = _HEADING_RENDERER.render(_blank_front_matter(content))
+    collector = _HeadingTextCollector()
+    collector.feed(_TAGFILTER_PATTERN.sub("&lt;", rendered))
+    collector.close()
+    return collector.texts
+
+
+def _blank_front_matter(content: str) -> str:
+    """Replace a leading YAML front matter block with blank lines.
+
+    GitHub renders front matter as a table, never as a heading. Without a
+    closing ``---`` / ``...`` line the block is not front matter.
+    """
+    lines = content.split("\n")
+    if not lines or lines[0].rstrip() != "---":
+        return content
+    for index in range(1, len(lines)):
+        if lines[index].rstrip() in ("---", "..."):
+            return "\n" * (index + 1) + "\n".join(lines[index + 1 :])
+    return content
+
+
+class _HeadingTextCollector(HTMLParser):
+    """Collect the character data of ``<h1>``-``<h6>`` elements."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.texts: list[str] = []
+        self._current: list[str] | None = None
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag in _HEADING_TAGS and self._current is None:
+            self._current = []
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag in _HEADING_TAGS and self._current is not None:
+            self.texts.append("".join(self._current))
+            self._current = None
+
+    def handle_data(self, data: str) -> None:
+        if self._current is not None:
+            self._current.append(data)
+
+
+def _github_slug(text: str) -> str:
+    """Build the base heading slug the way GitHub does.
+
+    Lower-case the text, drop every character except letters, marks, Nd, Nl,
+    Pc, ``-`` and the ASCII space, then replace each space with ``-``. Runs of
+    hyphens are kept and the ends are not trimmed.
+    """
+    kept = (
+        c
+        for c in text.lower()
+        if c in "- " or unicodedata.category(c).startswith(_SLUG_KEPT_CATEGORIES)
+    )
+    return "".join(kept).replace(" ", "-")
+
+
+def _unique_slug(base: str, occurrences: dict[str, int]) -> str:
+    """Return a slug unique within ``occurrences`` and register it.
+
+    Matches github-slugger: duplicates get ``-1``, ``-2`` ..., and a suffixed
+    slug that collides with an existing one is numbered again.
+    """
+    slug = base
+    while slug in occurrences:
+        occurrences[base] += 1
+        slug = f"{base}-{occurrences[base]}"
+    occurrences[slug] = 0
+    return slug
 
 
 def _fence_has_explicit_closing(tok: Token) -> bool:

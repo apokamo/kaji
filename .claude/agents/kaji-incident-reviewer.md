@@ -126,4 +126,4 @@ contract for model metadata. The main session copies this reported value into th
 - `risk-accepted` is **vocabulary for humans only**; do not include it in your output (the recommendation or the findings).
 - Write finding references only in the form `point N` (to avoid the auto-close hazard: do not write `#[0-9]`
   immediately after `Clos(e[sd]?|ing)` / `Fix(e[sd]|ing)?` / `Resolv(e[sd]?|ing)` / `Implement(s|ing|ed)?`. Reference:
-  [`docs/dev/shared_skill_rules.md` § auto-close keyword avoidance](../../docs/dev/shared_skill_rules.md#autoclose-keyword-avoidance)).
+  [`docs/dev/shared_skill_rules.md` § auto-close keyword avoidance](../../docs/dev/shared_skill_rules.md#auto-close-keyword-avoidance)).

@@ -111,7 +111,6 @@ The dev workflow flow itself does not depend on type, but the processing inside 
 - On PASS, `i-dev-final-check` updates the completion criteria checkboxes except the post-workflow checks, and attaches the design document right under the NOTE
 - `issue-close` transfers the unfinished `### Post-workflow checks` to a follow-up Issue before closing the parent Issue
 
-<a id="prehandoff-review"></a>
 ## Pre-Handoff Review
 
 `A gate right before the design / implement hand-off`. Right before the `design → review-design` and `implement → review-code` hand-offs, a **pre-handoff review** that compares the work products against the review side's rubric is mandatory. No duplicate checklist is created; the `/issue-review-design` / `/issue-review-code` SKILL.md files are referenced as **the single source of truth for the rubric**.

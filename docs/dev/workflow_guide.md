@@ -381,7 +381,7 @@ runs the shared
 `baseline-precheck` script step once, right after the design is approved. For the artifact and the known-failure policy, see
 [baseline-check.md](baseline-check.md).
 
-Right before each hand-off (`design → review-design` / `implement → review-code`), a **pre-handoff review** is inserted (capability-based: Claude Code uses the `kaji-code-reviewer` subagent, Codex / Antigravity use a main-session self-check). For details, see [development_workflow.md § Pre-Handoff Review](development_workflow.md#prehandoff-review).
+Right before each hand-off (`design → review-design` / `implement → review-code`), a **pre-handoff review** is inserted (capability-based: Claude Code uses the `kaji-code-reviewer` subagent, Codex / Antigravity use a main-session self-check). For details, see [development_workflow.md § Pre-Handoff Review](development_workflow.md#pre-handoff-review).
 
 Details: [development_workflow.md](development_workflow.md)
 

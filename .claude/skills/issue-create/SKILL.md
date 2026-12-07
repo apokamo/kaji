@@ -110,7 +110,7 @@ Besides the body skeleton, each template lists type-specific checkpoints (e.g. u
 - If there are no post-workflow checks, write `- None` in that subsection and leave no unchecked placeholder
 - When you write post-workflow checks, add `#### When it can be checked` after the check items and state when the
   check can be done. The source of truth for the format is [`workflow_completion_criteria.md` § Check timing formats](../../../docs/dev/workflow_completion_criteria.md#check-timing-formats)
-- The source of truth for the classification is [`docs/dev/workflow_completion_criteria.md` § Separating in-workflow completion criteria from post-workflow checks](../../../docs/dev/workflow_completion_criteria.md#separating-inworkflow-completion-criteria-from-postworkflow-checks)
+- The source of truth for the classification is [`docs/dev/workflow_completion_criteria.md` § Separating in-workflow completion criteria from post-workflow checks](../../../docs/dev/workflow_completion_criteria.md#separating-in-workflow-completion-criteria-from-post-workflow-checks)
 
 ### Step 4: Create the Issue and add the label
 

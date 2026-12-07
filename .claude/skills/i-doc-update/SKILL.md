@@ -163,7 +163,7 @@ You may narrow the paths to the changed ones as needed.
 
 ### Step 7: Issue comment
 
-**Always add the verdict marker (required)**: **always** add `--verdict-step doc-update --verdict-status <STATUS>` to the verdict comment. Replace `<STATUS>` with the status this skill returns in "Verdict output" (`PASS` / `ABORT`). The CLI adds `<!-- kaji-verdict: step=doc-update status=<STATUS> -->` as the first line of the body, and `kaji issue resolve-verdict --step doc-update` and the runner's comment fallback use this marker to identify the step that posted it. Do not omit it even on PASS (adding it conditionally is prohibited. [docs/dev/shared_skill_rules.md § verdict marker contract](../../../docs/dev/shared_skill_rules.md#verdict-marker-contract-producer-consumer)). Decide the verdict before posting, then choose the status.
+**Always add the verdict marker (required)**: **always** add `--verdict-step doc-update --verdict-status <STATUS>` to the verdict comment. Replace `<STATUS>` with the status this skill returns in "Verdict output" (`PASS` / `ABORT`). The CLI adds `<!-- kaji-verdict: step=doc-update status=<STATUS> -->` as the first line of the body, and `kaji issue resolve-verdict --step doc-update` and the runner's comment fallback use this marker to identify the step that posted it. Do not omit it even on PASS (adding it conditionally is prohibited. [docs/dev/shared_skill_rules.md § verdict marker contract](../../../docs/dev/shared_skill_rules.md#verdict-marker-contract-producer--consumer)). Decide the verdict before posting, then choose the status.
 
 ```bash
 kaji issue comment [issue_id] --commit \
