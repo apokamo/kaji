@@ -248,13 +248,14 @@ argv += ["--profile", profile] if profile is not None
 | ドキュメント | 影響 | 理由 |
 |---|---|---|
 | docs/adr/ | なし | ADR 014 決定 5（再開は記録名を引き継ぐ）を保つ。series の member 指定は ADR 014 決定 3 の `kaji run --profile`（最優先の明示指定）を series から使う具体化で、新しい技術選択ではない |
-| docs/ARCHITECTURE.md | なし | 構成要素は増えない |
+| docs/ARCHITECTURE.md（en / ja） | あり | 構成要素は増えないが、series の state の項目（member ごとの profile 名）と、`validate_series_members()` に至る profile 名の決め方（`recorded_member_profiles()` を含む）の説明が変わる（implement の Pre-Handoff Review point 1 で追加） |
 | docs/dev/workflow_guide.md（en / ja） | あり | § Profiles の「series には `--profile` が無い」、series YAML 例への `profile` 追記、`/series-create` の「thorough / fable などの変種は `--workflow` 上書き時だけ」 |
 | docs/cli-guides/watch.md（en / ja） | あり | `run_watched plan` の `--member <issue>=<workflow>[:<profile>]` |
 | docs/cli-guides/failure-recovery.md（en / ja） | あり | series 再開で親記録が無い / null の member は state の記録名を使う |
 | docs/reference/configuration.md（en / ja） | あり | § `[profiles]` が「`kaji run-series --resume` は記録名を `--profile` で引き継ぐ」とだけ説明している（`configuration.md:261`）。series の member の `profile` が `[execution] profile` より優先し、起動時に決めた名前を state に記録して子に渡すこと、再開時の順を足す |
 | docs/cli-guides/（run-status） | なし | `kaji status --json` の出力は変えない |
 | .github/labels.yml | あり | 先頭注記 `wf:* (4)`・合計 39 → `wf:* (3)`・合計 38、`wf:*` 節見出しの件数 |
+| docs/dev/labels.md（en / ja） | あり | `labels.yml` と同じ古い件数（`wf:* (4)`・39）。同じ訂正をする（implement の Pre-Handoff Review point 2 で追加） |
 | .claude/skills/run-watched・series-create | あり | Issue ごとの profile の書式と報告 |
 | AGENTS.md | なし | 規約の変更なし |
 

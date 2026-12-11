@@ -464,17 +464,19 @@ run / step / attempt の成果物は attempt 単位で分離される（Issue #2
 
 `kaji run-series` は Issue 単位の session state と分離した series state を main worktree
 基準の `<artifacts_dir>/_series/<series-id>/` に保存する。`state.json` は series fingerprint、
-member ごとの workflow / child PID / run ID / exit code / 成功ゲートを保持し、`lock` は
+member ごとの workflow / child PID / run ID / exit code / 成功ゲート / 起動時に決めた profile 名（Issue #638）を保持し、`lock` は
 `fcntl.flock` による同一 series ID の非ブロック排他に使う。series 定義そのものは
 `.kaji/series/<series-id>.yaml` に残り、state と混在しない。
 
 `validate_series_members()` は state / lock の作成前に、現在の plan が参照する全 member workflow を
 member の実効プロファイルで tier を解決したうえで、`load_workflow()` の L1（parse/schema）と
-`preflight_workflow()` の L2（参照整合）/ L3（skill metadata）まで検証する。再開する member は親 run の
-プロファイル名を引き継ぎ、それ以外は現在の選択を使う。`validate-series` は `load_series()`（現在の選択のみ）を通り、
-`kaji run-series`（dry-run と通常実行）は `parse_series()` → `inherited_member_profiles()`（`--resume` のときだけ。
-Issue が既に closed の member は再開しないので、その親の記録は読まない）→ `validate_series_members()` の順に通る。
-このため invalid member が 1 件でもあれば member subprocess を起動せず、通常実行も過去の dry-run 結果には依存しない。
+`preflight_workflow()` の L2（参照整合）/ L3（skill metadata）まで検証する。member のプロファイル名は、
+親 run の記録（再開する member）、起動時に state へ記録した名前（`--resume`）、series YAML の member の `profile`、
+設定の選択の順で決まる（Issue #638）。`validate-series` は `load_series()`（member の `profile` と現在の選択）を通り、
+`kaji run-series`（dry-run と通常実行）は `parse_series()` → `inherited_member_profiles()` と
+`recorded_member_profiles()`（`--resume` のときだけ。Issue が既に closed の member は再開も起動もしないので、
+その親の記録も記録名も読まない）→ `validate_series_members()` の順に通り、決めた名前を `SeriesRunner` に渡す。
+`SeriesRunner` はそれを `state.json` に記録し、子の `kaji run` に `--profile` で渡す。このため invalid member が 1 件でもあれば member subprocess を起動せず、通常実行も過去の dry-run 結果には依存しない。
 
 ```text
 <artifacts_dir>/<issue>/

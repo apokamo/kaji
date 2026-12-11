@@ -13,11 +13,16 @@ Accept this manual form:
 
 ```text
 /series-create <issue>... --id <series-id> [--parent <issue>]
-  [--workflow <issue>=<repo-relative-path>]... [--update]
+  [--workflow <issue>=<repo-relative-path>[:<profile>]]... [--update]
 ```
 
 Preserve Issue order exactly. Treat `--workflow` as a member-specific override. Require `--id` and at
 least one positive integer Issue number.
+
+A `:<profile>` suffix (split at the last `:`) chooses that member's profile, such as `thorough`
+(Issue #638). A profile is not a workflow: do not look for a variant workflow file such as
+`dev-thorough.yaml`. When the maintainer asks for a profile on a member without naming its workflow,
+auto-select the workflow as below and keep the requested profile.
 
 ## Workflow
 
@@ -39,7 +44,7 @@ least one positive integer Issue number.
    ```bash
    python -m kaji_harness.scripts.series_generate \
      --id <series-id> [--parent <parent>] \
-     --member <issue>=<workflow>... \
+     --member <issue>=<workflow>[:<profile>]... \
      --output .kaji/series/<series-id>.yaml [--update]
    ```
 
@@ -51,13 +56,15 @@ least one positive integer Issue number.
    kaji run-series .kaji/series/<series-id>.yaml --dry-run
    ```
 
-8. Report the generated path, ordered members, workflow selection reasons, validation result, and
-   dry-run plan. Do not start `kaji run-series` without `--dry-run`.
+8. Report the generated path, ordered members, workflow selection reasons, each member's profile and
+   its origin as the dry-run prints it (`member` for a requested profile, `current: <source>`
+   otherwise), validation result, and dry-run plan. Do not start `kaji run-series` without `--dry-run`.
 
 ## Output
 
 - One `.kaji/series/<id>.yaml` containing only `id`, optional `parent_issue`, `strategy`, ordered
-  `members` with resolved workflow paths, and `on_failure`.
+  `members` with resolved workflow paths (and `profile` only for a member that requested one), and
+  `on_failure`.
 - A console summary of selection reasons and the validated dry-run plan.
 - No Issue, PR, label, sub-issue, state, lock, or member-run mutation.
 
@@ -66,7 +73,7 @@ least one positive integer Issue number.
 - Provider is not GitHub.
 - Input is malformed or Issue type metadata is missing/ambiguous.
 - Workflow selection is not unique and no override was supplied.
-- An override path fails `validate-series`.
+- An override path or a requested profile fails `validate-series` (for example, an undefined profile).
 - The output exists without explicit `--update`.
 - Generation, validation, or dry-run returns nonzero.
 

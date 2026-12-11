@@ -124,13 +124,16 @@ kaji recover .kaji/wf/official/dev.yaml 288 --run-id 260710120000
 selected, and the resolved agent / model / effort of every step). Automatic resumes — `kaji recover`,
 `--retry-failed-step` / `kaji watch` retry, and `kaji run-series --resume` — pass only the recorded
 profile **name** on with `--profile`; the tier mapping is read from `.kaji/config.toml` at resume time.
-Runs without `profile.json`, or whose record has `profile: null`, resume with the normal selection.
+Runs without `profile.json`, or whose record has `profile: null`, resume with the normal selection —
+except a `kaji run-series --resume` member, which falls back to the profile name the series recorded
+in its state at start (Issue #638; a state written before #638 has none, and the name is then decided
+by the normal selection at resume and recorded).
 A `profile.json` that exists but cannot be read or validated stops the resume before any child run
 starts, naming the file and the cause: `kaji recover` exits 3, failure triage records `not_resumable`,
 and `kaji run-series --resume` stops (exit 2 in preflight, exit 3 at the member). A series member left
 `running` by a stopped series inherits like an interrupted one. A member whose Issue is already
 closed is not resumed (closed/completed is skipped as completed, any other closed state stops the
-series), so its parent's record is not read and an unused profile name there blocks nothing. Before resuming a session, the runner
+series), so neither its parent's record nor its recorded name is read, and an unused profile name there blocks nothing. Before resuming a session, the runner
 checks that the agent that created it (`session_agents` in `session-state.json`) is the step's agent
 under the current mapping; a different or unrecorded agent stops with `SessionAgentMismatchError`
 before any agent starts (the `session_agent_mismatch` gate).

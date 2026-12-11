@@ -45,8 +45,9 @@ Agent steps declare a `tier` (`create-strong` / `create-standard` / `check-stron
 | `swapped` | `docs-codex` | Create with Codex, check with Claude |
 
 Select one with `kaji run <workflow> <issue> --profile <name>` or `[execution] profile = "<name>"` in
-`.kaji/config.local.toml` (series have no `--profile`; use the local setting). `kaji validate --show-resolved`
-prints the resolved agent / model / effort of every step.
+`.kaji/config.local.toml`. In a series, write `profile:` on a member to choose it per Issue (Issue #638; see
+§ Sequential series of multiple Issues). `kaji validate --show-resolved` prints the resolved agent / model / effort
+of every step.
 
 ## Workflow selection table
 
@@ -74,6 +75,9 @@ members:
     workflow: .kaji/wf/official/dev.yaml
   - issue: 311
     workflow: .kaji/wf/official/docs.yaml
+  - issue: 312
+    workflow: .kaji/wf/official/dev.yaml
+    profile: thorough   # optional (Issue #638)
 on_failure: stop
 ```
 
@@ -89,6 +93,15 @@ in YAML order, and the runner moves on to the next one only when the child `kaji
 `closed/completed`. A failure, a mismatched close reason, or a rollback of the external state stops the series without
 starting the following members.
 
+A member's optional `profile` chooses the profile of that member's child `kaji run` (Issue #638). At start, the
+series decides every member's profile name in the order member `profile` > `[execution] profile` of
+`config.local.toml` > that of `config.toml` > `default`, records it in its state, and always passes it to the child
+with `--profile` (nothing is passed when no profile is defined). Changing `config.local.toml` after the start does
+not change the members that have not started yet. `--resume` uses the name the original run recorded
+(`profile.json`) for a failed / interrupted member, and otherwise the name recorded at start. `validate-series` and
+`--dry-run` print each member's profile and where it came from (`member` / `recorded` / `inherited` /
+`current: <source>`).
+
 `--resume` resumes a failed / interrupted member from the failed step, not from the first step
 (Issue #540). Before resuming, it passes the same safety gates as `kaji recover --retry-failed-step`; if they refuse,
 it stops without starting the member and leaves `gates=<name>` in `stop_reason`. A member that became
@@ -102,8 +115,9 @@ member is invalid, it stops without creating a member subprocess, series state, 
 effects on the provider API, Issues, artifacts, state, locks, or member workflow execution.
 
 Use `/series-create` to create a definition. The skill uniquely selects the standard `dev.yaml` / `docs.yaml` from the
-Issue's single `type:` label and the `description` of each workflow, and adopts variants such as thorough / fable only
-when there is a per-member `--workflow` override. After generating, it runs validation and the dry-run,
+Issue's single `type:` label and the `description` of each workflow, and adopts another workflow only when there is a
+per-member `--workflow` override. A profile such as `thorough` is not a workflow: it is written as the member's
+`profile` from `--workflow <issue>=<path>:<profile>`. After generating, it runs validation and the dry-run,
 and does not start the real run.
 
 ### Starting with monitoring (`/run-watched`, `/watch-triage`; Issue #543)
