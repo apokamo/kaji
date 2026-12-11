@@ -70,7 +70,7 @@ Issue 本文（kaji 0.28.0 `e41c0d8`）と review-ready での独立再確認に
 1. **`MemberState.profile: str | None = None`**（`_series/<id>/state.json`）: 起動時に決めた profile 名。選択の出所が `none`（profile が1つも定義されていない構成）なら null。
 2. **子 `kaji run` の argv**: profile 名が決まっていれば常に `--profile <name>` を付ける（再開・新規とも1回だけ）。子の `runs/<run_id>/profile.json` には `kaji run` の既存処理（#612）でその名前が記録される（`source` は `cli`）。
 3. **`kaji validate-series`**: `✓ <path> (N members)` に続けて、member ごとに `  <n>. issue #<issue>: <workflow> profile=<name|(none)> (<出所>)` を出す。未定義 profile は `members.<i> (issue #<n>) profile: ... is not defined ...` で exit 1。
-4. **`kaji run-series --dry-run`**: 今の行の出所表示を詳しくする。出所は `member`（YAML の指定）/ `recorded`（state の記録）/ `inherited`（親 run の記録）/ `current: <config.local|config|default|none>`（設定）。
+4. **`kaji run-series --dry-run`**: 今の行の出所表示を詳しくする。出所は `member`（YAML の指定）/ `recorded`（state の記録）/ `inherited`（親 run の記録）/ `current: <config.local|config|default|none>`（設定）。 未定義の profile は今と同じく exit 2（`EXIT_INVALID_INPUT`）。`--resume` では再開も起動もされない member（completed / 今 closed の Issue）の親記録・state 記録名は読まない（「制約・前提条件」の優先順）。
 5. **`kaji run-series`（実行）**: 新規起動時に、dry-run と同じ member ごとの profile 行を1回出す（実行ログで表示と実際を突き合わせられるように）。
 6. **`run_watched plan` の JSON**: `members[]` に `profile`（指定した名前か null。draft と YAML に入る値）、`effective_profile`（設定まで含めて今解決した名前か null）、`profile_origin`（`specified` / `config`）を足す。指定した profile が未定義なら exit 2・`error` に Issue と profile 名を出し、draft を保存しない。
 7. **series YAML の生成**（`run_watched execute` 段 2・`series_generate`）: 指定がある member だけ `profile:` を出す（既存の `exclude_none=True` のまま）。指定の無い member の YAML は今と同一。
@@ -105,6 +105,8 @@ kaji run-series .kaji/series/s101-102.yaml --dry-run
 - **優先順**（決定事項 1〜3）:
   - 起動時: member の `profile` > `config.local.toml` の `[execution] profile` > `config.toml` の `[execution] profile` > `default`（`select_profile` の `cli` 引数に member の `profile` を渡す）
   - `--resume` 時: 親 run の `profile.json`（failed / interrupted / running だった member） > state の記録名 > （記録が null のとき）起動時と同じ順
+  - **記録名を使うのは、runner が実際に起動する member だけ**（review-design Finding 1）: state の status が completed の member と、今 Issue が closed の member（status が failed / interrupted / running / pending のいずれでも）は、親記録・state 記録名のどちらも読まない。closed/completed なら runner は完了として飛ばし、それ以外の closed なら起動前に止めるので、その名前は使われない。こうした member は今と同じく起動時の順（member の `profile` > 設定）で preflight され、未使用の記録名（設定から削除された名前など）で後続の member を止めない。これは既存の `inherited_member_profiles` の除外条件（`docs/cli-guides/failure-recovery.md:131–133`、`tests/test_profiles_medium.py` の closed member の回帰テスト）を state 記録名にも同じく適用するもの
+  - 再開対象の open な member の記録名が設定から削除されていれば、従来の親記録と同じく preflight で止める（`run-series --resume` は exit 2）
 - profile の**中身**（tier → agent/model/effort）は #612 と同じく各 member の子 `kaji run` の開始時点の設定から読む。series が固定するのは**名前**だけ。
 - 子に `--profile` を常に渡すので、子の `profile.json` の `source` は `cli` になる（今は `config.local` / `config` / `default`）。名前は同じで、`kaji recover` / `kaji watch retry` の引き継ぎは名前だけを読むので影響しない。
 - `SeriesRunner` は provider 実装（GitHub）を要する既存の制約のまま。新たな外部依存は無い。
@@ -153,12 +155,15 @@ def member_profiles(series, config, inherited, recorded=None):
                                    config.execution.profile_source, config.profiles)
         # 未定義はエラー文言に member と出所（inherited / recorded / member）を付ける
 
-def recorded_member_profiles(state_path) -> dict[int, str]:
-    # state.json が無い → {}。completed 以外で profile が非 null の member だけ返す
+def recorded_member_profiles(state_path, issue_closed) -> dict[int, str]:
+    # state.json が無い → {}。次をすべて満たす member だけ返す:
+    #   status != "completed"、profile が非 null、issue_closed(issue) が False
+    # issue_closed は inherited_member_profiles と同じ provider 由来の関数（Issue ごとに1回だけ問い合わせる
+    # よう CLI 側で memo 化して両関数に渡す）。closed の member は再開も起動もされないので記録名を読まない
 
 # commands/series.py (cmd_run_series)
 inherited = inherited_member_profiles(...) if resume else {}
-recorded  = recorded_member_profiles(state_path) if resume else {}
+recorded  = recorded_member_profiles(state_path, issue_closed) if resume else {}
 validate_series_members(series, config, inherited, recorded)
 profiles = member_profiles(series, config, inherited, recorded)
 # dry-run: 表示して終了 / 実行: SeriesRunner(..., member_profiles=[p.selection.name for p in profiles])
@@ -221,9 +226,11 @@ argv += ["--profile", profile] if profile is not None
 - **OB 4 再現（修正前 Red）**: member に profile を書いた series で `SeriesRunner` に argv 記録の偽 launcher を渡し、子 argv に `--profile thorough` が1回だけ入る。指定の無い member には CLI が決めた名前（例 `claude-only`）が入り、`none` 構成では `--profile` が入らない
 - **起動後の設定変更**: 1つ目の member の起動時に偽 launcher が `config.local.toml` の `[execution] profile` を書き換えても、2つ目の member の argv は起動時に決めた名前のまま。`state.json` に記録名がある
 - **`--resume` で記録名を使う**: state に `profile: thorough` が記録された pending member を、`config.local.toml` を別 profile にした状態で `cmd_run_series --resume` 相当（`inherited` / `recorded` を経て runner まで）で再開し、argv に `--profile thorough`。dry-run の出所は `recorded`
+- **closed member の未使用の記録名で止めない（review-design Finding 1）**: state で member 1 が failed（および interrupted / running の各ケース）・記録名 `gone`、member 2 が pending、`gone` は設定から削除済み、現在の選択は `alt`、member 1 の Issue は closed/completed。`run-series --resume --dry-run` が exit 0 で member 1 を `gone` で検査せず（出所は `current`）、実再開では runner が member 1 を完了として飛ばし、member 2 の argv が state 記録名（または記録 null なら `alt`）で起動する。既存の `test_closed_member_does_not_inherit_its_unused_parent_profile`・`test_completed_running_member_lets_the_series_continue` と同じ fixture を、親記録ではなく state 記録名で組む
+- **open member の削除済み記録名は止める**: 上と同じ state で member 1 の Issue が open なら、`--resume --dry-run` も実再開も preflight で止まる（exit 2、member と出所 `recorded` をエラー文言に含む）。子プロセスは起動しない
 - **再開で親記録が member 指定より強い**: failed member の親 run の `profile.json` が `claude-only`、YAML の member が `profile: thorough`（fingerprint 一致の state）→ 再開の argv は `--profile claude-only`、dry-run の出所は `inherited`。親記録が無い / null なら state 記録名
 - **0.28.0 の state からの再開**: profile の無い旧形式の `state.json`（fingerprint は profile 無し YAML と一致）から `--resume` でき、未開始 member にその時点の選択が記録され `--profile` で渡る
-- `kaji validate-series` と `--dry-run` の出力に member ごとの profile と出所が出て、未定義の member 指定で exit 1（既存の `tests/test_profiles_medium.py` の series 系テスト、例 `test_without_resume_every_member_uses_current_selection` は出所表示の変更に合わせて更新）
+- `kaji validate-series` と `--dry-run` の出力に member ごとの profile と出所が出る。未定義の member 指定は既存の CLI 契約どおり `validate-series` が exit 1、`run-series --dry-run` が exit 2（`commands/series.py` の `SeriesValidationError` → `EXIT_INVALID_INPUT`、既存 `test_deleted_inherited_profile_stops_before_runner` と同じ）（既存の `tests/test_profiles_medium.py` の series 系テスト、例 `test_without_resume_every_member_uses_current_selection` は出所表示の変更に合わせて更新）
 - `run_watched plan`: `--member 102=dev:thorough` で `members[]` に `profile` / `effective_profile` / `profile_origin` が出て draft と生成 YAML に `profile: thorough` が入る。指定なしの member は `profile_origin: config`・YAML に `profile` 無し。未定義 profile は exit 2・draft 無し。既存 draft（profile 無し）が読める
 - **`profile.json` への記録**: 子 argv の `--profile <name>` で `kaji run` が `profile.json` に名前を記録することは #612 の既存テスト（`tests/test_profiles_medium.py` 等）が担う。implement で該当テストの存在を確認し、無ければ `--profile` 付き `kaji run`（exec だけの workflow）で `profile.json` の `profile` を確かめる Medium テストを足す。series 側は「argv に名前が入る」までを検証し、2つをつないで完了条件 1 を満たす
 
