@@ -79,14 +79,14 @@ The execution stage of an Issue queued in a series. Only in repos that declare `
 An Issue carries at most one `state:*`. `kaji watch` does not touch an Issue that has `state:hold` / `state:needs-maintainer`.
 `state:ready` / `state:needs-verify` / `state:needs-grill` / `prio:*` are not defined.
 
-### wf:* (4) — the default workflow of `/run-watched` (optionally attached by a human at filing)
+### wf:* (3) — the default workflow of `/run-watched` (optionally attached by a human at filing)
 
 The `<name>` in `wf:<name>` is the `name:` of a workflow YAML. It resolves only when exactly one of `.kaji/wf/**/*.yaml`
 has a matching `name:`. The kaji repo defines `wf:dev` / `wf:dev-small` / `wf:docs`
 (it does not define `incident` / `starter-sync`, which are not specified from an Issue in practice;
 the agent / model / effort assignment is chosen by profile, not by workflow). kaji does not write them.
 
-Number of managed labels: type:* (11) + meta (10) + incident (8) + state:* (6) + wf:* (4) = 39.
+Number of managed labels: type:* (11) + meta (10) + incident (8) + state:* (6) + wf:* (3) = 38.
 
 ## Operating Epic parent Issues
 

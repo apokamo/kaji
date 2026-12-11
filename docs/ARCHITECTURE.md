@@ -469,17 +469,21 @@ The outputs of run / step / attempt are separated per attempt (Issue #220).
 
 `kaji run-series` stores the series state, separate from the per-Issue session state, in `<artifacts_dir>/_series/<series-id>/`
 relative to the main worktree. `state.json` holds the series fingerprint and, per member, the
-workflow / child PID / run ID / exit code / success gate; `lock` is used for non-blocking exclusion of the same series ID
+workflow / child PID / run ID / exit code / success gate / profile name decided at start (Issue #638); `lock` is used for non-blocking exclusion of the same series ID
 via `fcntl.flock`. The series definition itself stays in `.kaji/series/<series-id>.yaml` and is not mixed with the state.
 
 Before creating the state / lock, `validate_series_members()` loads every member workflow referenced by the
 current plan, resolves its tiers with its effective profile, and calls `preflight_workflow()` for L2 (reference
 consistency) and L3 (skill metadata), after L1 (parse/schema) in `load_workflow()`.
-Resumed members inherit their parent run's profile name; other members use the current selection.
-`validate-series` goes through `load_series()` (current selection only). `kaji run-series` (dry-run and normal
-execution) uses `parse_series()` → `inherited_member_profiles()` (`--resume` only; a member whose Issue is already
-closed is not resumed, so its parent record is not read) → `validate_series_members()`. So if even one member is
-invalid, no member subprocess is started, and normal execution does not depend on past dry-run results.
+A member's profile name is, in order, its parent run's record (resumed members), the name the state recorded at
+start (`--resume`), the member's `profile` in the series YAML, and the configured selection (Issue #638).
+`validate-series` goes through `load_series()` (member `profile` and the current selection). `kaji run-series`
+(dry-run and normal execution) uses `parse_series()` → `inherited_member_profiles()` and
+`recorded_member_profiles()` (`--resume` only; a member whose Issue is already closed is neither resumed nor
+started, so neither its parent record nor its recorded name is read) → `validate_series_members()`, then passes
+the decided names to `SeriesRunner`, which records them in `state.json` and passes each to the child `kaji run`
+with `--profile`. So if even one member is invalid, no member subprocess is started, and normal execution does
+not depend on past dry-run results.
 
 ```text
 <artifacts_dir>/<issue>/

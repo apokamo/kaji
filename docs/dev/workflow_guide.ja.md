@@ -45,7 +45,8 @@ agent の step は `tier`（`create-strong` / `create-standard` / `check-strong`
 | `swapped` | `docs-codex` | 作成を Codex・検査を Claude |
 
 `kaji run <workflow> <issue> --profile <name>` か `.kaji/config.local.toml` の `[execution] profile = "<name>"` で選ぶ
-（series には `--profile` が無いので local の設定を使う）。`kaji validate --show-resolved` で全 step の当てはめた後の値を確かめられる。
+。series では member に `profile:` を書くと Issue ごとに選べる（Issue #638。§ 複数 Issue の sequential series）。
+`kaji validate --show-resolved` で全 step の当てはめた後の値を確かめられる。
 
 ## ワークフロー選択表
 
@@ -73,6 +74,9 @@ members:
     workflow: .kaji/wf/official/dev.yaml
   - issue: 311
     workflow: .kaji/wf/official/docs.yaml
+  - issue: 312
+    workflow: .kaji/wf/official/dev.yaml
+    profile: thorough   # 省略可（Issue #638）
 on_failure: stop
 ```
 
@@ -88,6 +92,14 @@ kaji run-series .kaji/series/maintenance-2026-07.yaml --resume
 `closed/completed` が揃った場合だけ次へ進む。失敗・close reason 不一致・外部状態の巻き戻りは
 後続を起動せず停止する。
 
+member の省略可能な `profile` は、その member の子 `kaji run` の profile を選ぶ（Issue #638）。series は
+起動のときに、member の `profile` > `config.local.toml` の `[execution] profile` > `config.toml` の同項目 >
+`default` の順で各 member の profile 名を決めて state に記録し、子には常に `--profile` で渡す（profile が
+1つも定義されていない構成では渡さない）。起動の後に `config.local.toml` を変えても、まだ始まっていない
+member の profile は変わらない。`--resume` では、failed / interrupted の member は元の run の記録
+（`profile.json`）、それ以外は起動のときの記録名を使う。`validate-series` と `--dry-run` は member ごとの
+profile と出所（`member` / `recorded` / `inherited` / `current: <出所>`）を表示する。
+
 `--resume` は failed / interrupted member を最初の step からではなく失敗 step から再開する
 （Issue #540）。再開前に `kaji recover --retry-failed-step` と同じ安全ゲートを通し、拒否されたら
 member を起動せず `stop_reason` に `gates=<名前>` を残して停止する。series の外で
@@ -101,8 +113,9 @@ L1（parse/schema）/ L2（step・cycle の参照整合）/ L3（skill metadata�
 provider API、Issue、artifact、state、lock、member workflow 実行への副作用を持たない。
 
 定義作成には `/series-create` を使う。skill は Issue の単一 `type:` label と各 workflow の
-`description` から標準 `dev.yaml` / `docs.yaml` を一意選択し、thorough / fable 等の variant
-は member 単位 `--workflow` override がある場合だけ採用する。生成後は validation と dry-run
+`description` から標準 `dev.yaml` / `docs.yaml` を一意選択し、別の workflow は member 単位
+`--workflow` override がある場合だけ採用する。`thorough` などの profile は workflow ではなく、
+`--workflow <issue>=<path>:<profile>` から member の `profile` として書く。生成後は validation と dry-run
 まで行い、本実行は開始しない。
 
 ### 監視付きの起動（`/run-watched`・`/watch-triage`。Issue #543）

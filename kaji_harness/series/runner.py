@@ -46,7 +46,7 @@ from ..workflow import load_workflow
 from .loader import series_state_path
 from .lock import SeriesLock
 from .models import SeriesConfig, evaluate_member_gate, series_fingerprint
-from .state import MemberState, SeriesState
+from .state import MemberState, SeriesState, member_profile_names
 
 
 class ChildProcess(Protocol):
@@ -110,13 +110,23 @@ class SeriesRunner:
         pane_inspector: PaneInspector = _default_pane_inspector,
         probe: HostProbe | None = None,
         kaji_prefix: Sequence[str] | None = None,
+        member_profiles: Sequence[str | None] | None = None,
     ):
         """Create a runner.
 
         ``kaji_prefix`` is the argv head that launches the running kaji (Issue #590). When
         omitted it is resolved here, before any series state or launch record is written, so
         a resolution failure (``SelfCommandError``) never leaves partial records behind.
+
+        ``member_profiles`` is the profile name decided for each member before the run
+        (Issue #638). A fresh series records it in its state, and a resume records it for
+        an unfinished member whose state has none. When omitted each member's own
+        ``profile`` is used.
+
+        Raises:
+            ValueError: ``member_profiles`` does not have one entry per member.
         """
+        self.member_profiles = member_profile_names(config, member_profiles)
         self.config = config
         self.repo_root = repo_root
         self.artifacts_dir = artifacts_dir
@@ -203,6 +213,11 @@ class SeriesRunner:
                     "persisted state members do not match the validated series definition"
                 )
             self._reconcile_resume(state)
+            # Issue #638: state written before #638 has no names. Decide them now, once,
+            # so that later resumes keep the same name.
+            for member, name in zip(state.members, self.member_profiles, strict=True):
+                if member.status != "completed" and member.profile is None:
+                    member.profile = name
             state.status = "running"
             state.stop_reason = None
             state.save(self.state_path)
@@ -211,7 +226,7 @@ class SeriesRunner:
             raise SeriesInputError(
                 f"state already exists for series {self.config.id!r}; pass --resume"
             )
-        state = SeriesState.create(self.config)
+        state = SeriesState.create(self.config, self.member_profiles)
         state.save(self.state_path)
         return state
 
@@ -286,6 +301,8 @@ class SeriesRunner:
             if prepared.launcher_record is not None:
                 release_launcher_record(prepared.launcher_record)
             self._stop_before_start(state, f"member {member.issue} could not start: {exc}")
+        # Issue #638: 親の記録が無い / null なら、series の開始時に state へ記録した名前。
+        profile = inherited_profile if inherited_profile is not None else member.profile
 
         def base_decision(snapshot: FailureSnapshot) -> RecoveryDecision:
             return plan_recovery(
@@ -296,7 +313,7 @@ class SeriesRunner:
                 issue_id=issue_id,
                 auto_recover=False,
                 now=datetime.now(UTC),
-                profile=inherited_profile,
+                profile=profile,
             )
 
         recorder = RetryRecorder(
@@ -332,8 +349,6 @@ class SeriesRunner:
             "--recovery-trigger",
             "series_resume",
         ]
-        if inherited_profile is not None:
-            extra_argv += ["--profile", inherited_profile]
         print(
             f"series {self.config.id}: member {member.issue} resumes from {plan.resume_from} "
             f"(run {plan.run_id})"
@@ -342,6 +357,7 @@ class SeriesRunner:
             state,
             index,
             extra_argv=extra_argv,
+            profile=profile,
             launcher_record=prepared.launcher_record,
             recorder=recorder,
             parent_run_id=plan.run_id,
@@ -353,13 +369,24 @@ class SeriesRunner:
         index: int,
         *,
         extra_argv: list[str] | None = None,
+        profile: str | None = None,
         launcher_record: Path | None = None,
         recorder: RetryRecorder | None = None,
         parent_run_id: str | None = None,
     ) -> None:
+        """Launch one member's child ``kaji run``.
+
+        ``profile`` defaults to the name the state recorded for the member. A decided
+        name is always passed with ``--profile`` so that the child does not re-read the
+        configured selection after the series started (Issue #638).
+        """
         member = state.members[index]
         issue_id = str(member.issue)
+        if profile is None:
+            profile = member.profile
         argv = kaji_argv(self.kaji_prefix, "run", member.workflow, issue_id, *(extra_argv or []))
+        if profile is not None:
+            argv += ["--profile", profile]
         if self.quiet:
             argv.append("--quiet")
         if launcher_record is None:

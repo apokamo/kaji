@@ -9,6 +9,7 @@ from .loader import (
     load_series,
     member_profiles,
     parse_series,
+    recorded_member_profiles,
     series_state_path,
     validate_series_members,
 )
@@ -18,7 +19,9 @@ from .models import (
     SeriesConfig,
     SeriesMember,
     evaluate_member_gate,
+    is_valid_profile_name,
     is_valid_series_id,
+    parse_workflow_spec,
     series_fingerprint,
 )
 from .runner import SeriesRunner
@@ -36,10 +39,13 @@ __all__ = [
     "evaluate_member_gate",
     "generate_series_yaml",
     "inherited_member_profiles",
+    "is_valid_profile_name",
     "is_valid_series_id",
     "load_series",
     "member_profiles",
     "parse_series",
+    "parse_workflow_spec",
+    "recorded_member_profiles",
     "series_fingerprint",
     "series_state_path",
     "validate_series_members",

@@ -231,6 +231,12 @@ tier を使わない workflow でもエラー。選択も `default` も無いと
 全 step の `tier`・`agent`・`model`・`effort`）を書く。`kaji recover`・`kaji watch retry`・`kaji run-series --resume` は
 記録のプロファイル **名** を `--profile` で引き継ぎ、対応の中身は再開時点の設定から読む。
 
+series の member は、series YAML に `profile` を書ける（Issue #638）。これは `[execution] profile` より優先する。
+`kaji run-series` は起動のときに、member の `profile` ＞ `config.local.toml` ＞ `config.toml` ＞ `default` の順で
+各 member の名前を決めて `_series/<series-id>/state.json` に記録し、子の `kaji run` には常に `--profile` で渡す。
+`--resume` の順は、親 run の `profile.json` ＞ 記録名 ＞ 起動のときと同じ順。固定するのは名前だけで、対応の中身は
+各 member が始まる時点の設定から読む。
+
 ### `[incident]`
 
 任意。failure triage 第1層（`kaji_harness/recovery/`）が incident Issue の起票・重複検索・transient

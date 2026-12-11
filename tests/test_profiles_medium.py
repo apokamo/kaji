@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import json
 import subprocess
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
@@ -221,6 +222,70 @@ class TestSeriesMemberProfiles:
         assert "members.0" not in message
 
 
+_FOUR_MEMBERS = """\
+id: s
+strategy: sequential
+members:
+  - issue: 1
+    workflow: w.yaml
+    profile: slim
+  - issue: 2
+    workflow: w.yaml
+    profile: slim
+  - issue: 3
+    workflow: w.yaml
+    profile: slim
+  - issue: 4
+    workflow: w.yaml
+on_failure: stop
+"""
+
+
+@pytest.mark.medium
+class TestMemberProfilePrecedence:
+    """inherited > recorded > member > configured selection, with its origin (Issue #638)."""
+
+    def _load(self, tmp_path: Path, execution: str = "") -> tuple[SeriesConfig, KajiConfig]:
+        _repo(tmp_path, execution=execution)
+        (tmp_path / "s.yaml").write_text(_FOUR_MEMBERS, encoding="utf-8")
+        return parse_series(tmp_path / "s.yaml"), KajiConfig.discover(start_dir=tmp_path)
+
+    def test_each_origin_in_precedence_order(self, tmp_path: Path) -> None:
+        series, config = self._load(tmp_path)
+        resolved = member_profiles(series, config, {0: "default"}, {0: "slim", 1: "default"})
+        assert [(m.selection.name, m.label) for m in resolved] == [
+            ("default", "inherited"),
+            ("default", "recorded"),
+            ("slim", "member"),
+            ("default", "current: default"),
+        ]
+        assert (
+            resolved[2].format_line(3, 3, "w.yaml") == "3. issue #3: w.yaml profile=slim (member)"
+        )
+
+    def test_current_label_names_the_config_source(self, tmp_path: Path) -> None:
+        series, config = self._load(tmp_path, execution='profile = "slim"')
+        assert member_profiles(series, config, {})[3].label == "current: config"
+
+    def test_current_none_without_profiles(self, tmp_path: Path) -> None:
+        series, config = self._load(tmp_path)
+        plain = SeriesConfig.model_validate(
+            {**series.model_dump(), "members": [{"issue": 4, "workflow": "w.yaml"}]}
+        )
+        resolved = member_profiles(plain, replace(config, profiles={}), {})
+        assert resolved[0].label == "current: none"
+        assert (
+            resolved[0].format_line(1, 4, "w.yaml")
+            == "1. issue #4: w.yaml profile=(none) (current: none)"
+        )
+
+    def test_undefined_recorded_name_names_its_origin(self, tmp_path: Path) -> None:
+        series, config = self._load(tmp_path)
+        with pytest.raises(SeriesValidationError) as exc_info:
+            member_profiles(series, config, {}, {3: "gone"})
+        assert "members.3 (issue #4) recorded profile" in str(exc_info.value)
+
+
 _SERIES_CONFIG = """\
 [paths]
 artifacts_dir = "{artifacts}"
@@ -334,7 +399,7 @@ class TestSeriesCliProfiles:
         assert main(args) == 0
         out = capsys.readouterr().out
         assert "1. issue #1: w.yaml profile=default (inherited)" in out
-        assert "2. issue #2: w.yaml profile=alt (current)" in out
+        assert "2. issue #2: w.yaml profile=alt (current: config.local)" in out
 
     def test_member_left_running_inherits_like_interrupted(
         self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
@@ -351,7 +416,7 @@ class TestSeriesCliProfiles:
         assert main(args) == 0
         out = capsys.readouterr().out
         assert "1. issue #1: w.yaml profile=default (inherited)" in out
-        assert "2. issue #2: w.yaml profile=alt (current)" in out
+        assert "2. issue #2: w.yaml profile=alt (current: config.local)" in out
 
     def test_member_left_running_is_preflighted_with_inherited_profile(
         self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
@@ -433,8 +498,8 @@ class TestSeriesCliProfiles:
         args = ["run-series", str(series), "--dry-run", "--resume", "--workdir", str(repo)]
         assert main(args) == 0
         out = capsys.readouterr().out
-        assert "1. issue #1: w.yaml profile=alt (current)" in out
-        assert "2. issue #2: w.yaml profile=alt (current)" in out
+        assert "1. issue #1: w.yaml profile=alt (current: config.local)" in out
+        assert "2. issue #2: w.yaml profile=alt (current: config.local)" in out
 
     def test_completed_running_member_lets_the_series_continue(
         self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
@@ -457,7 +522,8 @@ class TestSeriesCliProfiles:
         with patch("kaji_harness.commands.series.SeriesRunner", side_effect=runner):
             assert main(["run-series", str(series), "--resume", "--workdir", str(repo)]) == 0
         assert [argv[argv.index("run") + 2] for argv in launched] == ["2"]
-        assert all("--profile" not in argv for argv in launched)
+        # Issue #638: the unstarted member gets the name decided at resume, never ``gone``
+        assert [argv[argv.index("--profile") + 1] for argv in launched] == ["alt"]
         state = SeriesState.load(series_state_path(tmp_path / "artifacts", "s"))
         assert [member.status for member in state.members] == ["completed", "completed"]
 
@@ -467,6 +533,251 @@ class TestSeriesCliProfiles:
         repo, series = self._write(tmp_path, local_profile="alt", parent_profile="default")
         assert main(["run-series", str(series), "--dry-run", "--workdir", str(repo)]) == 0
         out = capsys.readouterr().out
-        assert "1. issue #1: w.yaml profile=alt (current)" in out
-        assert "2. issue #2: w.yaml profile=alt (current)" in out
+        assert "1. issue #1: w.yaml profile=alt (current: config.local)" in out
+        assert "2. issue #2: w.yaml profile=alt (current: config.local)" in out
         assert main(["validate-series", str(series), "--workdir", str(repo)]) == 0
+
+
+_PLAIN_CONFIG = """\
+[paths]
+artifacts_dir = "{artifacts}"
+skill_dir = "skills"
+[execution]
+default_timeout = 60
+[provider]
+type = "github"
+[provider.github]
+repo = "owner/name"
+"""
+
+_PLAIN_WORKFLOW = """\
+name: w
+description: d
+execution_policy: auto
+requires_provider: any
+steps:
+  - id: a
+    skill: s1
+    agent: claude
+    model: opus
+    effort: high
+    on: {PASS: end}
+"""
+
+
+def _series_yaml(*profiles: str | None) -> str:
+    lines = ["id: s", "strategy: sequential", "members:"]
+    for issue, profile in enumerate(profiles, start=1):
+        lines += [f"  - issue: {issue}", "    workflow: w.yaml"]
+        if profile is not None:
+            lines.append(f"    profile: {profile}")
+    lines.append("on_failure: stop")
+    return "\n".join(lines) + "\n"
+
+
+@pytest.mark.medium
+class TestSeriesMemberProfileSelection:
+    """A member chooses its profile and keeps the name chosen at start (Issue #638)."""
+
+    @pytest.fixture(autouse=True)
+    def _provider(self) -> Any:
+        self.provider = _FakeProvider()
+        self.launched: list[list[str]] = []
+        with patch("kaji_harness.commands.series.get_provider", return_value=self.provider):
+            yield
+
+    def _repo(
+        self,
+        tmp_path: Path,
+        *profiles: str | None,
+        local_profile: str | None = None,
+        plain: bool = False,
+    ) -> tuple[Path, Path]:
+        (tmp_path / ".kaji").mkdir()
+        self.artifacts = tmp_path / "artifacts"
+        template = _PLAIN_CONFIG if plain else _SERIES_CONFIG
+        (tmp_path / ".kaji" / "config.toml").write_text(
+            template.format(artifacts=self.artifacts.as_posix()), encoding="utf-8"
+        )
+        self.local = tmp_path / ".kaji" / "config.local.toml"
+        if local_profile is not None:
+            self.local.write_text(f'[execution]\nprofile = "{local_profile}"\n', encoding="utf-8")
+        skill = tmp_path / "skills" / "s1"
+        skill.mkdir(parents=True)
+        (skill / "SKILL.md").write_text(
+            "---\nname: s1\ndescription: d\n---\nbody\n", encoding="utf-8"
+        )
+        (tmp_path / "w.yaml").write_text(_PLAIN_WORKFLOW if plain else _WORKFLOW, encoding="utf-8")
+        series_path = tmp_path / "s.yaml"
+        series_path.write_text(_series_yaml(*profiles), encoding="utf-8")
+        return tmp_path, series_path
+
+    def _save_state(self, series_path: Path, statuses: list[str], names: list[str | None]) -> None:
+        state = SeriesState.create(parse_series(series_path), names)
+        for member, status in zip(state.members, statuses, strict=True):
+            member.status = status  # type: ignore[assignment]
+        state.save(series_state_path(self.artifacts, "s"))
+
+    def _state(self) -> SeriesState:
+        return SeriesState.load(series_state_path(self.artifacts, "s"))
+
+    def _run(
+        self,
+        repo: Path,
+        series: Path,
+        *extra: str,
+        on_launch: Any = None,
+    ) -> int:
+        def launch(argv: list[str], _cwd: Path) -> _FakeProcess:
+            self.launched.append(argv)
+            if on_launch is not None:
+                on_launch(argv)
+            self.provider.close(int(argv[argv.index("run") + 2]))
+            return _FakeProcess(pid=4_000_000 + len(self.launched))
+
+        def runner(**kwargs: Any) -> SeriesRunner:
+            return SeriesRunner(**kwargs, member_launcher=launch, kaji_prefix=["kaji"])
+
+        with patch("kaji_harness.commands.series.SeriesRunner", side_effect=runner):
+            return main(["run-series", str(series), *extra, "--workdir", str(repo)])
+
+    def _profiles(self) -> list[str | None]:
+        result: list[str | None] = []
+        for argv in self.launched:
+            assert argv.count("--profile") <= 1, argv
+            result.append(argv[argv.index("--profile") + 1] if "--profile" in argv else None)
+        return result
+
+    def test_member_profile_reaches_the_child_argv(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """OB 4: a fresh member's child ``kaji run`` had no ``--profile``."""
+        repo, series = self._repo(tmp_path, None, "default", local_profile="alt")
+        assert self._run(repo, series) == 0
+        assert self._profiles() == ["alt", "default"]
+        assert [member.profile for member in self._state().members] == ["alt", "default"]
+        out = capsys.readouterr().out
+        assert "1. issue #1: w.yaml profile=alt (current: config.local)" in out
+        assert "2. issue #2: w.yaml profile=default (member)" in out
+
+    def test_no_profile_is_passed_without_profiles(self, tmp_path: Path) -> None:
+        repo, series = self._repo(tmp_path, None, None, plain=True)
+        assert self._run(repo, series) == 0
+        assert self._profiles() == [None, None]
+        assert [member.profile for member in self._state().members] == [None, None]
+
+    def test_config_change_after_start_does_not_change_later_members(self, tmp_path: Path) -> None:
+        repo, series = self._repo(tmp_path, None, None, local_profile="alt")
+
+        def switch(_argv: list[str]) -> None:
+            self.local.write_text('[execution]\nprofile = "default"\n', encoding="utf-8")
+
+        assert self._run(repo, series, on_launch=switch) == 0
+        assert self._profiles() == ["alt", "alt"]
+        assert [member.profile for member in self._state().members] == ["alt", "alt"]
+
+    def test_resume_uses_the_recorded_name(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        repo, series = self._repo(tmp_path, None, None, local_profile="alt")
+        self._save_state(series, ["completed", "pending"], ["default", "default"])
+        self.provider.close(1)
+        assert self._run(repo, series, "--resume", "--dry-run") == 0
+        assert "2. issue #2: w.yaml profile=default (recorded)" in capsys.readouterr().out
+        assert self._run(repo, series, "--resume") == 0
+        assert self._profiles() == ["default"]
+
+    @pytest.mark.parametrize("status", ["failed", "interrupted", "running", "pending"])
+    def test_closed_member_does_not_use_its_unused_recorded_name(
+        self, tmp_path: Path, status: str, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """Review-design Finding 1: a closed member is never started, so ``gone`` is unused."""
+        repo, series = self._repo(tmp_path, None, None, local_profile="alt")
+        self._save_state(series, [status, "pending"], ["gone", None])
+        self.provider.close(1)
+        assert self._run(repo, series, "--resume", "--dry-run") == 0
+        out = capsys.readouterr().out
+        assert "1. issue #1: w.yaml profile=alt (current: config.local)" in out
+        assert "2. issue #2: w.yaml profile=alt (current: config.local)" in out
+        if status == "pending":
+            return  # runner stops before a pending member whose Issue is already closed
+        assert self._run(repo, series, "--resume") == 0
+        assert self._profiles() == ["alt"]
+        assert [member.status for member in self._state().members] == ["completed", "completed"]
+
+    @pytest.mark.parametrize("status", ["failed", "pending"])
+    def test_open_member_with_a_deleted_recorded_name_stops(
+        self, tmp_path: Path, status: str, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        repo, series = self._repo(tmp_path, None, None, local_profile="alt")
+        self._save_state(series, [status, "pending"], ["gone", None])
+        assert self._run(repo, series, "--resume", "--dry-run") == 2
+        err = capsys.readouterr().err
+        assert "members.0 (issue #1) recorded profile" in err
+        assert "[profile gone]" in err
+        assert self._run(repo, series, "--resume") == 2
+        assert self.launched == []
+
+    def test_parent_record_beats_the_member_profile_on_resume(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        repo, series = self._repo(tmp_path, "default", None, local_profile="alt")
+        self._save_state(series, ["failed", "pending"], ["default", "alt"])
+        run_dir = self.artifacts / "1" / "runs" / "260101000000"
+        run_dir.mkdir(parents=True)
+        (run_dir / "profile.json").write_text(
+            '{"schema_version": 1, "profile": "alt", "source": "config", '
+            '"workflow": "w", "steps": []}',
+            encoding="utf-8",
+        )
+        assert self._run(repo, series, "--resume", "--dry-run") == 0
+        out = capsys.readouterr().out
+        assert "1. issue #1: w.yaml profile=alt (inherited)" in out
+        assert "2. issue #2: w.yaml profile=alt (recorded)" in out
+
+    def test_resume_from_a_0_28_state_records_the_current_selection(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        repo, series = self._repo(tmp_path, None, None, local_profile="alt")
+        self._save_state(series, ["completed", "pending"], [None, None])
+        path = series_state_path(self.artifacts, "s")
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        for member in payload["members"]:
+            del member["profile"]
+        path.write_text(json.dumps(payload), encoding="utf-8")
+        self.provider.close(1)
+        assert self._run(repo, series, "--resume") == 0
+        assert self._profiles() == ["alt"]
+        assert self._state().members[1].profile == "alt"
+
+    def test_validate_series_shows_member_profiles(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        repo, series = self._repo(tmp_path, None, "default", local_profile="alt")
+        assert main(["validate-series", str(series), "--workdir", str(repo)]) == 0
+        out = capsys.readouterr().out
+        assert "  1. issue #1: w.yaml profile=alt (current: config.local)" in out
+        assert "  2. issue #2: w.yaml profile=default (member)" in out
+
+    def test_undefined_member_profile_is_rejected(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        repo, series = self._repo(tmp_path, None, "nope")
+        assert main(["validate-series", str(series), "--workdir", str(repo)]) == 1
+        assert "members.1 (issue #2) member profile" in capsys.readouterr().err
+        assert self._run(repo, series, "--dry-run") == 2
+        err = capsys.readouterr().err
+        assert "members.1 (issue #2) member profile" in err
+        assert "[profile nope]" in err
+        assert self.launched == []
+
+    def test_member_profile_is_preflighted_with_its_tiers(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """``slim`` lacks ``check-strong``: only the member that names it fails."""
+        repo, series = self._repo(tmp_path, None, "slim")
+        assert self._run(repo, series, "--dry-run") == 2
+        err = capsys.readouterr().err
+        assert "members.1" in err
+        assert "[profile slim]" in err
+        assert "members.0" not in err

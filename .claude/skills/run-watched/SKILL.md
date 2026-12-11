@@ -34,7 +34,15 @@ The source of truth of the CLI and the JSON is the "`/run-watched`" section of
 python -m kaji_harness.scripts.run_watched plan --issues 101,102 --workflow dev
 # When the workflow differs per Issue
 python -m kaji_harness.scripts.run_watched plan --issues 101,102 --member 101=dev --member 102=docs
+# When a profile is asked for per Issue (e.g. "#102 with dev, thorough")
+python -m kaji_harness.scripts.run_watched plan --issues 101,102 --member 101=dev --member 102=dev:thorough
 ```
+
+- A profile (such as `thorough`, `claude-only`) is chosen with a `:<profile>` suffix on `--member` /
+  `--workflow` (Issue #638). It is not a workflow: never look for a variant such as `dev-thorough`, and
+  never edit `.kaji/config.local.toml` to switch the profile for a series. A member without a suffix
+  uses the configured selection. A `wf:*` label chooses only the workflow, never the profile.
+  When re-running `plan` for `needs_selection`, keep the profiles that were asked for.
 
 - Put the Issues in `--issues` in the order of the maintainer's request. If the order cannot be decided from the request
   and the skill chose the order, add `--order-ambiguous`.
@@ -42,10 +50,14 @@ python -m kaji_harness.scripts.run_watched plan --issues 101,102 --member 101=de
   Issue type and the workflow descriptions), and re-runs `plan` with `--member <issue>=<workflow>` and
   `--chosen-by-skill`.
 - On exit 2 (0 Issues go into the series), report the reasons in `excluded` to the maintainer and stop.
+  Exit 2 is also returned, without a draft, for an undefined profile (`error` names the Issue and the
+  profile) and for a malformed `:<profile>` suffix (stderr). Report it and stop; do not drop the
+  profile on your own.
 
 ### Step 2: Approval (only when `approval_required: true`)
 
-Show the maintainer the table of `members` (Issue and workflow) and `excluded` (Issue and reason), and get approval.
+Show the maintainer the table of `members` (Issue, workflow, `effective_profile` and `profile_origin`:
+`specified` or `config`) and `excluded` (Issue and reason), and get approval.
 If it is not approved, stop (the draft may be left).
 
 ### Step 3: execute

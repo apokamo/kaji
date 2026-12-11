@@ -8,6 +8,7 @@
 CLI::
 
     python -m kaji_harness.scripts.run_watched plan --issues 101,102 [--workflow dev]
+        [--member 102=dev:thorough]
     python -m kaji_harness.scripts.run_watched execute --draft <draft-id>
 """
 
@@ -20,8 +21,8 @@ import os
 import shlex
 import subprocess
 import sys
-from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal, Protocol
@@ -37,12 +38,14 @@ from ..errors import (
     HarnessError,
     RunWatchedError,
     WatchPreconditionError,
+    WorkflowValidationError,
 )
+from ..profiles import Profile, select_profile
 from ..providers import Issue
 from ..runstate.query import collect_status, list_series
 from ..self_command import SelfCommandError, kaji_argv, kaji_command_prefix
 from ..series.generator import generate_series_yaml
-from ..series.models import SeriesConfig, SeriesMember
+from ..series.models import SeriesConfig, SeriesMember, parse_workflow_spec
 from ..watch.herdr import (
     SERIES_TAB_PREFIX,
     CliHerdrClient,
@@ -178,10 +181,15 @@ class _Strict(BaseModel):
 
 
 class DraftMember(_Strict):
-    """series に入る 1 Issue（workflow は repo 相対パス）。"""
+    """series に入る 1 Issue（workflow は repo 相対パス）。
+
+    ``profile`` は ``--member <issue>=<workflow>:<profile>`` などで指定した profile 名（Issue #638）。
+    None なら series YAML に ``profile`` を書かず、起動時の設定で決まる。
+    """
 
     issue: int
     workflow: str
+    profile: str | None = None
 
 
 class DraftExclusion(_Strict):
@@ -309,11 +317,18 @@ class PlanProvider(Protocol):
 
 @dataclass(frozen=True)
 class PlanDeps:
-    """``plan`` の依存。"""
+    """``plan`` の依存。
+
+    ``profiles`` / ``configured_profile`` / ``configured_source`` は、指定した profile の
+    検査と、設定まで含めて今解決した profile の表示に使う（Issue #638）。
+    """
 
     provider: PlanProvider
     artifacts_dir: Path
     repo_root: Path
+    profiles: Mapping[str, Profile] = field(default_factory=dict)
+    configured_profile: str | None = None
+    configured_source: Literal["config", "config.local"] | None = None
 
 
 #: 段 1 の再検査で snapshot と照合するラベルの接頭辞
@@ -390,16 +405,27 @@ def run_plan(
     order_ambiguous: bool,
     now: datetime | None = None,
 ) -> tuple[int, JsonDict]:
-    """``plan`` を実行し ``(exit code, 出力 JSON)`` を返す。GitHub には書かない。"""
+    """``plan`` を実行し ``(exit code, 出力 JSON)`` を返す。GitHub には書かない。
+
+    ``workflow`` と ``member_workflows`` の値は ``<workflow>[:<profile>]``（Issue #638）。
+
+    Raises:
+        ValueError: ``<workflow>[:<profile>]`` の書式に合わない値がある場合。
+    """
     moment = now or datetime.now(UTC)
+    default_spec = parse_workflow_spec(workflow) if workflow is not None else None
+    member_specs = {issue: parse_workflow_spec(value) for issue, value in member_workflows.items()}
     members: list[DraftMember] = []
+    member_rows: list[JsonDict] = []
+    profile_errors: list[str] = []
     excluded: list[DraftExclusion] = []
     needs_selection: list[int] = []
     snapshot: dict[str, IssueSnapshot] = {}
     for issue in issues:
         facts, view = gather_facts(deps, issue)
         snapshot[str(issue)] = IssueSnapshot(state=view.state, labels=list(facts.labels))
-        arg_value = member_workflows.get(issue, workflow)
+        spec = member_specs.get(issue, default_spec)
+        arg_value, specified_profile = spec if spec is not None else (None, None)
         arg_path: Path | None = None
         label_path: Path | None = None
         reason: str | None = None
@@ -422,10 +448,29 @@ def run_plan(
         if chosen is None:
             needs_selection.append(issue)
             continue
-        members.append(DraftMember(issue=issue, workflow=_relative(chosen, deps.repo_root)))
+        # wf:* ラベルは workflow だけを決める。profile は引数で指定したときだけ付く
+        profile = specified_profile if arg_path is not None else None
+        try:
+            selection = select_profile(
+                profile, deps.configured_profile, deps.configured_source, deps.profiles
+            )
+        except WorkflowValidationError:
+            profile_errors.append(f"#{issue}: profile {profile!r} is not defined")
+            continue
+        member = DraftMember(
+            issue=issue, workflow=_relative(chosen, deps.repo_root), profile=profile
+        )
+        members.append(member)
+        member_rows.append(
+            {
+                **member.model_dump(),
+                "effective_profile": selection.name,
+                "profile_origin": "specified" if profile is not None else "config",
+            }
+        )
     document: JsonDict = {
         "draft_id": None,
-        "members": [m.model_dump() for m in members],
+        "members": member_rows,
         "excluded": [e.model_dump() for e in excluded],
         "needs_selection": needs_selection,
         "approval_required": approval_required(
@@ -434,6 +479,10 @@ def run_plan(
             excluded=len(excluded),
         ),
     }
+    if profile_errors:
+        defined = ", ".join(deps.profiles) or "(none)"
+        document["error"] = f"undefined profile: {'; '.join(profile_errors)} (defined: {defined})"
+        return 2, document
     if needs_selection:
         return 0, document
     if not members:
@@ -573,7 +622,10 @@ def _yaml_content(draft: Draft) -> str:
     config = SeriesConfig(
         id=draft.series_id,
         strategy="sequential",
-        members=[SeriesMember(issue=m.issue, workflow=m.workflow) for m in draft.members],
+        members=[
+            SeriesMember(issue=m.issue, workflow=m.workflow, profile=m.profile)
+            for m in draft.members
+        ],
         on_failure="stop",
     )
     payload = config.model_dump(mode="json", exclude_none=True)
@@ -928,8 +980,13 @@ def create_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
     plan = sub.add_parser("plan", help="classify Issues and save a draft (no GitHub writes)")
     plan.add_argument("--issues", required=True, help="comma separated Issue numbers (in order)")
-    plan.add_argument("--workflow", help="workflow stem, file name or path for all members")
-    plan.add_argument("--member", action="append", default=[], help="<issue>=<workflow>")
+    plan.add_argument(
+        "--workflow",
+        help="workflow stem, file name or path for all members, optionally :<profile>",
+    )
+    plan.add_argument(
+        "--member", action="append", default=[], help="<issue>=<workflow>[:<profile>]"
+    )
     plan.add_argument("--chosen-by-skill", action="store_true")
     plan.add_argument("--order-ambiguous", action="store_true")
     execute = sub.add_parser("execute", help="run the stages of a saved draft")
@@ -945,6 +1002,7 @@ def _parse_issues(value: str) -> list[int]:
 
 
 def _parse_members(values: list[str]) -> dict[int, str]:
+    """``<issue>=<workflow>[:<profile>]`` を Issue ごとの値にする（profile の分割は ``run_plan``）。"""
     result: dict[int, str] = {}
     for value in values:
         issue, sep, workflow = value.partition("=")
@@ -972,6 +1030,9 @@ def main(argv: list[str] | None = None) -> int:
                     provider=get_provider(config),
                     artifacts_dir=artifacts_dir,
                     repo_root=config.repo_root,
+                    profiles=config.profiles,
+                    configured_profile=config.execution.profile,
+                    configured_source=config.execution.profile_source,
                 ),
                 _parse_issues(args.issues),
                 workflow=args.workflow,

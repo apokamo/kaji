@@ -260,7 +260,7 @@ sequence") into a launched, watched series. The skill only makes judgements (wor
 order); everything deterministic is done by `kaji_harness.scripts.run_watched`:
 
 ```bash
-python -m kaji_harness.scripts.run_watched plan --issues 101,102 [--workflow dev | --member 101=dev --member 102=docs] [--chosen-by-skill] [--order-ambiguous]
+python -m kaji_harness.scripts.run_watched plan --issues 101,102 [--workflow dev[:<profile>] | --member 101=dev --member 102=dev:thorough] [--chosen-by-skill] [--order-ambiguous]
 python -m kaji_harness.scripts.run_watched execute --draft <draft-id>
 ```
 
@@ -268,6 +268,11 @@ python -m kaji_harness.scripts.run_watched execute --draft <draft-id>
   open PRs, classifies them, and saves a draft under `<artifacts>/_watch/run-watched/<draft-id>.json`.
   It never writes to GitHub. The workflow comes from the argument (stem, file name or path),
   then the Issue's `wf:*` label; otherwise the Issue is listed in `needs_selection`.
+  A `:<profile>` suffix on `--workflow` / `--member` (split at the last `:`) chooses that Issue's
+  profile (Issue #638): it is written as the member's `profile` in the series YAML, and each member in
+  the output carries `profile` (the specified name or null), `effective_profile` (resolved now,
+  including the config) and `profile_origin` (`specified` / `config`). A `wf:*` label chooses only the
+  workflow. A malformed suffix or an undefined profile exits 2 without saving a draft.
   Excluded Issues carry a reason (`closed`, `state_label`, `state_conflict`,
   `workflow_mismatch`, `wf_unresolvable`, `wf_ambiguous`, `run_alive_or_unknown`,
   `worktree_or_pr`). `approval_required` is true with `--chosen-by-skill`,

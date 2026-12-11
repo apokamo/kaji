@@ -261,6 +261,13 @@ resolved table. `kaji run` prints the same table at start and writes `runs/<run_
 `effort`). `kaji recover`, `kaji watch retry`, and `kaji run-series --resume` pass the recorded
 profile **name** on with `--profile`; the mapping itself is read from the config at resume time.
 
+A series member may set `profile` in the series YAML (Issue #638). It takes precedence over
+`[execution] profile`: at start, `kaji run-series` decides each member's name in the order member
+`profile` > `config.local.toml` > `config.toml` > `default`, records it in
+`_series/<series-id>/state.json`, and passes it to every child `kaji run` with `--profile`. On
+`--resume` the order is the parent run's `profile.json` > the recorded name > the same order as at
+start. Only the name is fixed; the mapping is read when each member starts.
+
 ### `[execution]` CLI overrides for `kaji run`
 
 `kaji run` accepts per-run overrides with the same precedence as `--agent-runner`

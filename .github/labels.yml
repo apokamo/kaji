@@ -3,7 +3,7 @@
 # 配色: Catppuccin Mocha パレット（https://catppuccin.com/palette）
 # 同期: .github/workflows/labels-sync.yml が main への push / 手動 / 週次 cron で実行
 #
-# 管理対象は type:* (11) + meta (10) + incident (8) + state:* (6) + wf:* (4) = 合計 39 ラベルのみ。
+# 管理対象は type:* (11) + meta (10) + incident (8) + state:* (6) + wf:* (3) = 合計 38 ラベルのみ。
 # release-please が自動生成する `autorelease:*` / `release-please:*` は bot 所有で
 # 管理対象外（運用ガイド: docs/dev/labels.md を参照）。
 # incident 2 軸（status / classification）の意味と遷移意図: docs/dev/incident-labels.md。
@@ -172,7 +172,7 @@ labels:
     description: "保守者の対応待ち（人・issue-close の follow-up 起票時に付与）"
 
   # ============================================================
-  # wf:* (4) — /run-watched が既定に使う workflow（name: と一致。人が起票時に任意で付与）
+  # wf:* (3) — /run-watched が既定に使う workflow（name: と一致。人が起票時に任意で付与）
   # ============================================================
 
   - name: "wf:dev"

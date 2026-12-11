@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
@@ -19,8 +20,30 @@ def _now_iso() -> str:
     return datetime.now(UTC).isoformat()
 
 
+def member_profile_names(
+    config: SeriesConfig, profiles: Sequence[str | None] | None
+) -> list[str | None]:
+    """Return one profile name per member, defaulting to each member's ``profile``.
+
+    Raises:
+        ValueError: ``profiles`` does not have one entry per member.
+    """
+    if profiles is None:
+        return [member.profile for member in config.members]
+    if len(profiles) != len(config.members):
+        raise ValueError(
+            f"member profiles must have {len(config.members)} members, got {len(profiles)}"
+        )
+    return list(profiles)
+
+
 class MemberState(BaseModel):
-    """Persistent execution state for one series member."""
+    """Persistent execution state for one series member.
+
+    Attributes:
+        profile: Profile name decided when the series started (Issue #638). None when no
+            profile applies, and for state written before Issue #638 (decided on resume).
+    """
 
     model_config = ConfigDict(extra="forbid", validate_assignment=True, strict=True)
 
@@ -33,6 +56,7 @@ class MemberState(BaseModel):
     gate: str | None = None
     started_at: str | None = None
     finished_at: str | None = None
+    profile: str | None = None
 
 
 class SeriesState(BaseModel):
@@ -48,15 +72,27 @@ class SeriesState(BaseModel):
     members: list[MemberState]
 
     @classmethod
-    def create(cls, config: SeriesConfig) -> SeriesState:
-        """Create initial pending state from a validated series."""
+    def create(
+        cls, config: SeriesConfig, profiles: Sequence[str | None] | None = None
+    ) -> SeriesState:
+        """Create initial pending state from a validated series.
+
+        Args:
+            config: The validated series.
+            profiles: Profile name decided for each member, in member order. None
+                records each member's own ``profile``.
+
+        Raises:
+            ValueError: ``profiles`` does not have one entry per member.
+        """
+        names = member_profile_names(config, profiles)
         return cls(
             series_id=config.id,
             fingerprint=series_fingerprint(config),
             updated_at=_now_iso(),
             members=[
-                MemberState(issue=member.issue, workflow=member.workflow)
-                for member in config.members
+                MemberState(issue=member.issue, workflow=member.workflow, profile=name)
+                for member, name in zip(config.members, names, strict=True)
             ],
         )
 

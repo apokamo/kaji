@@ -614,3 +614,32 @@ def test_runner_uses_injected_prefix_and_resolves_by_default(
         provider=provider,  # type: ignore[arg-type]
     )
     assert default.kaji_prefix == ["/resolved", "-P"]
+
+
+def test_resume_uses_the_state_profile_without_a_parent_record(repo: Path) -> None:
+    """Issue #638: without a parent record, the name recorded at series start is used."""
+    _failed_run(repo)
+    state = _failed_member_state(repo)
+    state.members[0].profile = "thorough"
+    state.members[1].profile = "claude-only"
+    state.save(_artifacts(repo) / "_series" / "resume-series" / "state.json")
+    calls: list[list[str]] = []
+    provider = FakeProvider({10: _issue(10), 11: _issue(11)})
+    assert _runner(repo, provider, calls).run(resume=True) == 0
+    assert kaji_tail(calls[0])[-2:] == ["--profile", "thorough"]
+    assert kaji_tail(calls[0]).count("--profile") == 1
+    assert kaji_tail(calls[1])[-2:] == ["--profile", "claude-only"]
+
+
+def test_parent_record_beats_the_state_profile_on_resume(repo: Path) -> None:
+    """Issue #638 decision 1: a resume continues with the original run's profile."""
+    run_dir = _failed_run(repo)
+    (run_dir / "profile.json").write_text(_RECORD, encoding="utf-8")
+    state = _failed_member_state(repo)
+    state.members[0].profile = "thorough"
+    state.save(_artifacts(repo) / "_series" / "resume-series" / "state.json")
+    calls: list[list[str]] = []
+    provider = FakeProvider({10: _issue(10), 11: _issue(11)})
+    assert _runner(repo, provider, calls).run(resume=True) == 0
+    assert kaji_tail(calls[0])[-2:] == ["--profile", "claude-only"]
+    assert kaji_tail(calls[0]).count("--profile") == 1

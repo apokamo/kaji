@@ -112,13 +112,16 @@ kaji のソースの root で始まる（`<python> -P -c '<bootstrap>' <kaji の
 skill は判断（workflow の選択・順番）だけを行い、決定的な処理は script が行う。
 
 ```bash
-python -m kaji_harness.scripts.run_watched plan --issues 101,102 --workflow dev
+python -m kaji_harness.scripts.run_watched plan --issues 101,102 [--workflow dev[:<profile>] | --member 101=dev --member 102=dev:thorough]
 python -m kaji_harness.scripts.run_watched execute --draft <draft-id>
 ```
 
 - `plan`: Issue・`kaji status`・worktree・open の PR を読んで分類し、draft を
   `<artifacts>/_watch/run-watched/<draft-id>.json` に保存する。GitHub には書かない。series に入る Issue が
-  0 件なら exit 2。
+  0 件なら exit 2。`--workflow` / `--member` の末尾の `:<profile>`（最後の `:` で分ける）は、その Issue の profile を
+  選ぶ（Issue #638）。series YAML には member の `profile` として書かれ、出力の各 member には `profile`（指定した名前か
+  null）・`effective_profile`（設定まで含めて今解決した名前）・`profile_origin`（`specified` / `config`）が付く。
+  `wf:*` ラベルは workflow だけを決める。書式の誤りと未定義の profile は、draft を保存せずに exit 2。
 - `execute`: 前提の検証（`HERDR_WORKSPACE_ID` と、draft に記録した起動元との一致を含む）→ series YAML →
   `validate-series` / `run-series --dry-run` → YAML だけの commit と push（force なし）→ member の起動元の記録と
   `state:planned` → 呼び出し元の workspace の `kaji-series-<id>` タブでの `kaji run-series` → `kaji watch start`

@@ -2,12 +2,32 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
 pytestmark = [pytest.mark.large, pytest.mark.large_local]
+
+_WORKTREE_ROOT = Path(__file__).resolve().parents[1]
+
+
+def _kaji(*args: str, cwd: Path) -> subprocess.CompletedProcess[str]:
+    """Run this checkout's kaji (not whichever ``kaji`` is on PATH) as a subprocess."""
+    env = dict(os.environ)
+    existing = env.get("PYTHONPATH", "")
+    env["PYTHONPATH"] = (
+        f"{_WORKTREE_ROOT}{os.pathsep}{existing}" if existing else str(_WORKTREE_ROOT)
+    )
+    return subprocess.run(
+        [sys.executable, "-m", "kaji_harness.cli_main", *args],
+        cwd=cwd,
+        capture_output=True,
+        text=True,
+        env=env,
+    )
 
 
 @pytest.fixture
@@ -127,3 +147,31 @@ def test_validate_series_real_cli_reports_schema_error(
     assert result.returncode == 1
     assert "id" in result.stderr
     assert "members" in result.stderr
+
+
+def test_member_profile_through_the_real_cli(series_repo: tuple[Path, Path]) -> None:
+    """Issue #638 OB 1: ``profile`` on a member was rejected by the real CLI."""
+    repo, series = series_repo
+    config = repo / ".kaji" / "config.toml"
+    config.write_text(
+        config.read_text(encoding="utf-8")
+        + "[profiles.default.tiers]\n"
+        + 'create-strong = { agent = "claude", model = "opus", effort = "high" }\n'
+        + "[profiles.thorough.tiers]\n"
+        + 'create-strong = { agent = "claude", model = "sonnet", effort = "high" }\n',
+        encoding="utf-8",
+    )
+    series.write_text(
+        series.read_text(encoding="utf-8").replace(
+            "    workflow: .kaji/wf/official/dev.yaml\n",
+            "    workflow: .kaji/wf/official/dev.yaml\n    profile: thorough\n",
+        ),
+        encoding="utf-8",
+    )
+    validated = _kaji("validate-series", str(series), cwd=repo)
+    assert validated.returncode == 0, validated.stderr
+    assert "profile=thorough (member)" in validated.stdout
+    planned = _kaji("run-series", str(series), "--dry-run", cwd=repo)
+    assert planned.returncode == 0, planned.stderr
+    assert "1. issue #282: .kaji/wf/official/dev.yaml profile=thorough (member)" in planned.stdout
+    assert not (repo / "artifacts" / "_series").exists()

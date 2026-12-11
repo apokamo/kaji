@@ -30,18 +30,43 @@ from .state import SeriesState
 _RESUMED_STATUSES: frozenset[str] = frozenset({"failed", "interrupted", "running"})
 
 
+#: Where a member's profile name comes from (Issue #612 / #638)
+MemberProfileOrigin = Literal["inherited", "recorded", "member", "current"]
+
+_ORIGIN_LABELS: dict[str, str] = {
+    "inherited": "inherited profile",
+    "recorded": "recorded profile",
+    "member": "member profile",
+    "current": "profile",
+}
+
+
 @dataclass(frozen=True)
 class MemberProfile:
-    """The effective profile of one series member (Issue #612).
+    """The effective profile of one series member (Issue #612 / #638).
 
     Attributes:
         selection: Profile used for preflight and for the member's child run.
-        origin: ``current`` (the current selection) or ``inherited`` (the name
-            recorded by the parent run of a resumed failed / interrupted member).
+        origin: ``inherited`` (the name recorded by the parent run of a resumed
+            failed / interrupted member), ``recorded`` (the name the series state
+            recorded at start), ``member`` (the member's ``profile`` in the series
+            YAML) or ``current`` (the configured selection).
     """
 
     selection: ProfileSelection
-    origin: Literal["current", "inherited"]
+    origin: MemberProfileOrigin
+
+    @property
+    def label(self) -> str:
+        """Return the origin as displayed by ``validate-series`` and ``--dry-run``."""
+        if self.origin == "current":
+            return f"current: {self.selection.source}"
+        return self.origin
+
+    def format_line(self, number: int, issue: int, workflow: str) -> str:
+        """Return the ``<n>. issue #<issue>: <workflow> profile=<name> (<origin>)`` line."""
+        name = self.selection.name or "(none)"
+        return f"{number}. issue #{issue}: {workflow} profile={name} ({self.label})"
 
 
 def _format_pydantic_errors(error: ValidationError) -> list[str]:
@@ -57,7 +82,8 @@ def load_series(path: Path, config: KajiConfig) -> SeriesConfig:
     """Load one series file and validate every member with the current selection.
 
     ``kaji run-series --resume`` instead combines :func:`parse_series`,
-    :func:`inherited_member_profiles` and :func:`validate_series_members` (Issue #612).
+    :func:`inherited_member_profiles`, :func:`recorded_member_profiles` and
+    :func:`validate_series_members` (Issue #612 / #638).
 
     Raises:
         SeriesValidationError: YAML, schema, path, profile or workflow validation fails.
@@ -97,37 +123,90 @@ def member_profiles(
     series: SeriesConfig,
     config: KajiConfig,
     inherited_profiles: Mapping[int, str],
+    recorded_profiles: Mapping[int, str] | None = None,
 ) -> list[MemberProfile]:
     """Return the effective profile of every member, in member order.
 
+    Precedence: the parent run's record (``inherited``) > the name the series state
+    recorded at start (``recorded``) > the member's ``profile`` > the configured
+    selection (``config.local`` > ``config`` > ``default``).
+
+    Args:
+        series: The validated series.
+        config: Repository configuration (profiles and the configured selection).
+        inherited_profiles: Member index → name recorded by the parent run.
+        recorded_profiles: Member index → name recorded in the series state.
+
     Raises:
-        SeriesValidationError: A selected (current or inherited) profile is not
-            defined in the config. Messages name the member and the profile.
+        SeriesValidationError: A selected profile is not defined in the config.
+            Messages name the member, where the name came from and the profile.
     """
+    recorded = recorded_profiles or {}
     profiles: list[MemberProfile] = []
     errors: list[str] = []
     for index, member in enumerate(series.members):
-        inherited = inherited_profiles.get(index)
+        candidates: tuple[tuple[str | None, MemberProfileOrigin], ...] = (
+            (inherited_profiles.get(index), "inherited"),
+            (recorded.get(index), "recorded"),
+            (member.profile, "member"),
+        )
+        explicit: str | None = None
+        origin: MemberProfileOrigin = "current"
+        for name, source in candidates:
+            if name is not None:
+                explicit, origin = name, source
+                break
         try:
             selection = select_profile(
-                inherited,
+                explicit,
                 config.execution.profile,
                 config.execution.profile_source,
                 config.profiles,
             )
         except WorkflowValidationError as exc:
-            label = "inherited profile" if inherited is not None else "profile"
+            label = _ORIGIN_LABELS[origin]
             errors.extend(
                 f"members.{index} (issue #{member.issue}) {label}: {error}" for error in exc.errors
             )
             continue
-        origin: Literal["current", "inherited"] = (
-            "inherited" if inherited is not None else "current"
-        )
         profiles.append(MemberProfile(selection=selection, origin=origin))
     if errors:
         raise SeriesValidationError(errors)
     return profiles
+
+
+def recorded_member_profiles(
+    state_path: Path,
+    issue_closed: Callable[[int], bool],
+) -> dict[int, str]:
+    """Read the profile names the series state recorded for members ``--resume`` starts.
+
+    Only a member that ``SeriesRunner`` actually starts uses its recorded name: a
+    ``completed`` member is skipped, and a member whose Issue is closed now is either
+    skipped as completed or stops the series before it starts. Their recorded names
+    are neither read nor required to name a defined profile (Issue #638).
+
+    Args:
+        state_path: The series' ``state.json``. Absent → no recorded names.
+        issue_closed: Whether the given Issue number is closed now (provider).
+
+    Returns:
+        Member index → recorded profile name (members recorded as null are absent).
+
+    Raises:
+        SeriesValidationError: The state file cannot be read or validated.
+    """
+    if not state_path.is_file():
+        return {}
+    state = SeriesState.load(state_path)
+    recorded: dict[int, str] = {}
+    for index, member in enumerate(state.members):
+        if member.status == "completed" or member.profile is None:
+            continue
+        if issue_closed(member.issue):
+            continue
+        recorded[index] = member.profile
+    return recorded
 
 
 def inherited_member_profiles(
@@ -189,13 +268,14 @@ def validate_series_members(
     series: SeriesConfig,
     config: KajiConfig,
     inherited_profiles: Mapping[int, str],
+    recorded_profiles: Mapping[int, str] | None = None,
 ) -> None:
     """Validate every member workflow, resolved with the member's effective profile.
 
     Raises:
         SeriesValidationError: A path, profile or workflow is invalid.
     """
-    selections = member_profiles(series, config, inherited_profiles)
+    selections = member_profiles(series, config, inherited_profiles, recorded_profiles)
     errors: list[str] = []
     repo_root = config.repo_root.resolve()
     for index, member in enumerate(series.members):

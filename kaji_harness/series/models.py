@@ -10,7 +10,11 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from ..workflow import TIER_NAME_PATTERN
+
 _SERIES_ID_PATTERN = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
+#: Profile name grammar (the one ``[profiles.<name>]`` in ``.kaji/config.toml`` follows)
+_PROFILE_NAME_PATTERN = TIER_NAME_PATTERN
 
 
 def is_valid_series_id(value: str) -> bool:
@@ -18,13 +22,55 @@ def is_valid_series_id(value: str) -> bool:
     return _SERIES_ID_PATTERN.fullmatch(value) is not None
 
 
+def is_valid_profile_name(value: str) -> bool:
+    """Return whether ``value`` matches the profile name grammar ``^[a-z][a-z0-9-]*$``."""
+    return _PROFILE_NAME_PATTERN.fullmatch(value) is not None
+
+
+def parse_workflow_spec(value: str) -> tuple[str, str | None]:
+    """Split ``<workflow>[:<profile>]`` at the last ``:`` (Issue #638).
+
+    Args:
+        value: Workflow reference (stem, file name or repo-relative path), optionally
+            followed by ``:<profile>``. Workflow paths containing ``:`` are not supported.
+
+    Returns:
+        The workflow part and the profile name (None when no ``:`` is given).
+
+    Raises:
+        ValueError: The workflow part is empty, or the profile part is empty or does not
+            match the profile name grammar.
+    """
+    workflow, separator, profile = value.rpartition(":")
+    if not separator:
+        workflow, profile = value, ""
+    workflow = workflow.strip()
+    if not workflow:
+        raise ValueError(f"invalid workflow spec {value!r}: the workflow is empty")
+    if not separator:
+        return workflow, None
+    if not is_valid_profile_name(profile):
+        raise ValueError(
+            f"invalid workflow spec {value!r}: the profile must match "
+            f"{_PROFILE_NAME_PATTERN.pattern}"
+        )
+    return workflow, profile
+
+
 class SeriesMember(BaseModel):
-    """One ordered issue/workflow pair in a series."""
+    """One ordered issue/workflow pair in a series.
+
+    Attributes:
+        profile: Profile name for this member's child run (Issue #638). None uses the
+            configured selection. Whether it is defined depends on the config, so it is
+            checked by ``member_profiles`` rather than by this schema.
+    """
 
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
 
     issue: int = Field(gt=0)
     workflow: str = Field(min_length=1)
+    profile: str | None = None
 
     @field_validator("issue", mode="before")
     @classmethod
@@ -40,6 +86,14 @@ class SeriesMember(BaseModel):
         """Require a normalized repo-relative workflow path."""
         if value.strip() != value or value.startswith("/"):
             raise ValueError("workflow must be a non-empty repo-relative path")
+        return value
+
+    @field_validator("profile")
+    @classmethod
+    def validate_profile_name(cls, value: str | None) -> str | None:
+        """Require the profile name grammar of ``.kaji/config.toml``."""
+        if value is not None and not is_valid_profile_name(value):
+            raise ValueError(f"profile must match {_PROFILE_NAME_PATTERN.pattern}")
         return value
 
 
@@ -103,7 +157,16 @@ def evaluate_member_gate(exit_code: int, state: str, state_reason: str) -> GateR
 
 
 def series_fingerprint(config: SeriesConfig) -> str:
-    """Return a SHA-256 fingerprint of the normalized execution contract."""
+    """Return a SHA-256 fingerprint of the normalized execution contract.
+
+    A member without ``profile`` hashes exactly as before Issue #638, so the state of a
+    series started by an older kaji can still be resumed. Only the ``profile`` key with a
+    None value is dropped: ``exclude_none`` would also drop ``parent_issue: null`` and
+    change existing fingerprints.
+    """
     payload = config.model_dump(mode="json")
+    for member in payload["members"]:
+        if member.get("profile") is None:
+            member.pop("profile", None)
     canonical = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     return f"sha256:{hashlib.sha256(canonical.encode('utf-8')).hexdigest()}"
