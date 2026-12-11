@@ -5,6 +5,7 @@ tmp の git repo（bare の remote 付き）で git は実物を使い、GitHub 
 
 from __future__ import annotations
 
+import json
 import shlex
 import subprocess
 from dataclasses import dataclass, field, replace
@@ -13,8 +14,10 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 
 from kaji_harness.errors import WatchPreconditionError
+from kaji_harness.profiles import parse_profiles
 from kaji_harness.providers import Issue, Label
 from kaji_harness.scripts import run_watched
 from kaji_harness.scripts.run_watched import (
@@ -269,7 +272,15 @@ def test_plan_saves_draft_and_reports_exclusions(env: Env) -> None:
         now=NOW,
     )
     assert code == 0
-    assert document["members"] == [{"issue": 101, "workflow": ".kaji/wf/official/dev.yaml"}]
+    assert document["members"] == [
+        {
+            "issue": 101,
+            "workflow": ".kaji/wf/official/dev.yaml",
+            "profile": None,
+            "effective_profile": None,
+            "profile_origin": "config",
+        }
+    ]
     assert {(e["issue"], e["reason"]) for e in document["excluded"]} == {
         (103, "state_label"),
         (104, "workflow_mismatch"),
@@ -299,7 +310,15 @@ def test_plan_excludes_worktree_without_run_artifact(env: Env, tmp_path: Path) -
         now=NOW,
     )
     assert code == 0
-    assert document["members"] == [{"issue": 101, "workflow": ".kaji/wf/official/dev.yaml"}]
+    assert document["members"] == [
+        {
+            "issue": 101,
+            "workflow": ".kaji/wf/official/dev.yaml",
+            "profile": None,
+            "effective_profile": None,
+            "profile_origin": "config",
+        }
+    ]
     assert document["excluded"] == [{"issue": 106, "reason": "worktree_or_pr"}]
 
 
@@ -334,6 +353,122 @@ def test_plan_exits_2_when_no_member(env: Env) -> None:
     )
     assert code == 2
     assert document["draft_id"] is None
+
+
+_PROFILES = parse_profiles(
+    {
+        name: {"tiers": {"create-strong": {"agent": "claude", "model": "opus", "effort": "high"}}}
+        for name in ("default", "claude-only", "thorough")
+    }
+)
+
+
+def _profile_deps(env: Env) -> PlanDeps:
+    return PlanDeps(
+        provider=env.provider,
+        artifacts_dir=env.artifacts,
+        repo_root=env.repo,
+        profiles=_PROFILES,
+        configured_profile="claude-only",
+        configured_source="config.local",
+    )
+
+
+def test_plan_takes_a_profile_per_issue(env: Env) -> None:
+    """Issue #638 OB 3: ``dev:thorough`` was resolved as a workflow name."""
+    code, document = run_plan(
+        _profile_deps(env),
+        [101, 102],
+        workflow=None,
+        member_workflows={101: "dev", 102: "dev:thorough"},
+        chosen_by_skill=False,
+        order_ambiguous=False,
+        now=NOW,
+    )
+    assert code == 0, document
+    assert document["members"] == [
+        {
+            "issue": 101,
+            "workflow": ".kaji/wf/official/dev.yaml",
+            "profile": None,
+            "effective_profile": "claude-only",
+            "profile_origin": "config",
+        },
+        {
+            "issue": 102,
+            "workflow": ".kaji/wf/official/dev.yaml",
+            "profile": "thorough",
+            "effective_profile": "thorough",
+            "profile_origin": "specified",
+        },
+    ]
+    draft = load_draft(env.artifacts, document["draft_id"])
+    assert [member.profile for member in draft.members] == [None, "thorough"]
+    content = yaml.safe_load(run_watched._yaml_content(draft))
+    assert content["members"] == [
+        {"issue": 101, "workflow": ".kaji/wf/official/dev.yaml"},
+        {"issue": 102, "workflow": ".kaji/wf/official/dev.yaml", "profile": "thorough"},
+    ]
+
+
+def test_plan_workflow_option_takes_a_profile_for_every_member(env: Env) -> None:
+    code, document = run_plan(
+        _profile_deps(env),
+        [101, 102],
+        workflow="dev:thorough",
+        member_workflows={102: "dev"},
+        chosen_by_skill=False,
+        order_ambiguous=False,
+        now=NOW,
+    )
+    assert code == 0, document
+    assert [(m["profile"], m["profile_origin"]) for m in document["members"]] == [
+        ("thorough", "specified"),
+        (None, "config"),
+    ]
+
+
+def test_plan_rejects_an_undefined_profile_without_a_draft(env: Env) -> None:
+    code, document = run_plan(
+        _profile_deps(env),
+        [101, 102],
+        workflow="dev",
+        member_workflows={102: "dev:nope"},
+        chosen_by_skill=False,
+        order_ambiguous=False,
+        now=NOW,
+    )
+    assert code == 2
+    assert "#102" in document["error"]
+    assert "nope" in document["error"]
+    assert document["draft_id"] is None
+    assert not (env.artifacts / "_watch" / "run-watched").exists()
+
+
+def test_plan_rejects_a_malformed_profile_spec(env: Env) -> None:
+    with pytest.raises(ValueError, match="dev:Bad"):
+        run_plan(
+            _profile_deps(env),
+            [101],
+            workflow=None,
+            member_workflows={101: "dev:Bad"},
+            chosen_by_skill=False,
+            order_ambiguous=False,
+            now=NOW,
+        )
+
+
+def test_draft_without_member_profiles_still_loads(env: Env) -> None:
+    draft_id = env.plan()
+    path = env.artifacts / "_watch" / "run-watched" / f"{draft_id}.json"
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    for member in payload["members"]:
+        del member["profile"]
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    assert [member.profile for member in load_draft(env.artifacts, draft_id).members] == [
+        None,
+        None,
+    ]
 
 
 # ---------------------------------------------------------------------------

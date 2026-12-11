@@ -8,15 +8,24 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
-from kaji_harness.series import SeriesConfig, generate_series_yaml
+from kaji_harness.series import SeriesConfig, generate_series_yaml, parse_workflow_spec
 
 
 def _member(value: str) -> dict[str, object]:
-    """Parse ``ISSUE=WORKFLOW`` into one schema input mapping."""
-    issue_text, separator, workflow = value.partition("=")
-    if not separator or not issue_text.isascii() or not issue_text.isdecimal() or not workflow:
-        raise argparse.ArgumentTypeError("member must use ISSUE=WORKFLOW with a positive integer")
-    return {"issue": int(issue_text), "workflow": workflow}
+    """Parse ``ISSUE=WORKFLOW[:PROFILE]`` into one schema input mapping (Issue #638)."""
+    issue_text, separator, spec = value.partition("=")
+    if not separator or not issue_text.isascii() or not issue_text.isdecimal() or not spec:
+        raise argparse.ArgumentTypeError(
+            "member must use ISSUE=WORKFLOW[:PROFILE] with a positive integer"
+        )
+    try:
+        workflow, profile = parse_workflow_spec(spec)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(str(exc)) from exc
+    member: dict[str, object] = {"issue": int(issue_text), "workflow": workflow}
+    if profile is not None:
+        member["profile"] = profile
+    return member
 
 
 def create_parser() -> argparse.ArgumentParser:
@@ -24,7 +33,13 @@ def create_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Generate a validated series YAML file")
     parser.add_argument("--id", required=True, dest="series_id")
     parser.add_argument("--parent", type=int, default=None)
-    parser.add_argument("--member", type=_member, action="append", required=True)
+    parser.add_argument(
+        "--member",
+        type=_member,
+        action="append",
+        required=True,
+        help="ISSUE=WORKFLOW[:PROFILE]",
+    )
     parser.add_argument("--output", type=Path, default=None)
     parser.add_argument("--update", action="store_true")
     return parser

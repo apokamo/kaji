@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import argparse
 import sys
+from collections.abc import Sequence
+from functools import cache
 
 from ..artifacts import resolve_artifacts_dir
 from ..config import KajiConfig
@@ -18,11 +20,14 @@ from ..errors import (
 from ..providers import actual_provider_type, get_provider
 from ..providers.github import GitHubProviderError
 from ..series import (
+    MemberProfile,
+    SeriesConfig,
     SeriesRunner,
     inherited_member_profiles,
     load_series,
     member_profiles,
     parse_series,
+    recorded_member_profiles,
     series_fingerprint,
     series_state_path,
     validate_series_members,
@@ -44,6 +49,14 @@ def _discover_series_config(args: argparse.Namespace) -> KajiConfig:
     return KajiConfig.discover(start_dir=start_dir)
 
 
+def _member_profile_lines(series: SeriesConfig, profiles: Sequence[MemberProfile]) -> list[str]:
+    """Return one ``<n>. issue #<issue>: <workflow> profile=<name> (<origin>)`` per member."""
+    return [
+        profile.format_line(number, member.issue, member.workflow)
+        for number, (member, profile) in enumerate(zip(series.members, profiles, strict=True), 1)
+    ]
+
+
 def cmd_validate_series(args: argparse.Namespace) -> int:
     """Validate a series without accessing provider or creating artifacts."""
     try:
@@ -56,6 +69,7 @@ def cmd_validate_series(args: argparse.Namespace) -> int:
     for path in args.series:
         try:
             series = load_series(path.resolve(), config)
+            profiles = member_profiles(series, config, {})
         except SeriesValidationError as exc:
             failed = True
             print(f"✗ {path}", file=sys.stderr)
@@ -63,6 +77,8 @@ def cmd_validate_series(args: argparse.Namespace) -> int:
                 print(f"  - {error}", file=sys.stderr)
         else:
             print(f"✓ {path} ({len(series.members)} members)")
+            for line in _member_profile_lines(series, profiles):
+                print(f"  {line}")
     return EXIT_VALIDATION_ERROR if failed else EXIT_OK
 
 
@@ -73,34 +89,31 @@ def cmd_run_series(args: argparse.Namespace) -> int:
         provider = get_provider(config)
         if actual_provider_type(config) != "github":
             raise SeriesInputError("run-series requires provider.type='github'")
-        # Issue #612: --resume で再開する member は親 run の記録の名前、それ以外は現在の選択。
-        # 同じ名前で preflight・dry-run の表示・子 run の argv をそろえる。
-        # closed の Issue の member は再開されない（runner が完了として飛ばすか止める）ので、
-        # その親の記録は読まない。
+        # Issue #612 / #638: 各 member の profile 名を起動前に決め、preflight・表示・子 run の
+        # argv（--profile）をその名前でそろえる。--resume は 親 run の記録 > state の記録名 >
+        # member の profile > 設定。closed の Issue の member は再開も起動もされない（runner が
+        # 完了として飛ばすか止める）ので、その親の記録も state の記録名も読まない。
         resume_artifacts_dir = resolve_artifacts_dir(config) if args.resume else None
         series = parse_series(args.series.resolve())
-        inherited = (
-            inherited_member_profiles(
-                series_state_path(resume_artifacts_dir, series.id),
-                resume_artifacts_dir,
-                lambda issue: provider.view_issue(str(issue)).state == "closed",
-            )
-            if resume_artifacts_dir is not None
-            else {}
-        )
-        validate_series_members(series, config, inherited)
+        inherited: dict[int, str] = {}
+        recorded: dict[int, str] = {}
+        if resume_artifacts_dir is not None:
+
+            @cache
+            def issue_closed(issue: int) -> bool:
+                return provider.view_issue(str(issue)).state == "closed"
+
+            state_path = series_state_path(resume_artifacts_dir, series.id)
+            inherited = inherited_member_profiles(state_path, resume_artifacts_dir, issue_closed)
+            recorded = recorded_member_profiles(state_path, issue_closed)
+        validate_series_members(series, config, inherited, recorded)
+        profiles = member_profiles(series, config, inherited, recorded)
         fingerprint = series_fingerprint(series)
         if args.dry_run:
-            profiles = member_profiles(series, config, inherited)
             print(f"✓ {args.series} ({len(series.members)} members)")
             print(f"fingerprint: {fingerprint}")
-            for index, member in enumerate(series.members, start=1):
-                profile = profiles[index - 1]
-                name = profile.selection.name or "(none)"
-                print(
-                    f"{index}. issue #{member.issue}: {member.workflow} "
-                    f"profile={name} ({profile.origin})"
-                )
+            for line in _member_profile_lines(series, profiles):
+                print(line)
             return EXIT_OK
         runner = SeriesRunner(
             config=series,
@@ -108,7 +121,11 @@ def cmd_run_series(args: argparse.Namespace) -> int:
             artifacts_dir=resume_artifacts_dir or resolve_artifacts_dir(config),
             provider=provider,
             quiet=args.quiet,
+            member_profiles=[profile.selection.name for profile in profiles],
         )
+        if not args.resume:
+            for line in _member_profile_lines(series, profiles):
+                print(f"series {series.id}: {line}")
         return runner.run(resume=args.resume)
     except SeriesValidationError as exc:
         print(f"Error: {exc}", file=sys.stderr)
