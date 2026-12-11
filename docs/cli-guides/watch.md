@@ -161,7 +161,8 @@ Everything else, including class-3 questions, is reported and handed off as befo
 `continue-sent` / `dialog-answered` / `question-answered` recoveries are not notified;
 `retry` and `handoff` are. For a series member (event `anchor` `member:<run_id>`) the `retry`
 summary adds that the remaining members stay stopped and the maintainer resumes the series with
-`/run-watched` after the retry reaches close (not `run-series --resume`).
+`/run-watched` after the retry reaches close (not `run-series --resume`). `/run-watched` accepts those
+members as a continuation of the stopped series (see [`/run-watched`](#run-watched)).
 
 - **`wait`**: until the reset time, `kaji watch` raises no `pane_idle` / `log_stall` for the
   Issue's run and delays the triage launch of a new `aborted` event (it is still reported).
@@ -276,7 +277,26 @@ python -m kaji_harness.scripts.run_watched execute --draft <draft-id>
   Excluded Issues carry a reason (`closed`, `state_label`, `state_conflict`,
   `workflow_mismatch`, `wf_unresolvable`, `wf_ambiguous`, `run_alive_or_unknown`,
   `worktree_or_pr`). `approval_required` is true with `--chosen-by-skill`,
-  `--order-ambiguous` or any exclusion. No member → exit 2.
+  `--order-ambiguous`, any exclusion or any continuation member (below). No member → exit 2.
+- Continuation of a stopped series (Issue #639): a `state:planned` Issue is accepted, not excluded
+  with `state_label`, when its current series (the series containing it with the largest
+  `(updated_at, id)` in `<artifacts>/_series/*/state.json`) is `stopped`, its member there is still
+  `pending`, and no `running` series contains it. Every other `state:planned` Issue is excluded as
+  before, and other `state:*` labels and `state_conflict` still apply. If any series state cannot be
+  read (read errors, an unknown `status`, an `updated_at` without a timezone), every continuation is
+  given up and `continuation_error` gives the reason. The output adds `continuations`
+  (`{"<issue>": "<series_id>"}`, also for continuations later excluded or listed in
+  `needs_selection`), `continuation_error` (null when every state was read) and `continues` on each
+  member (the stopped series ID or null). The workflow is not inherited. The profile is: a
+  `:<profile>` suffix on `--member` / `--workflow` (`specified`) > the member's `profile` in the
+  stopped series' YAML (`.kaji/series/<series_id>.yaml`, used only when its `id` and fingerprint
+  match the series `state.json`; `profile_origin: previous_series`) > the config (`config`), whether
+  the workflow came from the argument or the `wf:*` label. The inherited profile is written to the
+  new series YAML. An inherited profile that is not defined, or a previous YAML that is missing,
+  invalid or different from the one the series started with when no profile was specified, exits 2
+  without a draft; specify the profile with `--member <issue>=<workflow>:<profile>`. The stopped
+  series' `state.json` and YAML are only read, and the continuation keeps its `state:planned`
+  label (stage 5 does not edit it).
 - `execute` runs, in order: preconditions (`[watch]`, labels, github provider, Herdr including
   `HERDR_WORKSPACE_ID`; the caller's workspace must match the draft's recorded origin; main
   checkout on the default branch, no staged change other than the series YAML, `HEAD` equal to
@@ -290,7 +310,9 @@ python -m kaji_harness.scripts.run_watched execute --draft <draft-id>
   with that Python's absolute path; if it cannot be determined, `execute` exits 2 before stage 1).
   Issue state (open/closed and the `state:*`
   and `wf:*` labels saved by `plan`) is re-checked before each side effect; any change other
-  than our own `state:planned` stops with exit 2.
+  than our own `state:planned` stops with exit 2. A continuation member is also re-checked to
+  still continue the same stopped series (exit 2 if the series was resumed or its state became
+  unreadable).
 - Every stage is decided by comparing external state, with receipts saved to the draft before
   (intent) and after (result) each side effect. Re-running `execute` with the same draft after
   a crash skips finished stages: no empty commit, double push, double label, double tab or

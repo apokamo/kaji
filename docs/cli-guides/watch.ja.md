@@ -93,7 +93,8 @@ kaji のソースの root で始まる（`<python> -P -c '<bootstrap>' <kaji の
 - 周の間に記録された `recovered` は `working` の観測と同じに扱い（1 件につき 1 回）、同じ attempt の再停止も 2 周で再検知する。
 - 1.〜4. で戻った場合は通知しない。`retry` と `handoff` は通知する。series の member（event の `anchor` が
   `member:<run_id>`）の `retry` の通知の summary には、残りの member は止まったままで、やり直しが close まで進んだ後に
-  保守者が `/run-watched` で続きを起動する（`run-series --resume` は使わない）旨を足す。
+  保守者が `/run-watched` で続きを起動する（`run-series --resume` は使わない）旨を足す。`/run-watched` は
+  それらの member を止まった series の続きとして受け付ける（下の「`/run-watched`」）。
 - event ファイルには任意の `anchor`（`member:<run_id>` / `baseline:<run_id>` / `none`）と `waited_until` が入る。
 - 通知の payload と `events --json` は schema v2（`kind` に `retry`、`records[].outcome` に 5 値と任意の項目を追加）。
   `schema_version == 1` を確かめている通知スクリプトは 2 も受け付けるように直す。`status --json` は v1 のまま、
@@ -122,6 +123,17 @@ python -m kaji_harness.scripts.run_watched execute --draft <draft-id>
   選ぶ（Issue #638）。series YAML には member の `profile` として書かれ、出力の各 member には `profile`（指定した名前か
   null）・`effective_profile`（設定まで含めて今解決した名前）・`profile_origin`（`specified` / `config`）が付く。
   `wf:*` ラベルは workflow だけを決める。書式の誤りと未定義の profile は、draft を保存せずに exit 2。
+- 止まった series の続き（Issue #639）: `state:planned` の Issue でも、今の series（その Issue を含む series のうち
+  `(updated_at, id)` が最大のもの）が `stopped` で、その member が `pending` のまま、`running` の series のどれにも
+  入っていなければ、`state_label` で除外せずに受け付ける。それ以外の `state:planned` は今と同じく除外する。series の
+  state を 1 つでも読めなければ続きの判定を全件あきらめ、理由を `continuation_error` に出す。出力には
+  `continuations`（`{"<issue>": "<series_id>"}`）・`continuation_error`・各 member の `continues` が付き、続きの
+  member が 1 件以上あれば `approval_required` は true。workflow は引き継がない。profile は `:<profile>` の明示
+  （`specified`）> 止まった series の YAML（`.kaji/series/<series_id>.yaml`。`id` と fingerprint が `state.json` と
+  一致するときだけ使う）の member の `profile`（`previous_series`）> 設定（`config`）の順で決まり、引き継いだ
+  profile は新しい series YAML に書く。引き継いだ profile が未定義、または明示が無いのに前の YAML を確かめられない
+  ときは、draft を保存せずに exit 2（`--member <issue>=<workflow>:<profile>` で明示する）。止まった series の
+  `state.json` と YAML は読むだけで、続きの Issue の `state:planned` も付いたまま。
 - `execute`: 前提の検証（`HERDR_WORKSPACE_ID` と、draft に記録した起動元との一致を含む）→ series YAML →
   `validate-series` / `run-series --dry-run` → YAML だけの commit と push（force なし）→ member の起動元の記録と
   `state:planned` → 呼び出し元の workspace の `kaji-series-<id>` タブでの `kaji run-series` → `kaji watch start`
@@ -129,7 +141,8 @@ python -m kaji_harness.scripts.run_watched execute --draft <draft-id>
   検証の 2 コマンドとタブで流すコマンドは、PATH 上の `kaji` ではなく `execute` 自身と同じ Python・同じ kaji のソースで起動する
   （タブのコマンドはその Python の絶対パスで始まる。特定できなければ段 1 より前に exit 2）。
   各副作用の直前に、Issue の open/closed と `plan` 時点の `state:*`・`wf:*` ラベルを再検査し、自分の
-  `state:planned` 以外の変化があれば exit 2 で止まる。各段は外部の状態との照合で済んだかを判定するため、落ちた後も同じ draft で再実行すれば二重の副作用なしに
+  `state:planned` 以外の変化があれば exit 2 で止まる。続きの member は、同じ止まった series の続きのままかも
+  確かめる（`--resume` された・state を読めなくなった場合は exit 2）。各段は外部の状態との照合で済んだかを判定するため、落ちた後も同じ draft で再実行すれば二重の副作用なしに
   収束する。exit 2 は前提違反・外部状態の相違、exit 3 は remote が先に進んだ等の人手の解決が要る状況。
 
 `watch-triage-<issue>` タブが開いている間は triage を新たに起動せず、`pane_idle` / `log_stall` も出さない。

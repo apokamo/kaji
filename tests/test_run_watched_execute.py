@@ -32,6 +32,8 @@ from kaji_harness.scripts.run_watched import (
     save_draft,
 )
 from kaji_harness.self_command import SelfCommandError, kaji_command_prefix
+from kaji_harness.series.models import SeriesConfig, SeriesMember
+from kaji_harness.series.state import SeriesState
 from kaji_harness.watch.herdr import TabRef
 from kaji_harness.watch.store import WatchStore
 from tests.self_command_helpers import kaji_tail
@@ -277,6 +279,7 @@ def test_plan_saves_draft_and_reports_exclusions(env: Env) -> None:
             "issue": 101,
             "workflow": ".kaji/wf/official/dev.yaml",
             "profile": None,
+            "continues": None,
             "effective_profile": None,
             "profile_origin": "config",
         }
@@ -315,6 +318,7 @@ def test_plan_excludes_worktree_without_run_artifact(env: Env, tmp_path: Path) -
             "issue": 101,
             "workflow": ".kaji/wf/official/dev.yaml",
             "profile": None,
+            "continues": None,
             "effective_profile": None,
             "profile_origin": "config",
         }
@@ -391,6 +395,7 @@ def test_plan_takes_a_profile_per_issue(env: Env) -> None:
             "issue": 101,
             "workflow": ".kaji/wf/official/dev.yaml",
             "profile": None,
+            "continues": None,
             "effective_profile": "claude-only",
             "profile_origin": "config",
         },
@@ -398,6 +403,7 @@ def test_plan_takes_a_profile_per_issue(env: Env) -> None:
             "issue": 102,
             "workflow": ".kaji/wf/official/dev.yaml",
             "profile": "thorough",
+            "continues": None,
             "effective_profile": "thorough",
             "profile_origin": "specified",
         },
@@ -1034,3 +1040,102 @@ def test_stale_receipt_tab_in_other_workspace_is_not_reused(env: Env) -> None:
     assert load_draft(env.artifacts, draft_id).receipts.tab == TabReceipt(
         tab_id="t_1", pane_id="p_1"
     )
+
+
+# ---------------------------------------------------------------------------
+# continuation of a stopped series (Issue #639)
+# ---------------------------------------------------------------------------
+
+_PREV = "s100-102"
+
+
+def _stopped_series(env: Env) -> tuple[Path, Path]:
+    """#100 で止まり #102（pending, thorough）が残った series を置き、YAML を commit する。"""
+    config = SeriesConfig(
+        id=_PREV,
+        strategy="sequential",
+        members=[
+            SeriesMember(issue=100, workflow=".kaji/wf/official/dev.yaml"),
+            SeriesMember(issue=102, workflow=".kaji/wf/official/dev.yaml", profile="thorough"),
+        ],
+        on_failure="stop",
+    )
+    yaml_path = env.repo / ".kaji" / "series" / f"{_PREV}.yaml"
+    yaml_path.parent.mkdir(parents=True, exist_ok=True)
+    yaml_path.write_text(
+        yaml.safe_dump(config.model_dump(mode="json", exclude_none=True), sort_keys=False),
+        encoding="utf-8",
+    )
+    _git(env.repo, "add", ".")
+    _git(env.repo, "commit", "-m", "add prev series")
+    _git(env.repo, "push", "origin", "main")
+    state = SeriesState.create(config)
+    state.status = "stopped"
+    state.members[0].status = "failed"
+    state_path = env.artifacts / "_series" / _PREV / "state.json"
+    state_path.parent.mkdir(parents=True, exist_ok=True)
+    state.save(state_path)
+    env.provider.issues[102].labels.add("state:planned")
+    return yaml_path, state_path
+
+
+def _plan_continuation(env: Env) -> str:
+    code, document = run_plan(
+        _profile_deps(env),
+        [101, 102],
+        workflow="dev",
+        member_workflows={},
+        chosen_by_skill=False,
+        order_ambiguous=False,
+        now=NOW,
+    )
+    assert code == 0, document
+    assert document["continuations"] == {"102": _PREV}
+    return str(document["draft_id"])
+
+
+def test_execute_continuation_keeps_planned_and_the_stopped_series(env: Env) -> None:
+    yaml_path, state_path = _stopped_series(env)
+    before = (yaml_path.read_bytes(), state_path.read_bytes())
+    draft_id = _plan_continuation(env)
+    run_execute(env.deps(), draft_id)
+    # 続きの #102 は state:planned が付いたままで、edit_issue を呼ばない
+    assert [issue for issue, labels in env.provider.add_calls if labels] == ["101"]
+    assert "state:planned" in env.provider.issues[102].labels
+    assert (yaml_path.read_bytes(), state_path.read_bytes()) == before
+    assert env.remote_log() == [
+        "chore(series): add rw-101-102-2611150301 for #101, #102",
+        "add prev series",
+        "init",
+    ]
+    new_yaml = load_draft(env.artifacts, draft_id).yaml_path
+    diff = _git(env.remote, "diff-tree", "--no-commit-id", "-r", "--name-status", "main~1", "main")
+    assert diff == f"A\t{new_yaml}"
+    content = yaml.safe_load((env.repo / new_yaml).read_text(encoding="utf-8"))
+    assert content["members"][1] == {
+        "issue": 102,
+        "workflow": ".kaji/wf/official/dev.yaml",
+        "profile": "thorough",
+    }
+    assert len(env.herdr.runs) == 1
+
+
+@pytest.mark.parametrize("change", ["resumed", "broken"])
+def test_recheck_stops_when_the_continuation_changed(env: Env, change: str) -> None:
+    _, state_path = _stopped_series(env)
+    draft_id = _plan_continuation(env)
+    if change == "resumed":
+        state = SeriesState.load(state_path)
+        state.status = "running"
+        state.save(state_path)
+    else:
+        state_path.write_text("{", encoding="utf-8")
+    with pytest.raises(RunWatchedError) as exc:
+        run_execute(env.deps(), draft_id)
+    assert exc.value.exit_code == 2
+    assert "#102" in str(exc.value)
+    assert _PREV in str(exc.value)
+    assert not _yaml(env, draft_id).exists()
+    assert env.remote_log() == ["add prev series", "init"]
+    assert env.provider.add_calls == []
+    assert env.herdr.created == []
