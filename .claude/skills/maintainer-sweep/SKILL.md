@@ -141,6 +141,8 @@ Never resume with `collect`: a closed Issue is no longer in the open list.
 
 ### Step 7: report
 
-Report: the Issues written and the comment URLs (stdout of `apply`), where it stopped and the remaining
-ops if any, the number of Issues whose time has not come, the `/incident-cycle <n>` proposals, and the
-human tasks.
+Report: the Issues written, where it stopped and the remaining ops if any (stdout / stderr of
+`apply`), the number of Issues whose time has not come, the `/incident-cycle <n>` proposals, and the
+human tasks. Read the comment URLs from `<dir>/applied.jsonl`: records with `op: "comment"` and
+`phase: "result"` store the URL in `evidence.url`, both for newly posted comments and comments
+reconciled on resume. Include those URLs in the report; `apply` does not print them to stdout.
