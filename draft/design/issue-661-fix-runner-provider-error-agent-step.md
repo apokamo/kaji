@@ -119,16 +119,16 @@ transient な単語の部分一致ではなく、Claude Code の「直前のタ�
 ```python
 _RESEND_PROMPT_RE = re.compile(r"^\s*❯\s*Resend your message to try again\s*$")
 _API_ERROR_LINE_RE = re.compile(r"^\W*API Error\b")
-_RESEND_TRAILER_MAX_LINES = 3
 _RESEND_TRAILER_ALLOWED = (r"^\(shift\+tab\b", r"^Checking for updates", r"^\? for shortcuts")
 _API_ERROR_LOOKBACK_LINES = 6
 
 def claude_resend_prompt_error(text: str) -> str | None:
     """末尾が Claude Code の再送待ち画面なら、一致した transient pattern を返す。"""
     lines = [l.strip() for l in re.split(r"[\r\n]", _strip_ansi(text)) if l.strip()]
-    # (a) 入力欄の placeholder 行 `❯ Resend your message to try again` が、
-    #     末尾から _RESEND_TRAILER_MAX_LINES + 1 行以内にある（最後の出現を使う）
-    # (b) その行より後ろは、許可した補助行（入力欄の下の案内・更新確認）だけ
+    # (a) 末尾から許可した補助行（入力欄の下の案内・更新確認）を件数を問わず遡り、
+    #     最初の補助行でない行が入力欄の placeholder 行 `❯ Resend your message to try again`
+    #     （PR #664 review: 停止中も足元の再描画が同じ補助行として積もるため、行数の上限は置かない）
+    # (b) よってその行より後ろは、許可した補助行だけ
     # (c) その行の直前 _API_ERROR_LOOKBACK_LINES 行以内に `API Error` で始まる行がある
     # (a)(b)(c) がそろえば find_transient_pattern(placeholder 行) を返す（"try again"）。それ以外は None
 ```

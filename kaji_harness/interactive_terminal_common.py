@@ -75,7 +75,7 @@ _NO_AGENT_OUTPUT_SUMMARY = "no agent output line in transcript tail"
 # placeholder の `❯` の後ろは NBSP のことがある（実ログ #613）。`\s` は Unicode 空白に一致する。
 _RESEND_PROMPT_RE = re.compile(r"^\s*❯\s*Resend your message to try again\s*$")
 _API_ERROR_LINE_RE = re.compile(r"^\W*API Error\b")
-_RESEND_TRAILER_MAX_LINES = 3
+# placeholder 行の後ろに許す補助行。停止中も再描画で同じ行が積もるため、行数では制限しない（PR #664）。
 _RESEND_TRAILER_ALLOWED = (
     re.compile(r"^\(shift\+tab\b"),
     re.compile(r"^Checking for updates"),
@@ -334,9 +334,11 @@ def claude_resend_prompt_error(text: str) -> str | None:
     全文走査の ``extract_terminal_diagnostic``（#296 の事後診断）とは目的が違う。待機中に
     入力を送ってよいかを決めるため、部分一致ではなく次の肯定条件がそろうときだけ一致とする。
 
-    1. 入力欄の placeholder 行 ``❯ Resend your message to try again`` が末尾から
-       ``_RESEND_TRAILER_MAX_LINES + 1`` 行以内にある（最後の出現を使う）。
-    2. その行より後ろは、許可した補助行（入力欄の下の案内・更新確認）だけである。
+    1. 末尾から許可した補助行（入力欄の下の案内・更新確認）を件数を問わず遡り、
+       最初に現れる補助行でない行が入力欄の placeholder 行
+       ``❯ Resend your message to try again`` である。停止中も足元の再描画は同じ補助行として
+       積もるため、行数の上限は置かない（PR #664 review）。
+    2. よって placeholder 行より後ろは補助行だけである（応答・spinner・tool の行が 1 行でもあれば不一致）。
     3. その行の直前 ``_API_ERROR_LOOKBACK_LINES`` 行以内に ``API Error`` で始まる行がある。
 
     Args:
@@ -348,15 +350,8 @@ def claude_resend_prompt_error(text: str) -> str | None:
     lines = [line.strip() for line in re.split(r"[\r\n]", _strip_ansi(text)) if line.strip()]
     if not lines:
         return None
-    start = max(0, len(lines) - (_RESEND_TRAILER_MAX_LINES + 1))
-    prompt_index = _find_last_line(
-        lines[start:], lambda line: _RESEND_PROMPT_RE.match(line) is not None
-    )
-    if prompt_index is None:
-        return None
-    prompt_index += start
-    trailer = lines[prompt_index + 1 :]
-    if not all(_is_resend_trailer_line(line) for line in trailer):
+    prompt_index = _find_last_line(lines, lambda line: not _is_resend_trailer_line(line))
+    if prompt_index is None or _RESEND_PROMPT_RE.match(lines[prompt_index]) is None:
         return None
     lookback = lines[max(0, prompt_index - _API_ERROR_LOOKBACK_LINES) : prompt_index]
     if not any(_API_ERROR_LINE_RE.match(line) for line in lookback):

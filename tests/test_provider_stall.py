@@ -63,6 +63,17 @@ class TestClaudeResendPromptError:
     def test_real_log_tail_matches(self) -> None:
         assert claude_resend_prompt_error(_WORK_OUTPUT + _REAL_TAIL) == "try again"
 
+    @pytest.mark.parametrize("redraws", [2, 50])
+    def test_footer_only_redraws_still_match(self, redraws: int) -> None:
+        """PR #664 review: 停止中の足元の再描画が何行積もっても、画面が同じなら一致を保つ。"""
+        footer = "\x1b[2KChecking for updates…\r" * redraws + "\x1b[2m(shift+tab o cycle)\x1b[22m\r"
+        assert claude_resend_prompt_error(_WORK_OUTPUT + _REAL_TAIL + footer) == "try again"
+
+    def test_reply_after_footer_redraws_does_not_match(self) -> None:
+        footer = "\x1b[2KChecking for updates…\r" * 5
+        text = _REAL_TAIL + footer + "● continuing the work\r\n" + footer
+        assert claude_resend_prompt_error(text) is None
+
     @pytest.mark.parametrize(
         "text",
         [

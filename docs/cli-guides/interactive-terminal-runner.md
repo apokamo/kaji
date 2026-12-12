@@ -340,9 +340,10 @@ when **all** of these hold (anything else means do nothing; the worst case is th
 - the foreground liveness is `active`;
 - the recorder state is `recording` (`incomplete` / `unknown` / `complete` may not match the screen);
 - the end of `terminal.log` (last 64 KiB) is the resend screen: the input-box line
-  `❯ Resend your message to try again` within the last 4 lines, only allowed footer lines after it
-  (`(shift+tab …`, `Checking for updates…`, `? for shortcuts`), and a line starting with `API Error`
-  within the 6 lines before it. A plain sentence containing `try again`, a quoted error screen, or a
+  `❯ Resend your message to try again` with only allowed footer lines after it
+  (`(shift+tab …`, `Checking for updates…`, `? for shortcuts`; any number of them, since the stopped
+  screen keeps redrawing its footer), and a line starting with `API Error` within the 6 lines before
+  it. A plain sentence containing `try again`, a quoted error screen, or a
   resend screen followed by any new reply does not match;
 - `herdr pane get` succeeds, the pane's `kaji_origin` / `kaji_run` tokens match, and
   `agent_status` is `idle` or `done` (`blocked`, `working`, `unknown`, a missing value or a failed

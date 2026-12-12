@@ -292,9 +292,9 @@ Claude Code は provider error（例: `API Error: Connection lost mid-response`�
 - 前景の liveness が `active`
 - recorder state が `recording`（`incomplete` / `unknown` / `complete` は画面と一致しない可能性がある）
 - `terminal.log` の末尾（最後の 64 KiB）が再送待ち画面である。入力欄の行
-  `❯ Resend your message to try again` が末尾 4 行以内にあり、その後ろは許可した補助行
-  （`(shift+tab …`、`Checking for updates…`、`? for shortcuts`）だけで、その直前 6 行以内に `API Error` で
-  始まる行がある。`try again` を含む通常の文、エラー画面の引用、再送待ち画面の後に新しい応答がある場合は一致しない
+  `❯ Resend your message to try again` の後ろは許可した補助行
+  （`(shift+tab …`、`Checking for updates…`、`? for shortcuts`。停止中も足元の再描画で積もるため行数は問わない）
+  だけで、その直前 6 行以内に `API Error` で始まる行がある。`try again` を含む通常の文、エラー画面の引用、再送待ち画面の後に新しい応答がある場合は一致しない
 - `herdr pane get` が成功し、pane の `kaji_origin` / `kaji_run` token が一致し、`agent_status` が `idle` か
   `done`（`blocked`・`working`・`unknown`・値の欠落・照会の失敗では入力を送らない。承認や permission の
   画面には答えない）
