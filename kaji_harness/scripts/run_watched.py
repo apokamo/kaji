@@ -597,7 +597,7 @@ def run_plan(
 
 
 class Git:
-    """main checkout に対する git の実行（実物の ``git`` を使う）。"""
+    """default branch を checkout した checkout に対する git の実行（実物の ``git`` を使う）。"""
 
     def __init__(self, repo_root: Path) -> None:
         self.repo_root = repo_root
@@ -682,7 +682,8 @@ class ExecuteDeps:
         provider: GitHub provider。
         herdr: Herdr の client。
         artifacts_dir: artifacts の root。
-        repo_root: main checkout の root。
+        repo_root: default branch を checkout した checkout（main checkout か linked
+            worktree）の root。
         git_remote: push 先の remote。
         default_branch: 既定 branch。
         run_command: ``kaji validate-series`` 等を実行し exit code を返す。
@@ -751,15 +752,18 @@ class _Executor:
     # 段 0
     def check_git(self) -> None:
         git = self.git
-        git_dir = Path(git.out("rev-parse", "--absolute-git-dir")).resolve()
-        common = Path(git.out("rev-parse", "--git-common-dir"))
-        if not common.is_absolute():
-            common = (self.deps.repo_root / common).resolve()
-        if git_dir != common.resolve():
-            raise self.fail(2, "run_watched execute must run in the main checkout (not a worktree)")
+        # checkout の種類（main checkout か linked worktree か）は問わない。守るのは
+        # default branch 上で commit / push することで、branch の完全一致がその保証（#640）。
+        # detached HEAD では symbolic-ref が失敗し、空文字になる
         branch = git.run("symbolic-ref", "--short", "HEAD", check=False).stdout.strip()
         if branch != self.deps.default_branch:
-            raise self.fail(2, f"current branch must be {self.deps.default_branch}, got {branch!r}")
+            actual = f"branch {branch!r}" if branch else "a detached HEAD"
+            raise self.fail(
+                2,
+                "run_watched execute must run in a checkout of the default branch "
+                f"{self.deps.default_branch} (the main checkout or a linked worktree), "
+                f"got {actual}",
+            )
         staged = [p for p in git.out("diff", "--cached", "--name-only").splitlines() if p]
         if any(path != self.draft.yaml_path for path in staged):
             raise self.fail(2, f"index has staged changes other than the series YAML: {staged}")

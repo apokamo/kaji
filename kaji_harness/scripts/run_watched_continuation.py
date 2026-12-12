@@ -145,7 +145,8 @@ def previous_series_profiles(
     ``state.json`` と一致したときだけ使う（起動したときの YAML と同じと確かめる）。
 
     Args:
-        repo_root: main checkout の root。
+        repo_root: default branch を checkout した checkout（main checkout か linked
+            worktree）の root。
         artifacts_dir: artifacts の root。
         series_id: 止まった series の ID。
 

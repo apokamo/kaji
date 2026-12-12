@@ -827,16 +827,111 @@ def test_precondition_failure_leaves_no_side_effects(env: Env) -> None:
     assert env.herdr.created == [] and env.watch_calls == 0
 
 
-def test_execute_rejects_worktree_checkout(env: Env, tmp_path: Path) -> None:
-    draft_id = env.plan()
-    worktree = tmp_path / "wt"
-    _git(env.repo, "worktree", "add", "-b", "side", str(worktree))
-    deps = env.deps()
-    deps.repo_root = worktree
+def _assert_rejected_at_stage_0(env: Env, draft_id: str, checkout: Path, actual: str) -> None:
+    """``checkout`` から実行した execute が段 0 の branch 判定で止まり、何も書かないことを確かめる。"""
+    deps = replace(env.deps(), repo_root=checkout)
     with pytest.raises(RunWatchedError) as exc:
         run_execute(deps, draft_id)
     assert exc.value.exit_code == 2
+    message = str(exc.value)
+    assert "checkout of the default branch main" in message
+    assert "the main checkout or a linked worktree" in message
+    assert f"got {actual}" in message
+    assert not (checkout / load_draft(env.artifacts, draft_id).yaml_path).exists()
     assert env.remote_log() == ["init"]
+    assert env.provider.add_calls == []
+    assert env.herdr.created == [] and env.herdr.runs == []
+
+
+def test_execute_rejects_worktree_checkout(env: Env, tmp_path: Path) -> None:
+    """feature branch の linked worktree は段 0 で exit 2（Issue #640: 今と同じく止まる）。"""
+    draft_id = env.plan()
+    worktree = tmp_path / "wt"
+    _git(env.repo, "worktree", "add", "-b", "side", str(worktree))
+    _assert_rejected_at_stage_0(env, draft_id, worktree, "branch 'side'")
+
+
+def test_execute_rejects_main_checkout_on_other_branch(env: Env) -> None:
+    """通常の clone の main checkout でも default branch 以外なら段 0 で exit 2（#640）。"""
+    draft_id = env.plan()
+    _git(env.repo, "checkout", "-b", "other")
+    _assert_rejected_at_stage_0(env, draft_id, env.repo, "branch 'other'")
+
+
+def test_execute_rejects_detached_head_worktree(env: Env, tmp_path: Path) -> None:
+    """detached HEAD の linked worktree は段 0 で exit 2（#640）。"""
+    draft_id = env.plan()
+    worktree = tmp_path / "detached"
+    _git(env.repo, "worktree", "add", "--detach", str(worktree))
+    _assert_rejected_at_stage_0(env, draft_id, worktree, "a detached HEAD")
+
+
+def test_execute_accepts_linked_worktree_of_default_branch(env: Env, tmp_path: Path) -> None:
+    """通常の clone でも main を checkout した linked worktree なら段 0 を通る（#640 案 A）。"""
+    draft_id = env.plan()
+    _git(env.repo, "checkout", "-b", "other")
+    worktree = tmp_path / "main-wt"
+    _git(env.repo, "worktree", "add", str(worktree), "main")
+    linked = replace(env, repo=worktree)
+    run_execute(linked.deps(), draft_id)
+    _assert_converged(linked, draft_id)
+    assert not (env.repo / load_draft(env.artifacts, draft_id).yaml_path).exists()
+
+
+# ---------------------------------------------------------------------------
+# bare repo 構成（<lay>/.bare + <lay>/main の linked worktree。Issue #640）
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def bare_layout(env: Env, tmp_path: Path) -> Env:
+    """``env`` の remote を bare clone し、``main`` を linked worktree ``<lay>/main`` に置いた Env。"""
+    lay = tmp_path / "lay"
+    lay.mkdir()
+    bare = lay / ".bare"
+    _git(lay, "clone", "--bare", str(env.remote), str(bare))
+    _git(bare, "config", "remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*")
+    _git(bare, "fetch", "origin")
+    _git(bare, "config", "user.name", "t")
+    _git(bare, "config", "user.email", "t@example.invalid")
+    _git(bare, "worktree", "add", str(lay / "main"), "main")
+    return replace(env, repo=lay / "main")
+
+
+def test_bare_layout_main_worktree_is_a_linked_worktree(bare_layout: Env) -> None:
+    """fixture の前提: ``main/`` の git-dir と common-dir は一致しない（変更前の段 0 が拒んだ構成）。"""
+    git_dir = Path(_git(bare_layout.repo, "rev-parse", "--absolute-git-dir")).resolve()
+    common = Path(_git(bare_layout.repo, "rev-parse", "--git-common-dir"))
+    if not common.is_absolute():
+        common = bare_layout.repo / common
+    assert git_dir != common.resolve()
+    assert common.resolve() == (bare_layout.repo.parent / ".bare").resolve()
+
+
+def test_execute_from_bare_layout_main_worktree(bare_layout: Env) -> None:
+    """bare repo 構成の ``main/`` から execute が段 0 を通り、push・ラベル・タブまで進む（#640）。"""
+    draft_id = bare_layout.plan()
+    run_execute(bare_layout.deps(), draft_id)
+    _assert_converged(bare_layout, draft_id)
+    assert _yaml(bare_layout, draft_id).is_file()
+
+
+def test_execute_rejects_bare_layout_feature_worktree(bare_layout: Env) -> None:
+    """bare repo 構成の feature worktree は段 0 で exit 2（#640: 今と同じく止まる）。"""
+    draft_id = bare_layout.plan()
+    feature = bare_layout.repo.parent / "kaji-feat-1"
+    _git(bare_layout.repo.parent / ".bare", "worktree", "add", "-b", "feat/1", str(feature))
+    _assert_rejected_at_stage_0(bare_layout, draft_id, feature, "branch 'feat/1'")
+
+
+def test_bare_layout_config_discovery_resolves_the_main_worktree(bare_layout: Env) -> None:
+    """``main/`` を起点にした ``KajiConfig.discover`` の repo_root は ``main/``（``.bare`` ではない）。"""
+    from kaji_harness.config import KajiConfig
+    from tests.runstate_helpers import write_config
+
+    write_config(bare_layout.repo)
+    start = bare_layout.repo / ".kaji" / "wf"
+    assert KajiConfig.discover(start_dir=start).repo_root == bare_layout.repo.resolve()
 
 
 # ---------------------------------------------------------------------------
