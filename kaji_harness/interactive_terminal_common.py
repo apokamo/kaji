@@ -71,6 +71,19 @@ _TRANSIENT_WHITESPACE_MARKER = "<WS>"
 _NO_AGENT_OUTPUT_SUMMARY = "no agent output line in transcript tail"
 # Issue #579: Codex の中断表示と終了表示。``■`` 付きで照合し、agent が Issue 本文やログを読んで
 # transcript の途中に出した ``Conversation interrupted`` の語（引用）と区別する。
+# Issue #661: Claude Code が provider error の後に出す再送待ち画面の肯定条件。
+# placeholder の `❯` の後ろは NBSP のことがある（実ログ #613）。`\s` は Unicode 空白に一致する。
+_RESEND_PROMPT_RE = re.compile(r"^\s*❯\s*Resend your message to try again\s*$")
+_API_ERROR_LINE_RE = re.compile(r"^\W*API Error\b")
+# placeholder 行の後ろに許す補助行。停止中も再描画で同じ行が積もるため、行数では制限しない（PR #664）。
+_RESEND_TRAILER_ALLOWED = (
+    re.compile(r"^\(shift\+tab\b"),
+    re.compile(r"^Checking for updates"),
+    re.compile(r"^\? for shortcuts"),
+)
+_API_ERROR_LOOKBACK_LINES = 6
+_RESEND_TAIL_BYTES = 64 * 1024
+
 _AGENT_INTERRUPT_MARKER = "■ Conversation interrupted"
 _AGENT_SHUTDOWN_MARKER = "Shutting down..."
 _AGENT_PROMPT_REDRAW_PREFIX = "›"
@@ -313,6 +326,55 @@ def _is_interrupt_segment(segment: str) -> bool:
         find_transient_pattern(segment) is None
         and find_high_confidence_sensitive_pattern(segment) is None
     )
+
+
+def claude_resend_prompt_error(text: str) -> str | None:
+    """Issue #661: 末尾が Claude Code の再送待ち画面なら、一致した transient pattern を返す。
+
+    全文走査の ``extract_terminal_diagnostic``（#296 の事後診断）とは目的が違う。待機中に
+    入力を送ってよいかを決めるため、部分一致ではなく次の肯定条件がそろうときだけ一致とする。
+
+    1. 末尾から許可した補助行（入力欄の下の案内・更新確認）を件数を問わず遡り、
+       最初に現れる補助行でない行が入力欄の placeholder 行
+       ``❯ Resend your message to try again`` である。停止中も足元の再描画は同じ補助行として
+       積もるため、行数の上限は置かない（PR #664 review）。
+    2. よって placeholder 行より後ろは補助行だけである（応答・spinner・tool の行が 1 行でもあれば不一致）。
+    3. その行の直前 ``_API_ERROR_LOOKBACK_LINES`` 行以内に ``API Error`` で始まる行がある。
+
+    Args:
+        text: ``terminal.log`` の末尾（ANSI を含んでよい）。
+
+    Returns:
+        placeholder 行に一致した transient pattern（``"try again"``）。条件がそろわなければ ``None``。
+    """
+    lines = [line.strip() for line in re.split(r"[\r\n]", _strip_ansi(text)) if line.strip()]
+    if not lines:
+        return None
+    prompt_index = _find_last_line(lines, lambda line: not _is_resend_trailer_line(line))
+    if prompt_index is None or _RESEND_PROMPT_RE.match(lines[prompt_index]) is None:
+        return None
+    lookback = lines[max(0, prompt_index - _API_ERROR_LOOKBACK_LINES) : prompt_index]
+    if not any(_API_ERROR_LINE_RE.match(line) for line in lookback):
+        return None
+    return find_transient_pattern(lines[prompt_index])
+
+
+def _is_resend_trailer_line(line: str) -> bool:
+    return any(pattern.match(line) for pattern in _RESEND_TRAILER_ALLOWED)
+
+
+def read_resend_prompt_error(terminal_log: Path) -> str | None:
+    """Issue #661: ``terminal_log`` の末尾だけを読み ``claude_resend_prompt_error`` を返す。
+
+    Raises:
+        OSError: 読み取りに失敗した場合（呼び出し側は送らない側に倒す）。
+    """
+    with terminal_log.open("rb") as stream:
+        stream.seek(0, os.SEEK_END)
+        size = stream.tell()
+        stream.seek(max(0, size - _RESEND_TAIL_BYTES))
+        tail = stream.read()
+    return claude_resend_prompt_error(tail.decode("utf-8", errors="replace"))
 
 
 def read_terminal_diagnostic(terminal_log: Path) -> TerminalDiagnostic:

@@ -42,6 +42,7 @@ terminal backend = `tmux` 単一の実現性を確定し、本版を承認に確
 | v4 | 2026-08-21 | `tmux` \| `herdr`を明示選択可能にし、既定tmuxを維持 | Issue #396。Herdr 0.8.2 / protocol 20のCLI、caller-context guard、metadata ownership token、rendered snapshotを採用 |
 | v5 | 2026-10-19 | tmux backend を削除し Herdr 単一に。`terminal.log` を PTY recorder による raw 記録に | Issue #515（親 #466）。0.23.0 の非推奨告知（Issue #475）を経て削除。v2〜v4 の tmux 固有決定と v4 の rendered snapshot を supersede |
 | v6 | 2026-11-07 | resume step の起動前に、resume 元 session を開いている kaji 所有 pane を閉じる | Issue #532（#466 実機記録の結果 #5）。`close_on_verdict = false` で resume 元の Codex pane が残り、`codex resume` が session lock の確認画面で timeout まで止まった。v4 の ownership 範囲は変えない |
+| v7 | 2026-12-13 | provider error の再送待ちで止まった Claude の agent に限り、共有送信台帳の下で `continue` を上限付きで送り、戻らなければ早期終了する | Issue #661（incident #613）。「キー入力は送らない（#422）」の唯一の例外。承認・permission・lock 画面には引き続き送らない |
 
 v2 / v3 は v1 の **runner 抽象・verdict 解決経路・session 継続方針を維持**し、terminal backend の実体だけを
 `kitty` → `tmux` に差し替える。`agent_runner = "interactive_terminal"` という設定面・workflow 契約・
@@ -158,6 +159,21 @@ authority、cleanup、Ctrl-C）は v5 でも維持する。
 - 残余リスク: Herdr 操作の失敗に加えて記録ファイルの書き込みまで失敗した場合だけ、追跡できない holder が残る
   （`untracked_record_error` と warning を残す）。本修正前の kaji が残した pane は `kaji_session` を持たず検出
   しない（ADR 008。互換 fallback は書かない）。
+
+### v7の決定（Issue #661）
+
+- **入力を送る例外を 1 つだけ設ける**。verdict 待機中、`terminal.log` が 120 秒増えず、末尾が Claude Code の
+  provider error 後の再送待ち画面（`❯ Resend your message to try again` の入力欄 + 直前の `API Error` 行 + 後ろは
+  補助行だけ）で、recorder state が `recording`、所有確認つき `pane get` の `agent_status` が `idle` / `done` の
+  ときだけ、`herdr pane send-text <pane> continue` → `send-keys <pane> Enter` を送る。対象は `claude` だけ。
+  それ以外の状態（承認・permission・lock 画面、`blocked`・`working`・`unknown`、照会失敗）には従来どおり送らない。
+- **送信は attempt の共有台帳 `continue-ledger.json` で数える**。runner と `/watch-triage`（`kaji watch
+  send-continue`）は送る前に `flock` の下で 1 件を claim する。送り手を問わず attempt あたり 3 件、確定後 120 秒の
+  クールダウン、lease 60 秒の `pending`、結果不明（`uncertain`）以後は送らない。
+- **戻らなければ期限を待たずに終える**。送信を使い切るか結果不明で止まり、最後の確定から 120 秒後も停止と
+  再送待ち画面が続けば、期限と同じ後処理の後に transient と分類される `CLIExecutionError` を送出する。
+  期限（`timeout`）の値と `StepTimeoutError` の経路は変えない。verdict が唯一の完了条件であることも変えない。
+- 詳細: `docs/cli-guides/interactive-terminal-runner.md`「Provider-error stall recovery (Issue 661)」。
 
 以下の「コンテキスト」「決定」「影響」「代替案」は v2〜v3（tmux backend）時点の記録であり、v5 で
 supersede された。経緯の参照用に残す。

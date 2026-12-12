@@ -321,6 +321,76 @@ kaji run .kaji/wf/official/dev.yaml 224 --log-level WARNING
    interrupt still wins. Close the orphan manually with `herdr pane close <pane_id>` after
    inspection. A Ctrl-C typed inside the agent pane is a separate path: the recorder forwards it as
    `\x03` to the agent's PTY, so the agent receives SIGINT as with a direct launch.
+9. A Claude agent left at the provider-error resend prompt is resent `continue` a bounded number of
+   times and, if it does not resume, the step ends early with a transient `CLIExecutionError`
+   instead of waiting for the timeout (Issue 661, next section).
+
+### Provider-error stall recovery (Issue 661)
+
+Claude Code can stop after a provider error (for example `API Error: Connection lost
+mid-response`) and wait at `❯ Resend your message to try again` with its process still alive. None of
+the other exit conditions (verdict, pane gone, shell return, timeout) covers that state, so
+without this check the runner waited until the step timeout.
+
+**Detection.** During the verdict wait, kaji watches the size of `terminal.log` on every poll. Only
+after it has not grown for 120 seconds (`_PROVIDER_STALL_SECONDS`) does kaji check, and it acts only
+when **all** of these hold (anything else means do nothing; the worst case is the old timeout):
+
+- the step's agent is `claude` (the resend screen of Codex / Antigravity is not confirmed);
+- the foreground liveness is `active`;
+- the recorder state is `recording` (`incomplete` / `unknown` / `complete` may not match the screen);
+- the end of `terminal.log` (last 64 KiB) is the resend screen: the input-box line
+  `❯ Resend your message to try again` with only allowed footer lines after it
+  (`(shift+tab …`, `Checking for updates…`, `? for shortcuts`; any number of them, since the stopped
+  screen keeps redrawing its footer), and a line starting with `API Error` within the 6 lines before
+  it. A plain sentence containing `try again`, a quoted error screen, or a
+  resend screen followed by any new reply does not match;
+- `herdr pane get` succeeds, the pane's `kaji_origin` / `kaji_run` tokens match, and
+  `agent_status` is `idle` or `done` (`blocked`, `working`, `unknown`, a missing value or a failed
+  query never allow input; approval and permission screens are never answered).
+
+After a check, the next one waits at least another 120 seconds.
+
+**Resend and give up.** Every `continue` goes through the attempt's shared send ledger
+`continue-ledger.json` (below). When the ledger allows a send, kaji types `continue` with
+`herdr pane send-text <pane> continue` and then `herdr pane send-keys <pane> Enter`. If the agent
+resumes, the output grows and the stall check no longer holds; the step still completes only by
+its verdict. When the sends are used up (3 per attempt, counting every sender) or blocked by a send
+of unknown outcome, and 120 seconds have passed since the last send settled, kaji gives up on the
+next check where the output is still stalled and the screen is still the resend screen. The early
+exit runs the same cleanup as a timeout (session resolution, ownership-checked close, untracked
+holder record, `pane-metadata.json` with `terminal_diagnostic`) and raises
+`CLIExecutionError` with `Agent stayed stopped at a provider error after continue resends before
+writing verdict.yaml; … transient provider error detected (pattern: 'try again')`. Failure triage
+classifies it as `dispatch_failure` with `recoverability_hint = candidate`.
+
+**Timing and its limit.** With no output at all after the error, kaji resends at about 120, 240 and
+360 seconds and ends the step at about 480 seconds (plus the 2-second poll). Any output resets the
+120-second window. If the screen keeps redrawing more often than every 120 seconds (for example
+`Checking for updates…`), no check happens and the step still ends at its timeout, as before this
+change.
+
+**Shared send ledger (`continue-ledger.json`).** The runner and `/watch-triage` (through
+`kaji watch send-continue`) both send `continue` to the same pane. Before sending, each sender
+claims one record under an exclusive `flock` (`continue-ledger.json.lock`); the record is written
+as `pending` before the Herdr calls and then settled as `sent`, `failed` (send-text certainly did
+not run) or `uncertain` (send-text timed out, or Enter failed after the text was typed). Rules:
+
+- at most 3 claims per attempt, whoever sends; a claim is never refunded;
+- no claim within 120 seconds after the previous send settled (cooldown), or while another claim is
+  `pending` within its 60-second lease;
+- a `pending` record past its lease counts as `uncertain` (the sender died); a late settle is
+  refused;
+- after any `uncertain` record nobody sends again (to avoid stacking `continue` in the input box);
+- a broken ledger allows neither sending nor giving up.
+
+The runner also stores the pane's ownership tokens (`owner`) in the ledger at launch, so
+`kaji watch send-continue` can check ownership before it sends.
+
+**Records.** `continue-ledger.json` keeps each send (`sender` `runner` / `watch-triage`,
+`claimed_at`, `result`, `settled_at`). `pane-metadata.json` gets `provider_stall`
+(next section). The kaji console logs one warning line per resend and one when the step ends
+early. `run.log` records the early exit as the step's `CLIExecutionError`.
 
 ### Terminal log (`terminal.log`)
 
@@ -372,6 +442,7 @@ kaji run .kaji/wf/official/dev.yaml 224 --log-level WARNING
 | `transcript_error` | Only for `incomplete`: the errno name (e.g. `ENOSPC`); never transcript content |
 | `transcript_revision` | Always `null` (the recorder has no revision concept). Omitted when no log exists |
 | `transcript_bytes` | Size of `terminal.log` in bytes at metadata time. Omitted when no log exists |
+| `provider_stall` | Issue 661, written on the verdict, shell-return, provider-stall and timeout paths: `{"resends": <continue sent by the runner>, "outcome": "none" \| "recovered_or_pending" \| "gave_up" \| "blocked_uncertain"}`. `gave_up` is the early exit; `blocked_uncertain` means a send of unknown outcome stopped further sends |
 
 When the recorder state is `incomplete` or `unknown`, the abnormal-exit error detail adds
 `; transcript may be incomplete (recorder state: <state>)`.

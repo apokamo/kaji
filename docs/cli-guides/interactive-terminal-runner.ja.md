@@ -275,6 +275,64 @@ kaji run .kaji/wf/official/dev.yaml 224 --log-level WARNING
    `pane-metadata.json` に記録して再送出する。metadata 保存に失敗しても元の割り込みが優先される。確認後に
    `herdr pane close <pane_id>` で手動で閉じる。agent pane 内で打った Ctrl-C は別経路で、recorder が
    `\x03` として agent の PTY へ転送し、agent は直接起動時と同じく SIGINT を受ける。
+9. provider error の再送待ち画面で止まった Claude の agent には、`continue` を上限付きで再送し、戻らなければ
+   期限を待たずに transient な `CLIExecutionError` で step を終える（Issue #661、次の節）。
+
+### provider error で止まった agent の復旧（Issue #661）
+
+Claude Code は provider error（例: `API Error: Connection lost mid-response`）の後、プロセスが生きたまま
+`❯ Resend your message to try again` の入力待ちで止まることがある。この状態は他の終了条件（verdict、pane の
+消失、シェルへの復帰、期限）のどれにも当たらないため、この確認が無いと runner は step の期限まで待っていた。
+
+**検知**: verdict の待機中、kaji は poll ごとに `terminal.log` のサイズを見る。サイズが 120 秒
+（`_PROVIDER_STALL_SECONDS`）増えなかったときだけ判定し、次の条件が**すべて**そろうときだけ動く（それ以外は
+何もしない。最悪でも従来どおり期限で終わる）。
+
+- step の agent が `claude`（Codex / Antigravity の再送待ち画面は未確認）
+- 前景の liveness が `active`
+- recorder state が `recording`（`incomplete` / `unknown` / `complete` は画面と一致しない可能性がある）
+- `terminal.log` の末尾（最後の 64 KiB）が再送待ち画面である。入力欄の行
+  `❯ Resend your message to try again` の後ろは許可した補助行
+  （`(shift+tab …`、`Checking for updates…`、`? for shortcuts`。停止中も足元の再描画で積もるため行数は問わない）
+  だけで、その直前 6 行以内に `API Error` で始まる行がある。`try again` を含む通常の文、エラー画面の引用、再送待ち画面の後に新しい応答がある場合は一致しない
+- `herdr pane get` が成功し、pane の `kaji_origin` / `kaji_run` token が一致し、`agent_status` が `idle` か
+  `done`（`blocked`・`working`・`unknown`・値の欠落・照会の失敗では入力を送らない。承認や permission の
+  画面には答えない）
+
+判定の後、次の判定までは少なくともさらに 120 秒待つ。
+
+**再送と早期終了**: `continue` はすべて attempt の共有送信台帳 `continue-ledger.json`（下記）を通して送る。
+台帳が許せば、kaji は `herdr pane send-text <pane> continue` で `continue` を入力し、続けて
+`herdr pane send-keys <pane> Enter` を送る。agent が作業に戻れば出力が増え、停止の判定が成立しなくなる。
+完了は従来どおり verdict だけである。送信を使い切った（送り手を問わず attempt あたり 3 回）か、結果不明の
+送信で止まり、かつ最後の送信の確定から 120 秒が経った後、出力が止まったまま画面も再送待ちのままの判定で
+早期終了する。早期終了は期限と同じ後処理（session の解決、所有を確認した close、未追跡 holder の記録、
+`terminal_diagnostic` 付きの `pane-metadata.json`）を行い、
+`Agent stayed stopped at a provider error after continue resends before writing verdict.yaml; … transient
+provider error detected (pattern: 'try again')` の `CLIExecutionError` を送出する。failure triage はこれを
+`dispatch_failure`・`recoverability_hint = candidate` に分類する。
+
+**所要時間と限界**: エラーの後に出力が全く無ければ、約 120・240・360 秒で再送し、約 480 秒（+ 2 秒の poll）で
+step を終える。出力があれば 120 秒の窓は最初からになる。画面が 120 秒より短い周期で再描画され続ける場合
+（例: `Checking for updates…`）は判定が起きず、変更前と同じく期限で終わる。
+
+**共有送信台帳（`continue-ledger.json`）**: runner と `/watch-triage`（`kaji watch send-continue` 経由）は
+同じ pane に `continue` を送る。送り手は送る前に排他 `flock`（`continue-ledger.json.lock`）の下で記録を
+1 件確保（claim）する。記録は Herdr を呼ぶ前に `pending` で書き、その後 `sent`、`failed`（send-text が確実に
+実行されなかった）、`uncertain`（send-text の timeout、または入力後の Enter の失敗）で確定する。規則:
+
+- 送り手を問わず attempt あたり最大 3 件。claim は取り消さない
+- 直前の送信の確定から 120 秒（クールダウン）の間と、他の claim が 60 秒の lease 内の `pending` の間は claim できない
+- lease を過ぎた `pending` は `uncertain`（送り手の異常終了）とみなす。遅れた確定は拒否する
+- `uncertain` が 1 件でもあれば、以後どちらも送らない（入力欄に `continue` が積み重なるのを防ぐ）
+- 壊れた台帳では、送信も早期終了も許さない
+
+runner は起動時に pane の ownership token（`owner`）も台帳に書き、`kaji watch send-continue` が送る前に
+所有を確かめられるようにする。
+
+**記録**: `continue-ledger.json` に各送信（`sender` が `runner` / `watch-triage`、`claimed_at`、`result`、
+`settled_at`）が残る。`pane-metadata.json` には `provider_stall`（次の節）が入る。kaji の console には再送ごとと
+早期終了時に warning が 1 行ずつ出る。`run.log` には早期終了が step の `CLIExecutionError` として残る。
 
 ### Terminal log（`terminal.log`）
 
@@ -323,6 +381,7 @@ attempt directory の `pane-metadata.json` には ownership、配置診断（`la
 | `transcript_error` | `incomplete` のときだけ errno 名（例 `ENOSPC`）。transcript の内容は含めない |
 | `transcript_revision` | 常に `null`（recorder に revision 概念はない）。log が無ければ出力しない |
 | `transcript_bytes` | metadata 書き込み時点の `terminal.log` の byte 数。log が無ければ出力しない |
+| `provider_stall` | Issue #661。verdict・シェル復帰・provider stall・期限の各経路で書く: `{"resends": <runner が送った continue の回数>, "outcome": "none" \| "recovered_or_pending" \| "gave_up" \| "blocked_uncertain"}`。`gave_up` は早期終了、`blocked_uncertain` は結果不明の送信で以後の送信が止まったこと |
 
 記録状態が `incomplete` / `unknown` のとき、異常終了の error detail に
 `; transcript may be incomplete (recorder state: <state>)` を付ける。

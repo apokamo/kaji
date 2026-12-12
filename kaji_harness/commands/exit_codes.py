@@ -13,3 +13,5 @@ EXIT_RUNTIME_ERROR = 3
 EXIT_RETRY_REFUSED = 4
 #: Issue #545: ``kaji watch record`` / ``retry`` が自動復旧の上限に達した（追記していない）。
 EXIT_AUTO_RECOVERY_LIMIT = 5
+#: Issue #661: ``kaji watch send-continue`` を送信台帳が拒否した（何も送っていない）。
+EXIT_CONTINUE_REFUSED = 6

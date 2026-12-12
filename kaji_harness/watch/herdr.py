@@ -65,6 +65,14 @@ class HerdrClient(Protocol):
         """所有を確認した step の pane の ``agent_status``（確認できなければ ``unknown``）。"""
         ...
 
+    def owned_agent_status(self, pane_id: str, origin_pane: str, run_id: str) -> str | None:
+        """所有を確認できた pane の ``agent_status``（照会失敗・不一致は ``None``。#661）。"""
+        ...
+
+    def send_continue(self, pane_id: str) -> str:
+        """``continue`` と Enter を送り ``sent`` / ``failed`` / ``uncertain`` を返す（#661）。"""
+        ...
+
 
 def _str(value: object) -> str | None:
     if isinstance(value, int) and not isinstance(value, bool):
@@ -147,6 +155,16 @@ class CliHerdrClient:
     def agent_status(self, pane_id: str, origin_pane: str | None, run_id: str | None) -> str:
         """所有を確認した step の pane の ``agent_status``。"""
         return herdr_cli.read_pane_agent_status(pane_id, origin_pane=origin_pane, run_id=run_id)
+
+    def owned_agent_status(self, pane_id: str, origin_pane: str, run_id: str) -> str | None:
+        """所有を確認できた pane の ``agent_status``（#661）。"""
+        return herdr_cli.owned_pane_agent_status(
+            self.herdr_bin, pane_id, origin_pane=origin_pane, run_id=run_id
+        )
+
+    def send_continue(self, pane_id: str) -> str:
+        """``continue`` と Enter を送る（#661。呼び出し側が送信台帳の claim を持つ）。"""
+        return herdr_cli.send_continue_to_pane(self.herdr_bin, pane_id)
 
 
 def triage_tab_label(issue: int) -> str:

@@ -45,6 +45,17 @@ ANSI 除去済みの人間向け抜粋・末尾は `pane-metadata.json` の `ter
 resume、または auto recovery 無効時は `comment_only`）は、他の transient dispatch failure と
 同じルールに従う（以下参照）。
 
+### Interactive terminal: provider error の再送待ち画面で止まった agent（Issue #661）
+
+Herdr pane の Claude の agent が provider error の後に Claude Code の `❯ Resend your message to try again` で
+止まったままのとき、runner は `continue` を attempt あたり最大 3 回（`/watch-triage` と共有）再送し、戻らなければ
+step の期限を待たずに早期終了する。早期終了は `CLIExecutionError` で、detail は上と同じ方法で transcript から
+作る（`Agent stayed stopped at a provider error after continue resends before writing verdict.yaml; …
+transient provider error detected (pattern: 'try again')`）。そのため `dispatch_failure`・
+`recoverability_hint = candidate` に分類される。検知の条件・所要時間・共有の `continue-ledger.json` は
+[interactive-terminal-runner.ja.md](interactive-terminal-runner.ja.md) の「provider error で止まった agent の
+復旧」を参照。
+
 ## `kaji run` の option
 
 | flag | default | 意味 |

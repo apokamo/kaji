@@ -472,6 +472,21 @@ class WatchPreconditionError(HarnessError):
         super().__init__(message)
 
 
+class ContinueSendRefused(HarnessError):
+    """Issue #661: 送信台帳が ``continue`` の送信を拒否した（``kaji watch send-continue`` は exit 6）。
+
+    上限到達・クールダウン中・送信中または結果不明の送信あり・台帳を読めない、のいずれか。
+    何も送っていない。
+    """
+
+    def __init__(self, attempt_dir: str) -> None:
+        self.attempt_dir = attempt_dir
+        super().__init__(
+            "continue send refused by the ledger (limit reached, cooldown, a send in "
+            f"progress or of unknown outcome, or an unreadable ledger): {attempt_dir}"
+        )
+
+
 class AutoRecoveryLimitReached(HarnessError):
     """自動復旧の上限に達した（Issue #545。``kaji watch`` は exit 5）。
 
