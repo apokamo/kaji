@@ -122,7 +122,7 @@ $MS apply --sweep s-261213-093000 --approved-plan-sha <示した plan-sha256>
 | comment 操作が参照する `comments/<n>.md` がない・空、または投稿の直前に読んだ本文の SHA-256 が計画の値と違う | 前者は最初の書き込みの前に、後者はその投稿の前に `apply` が exit 2 |
 | 最初の書き込みの直前の `updated_at` が `collected.json` と違う（再開で、最初の操作が未実行と判定された場合を含む） | その Issue の操作を行わず exit 4 |
 | 再開で、intent だけの操作が済んだか未実行かを判別できない（照合の GET の失敗など） | 書き込まず exit 3 |
-| 再開で、最初の操作（自分のコメント）が済んでいたが、その後に他者が Issue を変えていた | guard=conflict を記録し、残りの操作を行わず exit 4。同じ sweep の再実行も exit 4（新しい sweep で計画を見直す） |
+| 再開で、最初の操作（自分のコメント）が済んでいたが、その後に他者が Issue を変えていた | conflict を記録し、残りの操作を行わず exit 4。初回の実行で最初の投稿の直後に検知した場合も同じ。同じ sweep の再実行も exit 4（新しい sweep で計画を見直す） |
 | チェックの直前の本文の SHA-256 が `collected.json` と違う | 本文を書き換えず exit 4 |
 | 書き込みの失敗 | その操作で止まり exit 3。済んだ操作と残りの操作を stderr に出す |
 
@@ -225,22 +225,23 @@ for issue in ops の Issue（seq 順）:
     elif 最初の操作に intent だけがある:          first = 照合（下表）→ 済み / 未実行 / 判別不能
     else:                                       first = 未実行
     判別不能 → exit 3（書かない）
-    # 2. 競合の照合（guard）。result（副作用の証拠）とは別の記録で、残りの操作に進めるのは guard=pass のときだけ
-    if その Issue に guard=conflict の記録がある:
+    # 2. 競合の照合は 2 段。pre（最初の投稿の前）と post（最初の投稿の後）。残りの操作に進めるのは post=pass のときだけ
+    if その Issue に conflict の記録がある:
         exit 4（競合で止まった Issue は、同じ sweep では二度と書かない。新しい sweep で計画を見直す）
-    if first == 未実行:                            # 最初の書き込みの直前。過去の guard=pass は使わず毎回照合する
-        GET の updated_at != collected の updated_at → guard=conflict を記録して exit 4（その Issue に触らない）
-        guard=pass を記録する
-    elif first == 済み:
-        if 照合で済みと分かった（result がまだない）: result に照合の証拠（コメントの URL と created_at）を記録する
-        if guard=pass の記録がない:              # result の保存の後・照合の前に止まった場合を含む
-            GET の updated_at > 自分のコメントの created_at → guard=conflict を記録して exit 4（自分のコメントの後に他者が変えた）
-            guard=pass を記録する
-    照合の GET が失敗 → guard を記録せず exit 3（次の再開で照合をやり直す）
-    # 3. 残りの操作（guard=pass の Issue だけ）
-    for op in その Issue の操作（seq 順、済みは飛ばす）:
+    if first == 未実行:                            # 最初の投稿の直前。過去の pre=pass は使わず毎回照合する
+        GET の updated_at != collected の updated_at → conflict を記録して exit 4（その Issue に触らない）
+        pre=pass を記録する（最初の comment の投稿だけを許す。post の代わりにはならない）
+        comments/<n>.md を読み、SHA-256 が計画の値と違えば exit 2
+        intent を追記 → 最初の comment を投稿 → result（コメントの URL と created_at）を追記
+    elif 照合で済みと分かった（result がまだない）:
+        result に照合の証拠（コメントの URL と created_at）を記録する
+    if post=pass の記録がない:                    # 初回の投稿の直後も、再開も、必ずここを通る
+        GET の updated_at > 自分のコメントの created_at → conflict を記録して exit 4（自分のコメントの後に他者が変えた）
+        post=pass を記録する
+    照合の GET が失敗 → pre / post を記録せず exit 3（次の再開で照合をやり直す）
+    # 3. 残りの操作（post=pass の Issue だけ。最初の comment は済んでいる）
+    for op in その Issue の 2 番目以降の操作（seq 順、済みは飛ばす）:
         if intent だけ: 照合 → 済みなら result を記録して次へ／判別不能なら exit 3／未実行なら下へ
-        if op == comment:   comments/<n>.md を読み、SHA-256 が計画の値と違えば exit 2
         if op == check-items:
             GET の本文の SHA-256 != body_sha256 → exit 4
             新しい本文を作り、差分が items の行だけであることを確かめる
@@ -250,9 +251,10 @@ for issue in ops の Issue（seq 順）:
 
 - 「済み」の判定に使うのは、`applied.jsonl` の result か、外部の状態との照合で得た自分の副作用の証拠だけで、intent の有無は使わない。intent だけの最初の操作が照合で未実行と分かったときは、初回と同じく `updated_at` を照合してから書き込む。
 - 照合の GET が失敗したとき、照合の結果が「判別不能」になる。判別不能では書き込まない（二重の投稿も、他者の変更の上書きもしない）。
-- **result と guard を分ける**: result は「自分の副作用が届いた」証拠で、二重の投稿を防ぐためだけに使う。残りの操作に進めるかは、その Issue の guard の記録（`applied.jsonl` の `{"issue": n, "guard": "pass" | "conflict", "at": ..., "observed_updated_at": ...}`）だけで決める。result があっても guard=pass がなければ、照合をやり直す。
-- **guard=conflict は解けない**: 競合で止まった Issue は、同じ sweep の `apply` を何度再実行しても exit 4 で止まる（他の Issue の操作も、その Issue より後の seq には進まない）。保守者は新しい sweep（`collect` から）で、自分のコメントを含む現在の状態を見て計画を作り直し、承認し直す。
-- **未実行の最初の書き込みでは、過去の guard=pass を使わない**: guard=pass の後、最初の comment が届く前に止まった場合は、再開で `updated_at` を照合し直す（止まっている間の他者の変更を検知する）。
+- **result と guard を分ける**: result は「自分の副作用が届いた」証拠で、二重の投稿を防ぐためだけに使う。残りの操作に進めるかは、その Issue の guard の記録（`applied.jsonl` の `{"issue": n, "guard": "pre" | "post" | "conflict", "at": ..., "observed_updated_at": ...}`）の `post` だけで決める。
+- **pre と post を分ける**: `pre` は「最初の投稿の直前に、collect の後の他者の変更がなかった」ことだけを表し、最初の comment の投稿だけを許す。`post` は「自分の最初のコメントの後に他者の変更がなかった」ことを表し、2 番目以降の操作を許す。pre は post の代わりにならないので、投稿の直後・result の保存の前に止まった場合も、result の保存の後・post の前に止まった場合も、再開は必ず post の照合を行う。初回の実行でも、最初の投稿の直後に同じ post の照合を通る（初回と再開で経路を分けない）。
+- **pre は再利用しない**: 最初の comment が未実行と判定された再開では、過去の pre を使わず `updated_at` を照合し直す（止まっている間の他者の変更を検知する）。
+- **conflict は解けない**: pre でも post でも、競合で止まった Issue は同じ sweep の `apply` を何度再実行しても exit 4 で止まる（その Issue より後の seq にも進まない）。保守者は新しい sweep（`collect` から）で、自分のコメントを含む現在の状態を見て計画を作り直し、承認し直す。
 
 | 操作 | 済んだかの照合（intent だけのとき） | 判別不能 |
 |---|---|---|
@@ -320,7 +322,7 @@ for issue in ops の Issue（seq 順）:
 ### Medium テスト
 
 - **collect**（注入した fake の runner と `tmp_path` の config）: 2 ページ以上の一覧を全件取り PR を除くこと、途中のページの失敗で exit 3 になり `collected.json` を書かないこと、provider が github でないと exit 2、作業フォルダが `<artifacts_dir>/_watch/maintainer-sweep/<sweep-id>/` にできること、sweep-id の衝突回避。
-- **apply**（fake の `IssueProvider` と fake の GET 層）: 種類ごとの書き込みの順序、最初の書き込みの直前の `updated_at` の不一致で何も書かず exit 4、チェックの直前の本文の SHA の不一致で本文を書かず exit 4、承認の後にコメントの本文を変えると何も書かず exit 2、承認の後に judgements（操作・ラベル・items）を変えると何も書かず exit 2、`ops.json` の操作を手で変えると exit 2、承認した計画の SHA の不一致で exit 2、コメントのファイルがないと最初の書き込みの前に exit 2、`labels` の直前に 2 軸が collected と違えば exit 4、途中の失敗で止まり残りを出して exit 3、`applied.jsonl` の result のある操作を飛ばして再開すること、intent だけの操作を外部の状態との照合で済みと判定し二重に投稿しないこと。再開の 3 状態: (a) 最初の comment が intent だけで未実行（marker のコメントがない）なら、再開でも `updated_at` を照合し、停止中に他者が Issue を変えていれば何も書かず exit 4、変えていなければ投稿する (b) 済み（marker のコメントがある）なら result を記録し、自分のコメントの後に他者が変えていれば exit 4、変えていなければ残りを続ける（自分のコメントによる `updated_at` の進みでは止まらない） (c) 照合の GET が失敗したら判別不能として書かず exit 3。 (d) Regression 1 の経路: 最初の comment が届いた直後に止まり、停止中に他者がタイトルだけを変えた場合、再開 A は result と guard=conflict を記録して exit 4、同じ承認 SHA での再開 B も guard=conflict により exit 4 で、残りのチェック・ラベル・close を行わない (e) result の保存の後・guard の記録の前に止まった場合、再開は二重に投稿せず、guard の照合をやり直してから残りへ進む（他者の変更がなければ残りを実行し、あれば exit 4） (f) guard の照合の GET が失敗したら guard を記録せず exit 3、次の再開で照合をやり直す (g) guard=pass の後、最初の comment が届く前に止まった場合、再開で `updated_at` を照合し直す。
+- **apply**（fake の `IssueProvider` と fake の GET 層）: 種類ごとの書き込みの順序、最初の書き込みの直前の `updated_at` の不一致で何も書かず exit 4、チェックの直前の本文の SHA の不一致で本文を書かず exit 4、承認の後にコメントの本文を変えると何も書かず exit 2、承認の後に judgements（操作・ラベル・items）を変えると何も書かず exit 2、`ops.json` の操作を手で変えると exit 2、承認した計画の SHA の不一致で exit 2、コメントのファイルがないと最初の書き込みの前に exit 2、`labels` の直前に 2 軸が collected と違えば exit 4、途中の失敗で止まり残りを出して exit 3、`applied.jsonl` の result のある操作を飛ばして再開すること、intent だけの操作を外部の状態との照合で済みと判定し二重に投稿しないこと。再開の 3 状態: (a) 最初の comment が intent だけで未実行（marker のコメントがない）なら、再開でも `updated_at` を照合し、停止中に他者が Issue を変えていれば何も書かず exit 4、変えていなければ投稿する (b) 済み（marker のコメントがある）なら result を記録し、自分のコメントの後に他者が変えていれば exit 4、変えていなければ残りを続ける（自分のコメントによる `updated_at` の進みでは止まらない） (c) 照合の GET が失敗したら判別不能として書かず exit 3。 (d) 初回から通しの経路: 初回は pre=pass を記録して最初の comment を投稿し、result の保存の前に止まる（記録は pre と intent だけ）。停止中に他者がタイトルだけを変える。再開 A は marker で comment を済みと判定して result を記録し、pre=pass があっても post の照合を行って conflict を記録し exit 4、同じ承認 SHA での再開 B も conflict により exit 4 で、残りのチェック・ラベル・close を行わない (e) 同じ停止で他者の変更がなければ、再開は二重に投稿せず、post の照合を通って残りを実行する (f) result の保存の後・post の記録の前に止まった場合も、再開は post の照合をやり直す（変更があれば exit 4、なければ残りへ） (g) post の照合の GET が失敗したら post を記録せず exit 3、次の再開で照合をやり直す (h) pre=pass の後、最初の comment が届く前に止まった場合、再開は pre を再利用せず `updated_at` を照合し直す (i) 初回の実行で、最初の投稿と post の照合のあいだに他者が変えた場合も exit 4 になる。
 - **mark-done の再利用**: `[watch]` 宣言の config で `watch_labels.apply_action` と同じラベル操作になること。
 - **skill の契約**: `SKILL.md` が参照するサブコマンドと引数が parser に存在すること、絶対規則（承認の前に書かない、秘密の値を表示しない、外部への書き込み・課金をしない、インシデントを調査しない、verdict marker を付けない）が書かれていること、skill のメタデータが既存の skill の規約（`test_skill_metadata` など）を満たすこと。
 
