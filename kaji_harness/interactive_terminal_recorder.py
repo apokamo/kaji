@@ -10,7 +10,9 @@ must not import ``kaji_harness`` (enforced by ``tests/test_interactive_terminal_
 
 Recording completeness is reported through ``<terminal_log>.state``, a fixed-width
 32 byte ASCII file holding ``recording`` / ``complete`` / ``incomplete <ERRNO>``. Failing to
-record never stops the relay or changes the child's exit code.
+record never stops the relay or changes the child's exit code. A recorder stopped from outside
+before the child's EOF (SIGHUP from a pane close, SIGTERM, SIGKILL) writes no state, so
+``recording`` remains (ADR 007, Issue #648).
 """
 
 from __future__ import annotations

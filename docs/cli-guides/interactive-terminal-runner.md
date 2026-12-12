@@ -332,7 +332,20 @@ kaji run .kaji/wf/official/dev.yaml 224 --log-level WARNING
   agent starts, `complete` after the child's EOF, and `incomplete <ERRNO>` (e.g. `ENOSPC`) when a
   log write fails; it then stops recording and keeps relaying the pane. If it cannot overwrite the
   state, it deletes the file so the harness reports `unknown`. Residual risk: if both the overwrite
-  and the delete fail, `recording` remains even though bytes were lost.
+  and the delete fail, `recording` remains even though a write loss was detected.
+  - **Stopped before EOF**: the recorder writes no state when it is stopped from outside (the SIGHUP
+    sent when kaji closes the pane for close-on-verdict, a max-two prune, or a timeout, and also
+    SIGTERM / SIGKILL). The state stays `recording`, so a pane that kaji closed normally shows
+    `recording`; `complete` appears only when the child reached EOF (for example, the agent exited
+    by itself). Output still in the kernel buffer at close time, not yet read by the recorder, may be
+    missing from the log. This loss is not detected.
+  - **What `recording` tells you**: the recorder did not see the child's EOF (it is still running or
+    was stopped before EOF), and it had detected no write loss up to that point
+    (`transcript_truncated = false`). It does not tell you whether the recorder is still running or
+    who stopped it and why (kaji close-on-verdict / timeout, a later step's prune, a manual close,
+    SIGTERM, ...). The pane and the recorder have separate lifetimes: if the recorder is stopped by
+    SIGTERM, the pane (its shell) can remain, so an existing pane is no proof that recording
+    continues. Only checking that the recorder process itself is alive proves that.
 
 ### Pane metadata (diagnostics)
 
@@ -348,7 +361,7 @@ kaji run .kaji/wf/official/dev.yaml 224 --log-level WARNING
 | `untracked_record_error` | Only when that record could not be written |
 | `transcript_kind` | `"raw_pty_recording"` |
 | `transcript_available` | `terminal.log` exists as a regular file when the metadata is written |
-| `transcript_recorder_state` | `"recording"` / `"complete"` / `"incomplete"` / `"unknown"` (state file missing, unreadable, or invalid) |
+| `transcript_recorder_state` | `"recording"` / `"complete"` / `"incomplete"` / `"unknown"` (state file missing, unreadable, or invalid). The value when the metadata is written. `recording` means either still recording or stopped from outside before EOF (see Recorder state). A later prune or manual close does not rewrite this attempt's metadata |
 | `transcript_truncated` | `false` for `recording` / `complete` (no known loss), `true` for `incomplete`, `null` for `unknown`. Omitted when no log exists |
 | `transcript_error` | Only for `incomplete`: the errno name (e.g. `ENOSPC`); never transcript content |
 | `transcript_revision` | Always `null` (the recorder has no revision concept). Omitted when no log exists |
@@ -356,6 +369,12 @@ kaji run .kaji/wf/official/dev.yaml 224 --log-level WARNING
 
 When the recorder state is `incomplete` or `unknown`, the abnormal-exit error detail adds
 `; transcript may be incomplete (recorder state: <state>)`.
+
+`pane-metadata.json` is a snapshot taken when it is written. For example, an attempt that passed
+with `close_on_verdict = false` and left its pane open looks the same whether a later step pruned
+the pane or a user closed it by hand: `close_on_verdict = false`, no `close_error`, step result
+PASS, and state `recording`. If a later attempt's `kaji_agent_panes_pruned` lists that pane ID, the
+pane was pruned. Without such evidence, treat who stopped the recorder, and why, as unknown.
 
 ### Launch kaji from Codex or Claude Code
 

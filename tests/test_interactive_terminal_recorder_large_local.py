@@ -360,6 +360,11 @@ class TestInterruptAndClose:
         assert b"GOT-SIGINT" in session.log.read_bytes()
 
     def test_outer_close_terminates_recorder_and_child(self, spawn) -> None:  # type: ignore[no-untyped-def]
+        """Pin the ADR 007 contract: an outer close (Herdr pane close) leaves ``recording``.
+
+        This expected state is the documented contract, not a bug (Issue #648). Changing it
+        requires revising ADR 007 "記録の完全性" and the cli-guides first.
+        """
         session = spawn("hang")
         session.read_until(b"BEFORE-CLOSE")
         agent_pid = session.agent_pid()
@@ -371,6 +376,11 @@ class TestInterruptAndClose:
         assert recorder.read_recorder_state(session.log) == ("recording", None)
 
     def test_sigterm_terminates_recorder_and_child(self, spawn) -> None:  # type: ignore[no-untyped-def]
+        """Pin the ADR 007 contract: a SIGTERM before the child's EOF leaves ``recording``.
+
+        This expected state is the documented contract, not a bug (Issue #648). Changing it
+        requires revising ADR 007 "記録の完全性" and the cli-guides first.
+        """
         session = spawn("hang")
         session.read_until(b"BEFORE-CLOSE")
         agent_pid = session.agent_pid()
