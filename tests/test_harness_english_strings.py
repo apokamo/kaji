@@ -25,6 +25,15 @@ _ALLOWLIST: frozenset[tuple[str, str]] = frozenset(
         # 書き直さない既存の start PASS 報告の表ラベルの読み取り
         ("kaji_harness/issue_start.py", "ブランチ"),
         ("kaji_harness/issue_start.py", "ディレクトリ"),
+        # maintainer sweep が既存の follow-up 本文を読む照合（見出しの ja 列と確認できる時期の書式。Issue #546）
+        ("kaji_harness/scripts/maintainer_sweep/sections.py", "## 確認できる時期"),
+        ("kaji_harness/scripts/maintainer_sweep/sections.py", "## 未完了の確認項目"),
+        ("kaji_harness/scripts/maintainer_sweep/timing.py", "（[^（）]*）$"),
+        ("kaji_harness/scripts/maintainer_sweep/timing.py", "^- 即時$"),
+        ("kaji_harness/scripts/maintainer_sweep/timing.py", r"^- 日付: (\d{4}-\d{2}-\d{2}) 以降$"),
+        ("kaji_harness/scripts/maintainer_sweep/timing.py", r"^- close: #(\d+) の close の後$"),
+        ("kaji_harness/scripts/maintainer_sweep/timing.py", r"^- release: (v\d+\.\d+\.\d+) の後$"),
+        ("kaji_harness/scripts/maintainer_sweep/timing.py", "^- その他: (.+)$"),
     }
 )
 

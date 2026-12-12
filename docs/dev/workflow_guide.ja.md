@@ -128,6 +128,20 @@ provider API、Issue、artifact、state、lock、member workflow 実行への副
 usage limit・repo の中のダイアログ・分類 1・2 の質問・環境が原因の失敗。Issue #545）は上限付きで承認なしで戻し、
 それ以外は原因を Issue に報告して保守者に回す。一覧の外の復旧は保守者の承認後だけ行う。詳細: [docs/cli-guides/watch.md](../cli-guides/watch.md)
 
+### follow-up とインシデントの見回り（`/maintainer-sweep`。Issue #546）
+
+保守者が workflow の外で `/maintainer-sweep` を手で起動する。決定的なスクリプト
+（`python -m kaji_harness.scripts.maintainer_sweep collect` / `table` / `apply`）が、open の follow-up Issue
+（`<!-- kaji-follow-up-parent: ... -->` の marker）と open のインシデント（`[incident].kind_label`）を全件集め、
+`## 確認できる時期`（[workflow_completion_criteria.ja.md § 確認できる時期の書き方](./workflow_completion_criteria.ja.md#確認できる時期の書き方)）を判定し、
+判定を検証する。skill は時期の来た follow-up だけを読んで確かめる（インシデントは調査せず、`/incident-cycle`・
+根拠付きで閉じる・統合のいずれかを提案する）。保守者は操作の一覧とコメントの全文を含む 1 つの表を見て、1 回承認する。
+その後にだけ `apply` が決まった順序（証跡のコメント → 確認項目のチェック → close → `[watch]` の repo では `state:done`。
+インシデントは根拠のコメント → ラベルの付け替え → close、または統合先のコメント → close（not planned））で書き込み、
+書き込みの直前に `updated_at` と本文のハッシュを照合し、操作ごとに記録して、止まったら残りの操作だけを再開する。
+承認なしで書き込む起動の仕方はない。実際に動かす必要のある確認は人の作業として表に出し、次の見回りで保守者の
+証跡のコメントを読む。
+
 ## provider × workflow の対応表
 
 各 builtin workflow が要求する provider type。`kaji run` 起動時に

@@ -131,6 +131,21 @@ questions of classes 1 and 2, and failures caused by the environment; Issue #545
 limits; anything else is reported to the Issue with its cause and handed to the maintainer. Recovery outside the list is
 done only after the maintainer approves it. Details: [docs/cli-guides/watch.md](../cli-guides/watch.md)
 
+### Sweeping follow-ups and incidents (`/maintainer-sweep`; Issue #546)
+
+The maintainer starts `/maintainer-sweep` by hand, outside a workflow. A deterministic script
+(`python -m kaji_harness.scripts.maintainer_sweep collect` / `table` / `apply`) collects every open follow-up Issue
+(the `<!-- kaji-follow-up-parent: ... -->` marker) and every open incident Issue (`[incident].kind_label`), decides
+`## When it can be checked` ([workflow_completion_criteria.md § Check timing formats](./workflow_completion_criteria.md#check-timing-formats)),
+and validates the judgements. The skill reads only the follow-ups whose time has come and judges them by reading
+(it never investigates incidents; it proposes `/incident-cycle`, a close with grounds, or a consolidation).
+The maintainer sees one table with the op list and every comment body, and approves it once. Only then `apply`
+writes in a fixed order (evidence comment → item checks → close → `state:done` in a `[watch]` repo; for incidents,
+grounds comment → label change → close, or target comment → close as not planned), checks `updated_at` and the
+body hash right before writing, and records each op so that a stopped run resumes only the remaining ops.
+There is no way to write without approval. Checks that need a real run are listed as human tasks; the next sweep
+reads the maintainer's evidence comment.
+
 ## provider × workflow mapping table
 
 The provider type that each builtin workflow requires. When `kaji run` starts, it is matched against

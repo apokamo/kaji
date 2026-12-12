@@ -194,7 +194,7 @@ In cases where adding permanent tests can be judged unnecessary based on the 4 c
 |------|--------|------|
 | Detailed report of each step | Issue **comment** | Test results, review findings, quality check output, etc. Posted per step |
 | Fulfillment state of in-workflow completion criteria | Issue **body** | Expresses "which conditions have been checked" by updating checkboxes, excluding post-workflow checks |
-| Post-workflow checks | follow-up Issue | Unfinished items are transferred before the parent Issue is closed; a human records the evidence and closes it manually |
+| Post-workflow checks | follow-up Issue | Unfinished items are transferred before the parent Issue is closed; a human records the evidence; the maintainer reviews it and closes the Issue (including a close by `/maintainer-sweep` after approval) |
 | Design document archive | Issue **body** | Attached with `<details>` right below the NOTE block (`/i-dev-final-check` Step 7.5) |
 
 ### Timing and actor of body updates
@@ -281,7 +281,7 @@ Before closing the parent Issue, `issue-close` checks `### Post-workflow checks`
   The whole template file is the body itself
   (line 1 is the `<!-- kaji-follow-up-parent: ... -->` marker), and only the placeholders are replaced with actual values
 - The follow-up body includes the parent Issue, the unfinished items, when they can be checked, the reference docs, where to record evidence,
-  and the policy of manual close by a human. When they can be checked is copied from the parent's `#### When it can be checked`
+  and the close policy (the maintainer reviews the evidence and closes it, including a close by `/maintainer-sweep` after approval). When they can be checked is copied from the parent's `#### When it can be checked`
   in the format of [§ Check timing formats](#check-timing-formats)
 - Search for an existing open Issue with an exactly matching title and reuse it, and prevent duplicates on re-runs with the
   `<!-- kaji-follow-up-issue: <issue-id> -->` marker in the parent body
@@ -299,12 +299,14 @@ Before closing the parent Issue, `issue-close` checks `### Post-workflow checks`
   a human resolves it by updating the parent body, reopening the follow-up, or deleting the marker line)
 
 A transfer does not mean the checks are complete. For each item of the follow-up Issue, the person carrying it out records concrete evidence in a comment
-and updates it to `[x]`, and after all items are complete a human closes it manually.
+and updates it to `[x]`. After all items are complete, the maintainer reviews the evidence and closes the Issue.
+`/maintainer-sweep` reads the follow-ups whose time has come, and only after the maintainer approves the shown plan
+writes the evidence comment, checks the items, and closes the Issue (that close counts as the maintainer's close).
 
 ## Check timing formats
 
 The source of truth for the format of `## When it can be checked` in a follow-up Issue, or of `#### When it can be checked`
-placed inside `### Post-workflow checks` of the parent Issue. The watching skill reads this format by machine and checks only the follow-ups
+placed inside `### Post-workflow checks` of the parent Issue. The watching skill (`/maintainer-sweep`) reads this format by machine and checks only the follow-ups
 whose time has come. issue-close and issue-create do not duplicate the table; they refer to this section.
 
 Right below the heading, write one condition per line as bullets. With several lines, the time has come when all of them are met (AND).

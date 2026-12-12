@@ -64,6 +64,7 @@ review convergence cycle after a PR is created.
 | Completion | `/issue-close` |
 | Incident investigation (layer 2, started by hand) | `/incident-cycle` (internally: `incident-investigate` → `incident-review` → (`incident-fix` → `incident-verify`) → `incident-report`) |
 | Starting a watched series and judging stops (repos that declare `[watch]`) | `/run-watched` (entry point for starting) / `/watch-triage` (started automatically by `kaji watch`) |
+| Sweeping follow-up and incident Issues (started by hand, always with approval) | `/maintainer-sweep` |
 | Release | `/release` |
 | Starter sync (after a Release) | `/update-starter` → separate session `/review-starter-update` → `/release-starter` |
 
