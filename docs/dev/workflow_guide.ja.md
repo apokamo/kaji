@@ -236,7 +236,7 @@ triage コメント投稿の**直後**に、同じ失敗を「識別署名」で
   種別キー（`[incident] kind_label`。既定 `kaji:incident`）のラベルで全件検索し、identity marker を厳格 parse して署名同値を探す。
   - open 一致 → occurrence コメントを追記（回数 +1）
   - closed かつ transient ラベル（`transient_label`。既定 `kaji:incident:cause:transient`）一致 → reopen せず occurrence 追記
-  - closed かつ人間 resolve 済み一致 → 新規起票し旧イシューへリンク（リグレッション検知）
+  - closed かつ transient ラベルなしの一致 → 新しいインシデントを起票し、元の Issue にリンク
   - 一致なし → 種別キー + 初期 status ラベル（`initial_status_label`。既定 `kaji:incident:investigating`）で新規起票し、初回 occurrence コメントを投稿
 - **再発回数**は可変カウンタを持たず、イシュー全コメント中の occurrence marker の
   **ユニーク `run_id` 件数**から導出する。crash window（remote 投稿成功 → ローカル保存前に中断）で
