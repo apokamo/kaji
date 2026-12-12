@@ -45,6 +45,18 @@ The resulting `dispatch_failure` classification and `--auto-recover` behavior (c
 resume after 10 minutes, or `comment_only` when auto recovery is off) follow the same rules as
 any other transient dispatch failure described below.
 
+### Interactive terminal: agent left at the provider-error resend prompt (Issue 661)
+
+When a Claude agent in a Herdr pane stays at Claude Code's `❯ Resend your message to try again`
+prompt after a provider error, the runner resends `continue` up to 3 times per attempt (shared with
+`/watch-triage`) and, if the agent does not resume, ends the step early instead of waiting for the
+step timeout. The early exit is a `CLIExecutionError` whose detail is built from the transcript the
+same way as above (`Agent stayed stopped at a provider error after continue resends before writing
+verdict.yaml; … transient provider error detected (pattern: 'try again')`), so it is classified as
+`dispatch_failure` with `recoverability_hint = candidate`. Detection rules, timing, and the shared
+`continue-ledger.json` are described in
+[interactive-terminal-runner.md](interactive-terminal-runner.md#provider-error-stall-recovery-issue-661).
+
 ### Verdict YAML forbidden control characters no longer trigger re-execution (Issue #298)
 
 Previously, a raw control character outside the YAML 1.2 printable range (e.g. ESC / `U+001B`)

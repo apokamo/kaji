@@ -39,6 +39,8 @@ Write human-readable output in the output language: follow [_shared/output-langu
    `kaji watch retry` are not covered.
 6. Before each automatic recovery operation, always call `kaji watch record` / `kaji watch retry`, and **operate only
    on exit 0**. On exit 5 (limit) / exit 2 (fails validation), do not operate; go to reporting (step 3).
+   Send `continue` only through `kaji watch send-continue` (Issue #661); on its exit 6 send nothing (see
+   continue-sent below).
 
 <!-- watch-triage-forbidden:start -->
 | ID | Forbidden operation |
@@ -114,9 +116,19 @@ or stops the run.
 
   ```bash
   kaji watch record --event <event-file> --outcome continue-sent --reason "<error line on the screen>"
-  herdr pane send-text <pane.pane_id> continue && herdr pane send-keys <pane.pane_id> Enter
+  kaji watch send-continue --event <event-file>
   herdr agent wait <pane.pane_id> --until working --timeout <ms>
   ```
+
+  Never call `herdr pane send-text` / `send-keys` yourself: `kaji watch send-continue` sends `continue` + Enter only
+  after claiming a slot in the attempt's `continue-ledger.json`, which the runner also uses for its own
+  provider-error resends (Issue #661), so the two never stack sends. Run it only after `record` exits 0.
+  On exit 6 (the ledger refused: the runner or an earlier send is handling it, the shared limit is reached, or a
+  send of unknown outcome exists) send nothing, record `still-working` with `--summary "continue ledger refused:
+  runner or an earlier send is handling it"`, close your own tab, and stop; if the agent stays stopped, the runner
+  ends the step early and `kaji watch` raises an `aborted` event. On exit 2 / 3 (ownership not confirmed, the pane's
+  `agent_status` is not `idle` / `done` (for example `blocked` on a confirmation screen), or the send failed or its
+  result is unknown) send nothing more and go to step 3.
 
   Wait 180000 ms after the first time, and 360000 ms after the second and third. If it does not return to `working`,
   repeat from `record` within the limit. If all three time out, or on exit 5, go to step 3.

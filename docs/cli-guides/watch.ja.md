@@ -33,6 +33,7 @@ kaji watch once [--dry-run]      # 1 周分を実行。--dry-run は計算結果
 kaji watch record --event FILE --outcome OUTCOME [--comment-url URL] [--summary TEXT]
                  [--reason TEXT] [--until ISO8601] [--path ABS ...]
 kaji watch retry --event FILE --reason TEXT   # 環境が原因の失敗を 1 回だけやり直す
+kaji watch send-continue --event <event-file>  # 共有の送信台帳の下で step の pane に continue を送る（#661）
 kaji watch events [--json]       # event と判断の記録（読むだけ）
 kaji watch recoveries [--issue N] [--json]    # 自動復旧の一覧（読むだけ）
 ```
@@ -72,7 +73,7 @@ kaji が作るタブ（`kaji-series-<id>`・`kaji-watch`・`watch-triage-<issue>
 
 | outcome | 停止 | 操作 | 上限の単位 | 上限 |
 |---|---|---|---|---|
-| `continue-sent` | 一時エラーで止まった `pane_idle` | `continue` を送る | issue・run・step・attempt | 3 |
+| `continue-sent` | 一時エラーで止まった `pane_idle` | `kaji watch send-continue` で `continue` を送る（exit 6 は runner か先行の送信が担当中。`still-working` を記録する） | issue・run・step・attempt | 3 |
 | `wait` | usage limit（予定時刻あり） | 予定時刻まで待つ（`--until` は時刻帯付き・未来・7 日以内） | issue・run | 3 |
 | `dialog-answered` | repo の main checkout・worktree の中のパスのダイアログ | 許可で答える（`--path` は絶対パスで checkout の内側） | issue・run・step・attempt | 3 |
 | `question-answered` | 分類 1・2 の質問 | 答える | issue・run・step・attempt | 3 |
@@ -109,6 +110,12 @@ kaji のソースの root で始まる（`<python> -P -c '<bootstrap>' <kaji の
 | 2 | 引数の誤り・config がない・`[watch]` がない・ラベルがない・github 以外の provider・Herdr の外（`HERDR_WORKSPACE_ID` が無い場合を含む）での `start` / `once` / `retry`・`retry` の event に作り先の記録が無い・lock 保持中の `once`・不正な event ファイルや outcome・outcome と event の kind の不一致・`--reason` / `--until` / `--path` の不足や不正・`retry` の workflow を解決できない |
 | 3 | 予期しないエラー（`retry` で記録の後にタブの起動に失敗した場合を含む。記録は残る） |
 | 5 | 自動復旧の上限に達した。追記しない（`retry` はタブも起動しない）。stderr に単位と上限を 1 行出す |
+| 6 | `send-continue` のみ: 共有の送信台帳が claim を拒否した（送り手を問わず attempt あたり 3 回の上限・直前の送信の確定から 120 秒のクールダウン・送信中または結果不明の送信あり・台帳を読めない）。何も送っていない（#661） |
+
+`send-continue`（#661）は、event の `artifacts.attempt_dir` の `continue-ledger.json`（runner の provider error
+再送と同じ台帳）で 1 件を確保できたときだけ、runner が台帳に記録した pane の所有（`kaji_origin` / `kaji_run`）と、
+`agent_status` が `idle` / `done`（runner と同じ許可リスト。`blocked`・`working`・`unknown` には送らない）であることを
+確かめて `continue` と Enter を送る。どちらかを確かめられなければ送らずに `failed` で確定し exit 2、送信の結果が `failed` / `uncertain` なら exit 3。出力は `{"number", "result", "pane_id"}`。
 
 ## `/run-watched`
 

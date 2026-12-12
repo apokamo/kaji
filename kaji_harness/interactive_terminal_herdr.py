@@ -25,7 +25,7 @@ from typing import Literal, NoReturn, cast
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from . import interactive_terminal_recorder
+from . import continue_ledger, interactive_terminal_recorder
 from .agents import AGENT_CAPABILITIES
 from .errors import (
     AgentPaneInterruptedError,
@@ -42,6 +42,7 @@ from .interactive_terminal_common import (
     _resolve_abnormal_exit_session,
     _wrapper_path,
     _wrapper_skill_invocation,
+    read_resend_prompt_error,
     read_terminal_diagnostic,
     transcript_ends_with_agent_interrupt,
 )
@@ -83,6 +84,12 @@ _STALE_ORIGIN_PANE_WORKAROUNDS = (
     "Workarounds: run kaji from a shell in a Herdr pane, use Codex started with "
     "`codex --no-daemon`, or pass --agent-runner headless."
 )
+# Issue #661: provider error の再送待ちで止まった agent の検知と、上限付き再送・早期終了。
+_PROVIDER_STALL_SECONDS = 120.0
+_PROVIDER_STALL_PREFIX = (
+    "Agent stayed stopped at a provider error after continue resends before writing verdict.yaml"
+)
+_HERDR_TIMEOUT_RETURNCODE = 124
 _MAX_SHOWN_PANE_ID_CHARS = 64
 _MAX_SHOWN_HERDR_RESPONSE_CHARS = 200
 # Issue #659: 起動元 pane の配下判定で /proc の ppid をたどる回数の上限（循環・異常値で止める）。
@@ -200,6 +207,164 @@ class HerdrPaneLaunch:
     session_panes_closed: list[str] = field(default_factory=list)
 
 
+ProviderStallOutcome = Literal["none", "recovered_or_pending", "gave_up", "blocked_uncertain"]
+
+
+@dataclass
+class _ProviderStallMonitor:
+    """Issue #661: detect an agent stopped at Claude Code's provider-error resend prompt.
+
+    Wall-clock times (``time.time()``) are used because the send ledger is shared with
+    ``kaji watch send-continue`` in another process. ``last_output_at`` changes only when
+    the ``terminal.log`` size changes; ``next_check_at`` only spaces out the checks and is
+    never used as evidence of output.
+    """
+
+    herdr: str
+    pane_id: str
+    origin_pane: str
+    run_id: str
+    agent: str
+    terminal_log: Path
+    attempt_dir: Path
+    last_size: int | None = None
+    last_output_at: float = 0.0
+    next_check_at: float = 0.0
+    resends: int = 0
+    saw_uncertain: bool = False
+
+    def start(self, now: float) -> None:
+        """Take the current ``terminal.log`` size as the first observed output."""
+        self.last_size = _terminal_log_size(self.terminal_log)
+        self.last_output_at = now
+
+    def observe(self, liveness: str, now: float) -> bool:
+        """Record output progress and resend ``continue`` when the stall gate holds.
+
+        Returns:
+            True when the waiter should give up (the ledger allows it, the output is still
+            stalled and the screen is still the resend prompt).
+        """
+        size = _terminal_log_size(self.terminal_log)
+        if size != self.last_size:
+            self.last_size, self.last_output_at = size, now
+        if self.agent != "claude" or liveness != "active":
+            return False
+        stalled = now - self.last_output_at >= _PROVIDER_STALL_SECONDS
+        if not (stalled and now >= self.next_check_at and self._gate_ok()):
+            return False
+        self.next_check_at = now + _PROVIDER_STALL_SECONDS
+        try:
+            view = continue_ledger.inspect(self.attempt_dir, now=now)
+            self.saw_uncertain = self.saw_uncertain or view.has_uncertain
+            if view.may_send:
+                self._claim_and_send(now)
+                return False
+        except OSError as error:
+            _console.warning("continue ledger unavailable: pane=%s detail=%s", self.pane_id, error)
+            return False
+        return view.may_give_up
+
+    def metadata(self, outcome: ProviderStallOutcome | None = None) -> dict[str, object]:
+        """Return the ``provider_stall`` entry of ``pane-metadata.json``."""
+        if outcome is None:
+            if self.saw_uncertain:
+                outcome = "blocked_uncertain"
+            elif self.resends:
+                outcome = "recovered_or_pending"
+            else:
+                outcome = "none"
+        return {"resends": self.resends, "outcome": outcome}
+
+    def _gate_ok(self) -> bool:
+        state, _error = interactive_terminal_recorder.read_recorder_state(self.terminal_log)
+        if state != "recording":
+            return False
+        try:
+            matched = read_resend_prompt_error(self.terminal_log)
+        except OSError:
+            return False
+        if matched is None:
+            return False
+        status = _owned_pane_agent_status(
+            self.herdr, self.pane_id, origin_pane=self.origin_pane, run_id=self.run_id
+        )
+        return status in continue_ledger.CONTINUE_SEND_ALLOWED_AGENT_STATUSES
+
+    def _claim_and_send(self, now: float) -> None:
+        number = continue_ledger.claim(self.attempt_dir, sender="runner", now=now)
+        if number is None:
+            return
+        self.resends += 1
+        result = send_continue_to_pane(self.herdr, self.pane_id)
+        if result == "uncertain":
+            self.saw_uncertain = True
+        _console.warning(
+            "agent stopped at a provider error; sent continue %d/%d: pane=%s result=%s",
+            number,
+            continue_ledger.CONTINUE_MAX_SENDS,
+            self.pane_id,
+            result,
+        )
+        continue_ledger.settle(self.attempt_dir, number, result, now=time.time())
+
+
+def _terminal_log_size(terminal_log: Path) -> int | None:
+    try:
+        return terminal_log.stat().st_size
+    except OSError:
+        return None
+
+
+def send_continue_to_pane(herdr: str, pane_id: str) -> continue_ledger.SettledResult:
+    """Issue #661: type ``continue`` and Enter into a pane (the caller holds a ledger claim).
+
+    Returns:
+        ``sent`` when both requests succeeded, ``failed`` when ``send-text`` certainly did
+        not run (an error response), and ``uncertain`` when ``send-text`` timed out (a
+        timeout does not prove it did not run) or ``send-keys`` failed after the text was
+        typed.
+    """
+    try:
+        _run_herdr(herdr, ["pane", "send-text", pane_id, "continue"])
+    except CLIExecutionError as error:
+        return "uncertain" if error.returncode == _HERDR_TIMEOUT_RETURNCODE else "failed"
+    except OSError:
+        return "failed"
+    try:
+        _run_herdr(herdr, ["pane", "send-keys", pane_id, "Enter"])
+    except (CLIExecutionError, OSError):
+        return "uncertain"
+    return "sent"
+
+
+def owned_pane_agent_status(
+    herdr: str, pane_id: str, *, origin_pane: str, run_id: str
+) -> str | None:
+    """Issue #661: return ``agent_status`` only for a pane whose ownership is confirmed.
+
+    Unlike ``read_pane_agent_status`` a failure is never folded into ``unknown``: a failed
+    query, a missing or mistyped field, or an ownership mismatch is ``None``.
+    """
+    return _owned_pane_agent_status(herdr, pane_id, origin_pane=origin_pane, run_id=run_id)
+
+
+def _owned_pane_agent_status(
+    herdr: str, pane_id: str, *, origin_pane: str, run_id: str
+) -> str | None:
+    try:
+        pane = _get_herdr_pane(herdr, pane_id)
+    except (CLIExecutionError, OSError):
+        return None
+    tokens = pane.get("tokens")
+    if pane.get("pane_id") != pane_id or not isinstance(tokens, dict):
+        return None
+    if tokens.get("kaji_origin") != origin_pane or tokens.get("kaji_run") != run_id:
+        return None
+    status = pane.get("agent_status")
+    return status if isinstance(status, str) and status else None
+
+
 def execute_interactive_terminal_herdr(
     *,
     step: Step,
@@ -298,6 +463,9 @@ def execute_interactive_terminal_herdr(
             layout=launch,
         )
         raise
+    _register_continue_owner(
+        prompt_path.parent, pane_id=pane_id, origin_pane=origin_pane, run_id=run_id
+    )
 
     command = _build_recorded_command(
         _build_wrapper_command(
@@ -390,6 +558,16 @@ def execute_interactive_terminal_herdr(
     deadline = deadline_monotonic if deadline_monotonic is not None else time.monotonic() + timeout
     shell_only_observations = 0
     process_info: dict[str, object] | None = None
+    stall = _ProviderStallMonitor(
+        herdr=herdr,
+        pane_id=pane_id,
+        origin_pane=origin_pane,
+        run_id=run_id,
+        agent=cast(str, step.agent),
+        terminal_log=terminal_log,
+        attempt_dir=prompt_path.parent,
+    )
+    stall.start(time.time())
     try:
         while time.monotonic() < deadline:
             if verdict_path.is_file():
@@ -426,6 +604,7 @@ def execute_interactive_terminal_herdr(
                     layout=launch,
                     session_marker=marker,
                     untracked=tracking,
+                    provider_stall=stall.metadata(),
                 )
                 return CLIResult(full_output="", session_id=result_session_id)
 
@@ -463,6 +642,7 @@ def execute_interactive_terminal_herdr(
                         marker_confirmed=True,
                         terminal_log=terminal_log,
                         layout=launch,
+                        provider_stall=stall.metadata(),
                     )
                     return CLIResult(full_output="", session_id=result_session_id)
                 _raise_agent_pane_vanished(
@@ -522,6 +702,7 @@ def execute_interactive_terminal_herdr(
                         close_error=close_error,
                         layout=launch,
                         untracked=tracking,
+                        provider_stall=stall.metadata(),
                     )
                     detail, kind = _recorded_exit_detail(
                         terminal_log,
@@ -537,6 +718,25 @@ def execute_interactive_terminal_herdr(
                     )
             else:
                 shell_only_observations = 0
+                if stall.observe(liveness, time.time()):
+                    _raise_provider_stall(
+                        herdr,
+                        step=step,
+                        pane_id=pane_id,
+                        origin_pane=origin_pane,
+                        run_id=run_id,
+                        herdr_version=herdr_version,
+                        metadata_path=metadata_path,
+                        terminal_log=terminal_log,
+                        prompt_path=prompt_path,
+                        verdict_path=verdict_path,
+                        session_id=session_id,
+                        launch_session_id=launch_session_id,
+                        close_on_verdict=close_on_verdict,
+                        layout=launch,
+                        untracked_sessions_path=untracked_sessions_path,
+                        provider_stall=stall.metadata("gave_up"),
+                    )
             time.sleep(_VERDICT_POLL_INTERVAL_SECONDS)
     except KeyboardInterrupt:
         # Preserve the live pane for inspection and leave enough ownership metadata for
@@ -575,6 +775,7 @@ def execute_interactive_terminal_herdr(
         close_on_verdict=close_on_verdict,
         layout=launch,
         untracked_sessions_path=untracked_sessions_path,
+        provider_stall=stall.metadata(),
     )
 
 
@@ -915,6 +1116,7 @@ def _raise_step_timeout(
     close_on_verdict: bool,
     layout: HerdrPaneLaunch,
     untracked_sessions_path: Path | None = None,
+    provider_stall: dict[str, object] | None = None,
 ) -> NoReturn:
     """Run the timeout cleanup (session resolution, pane close, metadata) and raise.
 
@@ -925,6 +1127,110 @@ def _raise_step_timeout(
     Raises:
         StepTimeoutError: Always.
     """
+    resolved = _cleanup_live_pane_failure(
+        herdr,
+        step=step,
+        pane_id=pane_id,
+        origin_pane=origin_pane,
+        run_id=run_id,
+        herdr_version=herdr_version,
+        metadata_path=metadata_path,
+        terminal_log=terminal_log,
+        prompt_path=prompt_path,
+        verdict_path=verdict_path,
+        session_id=session_id,
+        launch_session_id=launch_session_id,
+        close_on_verdict=close_on_verdict,
+        layout=layout,
+        untracked_sessions_path=untracked_sessions_path,
+        provider_stall=provider_stall,
+    )
+    raise StepTimeoutError(step.id, timeout, session_resolution=resolved)
+
+
+def _raise_provider_stall(
+    herdr: str,
+    *,
+    step: Step,
+    pane_id: str,
+    origin_pane: str,
+    run_id: str,
+    herdr_version: str,
+    metadata_path: Path,
+    terminal_log: Path,
+    prompt_path: Path,
+    verdict_path: Path,
+    session_id: str | None,
+    launch_session_id: str,
+    close_on_verdict: bool,
+    layout: HerdrPaneLaunch,
+    untracked_sessions_path: Path | None,
+    provider_stall: dict[str, object],
+) -> NoReturn:
+    """Issue #661: give up on an agent left at the provider-error resend prompt.
+
+    Runs the same cleanup as the timeout path and raises a ``CLIExecutionError`` whose
+    detail carries the transcript's transient pattern, so the failure classifies as a
+    recovery ``candidate``.
+
+    Raises:
+        CLIExecutionError: Always.
+    """
+    resolved = _cleanup_live_pane_failure(
+        herdr,
+        step=step,
+        pane_id=pane_id,
+        origin_pane=origin_pane,
+        run_id=run_id,
+        herdr_version=herdr_version,
+        metadata_path=metadata_path,
+        terminal_log=terminal_log,
+        prompt_path=prompt_path,
+        verdict_path=verdict_path,
+        session_id=session_id,
+        launch_session_id=launch_session_id,
+        close_on_verdict=close_on_verdict,
+        layout=layout,
+        untracked_sessions_path=untracked_sessions_path,
+        provider_stall=provider_stall,
+    )
+    detail, kind = _recorded_exit_detail(terminal_log, prefix=_PROVIDER_STALL_PREFIX)
+    _console.warning(
+        "agent stayed at a provider error after continue resends; ending step early: "
+        "step=%s pane=%s resends=%s",
+        step.id,
+        pane_id,
+        provider_stall.get("resends"),
+    )
+    raise CLIExecutionError(
+        step.id,
+        1,
+        detail,
+        session_resolution=resolved,
+        summary=detail if kind == "no_pattern" else None,
+    )
+
+
+def _cleanup_live_pane_failure(
+    herdr: str,
+    *,
+    step: Step,
+    pane_id: str,
+    origin_pane: str,
+    run_id: str,
+    herdr_version: str,
+    metadata_path: Path,
+    terminal_log: Path,
+    prompt_path: Path,
+    verdict_path: Path,
+    session_id: str | None,
+    launch_session_id: str,
+    close_on_verdict: bool,
+    layout: HerdrPaneLaunch,
+    untracked_sessions_path: Path | None,
+    provider_stall: dict[str, object] | None,
+) -> SessionResolution:
+    """Resolve the session of a live pane, close it if owned, and write the metadata."""
     resolved = _resolve_abnormal_exit_session(
         cast(str, step.agent),
         prompt_path=prompt_path,
@@ -961,8 +1267,25 @@ def _raise_step_timeout(
         close_error=close_error,
         layout=layout,
         untracked=tracking,
+        provider_stall=provider_stall,
     )
-    raise StepTimeoutError(step.id, timeout, session_resolution=resolved)
+    return resolved
+
+
+def _register_continue_owner(
+    attempt_dir: Path, *, pane_id: str, origin_pane: str, run_id: str
+) -> None:
+    """Issue #661: publish the pane ownership for ``kaji watch send-continue``.
+
+    Best effort: without it ``send-continue`` cannot confirm ownership and does not send.
+    """
+    try:
+        continue_ledger.register_owner(
+            attempt_dir,
+            continue_ledger.LedgerOwner(pane_id=pane_id, origin_pane=origin_pane, kaji_run=run_id),
+        )
+    except OSError as error:
+        _console.warning("continue ledger owner record failed: pane=%s detail=%s", pane_id, error)
 
 
 def _validate_step(step: Step, prompt_path: Path) -> None:
@@ -2416,6 +2739,7 @@ def _write_herdr_metadata(
     close_error: str | None = None,
     session_marker: SessionMarkerOutcome | None = None,
     untracked: UntrackedRecordOutcome | None = None,
+    provider_stall: dict[str, object] | None = None,
 ) -> None:
     """Write a structured Herdr pane diagnostic snapshot.
 
@@ -2460,6 +2784,8 @@ def _write_herdr_metadata(
             }
     if close_error is not None:
         metadata["close_error"] = close_error
+    if provider_stall is not None:
+        metadata["provider_stall"] = provider_stall
     if layout is not None:
         metadata["layout_target_pane"] = origin_pane
         metadata["split_target_pane"] = layout.split_target_pane

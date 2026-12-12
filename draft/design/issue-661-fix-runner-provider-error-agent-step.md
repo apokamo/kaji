@@ -95,6 +95,8 @@ result = execute_interactive_terminal_herdr(step=step, prompt_path=..., verdict_
 # /watch-triage の continue-sent（herdr pane send-text を直接呼ぶ手順を置き換える）
 kaji watch send-continue --event <event-file>
 # exit 0: 送った / exit 6: 台帳が拒否（上限到達・クールダウン中・結果不明の送信あり）→ 送らない
+# exit 2: 所有または agent_status（idle / done 以外）を確かめられず送らない（claim は failed で確定）
+# exit 3: 送信の結果が failed / uncertain
 ```
 
 ## 制約・前提条件
@@ -193,7 +195,7 @@ elif view.may_give_up:
 検知の抑止ではなく、**実際の送信の直前に両者が同じ台帳を排他ロックの下で確かめる**ことで保証する。
 
 - 台帳 `continue-ledger.json`（attempt ディレクトリ）と module `kaji_harness/continue_ledger.py`:
-  - 記録: `{"sender", "claimed_at", "lease_until": claimed_at + _CONTINUE_LEASE_SECONDS, "result": "pending" | "sent" | "failed" | "uncertain", "settled_at"}`。lease の 60 秒は、ownership 確認と Herdr 呼び出し 2 回（各 `_HERDR_COMMAND_TIMEOUT_SECONDS = 10` 秒）を十分に含む上限。
+  - 記録: `{"sender", "claimed_at", "lease_until": claimed_at + _CONTINUE_LEASE_SECONDS, "result": "pending" | "sent" | "failed" | "uncertain", "settled_at"}`。台帳の最上位には `schema_version` と、runner が起動時に書く `owner`（下の「実装時の追記」）を置く。lease の 60 秒は、ownership 確認と Herdr 呼び出し 2 回（各 `_HERDR_COMMAND_TIMEOUT_SECONDS = 10` 秒）を十分に含む上限。
   - **記録の解釈（有界な pending の判別）**: `pending` で `now < lease_until` の記録は「生きた送信」。`pending` で `now >= lease_until` の記録は「送り手の異常終了」とみなし、`uncertain`・`settled_at = lease_until` として扱う。送り手は lease 内に settle できなかった場合も、遅れた settle を書かない（lease 切れの後の書き込みは拒否され、記録は `uncertain` のまま）。
   - `inspect(attempt_dir, now)` はロックの下で台帳を読み、次の 2 つを**別々に**返す（あわせて `last_settled_at` = 最後の記録の確定時刻を返す）。
     - `may_send`: 生きた送信がない、かつ `uncertain` がない、かつ記録の数 < `_CONTINUE_MAX_SENDS`、かつ最後の確定から `_CONTINUE_COOLDOWN_SECONDS` 以上経った。
@@ -203,6 +205,7 @@ elif view.may_give_up:
   - `settle(attempt_dir, n, result, now)` は同じロックの下で、lease 内の n 件目の `result` と `settled_at` を書く。
   - 壊れた台帳（JSON / Pydantic 検証の失敗）は、`may_send` を偽、`may_give_up` を偽とする（不確かさを送信の許可にも pane を閉じる許可にも変えない）。このとき runner は送らずに待ち、最悪でも現状どおり期限で終わる。
 - `/watch-triage` の `continue-sent` は、`herdr pane send-text` / `send-keys` を直接呼ぶ代わりに、新しい `kaji watch send-continue --event <event-file>` を使う。このコマンドは event の issue・run_id・step・attempt から attempt ディレクトリを解決し、同じ `claim` を通り、番号を得たときだけ pane の ownership（既存の `kaji_origin` / `kaji_run` の確認）を確かめて送り、lease 内に settle する（ownership を確認できなければ送らずに `failed` で settle する）。claim の拒否は送らずに専用の exit code（6）で終わる。triage は exit 6 のとき、送らずに `still-working`（reason: runner または先行の送信が担当中）を記録して自分のタブを閉じる。runner はその attempt を、`may_give_up` の条件（生きた送信なし・猶予経過・再送待ち画面のまま）がそろったときに早期終了するので、その後は watch の `aborted` の経路（`retry-sent` など）で扱われる。
+- **実装時の追記（所有の確認の入力）**: watch の event は pane ごとの `kaji_run` token（`execute_interactive_terminal_herdr` が生成する uuid）を持たず、`pane-metadata.json` も step の終了時にしか書かれない。そのため runner は pane の marker を確認した直後に、台帳の `owner`（`pane_id` / `origin_pane` / `kaji_run`、`continue_ledger.register_owner`）を書く。`send-continue` は claim の後に `read_owner` でこれを読み、`pane get` で `kaji_origin` / `kaji_run` の一致を確かめ、さらに `agent_status` が runner と同じ許可リスト（`idle` / `done`。`continue_ledger.CONTINUE_SEND_ALLOWED_AGENT_STATUSES`）に入るときだけ送る。`owner` が無い・所有が一致しない・許可リスト外（`blocked` を含む）なら、送らずに claim を `failed` で確定して exit 2。送信の結果が `failed` / `uncertain` なら exit 3。triage はどちらでも以後送らずに報告（step 3）へ進む。
 - 既存の watch 側の `continue-sent` 上限（`AUTO_RECOVERY_LIMITS`、ledger 単位）はそのまま残す。台帳はそれとは別に、attempt 全体の送信数を送り手によらず 3 に抑える。
 - ケースごとの結果:
   - **watch 先行**（watch が t=180 秒で `pane_idle` を出し、triage が先に送る）: triage が claim（1 件目）。runner は 120 秒のクールダウン中は送らない。復帰しなければクールダウン後にどちらかが 2 件目を claim する。合計は 3 を超えない。

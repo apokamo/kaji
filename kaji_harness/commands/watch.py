@@ -17,6 +17,7 @@ from ..errors import (
     AutoRecoveryLimitReached,
     ConfigLoadError,
     ConfigNotFoundError,
+    ContinueSendRefused,
     WatchPreconditionError,
 )
 from ..watch import service
@@ -24,6 +25,7 @@ from ..watch.preflight import check_watch_preconditions
 from ..watch.store import WatchStore
 from .exit_codes import (
     EXIT_AUTO_RECOVERY_LIMIT,
+    EXIT_CONTINUE_REFUSED,
     EXIT_INVALID_INPUT,
     EXIT_OK,
     EXIT_RUNTIME_ERROR,
@@ -35,11 +37,14 @@ def cmd_watch(args: argparse.Namespace) -> int:
 
     Returns:
         0 = 正常、2 = 引数の誤り・config / ``[watch]`` / ラベルがない・Herdr の外での書き込み、
-        3 = 予期しないエラー、5 = 自動復旧の上限（追記していない）。
+        3 = 予期しないエラー（``send-continue`` の送信が ``failed`` / ``uncertain`` を含む）、
+        5 = 自動復旧の上限（追記していない）、6 = 送信台帳が ``continue`` を拒否（送っていない。#661）。
     """
     action: str = args.watch_command
     dry_run = bool(getattr(args, "dry_run", False))
-    require_herdr = action in {"start", "retry"} or (action == "once" and not dry_run)
+    require_herdr = action in {"start", "retry", "send-continue"} or (
+        action == "once" and not dry_run
+    )
     # 読み取りの入口（status・once --dry-run）は Herdr の中なら pane を観測する（外でも動く）
     probe_herdr = action == "status" or (action == "once" and dry_run)
     try:
@@ -88,6 +93,11 @@ def cmd_watch(args: argparse.Namespace) -> int:
                         f"{row['recorded_at']}  #{row['issue']}  {row['outcome']}  "
                         f"{row['count']}/{row['limit']}  {row['event_key']}  {row['reason']}"
                     )
+        elif action == "send-continue":
+            sent = service.send_continue(deps, Path(args.event))
+            print(json.dumps(sent, ensure_ascii=False))
+            if sent["result"] != "sent":
+                return EXIT_RUNTIME_ERROR
         elif action == "retry":
             result = service.retry(deps, Path(args.event), args.reason)
             print(json.dumps(result, ensure_ascii=False))
@@ -109,6 +119,9 @@ def cmd_watch(args: argparse.Namespace) -> int:
     except AutoRecoveryLimitReached as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return EXIT_AUTO_RECOVERY_LIMIT
+    except ContinueSendRefused as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return EXIT_CONTINUE_REFUSED
     except WatchPreconditionError as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return EXIT_INVALID_INPUT

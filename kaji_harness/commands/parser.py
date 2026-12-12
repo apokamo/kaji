@@ -422,6 +422,14 @@ def _register_watch(subparsers: argparse._SubParsersAction[argparse.ArgumentPars
     retry.add_argument("--event", required=True, help="aborted event file under _watch/events/")
     retry.add_argument("--reason", required=True, help="Why the failure is environment-caused")
     workdir(retry)
+    send_continue = sub.add_parser(
+        "send-continue",
+        help="Send continue to the step pane through the shared continue ledger (exit 6: refused)",
+    )
+    send_continue.add_argument(
+        "--event", required=True, help="pane_idle event file under _watch/events/"
+    )
+    workdir(send_continue)
     events = sub.add_parser("events", help="List events and records (read-only)")
     events.add_argument("--json", action="store_true", help="Print the JSON document (schema v2)")
     workdir(events)

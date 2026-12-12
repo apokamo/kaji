@@ -15,8 +15,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, cast
 
+from .. import continue_ledger
 from ..artifacts import resolve_artifacts_dir
-from ..errors import AutoRecoveryLimitReached, WatchPreconditionError
+from ..errors import AutoRecoveryLimitReached, ContinueSendRefused, WatchPreconditionError
 from ..self_command import SelfCommandError, kaji_argv, kaji_command_prefix
 from .constants import AUTO_RECOVERY_LIMITS, POLL_INTERVAL_SECONDS, RETRY_TAB_PREFIX
 from .herdr import WATCH_TAB_LABEL, CliHerdrClient, HerdrClient, tabs_with_label
@@ -356,6 +357,57 @@ SERIES_RETRY_NOTE = (
     "series: the remaining members stay stopped; after this retry reaches close, "
     "the maintainer resumes the series with /run-watched (not run-series --resume)"
 )
+
+
+def send_continue(deps: WatchDeps, event_file: Path) -> JsonDict:
+    """Issue #661: 送信台帳の claim を得たときだけ step の pane に ``continue`` を送る。
+
+    runner の provider error 再送と同じ ``continue-ledger.json``（event の attempt dir）を
+    排他ロックの下で使うので、送り手によらず attempt 全体の送信は上限を超えない。claim の後、
+    runner が台帳に記録した pane の所有と ``agent_status``（runner と同じ許可リスト ``idle`` / ``done``）を
+    確かめ、確かめられなければ送らずに ``failed`` で確定する（承認画面の ``blocked`` には送らない）。
+
+    Returns:
+        ``{"number", "result", "pane_id"}``。``result`` は ``sent`` / ``failed`` / ``uncertain``。
+
+    Raises:
+        WatchPreconditionError: Herdr の外・event が不正・attempt dir が無い・pane の所有を
+            確かめられない・``agent_status`` が許可リストに無い場合（後の 2 つは claim を
+            ``failed`` で確定済み）。
+        ContinueSendRefused: 台帳が送信を拒否した場合（何も送っていない）。
+    """
+    if deps.herdr is None:
+        raise WatchPreconditionError("herdr", "kaji watch send-continue must run inside Herdr")
+    event = _read_event(deps.store, event_file)
+    if event.artifacts.attempt_dir is None:
+        raise WatchPreconditionError("event", "event has no attempt_dir for send-continue")
+    attempt_dir = Path(event.artifacts.attempt_dir)
+    if not attempt_dir.is_dir():
+        raise WatchPreconditionError("event", f"attempt_dir does not exist: {attempt_dir}")
+    number = continue_ledger.claim(attempt_dir, sender="watch-triage", now=time.time())
+    if number is None:
+        raise ContinueSendRefused(str(attempt_dir))
+    owner = continue_ledger.read_owner(attempt_dir)
+    status = (
+        None
+        if owner is None
+        else deps.herdr.owned_agent_status(owner.pane_id, owner.origin_pane, owner.kaji_run)
+    )
+    if owner is None or status not in continue_ledger.CONTINUE_SEND_ALLOWED_AGENT_STATUSES:
+        continue_ledger.settle(attempt_dir, number, "failed", now=time.time())
+        raise WatchPreconditionError(
+            "pane",
+            "step pane ownership was not confirmed or its agent_status "
+            f"({status!r}) does not allow input; continue was not sent",
+        )
+    result = deps.herdr.send_continue(owner.pane_id)
+    settled: continue_ledger.SettledResult = "uncertain"
+    if result == "sent":
+        settled = "sent"
+    elif result == "failed":
+        settled = "failed"
+    continue_ledger.settle(attempt_dir, number, settled, now=time.time())
+    return {"number": number, "result": settled, "pane_id": owner.pane_id}
 
 
 def retry_summary(event: WatchEventFile, reason: str) -> str:
