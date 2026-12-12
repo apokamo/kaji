@@ -28,7 +28,7 @@ The primary classification of an Issue / PR. **Only one label per Issue / PR (si
 | `type:build` | `build` | Build system, packaging |
 | `type:ci` | `ci` | CI/CD |
 
-### meta (10) — orthogonal to type:*
+### meta (11) — orthogonal to type:*
 
 | Label | Purpose |
 |--------|------|
@@ -42,6 +42,7 @@ The primary classification of an Issue / PR. **Only one label per Issue / PR (si
 | `invalid` | Invalid |
 | `wontfix` | Will not be addressed |
 | `starter-sync` | Discovery key of the tracking Issue for incomplete managed starter follow-up (Issue #423) |
+| `starter-fix` | A kaji Issue that requests a managed-starter-specific fix; investigated by `update-starter` (Issue #490) |
 
 ### incident (8) — the 2 axes of the failure detection and aggregation layer (layer 1)
 
@@ -86,7 +87,7 @@ has a matching `name:`. The kaji repo defines `wf:dev` / `wf:dev-small` / `wf:do
 (it does not define `incident` / `starter-sync`, which are not specified from an Issue in practice;
 the agent / model / effort assignment is chosen by profile, not by workflow). kaji does not write them.
 
-Number of managed labels: type:* (11) + meta (10) + incident (8) + state:* (6) + wf:* (3) = 38.
+Number of managed labels: type:* (11) + meta (11) + incident (8) + state:* (6) + wf:* (3) = 39.
 
 ## Operating Epic parent Issues
 

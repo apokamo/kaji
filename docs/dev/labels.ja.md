@@ -28,7 +28,7 @@ Issue / PR の主分類。**1 Issue / PR に 1 ラベルのみ（single-select�
 | `type:build` | `build` | ビルドシステム・パッケージング |
 | `type:ci` | `ci` | CI/CD |
 
-### meta (10) — type:* と直交
+### meta (11) — type:* と直交
 
 | ラベル | 用途 |
 |--------|------|
@@ -42,6 +42,7 @@ Issue / PR の主分類。**1 Issue / PR に 1 ラベルのみ（single-select�
 | `invalid` | 無効 |
 | `wontfix` | 対応しない |
 | `starter-sync` | managed starter の未完了追随 tracking Issue の発見キー（Issue #423） |
+| `starter-fix` | managed starter 固有修正を要求する kaji Issue。`update-starter` の調査対象（Issue #490） |
 
 ### incident (8) — 障害検知・集約層（第1層）の 2 軸
 
@@ -86,7 +87,7 @@ series に投入した Issue の実行段階。`[watch]` を宣言した repo �
 を定義する（Issue から指定する運用のない `incident` / `starter-sync` は定義しない。担当の agent・model・effort は
 workflow ではなくプロファイルで選ぶ）。kaji は書かない。
 
-管理対象ラベル数: type:* (11) + meta (10) + incident (8) + state:* (6) + wf:* (3) = 38。
+管理対象ラベル数: type:* (11) + meta (11) + incident (8) + state:* (6) + wf:* (3) = 39。
 
 ## Epic 親 Issue の運用
 

@@ -71,7 +71,16 @@ def test_watch_label_contract(labels_config: dict[str, Any]) -> None:
     assert {n for n in names if n.startswith("state:")} == _STATE_LABELS
     assert {n for n in names if n.startswith("wf:")} == _WF_LABELS
     assert not any(n.startswith("prio:") for n in names)
-    assert len(names) == 38
+    assert len(names) == 39
+
+
+@pytest.mark.small
+def test_starter_fix_label_is_defined(labels_config: dict[str, Any]) -> None:
+    """update-starter が発見に使う ``starter-fix`` が meta ラベルとして定義されている（#645）。"""
+    by_name = {label["name"]: label for label in labels_config["labels"]}
+    assert "starter-fix" in by_name
+    assert by_name["starter-fix"]["color"] == "bac2de"
+    assert "Issue #490" in by_name["starter-fix"]["description"]
 
 
 @pytest.mark.small
