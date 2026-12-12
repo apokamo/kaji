@@ -158,7 +158,7 @@ def _origin_pane_relation(herdr, origin_pane, *, read_stat=..., pid=os.getpid())
 |------|------|----------------|----------------|
 | kaji 側の範囲 | 上流は直さず、診断の改善と skill の実在確認に限る。別の pane への自動の切り替えはしない | Issue 本文「重要な決定」1（保守者が 2026-12-13 に #575 の処置として承認） | 変更を `_preflight_herdr` の失敗時の診断・照合後の警告・skill の手順・docs に限定した。`watch/preflight.py` は調査結果の記録のみ |
 | エラーの形 | 例外の型 `CLIExecutionError` と終了コードは変えず、メッセージだけ足す | Issue 本文「重要な決定」3（AI の仮定・カテゴリ 2 として明記済み） | `summary` 引数でメッセージ全体を切らずに載せ、`stderr` には Herdr の応答の全文を残す。`from error` で元の例外をつなぐ |
-| 「存在するが配下にいない」の扱い | **警告**（停止しない） | AI の仮定（カテゴリ 2。Issue「重要な決定」2 が既定を警告とし、停止にするかは設計で根拠を示すとした）。根拠: (1) 検知は `/proc` の祖先と `shell_pid` の照合で、正しい利用でも外れうる（Codex の共有 daemon を起動した pane 自身から使う場合、コンテナなど PID namespace の違い、`setsid` 等で親子関係が切れた起動）。停止にすると正しい起動を塞ぐ。(2) 実害は「無関係な pane の隣に開く」「その pane を起動元とする管理対象 pane の整理対象を誤りうる」で、データ損失はない。(3) 警告から停止への変更は後から安く戻せる。review-design と review-code で確かめる | 判定は `descendant` / `not_descendant` / `unknown` の 3 値。`unknown` は何もしない。残るリスク（整理対象の誤り）は設計書に記録し、停止への変更は将来の別判断とする |
+| 「存在するが配下にいない」の扱い | **警告**（停止しない） | AI の仮定（カテゴリ 2。Issue「重要な決定」2 が既定を警告とし、停止にするかは設計で根拠を示すとした）。根拠: (1) 検知は `/proc` の祖先と `shell_pid` の照合で、正しい利用でも外れうる（Codex の共有 daemon を起動した pane 自身から使う場合、コンテナなど PID namespace の違い、`setsid` 等で親子関係が切れた起動）。停止にすると正しい起動を塞ぐ。(2) 実害は「無関係な pane の隣に開く」「その pane を起動元とする管理対象 pane の整理（prune）の対象を誤りうる」こと。後者では、`_launch_herdr_pane` が同じ `kaji_origin` の pane を、close の前に origin と run の token は確かめるが実行中かは確かめずに閉じるため、同じ pane を起動元とする別の run の agent を中断しうる。ファイルや Issue の状態が壊れることはないが、中断された run の再開が必要になる。(3) 警告から停止への変更は後から安く戻せる。review-design と review-code で確かめる | 判定は `descendant` / `not_descendant` / `unknown` の 3 値。`unknown` は何もしない。残るリスク（整理対象の誤りによる別の run の agent の中断）は設計書に記録し、停止への変更は将来の別判断とする |
 | 検知の可否 | 検知できる（`pane process-info` の `shell_pid` と自プロセスの祖先の照合） | 設計時の実測 C/E/F（本書「再現手順」） | Issue 完了条件の「検知できない場合」の分岐は使わない。`/proc` が無い環境では判定しないことをテストで固定する |
 | incident fingerprint への影響 | pane ID を含むメッセージを許容する | AI の仮定（カテゴリ 2）。根拠: Issue の EB がエラーに `HERDR_PANE_ID` を含めることを求める。`normalize_error_text` は `w1:pXX` 形式を正規化しないため、古い ID ごとに fingerprint が分かれうるが、あいまい照合（`similarity`）で関連として挙がる。正規化規則の変更は既存の incident の hash を変えうるため、本 Issue では行わない。review-design で確かめる | `signature.py` は変更しない。メッセージの文言は pane ID 以外を固定文にし、同じ ID の再発は同じ fingerprint になるようにする |
 | skill の実在確認 | 分割の前に `herdr pane get "$HERDR_PANE_ID"` で確かめ、失敗時は止まって原因と回避策を伝える | Issue 本文 EB と完了条件、#575 の引き継ぎコメント | 手順と Invariants の両方に入れ、2 つの SKILL.md を同一内容に保つ |
@@ -196,9 +196,31 @@ def _origin_pane_relation(herdr, origin_pane, *, read_stat=..., pid=os.getpid())
 
 #### Large テスト
 
-- 恒久テストは追加しない。理由: 実際の Herdr サーバー（ソケットと pane）が必要で、CI では再現できない。Herdr の応答の形は設計時に実測（A〜F）し、Small/Medium のモックはその応答を文字どおり使う。
-- 代わりに、implement の段階で Herdr の pane の中から変更固有の確認を行い、結果を実装報告に残す: 存在しない ID（`env HERDR_PANE_ID=w1:pZZZ`）で `_preflight_herdr()` が新しい診断を出すこと、実在する別の pane の ID で WARNING が出て起動前確認が通ること、自分の pane の ID で WARNING が出ないこと。
-- Codex の共有 daemon が古い ID を持つ実環境での確認は、Issue の「ワークフロー後の確認」に分けてある。
+**Large で守る回帰の観点**と、それを受け持つ検証の対応:
+
+| # | 観点（回帰したときに壊れるもの） | 受け持つ検証 |
+|---|----------------------------------|--------------|
+| L1 | 実際の `kaji run` の CLI → runner → dispatch → `_preflight_herdr` の配線を通したとき、`pane_not_found` の診断（pane ID・原因の候補・回避策）が利用者の見る出力（stderr と `result.json` の `error`）まで切られずに届くこと。終了コードが変わらないこと | **恒久テストを追加する**（`large_local`。下記） |
+| L2 | 起動前確認が失敗したとき、プロセスの境界を越えても `pane split` を含む pane 操作が 1 度も起きないこと | 同上（偽の `herdr` が受け取った argv の記録で確かめる） |
+| L3 | 配下判定が、別プロセスとして起動された実際の `kaji` の `/proc` の祖先に対して正しく働くこと（`shell_pid` が祖先なら警告なし、祖先でなければ WARNING が stderr に出て起動を続けること） | 同上（偽の `herdr` が返す `shell_pid` をテスト側で決める） |
+| L4 | 実際の Herdr が `pane current` の失敗に同じ形の応答（`error.code == "pane_not_found"`）を返し続けること | 恒久テストにしない（下の理由）。implement の変更固有の確認で実測する |
+
+**追加する恒久テスト（`large_local`、CI で実行できる）**: 既存の `tests/test_watch_workspace_large_local.py` と同じく、実際の `kaji` CLI を subprocess で起動し、PATH の先頭に置いた偽の `herdr`（受け取った argv を JSON Lines に記録し、`--version` / `status` / `pane current` / `pane process-info` に決めた応答を返す）で外部への依存をなくす。新しいファイル（例: `tests/test_herdr_preflight_large_local.py`）に次を置く。
+
+- 存在しない ID: `pane current` が実測 A と同じ stderr で exit 1 を返す。`kaji run` が失敗で終わり、stderr（または `result.json` の `error`）に pane ID・原因の候補・回避策が含まれ、記録に `pane split` が無いこと（L1・L2）。
+- 存在するが配下にいない ID: `pane current` は成功、`process-info` は `kaji` の祖先ではない `shell_pid`（例: テストが別に起動した `sleep` プロセスの PID）を返す。stderr に WARNING が出て、起動前確認の後の処理（偽の `herdr` の `pane split` の記録まで）へ進むこと（L3）。
+- 正しい起動元: `process-info` が pytest のプロセス（`kaji` の祖先）の PID を `shell_pid` として返す。WARNING が出ないこと（L3）。
+
+偽の `herdr` は `pane split` 以降を受けたら失敗で返してよい（観点は起動前確認とその前後の副作用だけ）。agent・ネットワーク・実際の Herdr サーバーを使わない。`kaji run` の起動に必要な最小の workflow と config はテストの tmp に置く（既存の `test_attempt_deadline_e2e_large_local.py` の組み立て方に合わせる）。`/proc` が無い環境では L3 のケースを skip する。
+
+**L4 を恒久テストにしない理由**（環境の不足ではなく、回帰の情報を増やさないため）:
+
+1. L4 が検出するのは Herdr 側の応答の変化で、kaji のコードの回帰ではない。kaji 側の回帰（配線・出力・副作用・祖先の判定）は L1〜L3 の恒久テストと Small/Medium がすべて受け持つ。
+2. Herdr の応答の形が将来変わっても、`_is_herdr_pane_not_found` は Pydantic の envelope で検証し、合わなければ今までどおり Herdr の出力をそのまま出す（安全側に倒れる。Small の「`pane_not_found` 以外の失敗は今までどおり」で固定する）。このため、応答の変化で起きるのは「診断が付かなくなる」ことだけで、誤った停止や pane 操作は起きない。
+3. 応答の形は設計時の実測（A〜F）と #575 の調査・査読の独立な再現で確かめてあり、Small/Medium/Large のモックはその応答を文字どおり使う。
+4. この理由は本節でレビューできる。
+
+**変更固有の確認（implement で行い、実装報告に残す）**: Herdr の pane の中から、存在しない ID（`env HERDR_PANE_ID=w1:pZZZ`）で `_preflight_herdr()` が新しい診断を出すこと、実在する別の pane の ID で WARNING が出て起動前確認が通ること、自分の pane の ID で WARNING が出ないこと（L4 と、実際の Herdr の `shell_pid` に対する L3 の確認）。Codex の共有 daemon が古い ID を持つ実環境での確認は、Issue の「ワークフロー後の確認」に分けてある。
 
 ### skill と docs の変更
 
@@ -207,7 +229,7 @@ def _origin_pane_relation(herdr, origin_pane, *, read_stat=..., pid=os.getpid())
 
 ### 長時間 acceptance の配置
 
-- 該当なし。根拠: 入れ子の `kaji run`、外部 agent を含む dogfooding、修正ごとの新環境での受け入れはどれも無い。implement での実 Herdr の確認は `herdr` コマンドと Python の関数呼び出しを数回するだけで、1 回あたり数秒（実測 A〜F はそれぞれ 1 秒未満）であり、step の timeout（2400 秒）の 25% を大きく下回る。
+- 該当なし。根拠: 入れ子の `kaji run`、外部 agent を含む dogfooding、修正ごとの新環境での受け入れはどれも無い。追加する `large_local` テストは偽の `herdr` を使う数回の `kaji run` の起動で、1 回あたり数秒（既存の `large_local` と同程度）。implement での実 Herdr の確認は `herdr` コマンドと Python の関数呼び出しを数回するだけで、1 回あたり数秒（実測 A〜F はそれぞれ 1 秒未満）であり、step の timeout（2400 秒）の 25% を大きく下回る。
 
 ## 影響ドキュメント
 
@@ -238,4 +260,5 @@ def _origin_pane_relation(herdr, origin_pane, *, read_stat=..., pid=os.getpid())
 | 上流の未解決の Issue | https://github.com/herdrdev/herdr/issues/4814 、 https://github.com/herdrdev/herdr/issues/4649 、 https://github.com/openai/codex/issues/48500 | 共有 daemon と Herdr の pane の環境の不整合（根本原因は上流） |
 | Codex daemon の環境の扱い | https://github.com/openai/codex/blob/main/codex-rs/app-server-daemon/README.md （Issue 本文の参照）、https://github.com/herdrdev/herdr/issues/4649 | managed app-server daemon は複数のクライアントで共有される。herdr#4649 にはコマンドが daemon と同じ環境を受け取る説明と `--no-daemon` での対照がある（#575 の調査報告の要約）。回避策 `codex --no-daemon` は #575 の最終提案と Issue 本文 EB による |
 | テスト規約 | `docs/dev/testing-convention.md` | サイズの定義、恒久テストを足さない 4 条件 |
+| 既存の `large_local` の型 | `tests/test_watch_workspace_large_local.py`、`tests/test_attempt_deadline_e2e_large_local.py`、`docs/reference/testing-size-guide.md`（`large_local`: subprocess あり・外部ネットワークなし、`make test-large-local`） | 実際の `kaji` CLI を subprocess で起動し、PATH の先頭に置いた偽の `herdr` が argv を JSON Lines に記録する。CI で再現できる Large の組み立て方 |
 | 同じ指紋の別リポジトリの調査 | https://github.com/apokamo/kamo2/issues/2182 | 3 回とも Codex のコマンドから起動。正しい pane ID の明示で再実行は成功 |
