@@ -40,8 +40,8 @@ Issue: #546
 | サブコマンド | 引数 | 役割 | GitHub への書き込み |
 |---|---|---|---|
 | `collect` | `[--workdir .] [--today YYYY-MM-DD]` | 新しい sweep を作り、open の Issue を全件集めて分類し、時期を判定して `collected.json` を書く。sweep-id と作業フォルダの絶対パスを stdout に出す | しない（GET のみ） |
-| `table` | `--sweep <sweep-id> [--ops-output] [--workdir .]` | `judgements.json` を `collected.json` と照らして検証し、判定表を stdout に出す。末尾に表の SHA-256 を出す。`--ops-output` のときだけ `ops.json` を書く | しない |
-| `apply` | `--sweep <sweep-id> --approved-table-sha <sha> [--workdir .]` | `ops.json` の操作を seq 順に実行する。照合・実行の記録・再開を行う | する（承認の後だけ） |
+| `table` | `--sweep <sweep-id> [--ops-output] [--workdir .]` | `judgements.json` を `collected.json` と照らして検証し、承認の対象（判定表・操作の一覧・コメントの本文の全文）を stdout に出す。末尾に計画の SHA-256（`plan-sha256`）を出す。`--ops-output` のときだけ `ops.json` を書く | しない |
+| `apply` | `--sweep <sweep-id> --approved-plan-sha <sha> [--workdir .]` | 計画を作り直して承認した SHA と照合し、`ops.json` の操作を seq 順に実行する。照合・実行の記録・再開を行う | する（承認の後だけ） |
 
 - `--today` はテスト用（省略時は実行するマシンのローカル日付）。
 - `--workdir` は `KajiConfig.discover` の起点（`watch_labels` と同じ）。
@@ -64,7 +64,7 @@ Issue: #546
 | `collected.json` | `collect` | schema v1。`sweep_id`・`repo`・`collected_at`・`today`・`labels`（repo のラベル名の一覧）・`watch_declared`・`issues[]` |
 | `judgements.json` | LLM | 上記 |
 | `comments/<n>.md` | LLM | 証跡・根拠のコメントの本文（末尾に作成者（モデル ID）と操作を書く） |
-| `ops.json` | `table --ops-output` | `table_sha256` と、seq の付いた操作の一覧 |
+| `ops.json` | `table --ops-output` | `plan_sha256` と、seq の付いた操作の一覧（各 comment 操作はコメントの本文の SHA-256 を持つ） |
 | `applied.jsonl` | `apply` | 1 操作ごとに `intent`（実行の直前）と `result`（直後）を 1 行ずつ追記 |
 
 `collected.json` の `issues[]` の 1 要素:
@@ -73,7 +73,9 @@ Issue: #546
 - `followup`: `parent`（marker の親 Issue）、`timing`（`status`: `due` / `not_yet` / `unknown` / `unspecified`、`lines[]`: 各行の書式・判定・詳細）、`checklist`（`items[]`: 番号・`checked`・文言、または `error`: 見出しの重複・節がないなど）
 - `incident`: `age_days`（起票からの日数）、`occurrences`（再発の marker の数）、`last_occurrence_at`、`has_report`（`incident-report` の verdict marker のあるコメントの有無）
 
-**判定表**（`table` の stdout）: 列は「種類」「Issue / タイトル」「時期」「確認の結果」「代わりの手段・範囲の判断」「処遇の案」「承認後の操作」。`alternative` のある行には ⚠ を付ける。表の後に「人の作業（誰が何を動かすか）」「`/incident-cycle` を回す案（保守者が起動するコマンド）」「時期がまだの Issue」の枠を出し、最後に `table-sha256: <hex>` を 1 行出す。
+**判定表**（`table` の stdout）: 列は「種類」「Issue / タイトル」「時期」「確認の結果」「代わりの手段・範囲の判断」「処遇の案」「承認後の操作」。`alternative` のある行には ⚠ を付ける。表の後に「人の作業（誰が何を動かすか）」「`/incident-cycle` を回す案（保守者が起動するコマンド）」「時期がまだの Issue」の枠を出す。続けて「承認後に書き込む内容」の節に、seq の付いた操作の一覧（対象の repo・Issue・操作・引数。ラベルは「現在 → 承認後」の組、close の reason、チェックする項目の文言）と、各コメントの本文の全文（`apply` が付ける hidden marker の行を含む）を出し、最後に `plan-sha256: <hex>` を 1 行出す。
+
+**計画（承認の対象）**: 判定表・操作の一覧・コメントの本文の全文をまとめたものを「計画」と呼ぶ。`plan-sha256` は、計画の正規形（`repo`・`sweep_id`・seq 順の操作の正規の JSON（キーを並べ替えた UTF-8）・各コメントの本文の UTF-8 の SHA-256・判定表の本文）の SHA-256 である。保守者は計画の全体を見て承認し、`apply` はこの SHA で承認と実行内容を結び付ける（D3。下記「apply」）。
 
 **操作の順序**（`ops.json`。`table` が書き出し、`apply` はこの順にだけ実行する）:
 
@@ -82,7 +84,7 @@ Issue: #546
 | follow-up・`close` | 証跡のコメント → 確認項目のチェック → close（completed）→ `state:done`（`[watch]` 宣言の repo だけ。`watch_labels` の `mark-done` と同じ処理） |
 | follow-up・`check-only` | 証跡のコメント → 確認項目のチェック |
 | follow-up・`progress-comment` | 途中経過のコメント |
-| incident・`close-with-basis` + `close` | 根拠のコメント → ラベルの付け替え（1 回の edit で add と remove）→ close（completed） |
+| incident・`close-with-basis` + `close` | 根拠のコメント → ラベルの付け替え（1 回の edit で add と remove。付け替えがなければ省く。下記「incident のラベルの遷移」）→ close（completed） |
 | incident・`merge` + `close` | 統合先と根拠のコメント → close（not planned） |
 | `none`・`excluded`・incident・`incident-cycle` | 操作なし（`incident-cycle` は起動のコマンド `/incident-cycle <n>` を表に出すだけ） |
 
@@ -91,7 +93,7 @@ Issue: #546
 | code | 意味 |
 |---|---|
 | 0 | 完了 |
-| 2 | 入力・前提の違反（provider が github でない、config がない、judgements の検証違反、承認した表の SHA の不一致、コメントのファイルがない、sweep がない） |
+| 2 | 入力・前提の違反（provider が github でない、config がない、judgements の検証違反、承認した計画の SHA の不一致、コメントのファイルがない、sweep がない） |
 | 3 | GitHub の失敗（一覧の取得の失敗＝全件を確認できない、書き込みの失敗） |
 | 4 | 外部の変更の検知（`updated_at` か本文の SHA-256 の食い違い）。上書きせずに止まる |
 
@@ -101,10 +103,10 @@ Issue: #546
 MS="python -m kaji_harness.scripts.maintainer_sweep"
 $MS collect                       # → sweep: s-261213-093000 / dir: <artifacts>/_watch/maintainer-sweep/s-261213-093000
 # LLM: 時期の来た Issue だけ `kaji issue view <n> --comments` で読み、judgements.json と comments/<n>.md を書く
-$MS table --sweep s-261213-093000                      # 判定表と table-sha256 を保守者に示す
+$MS table --sweep s-261213-093000                      # 判定表・操作の一覧・コメントの全文と plan-sha256 を保守者に示す
 # 保守者の明示の承認（最後に示した表に対して）
 $MS table --sweep s-261213-093000 --ops-output         # 同じ表と SHA を再出力し ops.json を書く
-$MS apply --sweep s-261213-093000 --approved-table-sha <示した表の SHA>
+$MS apply --sweep s-261213-093000 --approved-plan-sha <示した plan-sha256>
 # 途中で止まったら、原因を除いた後に同じ apply を再実行する（記録のない操作だけを行う）
 ```
 
@@ -116,9 +118,11 @@ $MS apply --sweep s-261213-093000 --approved-table-sha <示した表の SHA>
 | 一覧のいずれかのページの取得に失敗 | `collect` が exit 3。`collected.json` を書かない（部分的な一覧で判定しない） |
 | `close:` の参照先・`release:` の Release の取得が 404 以外で失敗 | `collect` が exit 3（時期を誤判定しない） |
 | judgements の違反（漏れ・余分、時期の来ていない Issue への操作、`unknown` / `unspecified` で `timing_override` がない、`items` と `close` / `check-only` の不一致、`human_tasks` の項目を `items` に含める、incident のラベルの組の不足・過剰、`merge_into` の不正など） | `table` が違反をすべて stderr に列挙して exit 2。`ops.json` を書かない |
-| `--approved-table-sha` が現在の judgements から作った表の SHA と違う | `apply` が exit 2。何も書かない（承認後に judgements が変わった） |
-| comment 操作が参照する `comments/<n>.md` がない・空 | `apply` が最初の書き込みの前に exit 2 |
-| 最初の書き込みの直前の `updated_at` が `collected.json` と違う | その Issue の操作を行わず exit 4 |
+| `--approved-plan-sha` が、現在の `collected.json`・`judgements.json`・`comments/<n>.md` から作り直した計画の SHA と違う、`ops.json` の `plan_sha256` と違う、または `ops.json` の操作が作り直した操作と一致しない | `apply` が exit 2。何も書かない（承認後に判定・操作・コメントの本文が変わった。`table` で計画を示し直し、再承認を得る） |
+| comment 操作が参照する `comments/<n>.md` がない・空、または投稿の直前に読んだ本文の SHA-256 が計画の値と違う | 前者は最初の書き込みの前に、後者はその投稿の前に `apply` が exit 2 |
+| 最初の書き込みの直前の `updated_at` が `collected.json` と違う（再開で、最初の操作が未実行と判定された場合を含む） | その Issue の操作を行わず exit 4 |
+| 再開で、intent だけの操作が済んだか未実行かを判別できない（照合の GET の失敗など） | 書き込まず exit 3 |
+| 再開で、最初の操作（自分のコメント）が済んでいたが、その後に他者が Issue を変えていた | 残りの操作を行わず exit 4 |
 | チェックの直前の本文の SHA-256 が `collected.json` と違う | 本文を書き換えず exit 4 |
 | 書き込みの失敗 | その操作で止まり exit 3。済んだ操作と残りの操作を stderr に出す |
 
@@ -155,7 +159,7 @@ $MS apply --sweep s-261213-093000 --approved-table-sha <示した表の SHA>
 | `github.py` | `SweepGitHub`: GET だけの薄い層（`gh` の runner を注入可能）。open の Issue の全件、1 件の Issue（state・`updated_at`・body）、Release の公開状態（`GET /repos/{repo}/releases/tags/{tag}`。404 は未公開）、コメントの全件、repo のラベル |
 | `timing.py` | `## 確認できる時期` の節の抽出と各行の判定（純粋関数。参照先の状態は引数で受ける） |
 | `checklist.py` | 確認項目の節のチェックボックスの抽出、`items` の行だけ `- [ ]` → `- [x]` にした本文の生成と、差分がその行だけであることの検証（純粋関数） |
-| `table.py` | judgements の検証（違反の列挙）、判定表の描画、表の SHA-256、操作の一覧の生成（純粋関数） |
+| `table.py` | judgements の検証（違反の列挙）、判定表と計画の描画、計画の SHA-256、操作の一覧の生成、ラベルの遷移の検証（純粋関数） |
 | `apply.py` | 操作の実行・照合・記録・再開（書き込みは `IssueProvider` 経由） |
 | `cli.py` | argparse・config の読み込み・provider の検査・作業フォルダの解決・exit code |
 
@@ -185,42 +189,75 @@ $MS apply --sweep s-261213-093000 --approved-table-sha <示した表の SHA>
    - キーの集合が一致する（漏れ・余分の拒否）。
    - 実効の時期（`timing_override` があればその値）が `not_yet` なら `action` は `none` だけ。`timing_override` は `unknown` / `unspecified` のときだけ書け、`reason` は空でない。`unknown` / `unspecified` で `timing_override` がなければ違反。
    - follow-up の `close`: `items` が未チェックの全項目と一致する（チェックの後に全項目が `[x]` になる）。`check-only`: `items` が空でなく、未チェックの項目の部分集合。`progress-comment` / `none`: `items` を書けない。`checklist.error` のある Issue は `close` / `check-only` にできない。`human_tasks` の項目は `items` に入れられない。
-   - incident: `incident-cycle` は `action: none` だけ。`close-with-basis` + `close` は `labels.add` に cause（internal / upstream / environment）と status（resolved / mitigated）をちょうど 1 つずつ、`labels.remove` は Issue に付いていれば `initial_status_label` だけ（なければ空）。`merge` + `close` は `merge_into` が自分以外の Issue 番号で、`labels` を書けない。
+   - incident: `incident-cycle` は `action: none` だけ。`merge` + `close` は `merge_into` が自分以外の Issue 番号で、`labels` を書けない。`close-with-basis` + `close` は、下の「incident のラベルの遷移」を満たす。
    - `excluded: true` の行は操作を作らない（表に「外した（提案: …）」と出す）。
-2. 判定表を描画して stdout に出し、表の本文の SHA-256 を `table-sha256:` の行で出す。
-3. `--ops-output` のときだけ、上の順序で seq を付けた操作の一覧と `table_sha256` を `ops.json` に書く。`check-items` の操作には `body_sha256`（collect 時）と `items` を、最初の操作には `updated_at` を持たせる。
+2. 計画（判定表・操作の一覧・コメントの本文の全文）を描画して stdout に出し、`plan-sha256:` の行を出す。操作があるのに `comments/<n>.md` がない・空なら違反として exit 2（承認の対象にコメントの本文が欠けないように）。
+3. `--ops-output` のときだけ、上の順序で seq を付けた操作の一覧と `plan_sha256` を `ops.json` に書く。comment 操作にはコメントの本文の SHA-256 を持たせる。`check-items` の操作には `body_sha256`（collect 時）と `items` を、最初の操作には `updated_at` を持たせる。
+
+#### incident のラベルの遷移
+
+ラベルは「現在のラベル（`collected.json` の `labels`）に `labels.remove` を除き `labels.add` を加えた、承認後のラベルの集合」で検証する（`add` の組だけでは検証しない）。軸の定義（`K` は `kind_label`）:
+
+| 軸 | ラベル |
+|---|---|
+| status | `initial_status_label`（既定 `K:investigating`）、`K:mitigated`、`K:resolved` |
+| cause | `K:cause:internal`、`K:cause:upstream`、`K:cause:environment`、`transient_label`（既定 `K:cause:transient`） |
+| 保持 | `kind_label` と、上の 2 軸に入らないすべてのラベル（`type:*`・`state:*` など） |
+
+- 承認後の集合の status 軸は `K:mitigated` か `K:resolved` のちょうど 1 つ（`initial_status_label` は残せない）。cause 軸は `internal` / `upstream` / `environment` のちょうど 1 つ（`transient_label` は第1層の自己回復専用なので、付いていれば外す必要があり、新たに付けられない）。
+- `add` は 2 軸のラベルだけで、現在付いていないもの。`remove` は 2 軸のラベルだけで、現在付いているもの。同じラベルを両方に書けない。承認後の 2 軸の組が上の条件を満たすように、対象の軸の旧ラベルを必ず `remove` に書く（例: 現在 `K:mitigated` + `K:cause:upstream` → 永久解消は `add: [K:resolved]`、`remove: [K:mitigated]`。原因の見直しは `add: [K:cause:internal]`、`remove: [K:cause:upstream]`）。
+- `kind_label` と保持の軸のラベルは `add` にも `remove` にも書けない（そのまま残る）。
+- `add` のラベルは repo に実在すること（`collected.json` の repo のラベル）。
+- 承認後の集合が現在と同じなら（付け替えがない）、`labels` 操作を作らない（コメント → close だけ）。
+- 判定表と計画には「現在の 2 軸 → 承認後の 2 軸」を出す。
 
 ### apply
 
 ```text
-judgements から表を描画し直し、SHA が --approved-table-sha と ops.json の table_sha256 の両方に一致しなければ exit 2
+collected・judgements・comments/<n>.md から計画を作り直す
+計画の SHA != --approved-plan-sha、!= ops.json の plan_sha256、または ops.json の操作 != 作り直した操作 → exit 2（何も書かない）
 すべての comment 操作の comments/<n>.md が存在し空でないことを確かめる（なければ exit 2）
-applied.jsonl を読み、result のある seq を済みとする
-for op in ops (seq 順, 済みは飛ばす):
-    if その Issue の記録が applied.jsonl に 1 件もない:   # 最初の書き込みの直前
+applied.jsonl を読み、result のある seq を「済み」とする
+
+for issue in ops の Issue（seq 順）:
+    # 1. その Issue の最初の操作（必ず comment）の状態を決める
+    if 最初の操作に result がある:                 first = 済み
+    elif 最初の操作に intent だけがある:          first = 照合（下表）→ 済み / 未実行 / 判別不能
+    else:                                       first = 未実行
+    判別不能 → exit 3（書かない）
+    if first == 未実行:
         GET の updated_at != collected の updated_at → exit 4（その Issue に触らない）
-    if intent だけあって result がない:                   # 前回、書いた直後に落ちた可能性
-        外部の状態と照合し、済んでいれば result を記録して次へ（下表）
-    if op == check-items:
-        GET の本文の SHA-256 != body_sha256 → exit 4
-        新しい本文を作り、差分が items の行だけであることを確かめる
-    intent を追記 → 実行 → result を追記（失敗なら残りを出して exit 3）
+    if first == 済み かつ 照合で済みと分かった（result がまだない）:
+        result に照合の証拠（コメントの URL）を記録する
+        GET の updated_at > 自分のコメントの created_at → exit 4（自分のコメントの後に他者が変えた）
+    # 2. 残りの操作
+    for op in その Issue の操作（seq 順、済みは飛ばす）:
+        if intent だけ: 照合 → 済みなら result を記録して次へ／判別不能なら exit 3／未実行なら下へ
+        if op == comment:   comments/<n>.md を読み、SHA-256 が計画の値と違えば exit 2
+        if op == check-items:
+            GET の本文の SHA-256 != body_sha256 → exit 4
+            新しい本文を作り、差分が items の行だけであることを確かめる
+        if op == labels:    GET のラベルの 2 軸が collected と違えば exit 4（承認した遷移の前提が崩れた）
+        intent を追記 → 実行 → result を追記（失敗なら残りを出して exit 3）
 ```
 
-| 操作 | 済んだかの照合（intent だけのとき） |
-|---|---|
-| comment | コメントの全件に、この sweep-id と seq の hidden marker `<!-- kaji-maintainer-sweep: sweep=<id> seq=<n> -->` を含むものがある（`apply` が本文の末尾にこの行を付けて投稿する） |
-| check-items | 本文の SHA-256 が、生成した新しい本文の SHA-256 と一致する |
-| labels | add がすべて付き、remove がすべて外れている |
-| close | Issue が closed |
-| mark-done | `state:done` が付き、ほかの `state:*` がない |
+- 「済み」の判定に使うのは、`applied.jsonl` の result か、外部の状態との照合で得た自分の副作用の証拠だけで、intent の有無は使わない。intent だけの最初の操作が照合で未実行と分かったときは、初回と同じく `updated_at` を照合してから書き込む。
+- 照合の GET が失敗したとき、照合の結果が「判別不能」になる。判別不能では書き込まない（二重の投稿も、他者の変更の上書きもしない）。
+
+| 操作 | 済んだかの照合（intent だけのとき） | 判別不能 |
+|---|---|---|
+| comment | コメントの全件に、この sweep-id と seq の hidden marker `<!-- kaji-maintainer-sweep: sweep=<id> seq=<n> -->` を含むものがある（`apply` が本文の末尾にこの行を付けて投稿する） | コメントの全件を取得できない |
+| check-items | 本文の SHA-256 が、生成した新しい本文の SHA-256 と一致する（collect 時の SHA なら未実行、どちらでもなければ exit 4） | 本文を取得できない |
+| labels | 2 軸が承認後の組と一致する（collected の組なら未実行、どちらでもなければ exit 4） | Issue を取得できない |
+| close | Issue が closed（open なら未実行） | Issue を取得できない |
+| mark-done | `state:done` が付き、ほかの `state:*` がない | Issue を取得できない |
 
 再開は collect からやり直さず、同じ sweep の `ops.json` と `applied.jsonl` だけを使う（close した Issue は open の一覧に出ないため、やり直すと close の後の操作を取りこぼす）。
 
 ### skill（`.claude/skills/maintainer-sweep/SKILL.md`）
 
 - **絶対規則**: (1) 承認の前は GitHub と tracked file に書き込まない（書いてよいのは作業フォルダだけ） (2) 読み取りの確認の範囲: 秘密の値を表示しない（存在は終了コードだけで見る）、外部への書き込み・課金を伴う操作をしない、`sudo` をしない (3) インシデントは調査しない・`/incident-cycle` を起動しない (4) 時期の来ていない Issue は読まない (5) 判定表と操作の一覧を手で組まない。書き込みは `apply` だけで行い、手で操作を足さない (6) 承認を求めない書き込みの起動の仕方を作らない・使わない（D3） (7) 証跡のコメントに verdict marker を付けない。末尾に作成者（モデル ID）と行った操作を書く。
-- **手順**: 前提確認（provider） → `collect` → 時期の判定（`unknown` / `unspecified` だけ本文とコメントを読み、`timing_override` に根拠を書く） → 時期の来た Issue の読み取りでの確認（`kaji issue view <n> --comments`、リポジトリのファイル、読み取りのコマンド） → judgements とコメントの本文を書く → `table` → 保守者に表を示す → 修正・行の除外の指示なら judgements を直して `table` をやり直す → 明示の承認（最後に示した表に対して） → `table --ops-output` → `apply` → 報告。
+- **手順**: 前提確認（provider） → `collect` → 時期の判定（`unknown` / `unspecified` だけ本文とコメントを読み、`timing_override` に根拠を書く） → 時期の来た Issue の読み取りでの確認（`kaji issue view <n> --comments`、リポジトリのファイル、読み取りのコマンド） → judgements とコメントの本文を書く → `table` → 保守者に計画（判定表・操作の一覧・コメントの本文の全文）を示す → 修正・行の除外の指示なら judgements やコメントを直して `table` をやり直す → 明示の承認（最後に示した計画と `plan-sha256` に対して。承認の後に judgements やコメントを変えたら、示し直して再承認を得る） → `table --ops-output` → `apply` → 報告。
 - **読むだけでは確かめられない項目**（D4）: 保守者に問わず、`human_tasks` に「誰が何を動かせばよいか」を書く。保守者が follow-up に書いた証跡のコメントを、次の見回りで読み、承認の後にチェックと close を行う。
 - **代わりの手段**: 確認項目の文言と違う手段・範囲で確かめた点は必ず `alternative` に書く（表で ⚠ が付く）。
 - **インシデントの処遇の案**: `incident-cycle`（原因が分からない・再発が続く）/ `close-with-basis`（修正の後に再発がない、上流の一時的な障害だった など）/ `merge`（同じ原因の別のインシデントがある）。ラベルの組は `docs/dev/incident-labels.md` の処遇表に従う。
@@ -233,11 +270,13 @@ for op in ops (seq 順, 済みは飛ばす):
 | 置き場所と分担 | 判断は skill、決定的な処理は skill から呼ぶスクリプト | 保守者の決定（2026-11-08、EPIC #535 起票時の対話）。Issue 本文「重要判断」 | 収集・時期・検証・表・操作の一覧に加え、承認後の実行・照合・記録・再開も `apply` に入れた（下の行） |
 | インシデントを対象に含めるか | 含め、follow-up と 1 つの判定表に出す | 保守者の決定 D1（Issue 本文「決定事項」、[show-and-grill provenance](https://github.com/apokamo/kaji/issues/546#issuecomment-7655544936) Q1） | `kind: incident` の行。同じ表の列に処遇の案を出す |
 | インシデントの行を承認したときの書き込み | 見回りが書き込む。close-with-basis は根拠のコメント → ラベル → close、merge は統合先のコメント → close（not planned）、`/incident-cycle` は書かずコマンドを示す。`incident-labels.md` の「人が付ける」を直す | 保守者の決定 D2（同 Q2） | 操作の順序の表、ラベルの組の検証、`incident-labels.md` の「Scope of automatic labeling」と処遇表の注記の改定 |
-| 承認なしで書き込む起動 | 作らない。常に承認を求める | 保守者の決定 D3（同 Q3） | `apply` に `--approved-table-sha` を必須とする。承認を省くフラグを作らない |
+| 承認なしで書き込む起動 | 作らない。常に承認を求める | 保守者の決定 D3（同 Q3） | `apply` に `--approved-plan-sha` を必須とする。承認を省くフラグを作らない |
 | 読むだけでは確かめられない確認項目 | 見回りで問わない。人の作業として表に出し、保守者の証跡のコメントを次の回で読む | 保守者の決定 D4（同 Q4） | judgements の `human_tasks` と表の「人の作業」の枠。`human_tasks` の項目はチェックできない |
 | 決定的な処理の入口 | `python -m kaji_harness.scripts.maintainer_sweep`。公開 CLI にしない | 保守者の決定 D5（同 Q5） | サブコマンド `collect` / `table` / `apply` |
 | 承認後の書き込みをスクリプトで行う | `apply` が照合・実行・記録・再開を行う | AI の仮定（two-way door）。根拠: 完了条件「決まった順序」「照合し、食い違えば止まる」「記録のない操作だけを再開」を機械で守るため。`run_watched execute` の receipt（intent / result）の前例。確認先: design review | `applied.jsonl` に intent と result。intent だけの操作は外部の状態と照合する |
-| 承認と書き込む内容の結び付け | 承認した表の SHA-256 を `apply` に渡す | AI の仮定。根拠: 承認後に judgements が変わっても書き込まないため。確認先: design review | 表の SHA の不一致は exit 2 |
+| 承認と書き込む内容の結び付け | 判定表・操作の一覧（repo・Issue・操作・引数）・コメントの本文の全文を「計画」として示し、その SHA-256 を `apply` に渡す | AI の仮定（two-way door）。根拠: D3「常に承認を求める」と完了後の確認「承認したものだけが書き込まれる」。表だけの SHA では承認後のコメントの本文・操作の改変を拒めない（design review の Finding 1）。確認先: verify-design | `apply` が計画を作り直して SHA と操作を照合し、投稿の直前にコメントの本文の SHA を照合する。食い違えば書かずに exit 2、`table` で示し直して再承認 |
+| 再開時の最初の書き込みの照合 | 「済み」は result か外部照合の証拠だけで決め、未実行の最初の操作は再開でも `updated_at` を照合する | Issue の完了条件「最初の書き込みの直前に `updated_at` を照合し、食い違えば止まる」の具体化（design review の Finding 2） | 未実行・済み・判別不能の 3 状態。済みと分かった場合は自分のコメントの後の他者の変更を `updated_at` で検知する |
+| incident のラベルの付け替え | 承認後のラベルの集合で 2 軸の組を検証し、対象の軸の旧ラベルを外し、kind key と無関係のラベルを残す | D2「ラベルの付け替え」と正本 `incident-labels.md` の status / classification の 2 軸（`mitigated` → `resolved`）の具体化（design review の Finding 3）。open の #575・#613 は既に `mitigated` + `cause:upstream` を持つ | 「incident のラベルの遷移」の節 |
 | コメントの冪等性 | コメントの末尾に hidden marker `<!-- kaji-maintainer-sweep: sweep=<id> seq=<n> -->` を付ける | AI の仮定。根拠: 投稿の直後に落ちたときの二重投稿を防ぐ。verdict marker ではない（`kaji-verdict:` を使わない）ので、Issue 本文の仮定「verdict marker を付けない」に反しない。確認先: design review | 再開時の照合に使う |
 | 滞留の検知 | 作らない | AI の仮定（Issue 本文）。根拠: kaji では見回りの実績がない。確認先: design review | `stall_candidate` / `disposal` を持たない |
 | インシデントの範囲 | open の全件。日数で絞らない。日数・再発の回数・調査の報告の有無を出す | AI の仮定（Issue 本文）。根拠: open は 2 件と少ない。確認先: design review | `incident` の collected の項目 |
@@ -264,14 +303,14 @@ for op in ops (seq 順, 済みは飛ばす):
 - **時期の判定**: 5 つの書式それぞれの due / not_yet、行末の全角括弧の注記を無視すること、AND（1 行でも not_yet なら not_yet、`その他:` を含みほかが due なら unknown）、読めない行は unknown、節がない・行がないは unspecified、英語と日本語の見出しの両方、見出しの重複は unknown、`close:` の参照先が 404 なら unknown。
 - **marker の識別**: 行全体が marker の行だけを follow-up とし、表・インラインコード・説明文中の同じ文字列、CR を含む行、数字でない ID を数えないこと。CRLF の本文を受けること。
 - **確認項目**: チェックボックスの番号付け、`items` の行だけを `[x]` にすること、差分がその行だけであることの検証、既にチェック済みの項目を指したときの拒否、節の重複は error。
-- **judgements の検証**: 漏れ・余分、時期の来ていない Issue への操作、`timing_override` の有無と書ける条件、`close` と `items` の不一致（全未チェック項目でない）、`check-only` の空・範囲外、`human_tasks` と `items` の重なり、incident のラベルの組（cause と status がちょうど 1 つずつ、`transient` の拒否、remove の範囲、repo にないラベル）、`incident-cycle` の操作の拒否、`merge_into` の自己参照、`excluded` の行が操作を作らないこと。違反をすべて列挙すること。
+- **judgements の検証**: 漏れ・余分、時期の来ていない Issue への操作、`timing_override` の有無と書ける条件、`close` と `items` の不一致（全未チェック項目でない）、`check-only` の空・範囲外、`human_tasks` と `items` の重なり、incident のラベルの遷移（承認後の集合で status と cause がちょうど 1 つずつ、現在 `mitigated` + `cause:upstream` からの `resolved` への付け替え、既存の cause の変更、旧ラベルを外さず 2 つ残る組の拒否、`initial_status_label` や `transient_label` が残る組の拒否、付いていないラベルの remove・付いているラベルの add の拒否、`kind_label`・`type:*` などを add / remove に書くことの拒否と保持、repo にないラベル、付け替えがないときに labels 操作を作らないこと）、`incident-cycle` の操作の拒否、`merge_into` の自己参照、`excluded` の行が操作を作らないこと。違反をすべて列挙すること。
 - **操作の一覧**: 種類ごとの順序、seq の連番、`[watch]` 未宣言のとき `mark-done` を作らないこと、`check-items` が `body_sha256` を持つこと。
-- **表**: 列と ⚠、人の作業・`/incident-cycle` の枠、同じ入力から同じ SHA-256 が出ること（決定性）、judgements を 1 文字変えると SHA が変わること。
+- **計画**: 列と ⚠、人の作業・`/incident-cycle` の枠、操作の一覧とコメントの本文の全文が出ること、同じ入力から同じ `plan-sha256` が出ること（決定性）、judgements・コメントの本文・操作の引数（ラベル・items・close の reason）のどれを 1 文字変えても SHA が変わること、コメントのファイルがないと違反になること。
 
 ### Medium テスト
 
 - **collect**（注入した fake の runner と `tmp_path` の config）: 2 ページ以上の一覧を全件取り PR を除くこと、途中のページの失敗で exit 3 になり `collected.json` を書かないこと、provider が github でないと exit 2、作業フォルダが `<artifacts_dir>/_watch/maintainer-sweep/<sweep-id>/` にできること、sweep-id の衝突回避。
-- **apply**（fake の `IssueProvider` と fake の GET 層）: 種類ごとの書き込みの順序、最初の書き込みの直前の `updated_at` の不一致で何も書かず exit 4、チェックの直前の本文の SHA の不一致で本文を書かず exit 4、承認した表の SHA の不一致で exit 2、コメントのファイルがないと最初の書き込みの前に exit 2、途中の失敗で止まり残りを出して exit 3、`applied.jsonl` の result のある操作を飛ばして再開すること、intent だけの操作を外部の状態との照合で済みと判定し二重に投稿しないこと、再開時に記録のある Issue の `updated_at` を照合しないこと（自分のコメントで進むため）。
+- **apply**（fake の `IssueProvider` と fake の GET 層）: 種類ごとの書き込みの順序、最初の書き込みの直前の `updated_at` の不一致で何も書かず exit 4、チェックの直前の本文の SHA の不一致で本文を書かず exit 4、承認の後にコメントの本文を変えると何も書かず exit 2、承認の後に judgements（操作・ラベル・items）を変えると何も書かず exit 2、`ops.json` の操作を手で変えると exit 2、承認した計画の SHA の不一致で exit 2、コメントのファイルがないと最初の書き込みの前に exit 2、`labels` の直前に 2 軸が collected と違えば exit 4、途中の失敗で止まり残りを出して exit 3、`applied.jsonl` の result のある操作を飛ばして再開すること、intent だけの操作を外部の状態との照合で済みと判定し二重に投稿しないこと。再開の 3 状態: (a) 最初の comment が intent だけで未実行（marker のコメントがない）なら、再開でも `updated_at` を照合し、停止中に他者が Issue を変えていれば何も書かず exit 4、変えていなければ投稿する (b) 済み（marker のコメントがある）なら result を記録し、自分のコメントの後に他者が変えていれば exit 4、変えていなければ残りを続ける（自分のコメントによる `updated_at` の進みでは止まらない） (c) 照合の GET が失敗したら判別不能として書かず exit 3。
 - **mark-done の再利用**: `[watch]` 宣言の config で `watch_labels.apply_action` と同じラベル操作になること。
 - **skill の契約**: `SKILL.md` が参照するサブコマンドと引数が parser に存在すること、絶対規則（承認の前に書かない、秘密の値を表示しない、外部への書き込み・課金をしない、インシデントを調査しない、verdict marker を付けない）が書かれていること、skill のメタデータが既存の skill の規約（`test_skill_metadata` など）を満たすこと。
 
