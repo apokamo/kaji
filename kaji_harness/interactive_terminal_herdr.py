@@ -73,6 +73,23 @@ _AGENT_PANE_VANISHED_DETAIL = (
     "Herdr agent pane disappeared before writing verdict.yaml "
     "(pane_not_found confirmed by pane get)"
 )
+# Issue #659: 古い HERDR_PANE_ID の診断文。pane ID 以外は固定文にし、同じ ID の再発が同じ
+# incident fingerprint になるようにする（他の環境変数の値は載せない）。
+_STALE_ORIGIN_PANE_CAUSE = (
+    "The ID may be stale, for example inherited from a long-lived process such as "
+    "Codex's shared app-server daemon."
+)
+_STALE_ORIGIN_PANE_WORKAROUNDS = (
+    "Workarounds: run kaji from a shell in a Herdr pane, use Codex started with "
+    "`codex --no-daemon`, or pass --agent-runner headless."
+)
+_MAX_SHOWN_PANE_ID_CHARS = 64
+_MAX_SHOWN_HERDR_RESPONSE_CHARS = 200
+# Issue #659: 起動元 pane の配下判定で /proc の ppid をたどる回数の上限（循環・異常値で止める）。
+_MAX_PROCESS_ANCESTRY_DEPTH = 64
+_PROC_ROOT = Path("/proc")
+
+OriginPaneRelation = Literal["descendant", "not_descendant", "unknown"]
 
 UntrackedSessionReason = Literal[
     "marker_failed_close_failed",
@@ -1008,6 +1025,142 @@ def _resolve_herdr_origin() -> str:
     return origin_pane
 
 
+def _shown_pane_id(pane_id: str) -> str:
+    """Return a quoted, length-bounded pane ID for diagnostics (no raw control characters)."""
+    if len(pane_id) > _MAX_SHOWN_PANE_ID_CHARS:
+        return repr(pane_id[:_MAX_SHOWN_PANE_ID_CHARS]) + "..."
+    return repr(pane_id)
+
+
+def _stale_origin_pane_message(origin_pane: str, *, herdr_response: str) -> str:
+    """Build the one-line diagnostic for ``pane_not_found`` from ``pane current`` (Issue #659).
+
+    Args:
+        origin_pane: The ``HERDR_PANE_ID`` value the caller passed.
+        herdr_response: Herdr's error response (stderr) for ``pane current --current``.
+
+    Returns:
+        English one-line message with the pane ID, the likely cause, the workarounds,
+        and Herdr's response. Only ``HERDR_PANE_ID`` is included from the environment.
+    """
+    response = " ".join(herdr_response.split())[:_MAX_SHOWN_HERDR_RESPONSE_CHARS]
+    return (
+        f"Herdr could not find the caller pane HERDR_PANE_ID={_shown_pane_id(origin_pane)} "
+        "(pane_not_found from `herdr pane current`). "
+        f"{_STALE_ORIGIN_PANE_CAUSE} {_STALE_ORIGIN_PANE_WORKAROUNDS} "
+        f"Herdr response: {response}"
+    )
+
+
+def _not_descendant_origin_pane_warning(origin_pane: str) -> str:
+    """Build the warning for an existing origin pane that is not an ancestor (Issue #659)."""
+    return (
+        f"Herdr caller pane HERDR_PANE_ID={_shown_pane_id(origin_pane)} exists, but this kaji "
+        "process does not run under that pane's shell; the agent pane will open next to that "
+        f"pane. {_STALE_ORIGIN_PANE_CAUSE} {_STALE_ORIGIN_PANE_WORKAROUNDS}"
+    )
+
+
+def _parse_proc_stat_ppid(text: str) -> int | None:
+    """Extract the parent PID (4th field) from ``/proc/<pid>/stat`` (Issue #659).
+
+    ``comm`` (2nd field) may contain spaces and parentheses, so the text after the last
+    ``)`` is split, the same as ``runstate.process.parse_proc_stat``.
+
+    Args:
+        text: Contents of ``/proc/<pid>/stat``.
+
+    Returns:
+        The non-negative parent PID, or ``None`` when the text cannot be parsed.
+    """
+    end = text.rfind(")")
+    if end < 0:
+        return None
+    rest = text[end + 1 :].split()
+    if len(rest) < 2:
+        return None
+    try:
+        ppid = int(rest[1])
+    except ValueError:
+        return None
+    return ppid if ppid >= 0 else None
+
+
+def _read_process_stat(pid: int) -> str:
+    """Return ``/proc/<pid>/stat`` (injection point for tests)."""
+    return (_PROC_ROOT / str(pid) / "stat").read_text(encoding="utf-8")
+
+
+def _proc_root_available() -> bool:
+    """Return whether ``/proc`` can be used for the ancestry check."""
+    return (_PROC_ROOT / "self" / "stat").exists()
+
+
+def _process_ancestor_pids(pid: int) -> list[int] | None:
+    """Return the parent PID chain of ``pid`` up to PID 1 (Issue #659).
+
+    Args:
+        pid: Process whose ancestors are listed (not included in the result).
+
+    Returns:
+        Parent PIDs from the nearest one, ending with a PID ``<= 1``. ``None`` when a stat
+        file cannot be read or parsed, a cycle is found, or the depth limit is reached.
+    """
+    ancestors: list[int] = []
+    current = pid
+    for _ in range(_MAX_PROCESS_ANCESTRY_DEPTH):
+        try:
+            text = _read_process_stat(current)
+        except (OSError, UnicodeDecodeError):
+            return None
+        ppid = _parse_proc_stat_ppid(text)
+        if ppid is None or ppid == pid or ppid in ancestors:
+            return None
+        ancestors.append(ppid)
+        if ppid <= 1:
+            return ancestors
+        current = ppid
+    return None
+
+
+def _origin_pane_relation(
+    herdr: str, origin_pane: str, *, pid: int | None = None
+) -> OriginPaneRelation:
+    """Check whether this process runs under the origin pane's shell (Issue #659).
+
+    ``pane current --current`` trusts ``HERDR_PANE_ID`` as given, so an existing but
+    unrelated pane passes the exact-match check. The pane's ``shell_pid`` is compared with
+    this process's ``/proc`` ancestry. This is a diagnostic: any failure yields
+    ``"unknown"`` and never blocks the launch.
+
+    Args:
+        herdr: Resolved executable path.
+        origin_pane: Caller pane from ``HERDR_PANE_ID``.
+        pid: Process to check. ``None`` uses the current process.
+
+    Returns:
+        ``"descendant"`` when ``shell_pid`` is an ancestor, ``"not_descendant"`` when the
+        complete ancestry lacks it, and ``"unknown"`` when it cannot be decided.
+    """
+    try:
+        process_info = _get_herdr_process_info(herdr, origin_pane)
+    except (CLIExecutionError, OSError) as error:
+        _console.debug("origin pane ancestry check skipped: process-info failed: %s", error)
+        return "unknown"
+    shell_pid = process_info.get("shell_pid")
+    if type(shell_pid) is not int:
+        _console.debug("origin pane ancestry check skipped: shell_pid is not an int")
+        return "unknown"
+    if not _proc_root_available():
+        _console.debug("origin pane ancestry check skipped: /proc is not available")
+        return "unknown"
+    ancestors = _process_ancestor_pids(os.getpid() if pid is None else pid)
+    if ancestors is None:
+        _console.debug("origin pane ancestry check skipped: process ancestry is unreadable")
+        return "unknown"
+    return "descendant" if shell_pid in ancestors else "not_descendant"
+
+
 def _parse_herdr_version(text: str) -> tuple[int, int, int]:
     """Parse a semantic version tuple from ``herdr --version`` output.
 
@@ -1021,7 +1174,20 @@ def _parse_herdr_version(text: str) -> tuple[int, int, int]:
 
 
 def _preflight_herdr() -> tuple[str, str, str]:
-    """Validate CLI version, caller context, and origin pane visibility."""
+    """Validate CLI version, caller context, and origin pane visibility.
+
+    Issue #659: ``pane_not_found`` from ``pane current`` is re-raised with the passed
+    ``HERDR_PANE_ID``, the likely cause (a stale ID), and the workarounds. An existing
+    origin pane that this process does not run under only logs a warning.
+
+    Returns:
+        The Herdr executable, the origin pane ID, and the ``herdr --version`` output.
+
+    Raises:
+        HerdrSessionRequiredError: The process is outside Herdr or lacks a pane ID.
+        CLINotFoundError: Herdr is missing or its version is unsupported.
+        CLIExecutionError: A Herdr request fails, including a stale ``HERDR_PANE_ID``.
+    """
     origin_pane = _resolve_herdr_origin()
     herdr = _resolve_herdr()
     completed = _run_herdr(herdr, ["--version"])
@@ -1034,11 +1200,23 @@ def _preflight_herdr() -> tuple[str, str, str]:
             f"interactive terminal runner requires Herdr >= 0.8.2, got {completed.stdout.strip()}"
         )
     _run_herdr(herdr, ["status"])
-    pane = _get_current_herdr_pane(herdr)
+    try:
+        pane = _get_current_herdr_pane(herdr)
+    except CLIExecutionError as error:
+        if not _is_herdr_pane_not_found(error):
+            raise
+        raise CLIExecutionError(
+            "interactive_terminal",
+            error.returncode,
+            error.stderr,
+            summary=_stale_origin_pane_message(origin_pane, herdr_response=error.stderr),
+        ) from error
     if pane.get("pane_id") != origin_pane:
         raise CLIExecutionError(
             "interactive_terminal", 1, "Herdr returned a different pane for HERDR_PANE_ID"
         )
+    if _origin_pane_relation(herdr, origin_pane) == "not_descendant":
+        _console.warning("%s", _not_descendant_origin_pane_warning(origin_pane))
     return herdr, origin_pane, completed.stdout.strip()
 
 
