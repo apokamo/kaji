@@ -151,45 +151,56 @@ def claude_resend_prompt_error(text: str) -> str | None:
 ```python
 _PROVIDER_STALL_SECONDS = 120
 _CONTINUE_MAX_SENDS = 3          # runner と watch-triage の合計（attempt 単位）
-_CONTINUE_COOLDOWN_SECONDS = 120 # 送り手を問わず、直前の送信からこの間は送らない
+_CONTINUE_COOLDOWN_SECONDS = 120 # 送り手を問わず、直前の送信の確定（settle）からこの間は送らない
+_CONTINUE_LEASE_SECONDS = 60     # claim から settle までの上限。超えた pending は送り手の異常終了とみなす
+_RECOVERY_GRACE_SECONDS = 120    # 最後の送信の確定後、諦める前に復帰を待つ時間
 
 # 停止 + gate 成立のたびに:
-decision = continue_ledger.claim(attempt_dir, sender="runner", now=wall_clock)
-match decision:
-    case Claimed(n):            # 台帳に「送信中」を書いてから送る（claim-before-send）
+view = continue_ledger.inspect(attempt_dir, now=wall_clock)   # 送信可否と諦めてよいかを別々に返す
+if view.may_send:
+    n = continue_ledger.claim(attempt_dir, sender="runner", now=wall_clock)  # 拒否されたら None
+    if n is not None:           # 台帳に「送信中」を書いてから送る（claim-before-send）
         ok = send_text(pane, "continue") and send_keys(pane, "Enter")
         continue_ledger.settle(attempt_dir, n, "sent" if ok else ("uncertain" if 一部成功/timeout else "failed"))
-    case Cooldown():            pass                      # 相手が直前に送った。待つ
-    case Exhausted() | Uncertain():
-        _raise_provider_stall(...)                        # 早期終了
+elif view.may_give_up and last_growth <= view.last_settled_at:
+    _raise_provider_stall(...)  # 早期終了（諦めの条件は下の「方針 4」）
+# それ以外（他方の送信中・復帰待ち・クールダウン中）は何もしない
 last_growth = now   # 判定の結果にかかわらず、次の判定まで _PROVIDER_STALL_SECONDS 待つ
 ```
 
+- **送信の拒否と、諦めて pane を閉じてよいことを分ける**。台帳が追加の送信を拒否しても、それだけでは早期終了しない。早期終了は `may_give_up` が真で、かつ最後の送信の確定後に出力が増えていない（再送待ち画面のまま）ときに限る。他方の送信が進行中（有効な lease 内の `pending`）または確定直後（`_RECOVERY_GRACE_SECONDS` 内）のときは、送らず、閉じもしない。
+
 - **回数は claim の時点で消費する**。送信が失敗しても、結果が分からなくても、取り消さない。よって実際に pane に届いた `continue` の回数は、どんな失敗の組み合わせでも台帳の回数（≤ 3）を超えない。
-- **部分成功・結果不明は以後の送信を止める**。`send-text` が成功して `send-keys Enter` が失敗した場合、または Herdr 呼び出しが timeout した場合（`_run_herdr` の timeout は「実行されなかった」ことを保証しない）、台帳にその送信を `uncertain` と記録する。`uncertain` が 1 件でもあれば、以後どちらの送り手も送らない（入力欄に `continue` が積み重なるのを防ぐ）。runner は次の判定で再送待ち画面が続いていれば早期終了する。
+- **部分成功・結果不明は以後の送信を止める**。`send-text` が成功して `send-keys Enter` が失敗した場合、または Herdr 呼び出しが timeout した場合（`_run_herdr` の timeout は「実行されなかった」ことを保証しない）、台帳にその送信を `uncertain` と記録する。`uncertain` が 1 件でもあれば、以後どちらの送り手も送らない（入力欄に `continue` が積み重なるのを防ぐ）。runner は、その記録の確定（または lease の期限）から `_RECOVERY_GRACE_SECONDS` 後も再送待ち画面が続いていれば早期終了する。
 - 確実に未実行と分かる失敗（`send-text` が Herdr のエラー応答で失敗した）は `failed` と記録し、回数は消費したまま、次の判定で上限の範囲内なら再び claim できる。
-- 上限 3 回を使い切った後の判定で再送待ち画面が続いていれば早期終了する。
+- 上限 3 回を使い切っても、3 件目の確定から `_RECOVERY_GRACE_SECONDS` が経つまでは早期終了しない。その後の判定で再送待ち画面が続いていれば早期終了する。
 - verdict 判定は従来どおりループの先頭で行うため、再送の後に agent が verdict を書けば通常の完了になる。
-- **所要時間の見積もりと限界**: 停止中の raw ログが 120 秒以上増えない区間が続く場合、エラーから早期終了まではおよそ `120 × 4 = 480` 秒（+ poll 間隔）。#613 の実ログでは停止後も `Checking for updates…` の再描画が書かれており（mtime 18:24:28Z）、chunk ごとの時刻が無いため、120 秒の無更新区間がいつ得られるかは確認できない。120 秒より短い周期で再描画が続く画面では判定が遅れ、最悪の場合は現状どおり期限で終わる（悪化はしない）。この限界をテスト（時間方向の再描画）とドキュメントに明記する。
+- **所要時間の見積もりと限界**: 停止中の raw ログが 120 秒以上増えない区間が続く場合、エラーから早期終了まではおよそ `120 × 4 = 480` 秒（+ poll 間隔。3 件目の確定後の猶予 120 秒は、4 回目の判定までの 120 秒と重なる）。#613 の実ログでは停止後も `Checking for updates…` の再描画が書かれており（mtime 18:24:28Z）、chunk ごとの時刻が無いため、120 秒の無更新区間がいつ得られるかは確認できない。120 秒より短い周期で再描画が続く画面では判定が遅れ、最悪の場合は現状どおり期限で終わる（悪化はしない）。この限界をテスト（時間方向の再描画）とドキュメントに明記する。
 
 ### 4. `kaji watch` / `/watch-triage` との二重送信の防止（送信前の協調）
 
 検知の抑止ではなく、**実際の送信の直前に両者が同じ台帳を排他ロックの下で確かめる**ことで保証する。
 
 - 台帳 `continue-ledger.json`（attempt ディレクトリ）と module `kaji_harness/continue_ledger.py`:
-  - `claim(attempt_dir, sender, now)` は同じディレクトリのロックファイルに `fcntl.flock(LOCK_EX)` を取り、台帳を読んで次を判定し、claim する場合は記録を atomic replace で書いてからロックを放す。
-    - `uncertain` の記録がある → `Uncertain`（送らない）
-    - 記録の数 ≥ `_CONTINUE_MAX_SENDS` → `Exhausted`（送らない）
-    - 直前の記録の claim 時刻から `_CONTINUE_COOLDOWN_SECONDS` 未満 → `Cooldown`（送らない）
-    - それ以外 → `Claimed(n)`（`{"sender", "claimed_at", "result": "pending"}` を追加）
-  - `settle(attempt_dir, n, result)` は同じロックの下で n 件目の `result` を書く。`pending` のまま残った記録（送り手が途中で落ちた）は `uncertain` と同じに扱う。
-  - 壊れた台帳（JSON / Pydantic 検証の失敗）は `Uncertain` として扱う（不確かさを送信の許可に変えない）。
-- `/watch-triage` の `continue-sent` は、`herdr pane send-text` / `send-keys` を直接呼ぶ代わりに、新しい `kaji watch send-continue --event <event-file>` を使う。このコマンドは event の issue・run_id・step・attempt から attempt ディレクトリを解決し、同じ `claim` を通り、`Claimed` のときだけ pane の ownership（既存の `kaji_origin` / `kaji_run` の確認）を確かめて送る。拒否（`Exhausted` / `Cooldown` / `Uncertain`）は送らずに専用の exit code（6）で終わる。triage は exit 6 のとき、送らずに `still-working`（reason: runner または先行の送信が担当中）を記録して自分のタブを閉じる。runner はその attempt を上限または `uncertain` で早期終了するので、その後は watch の `aborted` の経路（`retry-sent` など）で扱われる。
+  - 記録: `{"sender", "claimed_at", "lease_until": claimed_at + _CONTINUE_LEASE_SECONDS, "result": "pending" | "sent" | "failed" | "uncertain", "settled_at"}`。lease の 60 秒は、ownership 確認と Herdr 呼び出し 2 回（各 `_HERDR_COMMAND_TIMEOUT_SECONDS = 10` 秒）を十分に含む上限。
+  - **記録の解釈（有界な pending の判別）**: `pending` で `now < lease_until` の記録は「生きた送信」。`pending` で `now >= lease_until` の記録は「送り手の異常終了」とみなし、`uncertain`・`settled_at = lease_until` として扱う。送り手は lease 内に settle できなかった場合も、遅れた settle を書かない（lease 切れの後の書き込みは拒否され、記録は `uncertain` のまま）。
+  - `inspect(attempt_dir, now)` はロックの下で台帳を読み、次の 2 つを**別々に**返す（あわせて `last_settled_at` = 最後の記録の確定時刻を返す）。
+    - `may_send`: 生きた送信がない、かつ `uncertain` がない、かつ記録の数 < `_CONTINUE_MAX_SENDS`、かつ最後の確定から `_CONTINUE_COOLDOWN_SECONDS` 以上経った。
+    - `may_give_up`: 生きた送信がない、かつ（記録の数 ≥ `_CONTINUE_MAX_SENDS` または `uncertain` がある）、かつ最後の確定から `_RECOVERY_GRACE_SECONDS` 以上経った。
+    - 生きた送信がある間は、どちらも偽（送らず、閉じない）。
+  - `claim(attempt_dir, sender, now)` は同じロックの下で `may_send` を再評価し、真のときだけ `pending` の記録を atomic replace で書いて番号を返す（偽なら `None`）。`inspect` と `claim` の間に他方が claim しても、ここで拒否される。
+  - `settle(attempt_dir, n, result, now)` は同じロックの下で、lease 内の n 件目の `result` と `settled_at` を書く。
+  - 壊れた台帳（JSON / Pydantic 検証の失敗）は、`may_send` を偽、`may_give_up` を偽とする（不確かさを送信の許可にも pane を閉じる許可にも変えない）。このとき runner は送らずに待ち、最悪でも現状どおり期限で終わる。
+- `/watch-triage` の `continue-sent` は、`herdr pane send-text` / `send-keys` を直接呼ぶ代わりに、新しい `kaji watch send-continue --event <event-file>` を使う。このコマンドは event の issue・run_id・step・attempt から attempt ディレクトリを解決し、同じ `claim` を通り、番号を得たときだけ pane の ownership（既存の `kaji_origin` / `kaji_run` の確認）を確かめて送り、lease 内に settle する（ownership を確認できなければ送らずに `failed` で settle する）。claim の拒否は送らずに専用の exit code（6）で終わる。triage は exit 6 のとき、送らずに `still-working`（reason: runner または先行の送信が担当中）を記録して自分のタブを閉じる。runner はその attempt を、`may_give_up` の条件（生きた送信なし・猶予経過・再送待ち画面のまま）がそろったときに早期終了するので、その後は watch の `aborted` の経路（`retry-sent` など）で扱われる。
 - 既存の watch 側の `continue-sent` 上限（`AUTO_RECOVERY_LIMITS`、ledger 単位）はそのまま残す。台帳はそれとは別に、attempt 全体の送信数を送り手によらず 3 に抑える。
 - ケースごとの結果:
   - **watch 先行**（watch が t=180 秒で `pane_idle` を出し、triage が先に送る）: triage が claim（1 件目）。runner は 120 秒のクールダウン中は送らない。復帰しなければクールダウン後にどちらかが 2 件目を claim する。合計は 3 を超えない。
   - **runner 先行**: runner が 1 件目。triage は起動後の claim でクールダウン中なら exit 6 で送らない。
-  - **同時**: flock で直列化され、後から来た側はクールダウンで拒否される。
+  - **同時**: flock で直列化され、後から来た側は生きた送信（`pending`）またはクールダウンで拒否される。
+  - **watch の 3 件目の claim 直後に runner が判定**（台帳 `[sent, sent, pending(lease 内)]`）: 生きた送信があるので `may_send` も `may_give_up` も偽。runner は送らず、閉じない。
+  - **watch の送信途中**（`send-text` 済み、Enter 前）: 同上。
+  - **watch の 3 件目の settle 直後に runner が判定**: 確定から `_RECOVERY_GRACE_SECONDS` 未満なので `may_give_up` は偽。agent が復帰すれば出力が増え、停止判定自体が成立しない。猶予後も再送待ち画面のままなら早期終了する。
+  - **送り手が claim 後に異常終了**: `pending` は lease の期限（claim から 60 秒）で `uncertain` とみなされ、以後は送らない。そこから猶予 120 秒後も再送待ち画面のままなら早期終了する。runner が永久に待つことはない。
   - **未復帰で triage が反復送信**: triage の 2 回目以降の送信も必ず `kaji watch send-continue` を通るので、台帳の合計 3 件・`uncertain` 停止が効く。起動済みの triage が後から書かれた記録を無視して送る経路はない。
 - provider error を伴わない停止（#342 型）でも、triage の `continue` は同じ台帳を通る（attempt 単位の合計上限が共通になるだけで、従来の振る舞いは変わらない）。
 
@@ -211,6 +222,7 @@ last_growth = now   # 判定の結果にかかわらず、次の判定まで _PR
 | 画面の識別 | 再送待ちの placeholder 行 + 直前の `API Error` 行 + 後ろは補助行だけ、の肯定条件。対象は `claude` のみ | AI の前提（カテゴリ 2）: #613 の実ログの末尾。review-design（Finding 1）の反例を除外条件にした。verify-design と implement のテスト（実ログ形・反例の fixture）で確かめる | 正規表現と行数を定数にして 1 か所で直せるようにする |
 | 送ってよい状態 | 許可リスト（ownership 確認済みの `idle` / `done`、recorder state `recording`）。それ以外は何もしない | 既存方針: #422、ADR 007 v4/v6（ownership）、v5（recorder 欠落契約）。review-design（Finding 2） | 失敗を `unknown` にまとめる既存関数を使わず、`None` を返す helper を新設 |
 | 再送の上限・文言 | attempt 全体で 3 回、`continue` + Enter、クールダウン 120 秒 | AI の前提（カテゴリ 2）: `/watch-triage` の `continue-sent`（上限 3、同じ 2 呼び出し）。人が決めた「上限付き」を送り手全体で守る | 台帳で claim 時点に消費する |
+| 送信の拒否と諦めの分離 | 生きた送信（lease 内の `pending`）の間と、最後の確定から 120 秒の猶予の間は早期終了しない。lease 60 秒を超えた `pending` は異常終了とみなす | AI の前提（カテゴリ 2）: verify-design Regression 1 の反例。lease は Herdr 呼び出しの timeout（10 秒 × 2）と ownership 確認を含む上限 | `inspect` が `may_send` と `may_give_up` を別々に返す |
 | 部分失敗・結果不明 | 回数を取り消さず、`uncertain` 以後は送らない | AI の前提（カテゴリ 2）: 既存 `_run_herdr` の timeout 契約。review-design（Finding 4） | `pending` の残留も `uncertain` 扱い |
 | `kaji watch` との二重送信 | 送信直前に共有台帳を flock の下で確かめる。triage は `kaji watch send-continue` 経由で送る | AI の前提（カテゴリ 2）: 完了条件が「扱いを決めて示す」ことを求め、方式は委ねている。review-design（Finding 3）の反例（watch 先行・起動済み triage の反復）を検証観点にした | 検知側の抑止（旧 `provider-stall.json`）はやめ、送信側の排他に一本化 |
 | #342 型への適用 | 本設計では扱わない（足りないものを記録） | AI の前提（カテゴリ 2）: Issue の決定事項が provider error に限った動作を定めている | 「根本原因」節に記録 |
@@ -230,7 +242,7 @@ last_growth = now   # 判定の結果にかかわらず、次の判定まで _PR
 - `claude_resend_prompt_error`:
   - #613 の実ログの末尾を縮めた ANSI 付き fixture で `"try again"` を返す（`\r` だけで区切られた redraw 行も行として数える）
   - 誤検知しない（すべて `None`）: (a) 通常文 `Please try again after changing the fixture.` の後に通常出力と空の入力欄 (b) 再送待ち画面の後に、短い通常応答（`●` の 1〜2 行）で復帰した (c) 直前に `API Error` のない placeholder 行 (d) placeholder 行の後ろに許可外の行（spinner・tool の行）がある (e) エラー画面を応答本文で引用した（`●` の項目内に `API Error` と `Resend ...` の文字列がある）(f) 空文字列
-- `continue_ledger`（`tmp_path`）: 上限 3 で `Exhausted`、クールダウン内は `Cooldown`、`uncertain` / `pending` の残留 / 壊れた JSON は `Uncertain`、claim は settle 前に記録済み（claim-before-send）、2 つの送り手の交互の claim で合計が 3 を超えない、別プロセスからの同時 claim が直列化される（`multiprocessing` で 2 プロセス）
+- `continue_ledger`（`tmp_path`、時刻を引数で与える）: `inspect` の `may_send` / `may_give_up` を表で固定する。上限到達で `may_send` 偽、クールダウン内で `may_send` 偽、lease 内の `pending` で両方偽、lease 切れの `pending` は `uncertain` 扱い、猶予内は `may_give_up` 偽・猶予後は真、壊れた JSON で両方偽、lease 切れ後の遅れた `settle` は拒否、`inspect` と `claim` の間に他方が claim したら `claim` が `None`、claim は settle 前に記録済み（claim-before-send）、2 つの送り手の交互の claim で合計が 3 を超えない、別プロセスからの同時 claim が直列化される（`multiprocessing` で 2 プロセス）
 - 早期終了の detail が `is_transient_error_text` で真になり、`_classify_dispatch`（`CLIExecutionError`）が `recoverability_hint="candidate"` を返す（detail の文字列から分類まで通す）
 
 #### Medium テスト
@@ -241,8 +253,9 @@ last_growth = now   # 判定の結果にかかわらず、次の判定まで _PR
 - 再送の後に `terminal.log` が増え、続いて verdict が現れる → `CLIResult` が返り、送信は 1 回のまま、`pane-metadata.json` の `provider_stall.resends == 1`
 - 3 回送っても再送待ち画面のまま → 期限より前に `CLIExecutionError`（detail に `try again`）。所有確認つき close、`pane-metadata.json` の `terminal_diagnostic`、`provider_stall.outcome == "gave_up"`
 - 送ってよい状態でないときは何もしない（期限で従来どおり `StepTimeoutError`）: `agent_status` が `blocked` / `working` / `unknown` / 欠落、`pane get` の失敗、ownership tokens の不一致、recorder state が `incomplete` / `unknown`、agent が `codex`、出力が増え続けている
-- 部分失敗: `send-text` 成功・`send-keys` 失敗 → 台帳は `uncertain`、以後は送らず、次の判定で早期終了。Herdr 呼び出しの timeout → 同じ。`send-text` の確定的な失敗 → `failed`、回数は消費、上限内で次の claim が可能
-- watch との協調: 台帳に `watch-triage` の直前の送信がある（クールダウン中）→ runner は送らない。`watch-triage` の送信が 2 件ある → runner は 1 件だけ送れ、その後は早期終了
+- 部分失敗: `send-text` 成功・`send-keys` 失敗 → 台帳は `uncertain`、以後は送らず、確定から猶予後の判定で早期終了（猶予内の判定では閉じない）。Herdr 呼び出しの timeout → 同じ。`send-text` の確定的な失敗 → `failed`、回数は消費、上限内で次の claim が可能
+- watch との協調: 台帳に `watch-triage` の直前の送信がある（クールダウン中）→ runner は送らない。`watch-triage` の送信が 2 件ある → runner は 1 件だけ送れ、その確定から猶予後に早期終了
+- 競合（verify-design Regression 1）: 台帳 `[sent, sent, pending(lease 内)]`（watch の 3 件目の claim 直後・送信途中）で runner が判定 → 送らず、pane を閉じない。`[sent, sent, sent(確定直後)]` → 閉じない。同じ台帳で猶予経過後も再送待ち画面 → 早期終了。3 件目の確定後に出力が増えて復帰 → 早期終了せず verdict で完了。`pending` が lease 切れ（送り手の異常終了）→ `uncertain` とみなして送らず、lease の期限 + 猶予の後に早期終了
 - 時間方向: 停止後に 120 秒未満の周期で再描画が続く → 判定しない（期限で従来どおり終わる）ことを固定し、ドキュメントの限界の記述と一致させる
 - 既存の `test_never_sends_input_keys` が通る（通常経路は入力を送らない）
 - `kaji watch send-continue`: event から attempt ディレクトリを解決し、`Claimed` のときだけ ownership を確かめて 2 呼び出しを送る。runner が直前に送っている（クールダウン）・上限到達・`uncertain` のときは送らずに exit 6
@@ -289,4 +302,4 @@ last_growth = now   # 判定の結果にかかわらず、次の判定まで _PR
 | recorder state | `kaji_harness/interactive_terminal_recorder.py`（`read_recorder_state`） | `recording` / `complete` / `incomplete <errno>` / 読めなければ `unknown`。`recording` 以外は画面との一致を保証しない |
 | Herdr 呼び出しの timeout | `kaji_harness/interactive_terminal_herdr.py`（`_run_herdr`、`_HERDR_COMMAND_TIMEOUT_SECONDS = 10`） | timeout は `CLIExecutionError` になり、操作が実行されなかったことを保証しない |
 | ファイルロック | https://docs.python.org/3/library/fcntl.html#fcntl.flock | `fcntl.flock(fd, LOCK_EX)` はプロセス間の排他ロックを取る（Linux / macOS） |
-| 設計レビュー | Issue #661 の review-design RETRY コメント（Finding 1–4） | 部分一致の誤検知、`unknown` の許可、検知抑止では止まらない triage の反復、部分失敗の上限超過の反例 |
+| 設計レビュー | Issue #661 の review-design RETRY コメント（Finding 1–4）、verify-design RETRY コメント（Regression 1） | 部分一致の誤検知、`unknown` の許可、検知抑止では止まらない triage の反復、部分失敗の上限超過の反例 |
