@@ -37,7 +37,7 @@ recorder の実際の挙動と ADR 007 の記述が一致すること（Issue �
 | `incomplete <ERRNO>` | log の書き込み失敗（欠落）を検出した |
 | 状態ファイル無し（harness は `unknown`） | 欠落を検出したが状態を上書きできず unlink した、または読めない |
 
-残余リスク（従来どおり）: 欠落があっても `recording` が残るのは、上書きと unlink の両方が失敗した場合だけ。
+残余リスク（従来どおり）: 欠落を検出したのに `recording` が残るのは、上書きと unlink の両方が失敗した場合だけ。検出されない欠落（close 時点で kernel のバッファに残っていた出力）は別に扱う（「根本原因」の調査表と方針 1）。
 
 ### 再現手順（Steps to Reproduce）
 
@@ -101,13 +101,29 @@ SIGHUP／SIGTERM は既定の動作（プロセスの即時終了）になる。
 
 ### 使用例
 
-`terminal.log.state` が `recording` の attempt の読み分け（docs に書く内容）:
+`terminal.log.state` が `recording` の attempt について、docs に書く内容（確認できる範囲と不明な範囲を分ける）:
 
 ```text
-pane がまだ生きている（close_on_verdict = false で残っている等）→ 記録中
-pane が無い → 子の EOF の前に外から止められた（kaji の close／prune／timeout、手動の close 等）。
-             pane-metadata.json の close_on_verdict / close_error と step の結果で、kaji が閉じたかを判別できる
-いずれの場合も、その時点までは書き込みの欠落を検出していない（transcript_truncated = false）
+state ファイルから言えること:
+  recorder は子の EOF を見届けていない（まだ動いている、または EOF の前に止まった）。
+  その時点までは書き込みの欠落を検出していない（transcript_truncated = false）。
+  close 時点で kernel のバッファに残っていた出力は記録されていない場合がある（検出されない欠落）。
+
+state ファイルだけでは言えないこと:
+  recorder がまだ動いているか、止まったか。
+    pane と recorder は寿命が別。recorder が SIGTERM 等で止まっても pane（中の shell）は残りうるので、
+    pane が存在することは記録が続いている証拠にならない。記録中と言えるのは recorder プロセス自体の生存を
+    確かめた場合だけ。
+  誰が・なぜ止めたか（kaji の close-on-verdict／timeout、後続 step の prune、手動 close、SIGTERM 等）。
+
+pane-metadata.json から言えること:
+  書かれた時点のスナップショットでしかない。後で起きた prune や手動 close で、元 attempt の metadata は
+  書き直されない。
+  例: close_on_verdict = false で PASS して pane を残した attempt では、後で後続 step が prune した場合と
+  利用者が手動で閉じた場合とで、元 attempt の close_on_verdict = false・close_error 無し・step 結果 PASS・
+  state recording がすべて同じになり、区別できない。
+  後続 attempt の pane-metadata.json の kaji_agent_panes_pruned にその pane ID があれば prune された証跡になる。
+  そうした証跡が無ければ、止めた主体・理由は不明として扱う。
 ```
 
 ## 制約・前提条件
@@ -132,9 +148,12 @@ pane が無い → 子の EOF の前に外から止められた（kaji の close
    - 「Issue #648 で記述を補正」と注記する
 2. **`docs/cli-guides/interactive-terminal-runner.md`／`.ja.md`**
    - Recorder state（記録状態）項: 「`complete` after the child's EOF」に加えて、EOF の前に止められた場合は `recording` が残ることと、
-     上の読み分けを書く。英日の内容を揃える
-   - Pane metadata 表の `transcript_recorder_state` の行に、`recording` は記録中または外から止められた後であることを補足する
-     （`transcript_truncated` の行の「no known loss」は維持）
+     上の「使用例」の内容（state だけでは recorder の生死も止めた主体も分からない。pane の存在は記録中の証拠にならない）を書く。
+     英日の内容を揃える
+   - Pane metadata 表の `transcript_recorder_state` の行に、metadata を書いた時点の値であること、`recording` は記録中または
+     外から止められた後のどちらもありうること、後の prune や手動 close では書き直されないことを補足する
+     （`transcript_truncated` の行の「no known loss」は維持）。止めた主体は、後続 attempt の `kaji_agent_panes_pruned` 等の
+     証跡がある場合だけ分かり、無ければ不明と書く
 3. **recorder の module docstring**（`interactive_terminal_recorder.py` 11–13 行）に、外から止められた場合は `recording` が残る旨を
    1 文足す（挙動の変更なし）
 4. **既存の契約テスト**のうち、`recording` を期待値に持つ 2 つの large_local テストに、ADR 007 の契約を固定するテストであることを
@@ -145,7 +164,7 @@ pane が無い → 子の EOF の前に外から止められた（kaji の close
 | 判断 | 方針 | 出典または仮定 | 設計での具体化 |
 |---|---|---|---|
 | recorder の挙動と ADR のどちらに合わせるか | ADR 側を修正する。recorder に SIGHUP の処理を入れない | **人間の決定**: maintainer の Issue コメント（https://github.com/apokamo/kaji/issues/648#issuecomment-7654315668 、2026-12-13）。根拠: SIGHUP では欠落なしを保証できない、harness の読み取りと競合する、読み取り側はすでにこの意味と合っている、双方向ドア | ADR・cli-guides（英日）・module docstring の書き直し。コードの挙動は変えない |
-| `recording` の意味 | 「子の EOF の前に止まった、またはまだ動いている。その時点までは欠落を検出していない」 | **人間の決定**（同コメント「決定内容」） | pane の生死と `pane-metadata.json` の `close_on_verdict`／`close_error` による読み分けを docs に書く（新しい項目は足さない） |
+| `recording` の意味 | 「子の EOF の前に止まった、またはまだ動いている。その時点までは欠落を検出していない」 | **人間の決定**（同コメント「決定内容」） | state・pane・metadata のそれぞれから確認できる範囲と不明な範囲を docs に書く。pane の存在は記録中の証拠にしない。metadata は書いた時点のスナップショットで、止めた主体・理由は後続 attempt の `kaji_agent_panes_pruned` 等の証跡がある場合だけ分かり、無ければ不明とする（新しい項目は足さない） |
 | `complete` の意味 | 「子の出力を EOF まで書き切った」場合だけ。変えない | **人間の決定**（同コメント） | — |
 | 再現テストの扱い | 修正前 FAIL・修正後 PASS の再現テストは、契約を固定する既存テストで代える | **人間の決定**（同コメント「設計への反映」） | 代わりになるテストを「テスト戦略」に列挙する |
 | close 時点で kernel のバッファに残った出力の扱い | 「検出されない欠落」として docs に明記する。`transcript_truncated` の定義（既知の欠落なし）は変えない | **AI の仮定**（根拠: 決定コメントの「その時点までは、書き込みの欠落を検出していない」の具体化。書かないと `false` を「欠落なし」と読み違える余地が残る）。review-design で再検査する | ADR と cli-guides に 1 文ずつ |
