@@ -108,6 +108,11 @@ The tmux backend was deprecated in 0.23.0 and has since been removed. See
   failure is treated as a known user precondition error and never opens an incident Issue (the
   triage comment and run artifacts are kept; [failure-recovery.md](./failure-recovery.md) §
   Incident recording exemption).
+- When `pane current --current` answers `pane_not_found`, the error names the `HERDR_PANE_ID` value,
+  the likely cause (a stale ID inherited from a long-lived process such as Codex's shared app-server
+  daemon), and the workarounds, and no pane is created. When the ID matches, kaji also compares the
+  pane's `shell_pid` (`pane process-info`) with its own `/proc` ancestry and only logs a warning when
+  it does not run under that pane; when the check cannot be made, it is skipped.
 - The selected `claude`, `codex`, or `agy` CLI must be on PATH.
 - Kaji invokes the installed CLI with argv lists, parses JSON response IDs, and never predicts a
   pane ID. A raw socket client, plugin, and Herdr agent integration are not required.
@@ -264,7 +269,8 @@ kaji run .kaji/wf/official/dev.yaml 224 --log-level WARNING
 ## Behavior
 
 1. Preflight validates `HERDR_ENV=1` and `HERDR_PANE_ID` before resolving the binary, then validates
-   Herdr >= 0.8.2 and an exact `pane current --current` match. It also checks that the packaged
+   Herdr >= 0.8.2 and an exact `pane current --current` match (`pane_not_found` gets a stale-ID
+   diagnostic; an existing pane that kaji does not run under only gets a warning). It also checks that the packaged
    wrapper, kaji's Python interpreter, and the recorder module exist before any pane is created.
 2. Kaji reads token-owned panes and origin layout. It opens the first pane to the right, later panes
    downward, and keeps at most two. Prune re-reads current origin/run tokens before closing. A stale
@@ -381,7 +387,9 @@ pane was pruned. Without such evidence, treat who stopped the recorder, and why,
 Use repository skill `herdr-kaji-launch` from an agent already running inside Herdr. Claude and
 Codex share the canonical instructions through `.claude/skills/herdr-kaji-launch` and the
 `.agents/skills/herdr-kaji-launch` symlink. The skill loads the release-matched `herdr --skill`,
-splits from the explicit caller pane, preserves cwd/focus, and runs kaji as an ordinary interactive
+confirms with `herdr pane get "$HERDR_PANE_ID"` that the caller pane exists (on failure it stops
+without any pane operation and reports the stale-ID cause and workarounds), splits from the explicit
+caller pane, preserves cwd/focus, and runs kaji as an ordinary interactive
 command. It never uses Claude Code `-p` / print mode or Herdr `agent start`, and leaves the kaji pane
 open. Plugins remain an optional human launcher UX, not a core dependency.
 
@@ -483,6 +491,8 @@ Record the Herdr and agent versions with the result.
 | Immediate exit with `CLI 'herdr' not found` | Install Herdr >= 0.8.2 or use the headless runner |
 | Immediate exit with `must run inside Herdr` (`HerdrSessionRequiredError`) | Start kaji inside a Herdr pane, or set `agent_runner = "headless"`; external focused-session control is intentionally refused |
 | `HERDR_PANE_ID is not set` | Restart the command in a normal Herdr pane so caller identity is explicit |
+| ``Herdr could not find the caller pane HERDR_PANE_ID='<id>' (pane_not_found from `herdr pane current`)`` | `HERDR_PANE_ID` names a pane that no longer exists. It is usually stale, inherited from a long-lived process such as Codex's shared app-server daemon. No pane was created. Run kaji from a shell in a Herdr pane, use Codex started with `codex --no-daemon`, or pass `--agent-runner headless` |
+| Warning `Herdr caller pane HERDR_PANE_ID='<id>' exists, but this kaji process does not run under that pane's shell` | The pane exists but is not the one kaji runs in (same stale-ID causes). The run continues and the agent pane opens next to that pane; managed-pane pruning also uses it as the origin. Stop the run if this is not intended and use the workarounds above |
 | `transcript may be incomplete (recorder state: ...)` | The recorder could not write part of `terminal.log` (`incomplete`, see `transcript_error`, e.g. disk full) or its state could not be confirmed (`unknown`). The agent run itself is unaffected |
 | Step times out | The agent did not publish `verdict.yaml`. Check whether `kaji verdict publish` ran and its exit code (1: invalid fields, fix and rerun; 2: contract missing/already published; 3: I/O error) |
 | `Herdr pane returned to its shell before writing verdict.yaml` | Agent launch failed or the agent exited early. The error carries a normalized summary of the failure line from the end of `terminal.log` (`last error line: ...`, or `last output line: ...` when no error-shaped line is found; the wrapper banner is skipped). Read the full tail in `terminal_diagnostic.clean_tail` of `pane-metadata.json` or in `terminal.log` |

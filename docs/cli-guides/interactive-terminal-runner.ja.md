@@ -88,6 +88,10 @@ grep -rnE -- '--interactive-terminal-backend|--agent-runner' <your-scripts>
   実行し、`pane current --current` が `HERDR_PANE_ID` と完全一致することを要求する。この失敗は既知の
   利用者側前提条件エラーとして扱い、インシデント Issue を起票しない（triage コメントと run artifact は
   残る。[failure-recovery.ja.md](./failure-recovery.ja.md)）。
+- `pane current --current` が `pane_not_found` を返したときは、`HERDR_PANE_ID` の値・原因の候補（Codex の
+  共有 app-server daemon のような長く生きるプロセスから古い ID を引き継いだ可能性）・回避策を含むエラーで
+  止まり、pane は作らない。ID が一致したときは、その pane の `shell_pid`（`pane process-info`）と自プロセスの
+  `/proc` の祖先を照合し、その pane の配下にいなければ警告だけを出す。判定できないときは何もしない。
 - 選択した `claude` / `codex` / `agy` CLI が PATH 上にあること。
 - kaji はインストール済み CLI を argv list で呼び出し、JSON 応答の ID を parse し、pane ID を予測しない。
   raw socket client、plugin、Herdr agent integration は不要。
@@ -226,7 +230,8 @@ kaji run .kaji/wf/official/dev.yaml 224 --log-level WARNING
 ## 振る舞い
 
 1. preflight は binary 解決前に `HERDR_ENV=1` と `HERDR_PANE_ID` を検証し、続いて Herdr >= 0.8.2 と
-   `pane current --current` の完全一致を検証する。pane 作成前に、packaged wrapper、kaji の Python
+   `pane current --current` の完全一致を検証する（`pane_not_found` には古い ID の診断を付け、存在するが
+   kaji がその配下にいない pane には警告だけを出す）。pane 作成前に、packaged wrapper、kaji の Python
    interpreter、recorder module が存在することも確認する。
 2. kaji は token 所有の pane と origin の layout を読む。初回は右、以降は下方向に pane を開き、最大2枚を
    残す。prune は閉じる前に現在の origin/run token を再読込する。run token / layout が欠けた、または
@@ -332,7 +337,9 @@ pane を残した attempt では、後で後続 step が prune した場合と�
 
 Herdr 内で動いている agent から repository skill `herdr-kaji-launch` を使う。Claude と Codex は
 `.claude/skills/herdr-kaji-launch` と `.agents/skills/herdr-kaji-launch` symlink で正本の手順を共有する。
-skill は release-matched の `herdr --skill` を読み、明示した caller pane から split し、cwd / focus を保ち、
+skill は release-matched の `herdr --skill` を読み、`herdr pane get "$HERDR_PANE_ID"` で caller pane の
+実在を確かめ（失敗したら pane を操作せずに止まり、古い ID という原因と回避策を伝える）、明示した caller pane
+から split し、cwd / focus を保ち、
 kaji を通常の対話 command として実行する。Claude Code の `-p` / print mode や Herdr の `agent start` は
 使わず、kaji pane は開いたまま残す。plugin は任意の人間向け起動 UX で、core 依存ではない。
 
@@ -422,6 +429,8 @@ Codex の `reasoning.effort = minimal` は現在の tool 構成（`image_gen` / 
 | `CLI 'herdr' not found` で即終了 | Herdr >= 0.8.2 をインストールするか headless runner を使う |
 | `must run inside Herdr`（`HerdrSessionRequiredError`）で即終了 | Herdr pane 内で kaji を起動するか `agent_runner = "headless"` にする。外部から focus 中 session を操作することは意図的に拒否している |
 | `HERDR_PANE_ID is not set` | caller の識別が明示されるよう、通常の Herdr pane で command を再実行する |
+| ``Herdr could not find the caller pane HERDR_PANE_ID='<id>' (pane_not_found from `herdr pane current`)`` | `HERDR_PANE_ID` がもう存在しない pane を指している。多くは Codex の共有 app-server daemon のような長く生きるプロセスから引き継いだ古い ID。pane は作られていない。Herdr の pane のシェルから kaji を起動する、`codex --no-daemon` で起動した Codex を使う、または `--agent-runner headless` を渡す |
+| 警告 `Herdr caller pane HERDR_PANE_ID='<id>' exists, but this kaji process does not run under that pane's shell` | pane は存在するが kaji が動いている pane ではない（原因は上と同じ古い ID）。run は続き、agent の pane はその pane の隣に開き、管理対象 pane の整理（prune）もその pane を起動元として扱う。意図しない場合は run を止め、上の回避策を使う |
 | `transcript may be incomplete (recorder state: ...)` | recorder が `terminal.log` の一部を書けなかった（`incomplete`。`transcript_error` を参照。例: disk full）か、状態を確認できなかった（`unknown`）。agent の実行自体には影響しない |
 | step が timeout する | agent が `verdict.yaml` を公開しなかった。`kaji verdict publish` が実行されたかと exit code（1: 入力不備・直して再実行、2: 契約不備・公開済み、3: I/O エラー）を確認する |
 | `Herdr pane returned to its shell before writing verdict.yaml` | agent の起動失敗または早期終了。error に添付された `terminal.log` の末尾を確認する |

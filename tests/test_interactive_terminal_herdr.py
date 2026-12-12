@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import logging
+import os
 import shlex
 import stat
 import subprocess
@@ -40,8 +42,11 @@ from kaji_harness.interactive_terminal_herdr import (
     _list_managed_herdr_panes,
     _mark_herdr_pane,
     _materialize_herdr_launcher,
+    _origin_pane_relation,
     _parse_herdr_version,
+    _parse_proc_stat_ppid,
     _preflight_herdr,
+    _process_ancestor_pids,
     _recorded_exit_detail,
     _recorder_path,
     _resolve_herdr,
@@ -50,6 +55,7 @@ from kaji_harness.interactive_terminal_herdr import (
     _run_herdr_json,
     _run_herdr_pane_command,
     _select_herdr_launch_placement,
+    _stale_origin_pane_message,
     _terminal_log_ends_with_agent_interrupt,
     _wait_for_herdr_launcher_start,
     _write_herdr_metadata,
@@ -147,6 +153,20 @@ class TestHerdrPreflight:
                 ),
                 stderr="",
             ),
+            # Issue #659: 照合の後に起動元 pane の配下判定のため process-info を 1 回呼ぶ。
+            subprocess.CompletedProcess(
+                ["herdr"],
+                0,
+                stdout=json.dumps(
+                    {
+                        "result": {
+                            "type": "pane_process_info",
+                            "process_info": {"pane_id": "w1:p1", "shell_pid": 4242},
+                        }
+                    }
+                ),
+                stderr="",
+            ),
         ]
         with (
             patch("kaji_harness.interactive_terminal_herdr.shutil.which", return_value="/herdr"),
@@ -154,6 +174,9 @@ class TestHerdrPreflight:
                 "kaji_harness.interactive_terminal_herdr.subprocess.run",
                 side_effect=responses,
             ) as run,
+            patch(
+                "kaji_harness.interactive_terminal_herdr._proc_root_available", return_value=False
+            ),
         ):
             assert _preflight_herdr() == ("/herdr", "w1:p1", "herdr 0.8.2")
 
@@ -161,6 +184,7 @@ class TestHerdrPreflight:
             ["/herdr", "--version"],
             ["/herdr", "status"],
             ["/herdr", "pane", "current", "--current"],
+            ["/herdr", "pane", "process-info", "--pane", "w1:p1"],
         ]
 
 
@@ -3009,3 +3033,421 @@ class TestIsHerdrPaneNotFound:
     )
     def test_other_failures_are_not_pane_not_found(self, stderr: str) -> None:
         assert not _is_herdr_pane_not_found(CLIExecutionError("interactive_terminal", 1, stderr))
+
+
+# ============================================================
+# Issue #659: stale HERDR_PANE_ID diagnostics and origin ancestry warning
+# ============================================================
+
+_STALE_PANE_ID = "w1:pZZZ"
+# Herdr 0.9.5 の実応答（設計書 実測 A、#575 の調査 [A]）。
+_PANE_CURRENT_NOT_FOUND = (
+    '{"error":{"code":"pane_not_found","message":"pane not found"},"id":"cli:pane:current"}'
+)
+_STALE_PANE_CAUSE = "Codex's shared app-server daemon"
+_STALE_PANE_WORKAROUNDS = (
+    "run kaji from a shell in a Herdr pane",
+    "codex --no-daemon",
+    "--agent-runner headless",
+)
+_MISSING = object()
+
+
+def _proc_stat_line(pid: int, ppid: int, comm: str = "python3") -> str:
+    """``/proc/<pid>/stat`` 形式の 1 行（第 4 欄が ppid）を作る。"""
+    return f"{pid} ({comm}) S {ppid} " + " ".join(["0"] * 48) + "\n"
+
+
+def _fake_herdr_cli(
+    *,
+    current_pane_id: str | None,
+    shell_pid: object = _MISSING,
+    process_info_fails: bool = False,
+) -> tuple[object, list[list[str]]]:
+    """argv ごとに Herdr 0.9.5 形の応答を返し、呼び出しを記録する ``subprocess.run`` の代役。"""
+    calls: list[list[str]] = []
+
+    def run(argv: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        calls.append(list(argv))
+        arguments = list(argv[1:])
+        if arguments == ["--version"]:
+            return subprocess.CompletedProcess(argv, 0, stdout="herdr 0.9.5\n", stderr="")
+        if arguments == ["status"]:
+            return subprocess.CompletedProcess(argv, 0, stdout="server: running\n", stderr="")
+        if arguments == ["pane", "current", "--current"]:
+            if current_pane_id is None:
+                return subprocess.CompletedProcess(
+                    argv, 1, stdout="", stderr=_PANE_CURRENT_NOT_FOUND + "\n"
+                )
+            response = {
+                "id": "cli:pane:current",
+                "result": {"type": "pane_current", "pane": {"pane_id": current_pane_id}},
+            }
+            return subprocess.CompletedProcess(argv, 0, stdout=json.dumps(response), stderr="")
+        if arguments[:3] == ["pane", "process-info", "--pane"]:
+            if process_info_fails:
+                return subprocess.CompletedProcess(
+                    argv, 1, stdout="", stderr=_PROCESS_INFO_NOT_FOUND
+                )
+            info: dict[str, object] = {"pane_id": arguments[3], "foreground_processes": []}
+            if shell_pid is not _MISSING:
+                info["shell_pid"] = shell_pid
+            response = {
+                "id": "cli:pane:process_info",
+                "result": {"type": "pane_process_info", "process_info": info},
+            }
+            return subprocess.CompletedProcess(argv, 0, stdout=json.dumps(response), stderr="")
+        return subprocess.CompletedProcess(
+            argv, 1, stdout="", stderr=f"unexpected fake herdr call: {arguments!r}"
+        )
+
+    return run, calls
+
+
+def _ancestry_stat_reader(chain: dict[int, int]) -> object:
+    """``chain``（pid → ppid）から stat 行を返す reader。自プロセスは ``chain[0]`` を ppid にする。"""
+
+    def read_stat(pid: int) -> str:
+        if pid == os.getpid():
+            return _proc_stat_line(pid, chain[0])
+        if pid not in chain:
+            raise FileNotFoundError(pid)
+        return _proc_stat_line(pid, chain[pid])
+
+    return read_stat
+
+
+@pytest.fixture
+def herdr_caller_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Herdr pane 内の起動元として ``HERDR_ENV`` と古い ``HERDR_PANE_ID`` を設定する。"""
+    monkeypatch.setenv("HERDR_ENV", "1")
+    monkeypatch.setenv("HERDR_PANE_ID", _STALE_PANE_ID)
+    monkeypatch.delenv("HERDR_BIN_PATH", raising=False)
+
+
+@pytest.mark.small
+class TestStaleOriginPaneDiagnostic:
+    """Issue #659: 起動前確認の ``pane_not_found`` に ID・原因の候補・回避策を載せる。"""
+
+    @pytest.mark.usefixtures("herdr_caller_env")
+    def test_preflight_pane_not_found_explains_stale_pane_id(self) -> None:
+        """再現テスト: #575 の OB（Herdr の JSON だけ）ではなく診断つきのエラーになる。"""
+        run, calls = _fake_herdr_cli(current_pane_id=None)
+        with (
+            patch(f"{_HERDR}.shutil.which", return_value="/herdr"),
+            patch(f"{_HERDR}.subprocess.run", side_effect=run),
+            pytest.raises(CLIExecutionError) as exc_info,
+        ):
+            _preflight_herdr()
+
+        error = exc_info.value
+        message = str(error)
+        assert type(error) is CLIExecutionError
+        assert error.returncode == 1
+        assert message.startswith("Step 'interactive_terminal' CLI exited with code 1: ")
+        assert f"HERDR_PANE_ID='{_STALE_PANE_ID}'" in message
+        assert _STALE_PANE_CAUSE in message
+        for workaround in _STALE_PANE_WORKAROUNDS:
+            assert workaround in message
+        assert _PANE_CURRENT_NOT_FOUND in message
+        assert "\n" not in message
+        assert error.stderr.strip() == _PANE_CURRENT_NOT_FOUND
+        assert isinstance(error.__cause__, CLIExecutionError)
+        assert calls[-1] == ["/herdr", "pane", "current", "--current"]
+
+    @pytest.mark.usefixtures("herdr_caller_env")
+    def test_diagnostic_does_not_leak_other_environment_values(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        sentinel = "sentinel-secret-value-659"
+        monkeypatch.setenv("KAJI_TEST_SECRET_TOKEN", sentinel)
+        monkeypatch.setenv("HERDR_WORKSPACE_ID", sentinel)
+        run, _calls = _fake_herdr_cli(current_pane_id=None)
+        with (
+            patch(f"{_HERDR}.shutil.which", return_value="/herdr"),
+            patch(f"{_HERDR}.subprocess.run", side_effect=run),
+            pytest.raises(CLIExecutionError) as exc_info,
+        ):
+            _preflight_herdr()
+
+        assert sentinel not in str(exc_info.value)
+        assert sentinel not in exc_info.value.stderr
+
+    def test_message_quotes_control_characters_and_truncates_long_ids(self) -> None:
+        message = _stale_origin_pane_message(
+            "w1:p\x1b[31m" + "x" * 500, herdr_response=_PANE_CURRENT_NOT_FOUND
+        )
+        assert "\x1b" not in message
+        assert "\\x1b" in message
+        assert "x" * 200 not in message
+        assert "\n" not in message
+
+    def test_message_is_fixed_except_pane_id(self) -> None:
+        """incident fingerprint: pane ID 以外は固定文（同じ ID の再発は同じ文になる）。"""
+        first = _stale_origin_pane_message("w1:pA", herdr_response=_PANE_CURRENT_NOT_FOUND)
+        second = _stale_origin_pane_message("w1:pB", herdr_response=_PANE_CURRENT_NOT_FOUND)
+        assert first.replace("w1:pA", "w1:pB") == second
+        assert first == _stale_origin_pane_message(
+            "w1:pA", herdr_response=_PANE_CURRENT_NOT_FOUND + "\n"
+        )
+
+    @pytest.mark.parametrize(
+        "stderr",
+        [
+            '{"error":{"code":"internal","message":"boom"},"id":"cli:pane:current"}',
+            "server not running",
+        ],
+    )
+    @pytest.mark.usefixtures("herdr_caller_env")
+    def test_other_pane_current_failures_pass_through_unchanged(self, stderr: str) -> None:
+        def run(argv: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+            if argv[1:] == ["--version"]:
+                return subprocess.CompletedProcess(argv, 0, stdout="herdr 0.9.5\n", stderr="")
+            if argv[1:] == ["status"]:
+                return subprocess.CompletedProcess(argv, 0, stdout="ok\n", stderr="")
+            return subprocess.CompletedProcess(argv, 1, stdout="", stderr=stderr)
+
+        with (
+            patch(f"{_HERDR}.shutil.which", return_value="/herdr"),
+            patch(f"{_HERDR}.subprocess.run", side_effect=run),
+            pytest.raises(CLIExecutionError) as exc_info,
+        ):
+            _preflight_herdr()
+
+        assert (
+            str(exc_info.value) == f"Step 'interactive_terminal' CLI exited with code 1: {stderr}"
+        )
+        assert exc_info.value.summary is None
+
+    @pytest.mark.usefixtures("herdr_caller_env")
+    def test_execute_does_not_create_agent_pane_on_stale_pane_id(self, tmp_path: Path) -> None:
+        prompt_path = tmp_path / "prompt.txt"
+        prompt_path.write_text("do work", encoding="utf-8")
+        run, calls = _fake_herdr_cli(current_pane_id=None)
+        with (
+            patch(f"{_HERDR}.shutil.which", return_value="/herdr"),
+            patch(f"{_HERDR}.subprocess.run", side_effect=run),
+            patch(f"{_HERDR}._launch_herdr_pane") as launch,
+            pytest.raises(CLIExecutionError, match="HERDR_PANE_ID='w1:pZZZ'"),
+        ):
+            execute_interactive_terminal_herdr(
+                step=Step(id="design", skill="design", agent="claude"),
+                prompt_path=prompt_path,
+                verdict_path=tmp_path / "verdict.yaml",
+                workdir=tmp_path,
+                timeout=30,
+            )
+
+        launch.assert_not_called()
+        assert not any("split" in call for call in calls)
+        assert [call[1:] for call in calls] == [
+            ["--version"],
+            ["status"],
+            ["pane", "current", "--current"],
+        ]
+        assert not (tmp_path / "pane-metadata.json").exists()
+
+
+@pytest.mark.small
+class TestOriginPaneCallerCases:
+    """Issue #659: 正しい起動元 / 存在しない ID / 存在するが配下にいない ID / 未設定 の比較。"""
+
+    _SHELL_PID = 4242
+
+    def _preflight(
+        self, *, current_pane_id: str | None, chain: dict[int, int]
+    ) -> tuple[tuple[str, str, str], list[list[str]]]:
+        run, calls = _fake_herdr_cli(current_pane_id=current_pane_id, shell_pid=self._SHELL_PID)
+        with (
+            patch(f"{_HERDR}.shutil.which", return_value="/herdr"),
+            patch(f"{_HERDR}.subprocess.run", side_effect=run),
+            patch(f"{_HERDR}._read_process_stat", side_effect=_ancestry_stat_reader(chain)),
+            patch(f"{_HERDR}._proc_root_available", return_value=True),
+        ):
+            return _preflight_herdr(), calls
+
+    @pytest.mark.usefixtures("herdr_caller_env")
+    def test_correct_origin_passes_without_warning(self, caplog: pytest.LogCaptureFixture) -> None:
+        with caplog.at_level(logging.DEBUG, logger="kaji.interactive_terminal"):
+            result, calls = self._preflight(
+                current_pane_id=_STALE_PANE_ID, chain={0: 900, 900: self._SHELL_PID, 4242: 1}
+            )
+
+        assert result == ("/herdr", _STALE_PANE_ID, "herdr 0.9.5")
+        assert calls[-1] == ["/herdr", "pane", "process-info", "--pane", _STALE_PANE_ID]
+        assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
+
+    @pytest.mark.usefixtures("herdr_caller_env")
+    def test_nonexistent_pane_id_raises_diagnostic(self) -> None:
+        with pytest.raises(CLIExecutionError, match="pane_not_found from `herdr pane current`"):
+            self._preflight(current_pane_id=None, chain={0: 1})
+
+    @pytest.mark.usefixtures("herdr_caller_env")
+    def test_existing_pane_not_ancestor_warns_and_continues(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """実測 C: 照合は通る。止めずに WARNING を 1 回出すことを期待値として固定する。"""
+        with caplog.at_level(logging.DEBUG, logger="kaji.interactive_terminal"):
+            result, _calls = self._preflight(current_pane_id=_STALE_PANE_ID, chain={0: 900, 900: 1})
+
+        assert result == ("/herdr", _STALE_PANE_ID, "herdr 0.9.5")
+        warnings = [r for r in caplog.records if r.levelno >= logging.WARNING]
+        assert len(warnings) == 1
+        text = warnings[0].getMessage()
+        assert f"HERDR_PANE_ID='{_STALE_PANE_ID}'" in text
+        assert "next to that pane" in text
+        assert _STALE_PANE_CAUSE in text
+        for workaround in _STALE_PANE_WORKAROUNDS:
+            assert workaround in text
+
+    def test_unset_pane_id_fails_before_herdr(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("HERDR_ENV", "1")
+        monkeypatch.delenv("HERDR_PANE_ID", raising=False)
+        with (
+            patch(f"{_HERDR}.subprocess.run") as run,
+            pytest.raises(HerdrSessionRequiredError, match="HERDR_PANE_ID is not set"),
+        ):
+            _preflight_herdr()
+
+        run.assert_not_called()
+
+
+@pytest.mark.small
+class TestOriginPaneRelationUnknown:
+    """Issue #659: 判定できないときは警告も停止もしない。"""
+
+    @pytest.mark.parametrize(
+        ("process_info_fails", "shell_pid"),
+        [(True, 4242), (False, _MISSING), (False, "4242"), (False, True)],
+    )
+    @pytest.mark.usefixtures("herdr_caller_env")
+    def test_process_info_problems_are_unknown(
+        self, caplog: pytest.LogCaptureFixture, process_info_fails: bool, shell_pid: object
+    ) -> None:
+        run, _calls = _fake_herdr_cli(
+            current_pane_id=_STALE_PANE_ID,
+            shell_pid=shell_pid,
+            process_info_fails=process_info_fails,
+        )
+        with (
+            caplog.at_level(logging.DEBUG, logger="kaji.interactive_terminal"),
+            patch(f"{_HERDR}.shutil.which", return_value="/herdr"),
+            patch(f"{_HERDR}.subprocess.run", side_effect=run),
+            patch(f"{_HERDR}._read_process_stat", side_effect=_ancestry_stat_reader({0: 1})),
+            patch(f"{_HERDR}._proc_root_available", return_value=True),
+        ):
+            assert _preflight_herdr()[1] == _STALE_PANE_ID
+
+        assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
+
+    def test_process_info_os_error_is_unknown(self) -> None:
+        with patch(f"{_HERDR}._get_herdr_process_info", side_effect=OSError("gone")):
+            assert _origin_pane_relation("/herdr", "w1:p1") == "unknown"
+
+    def test_missing_proc_is_unknown(self) -> None:
+        with (
+            patch(f"{_HERDR}._get_herdr_process_info", return_value={"shell_pid": 4242}),
+            patch(f"{_HERDR}._proc_root_available", return_value=False),
+            patch(f"{_HERDR}._read_process_stat") as read_stat,
+        ):
+            assert _origin_pane_relation("/herdr", "w1:p1") == "unknown"
+
+        read_stat.assert_not_called()
+
+    @pytest.mark.parametrize(
+        "read_stat_effect",
+        [PermissionError("denied"), FileNotFoundError("gone"), ["garbage without paren"]],
+    )
+    def test_unreadable_or_broken_stat_is_unknown(self, read_stat_effect: object) -> None:
+        with (
+            patch(f"{_HERDR}._get_herdr_process_info", return_value={"shell_pid": 4242}),
+            patch(f"{_HERDR}._proc_root_available", return_value=True),
+            patch(f"{_HERDR}._read_process_stat", side_effect=read_stat_effect),
+        ):
+            assert _origin_pane_relation("/herdr", "w1:p1") == "unknown"
+
+    def test_ancestor_cycle_is_unknown(self) -> None:
+        chain = {0: 900, 900: 901, 901: 900}
+        with (
+            patch(f"{_HERDR}._get_herdr_process_info", return_value={"shell_pid": 4242}),
+            patch(f"{_HERDR}._proc_root_available", return_value=True),
+            patch(f"{_HERDR}._read_process_stat", side_effect=_ancestry_stat_reader(chain)),
+        ):
+            assert _origin_pane_relation("/herdr", "w1:p1") == "unknown"
+
+    def test_unbounded_ancestry_is_unknown(self) -> None:
+        def read_stat(pid: int) -> str:
+            return _proc_stat_line(pid, pid + 1)
+
+        with (
+            patch(f"{_HERDR}._get_herdr_process_info", return_value={"shell_pid": 4242}),
+            patch(f"{_HERDR}._proc_root_available", return_value=True),
+            patch(f"{_HERDR}._read_process_stat", side_effect=read_stat),
+        ):
+            assert _origin_pane_relation("/herdr", "w1:p1", pid=10) == "unknown"
+
+
+@pytest.mark.small
+class TestParseProcStatPpid:
+    """Issue #659: ``/proc/<pid>/stat`` の第 4 欄（ppid）を取り出す。"""
+
+    @pytest.mark.parametrize(
+        ("text", "expected"),
+        [
+            (_proc_stat_line(10, 7), 7),
+            (_proc_stat_line(10, 7, comm="my proc (x) y"), 7),
+            (_proc_stat_line(10, 0, comm=") )"), 0),
+            ("10 (sh) S 7", 7),
+        ],
+    )
+    def test_extracts_ppid(self, text: str, expected: int) -> None:
+        assert _parse_proc_stat_ppid(text) == expected
+
+    @pytest.mark.parametrize(
+        "text", ["", "10 sh S 7", "10 (sh) S", "10 (sh) S abc", "10 (sh) S -3"]
+    )
+    def test_broken_stat_is_none(self, text: str) -> None:
+        assert _parse_proc_stat_ppid(text) is None
+
+
+@pytest.mark.medium
+@pytest.mark.skipif(not Path("/proc/self/stat").exists(), reason="requires Linux /proc")
+def test_real_proc_ancestry_contains_parent_pid() -> None:
+    """Issue #659: 実際の ``/proc`` から自プロセスの祖先に ``os.getppid()`` が含まれる。"""
+    ancestors = _process_ancestor_pids(os.getpid())
+
+    assert ancestors is not None
+    assert ancestors[0] == os.getppid()
+    assert ancestors[-1] <= 1
+
+
+@pytest.mark.medium
+def test_fake_herdr_executable_pane_not_found_diagnostic(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Issue #659: 実際の ``_run_herdr`` の subprocess 経由でも診断つきのエラーになる。"""
+    fake_herdr = tmp_path / "herdr"
+    fake_herdr.write_text(
+        "#!/bin/sh\n"
+        'case "$*" in\n'
+        '  "--version") echo "herdr 0.9.5" ;;\n'
+        '  "status") echo "server: running" ;;\n'
+        f"  \"pane current --current\") echo '{_PANE_CURRENT_NOT_FOUND}' >&2; exit 1 ;;\n"
+        '  *) echo "unexpected: $*" >&2; exit 2 ;;\n'
+        "esac\n",
+        encoding="utf-8",
+    )
+    fake_herdr.chmod(0o755)
+    monkeypatch.setenv("HERDR_BIN_PATH", str(fake_herdr))
+    monkeypatch.setenv("HERDR_ENV", "1")
+    monkeypatch.setenv("HERDR_PANE_ID", _STALE_PANE_ID)
+
+    with pytest.raises(CLIExecutionError) as exc_info:
+        _preflight_herdr()
+
+    message = str(exc_info.value)
+    assert f"HERDR_PANE_ID='{_STALE_PANE_ID}'" in message
+    assert _STALE_PANE_CAUSE in message
+    for workaround in _STALE_PANE_WORKAROUNDS:
+        assert workaround in message
+    assert _PANE_CURRENT_NOT_FOUND in message
