@@ -25,5 +25,6 @@
 ## Completion and close policy
 
 - The workflow does not close this Issue automatically
-- A person reviews the evidence for every item and closes the Issue by hand after all items are `[x]`
+- The maintainer reviews the evidence for every item and closes the Issue after all items are `[x]`
+  (including a close by `/maintainer-sweep` after the maintainer approves its plan)
 - Keep the Issue open while even one item is unchecked, failed, or undecidable

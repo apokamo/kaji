@@ -57,7 +57,8 @@ kaji のコードが参照するのは次の 3 ラベルだけで、残りは人
 
 ## 自動付与の範囲（第1層がラベルに触れる箇所）
 
-第1層が**自動で**ラベルを操作するのは次の 2 箇所のみ。それ以外の遷移は人間が行う。
+第1層が**自動で**ラベルを操作するのは次の 2 箇所のみ。それ以外の遷移は人間が行う
+（保守者の承認の後の `/maintainer-sweep` の書き込みを含む。下記）。
 
 1. **起票時**: `kaji:incident` + `kaji:incident:investigating` を付与する。
 2. **transient 即クローズ時**: `--auto-recover` の child run が `COMPLETE`（自己回復）し、かつ
@@ -66,6 +67,13 @@ kaji のコードが参照するのは次の 3 ラベルだけで、残りは人
 
 status 軸の `mitigated` / `resolved` と、classification 軸の `internal` / `upstream` /
 `environment` は**すべて人間が付与する**。第1層はこれらを自動で付けない。
+
+`/maintainer-sweep`（Issue #546）は open のインシデントごとに処遇の案を示し、**保守者が示された計画を承認した後に
+だけ**、決まった順序で書き込む。根拠付きで閉じる案は、根拠のコメント → ラベルの付け替え（1 回の edit。変える軸の
+旧ラベルを外し、status の `mitigated` / `resolved` と classification の `internal` / `upstream` / `environment` が
+ちょうど 1 つずつ残るようにする）→ close。統合の案は、統合先と根拠のコメント → close（not planned）。
+`/incident-cycle` を回す案では書き込まず、起動のコマンドを示すだけ。これらの書き込みは保守者の判断をスクリプトが
+実行するもので、承認なしには書き込まない。
 
 ## 照合規則との関係
 
@@ -123,7 +131,8 @@ status 軸・classification 軸の遷移順序（例: investigating → mitigate
 
 ### conclusion → 推奨ラベル・後続アクション（処遇メニュー）
 
-最終提案コメントが提示する対応表。**実行はすべて人間**。第2層はラベルに触れない。
+最終提案コメントが提示する対応表。**実行はすべて人間**（直接、または `/maintainer-sweep` の計画の承認による）。
+第2層はラベルに触れない。
 
 | 調査結論（conclusion） | 推奨 classification ラベル | status 軸の目安 | 後続アクション（人間が実行） |
 |------------------------|----------------------------|-----------------|------------------------------|
@@ -135,7 +144,8 @@ status 軸・classification 軸の遷移順序（例: investigating → mitigate
 | `INCONCLUSIVE` | 付与しない | `kaji:incident:investigating` 維持 | 不足証拠を収集後に再調査 |
 
 - `kaji:incident:cause:*` の付与、`kaji:incident:mitigated` / `kaji:incident:resolved` への遷移は、第2層の提案を
-  受けて**人間が付与する**（第1層の transient 自動付与を除く）。第2層はラベルを自動で操作しない。
+  受けて**人間が付与する**（第1層の transient 自動付与を除く）。人間は `/maintainer-sweep` の計画の承認で
+  これを実行してもよい。第2層はラベルを自動で操作しない。
 - `risk-accepted` は人間専用の処遇語彙であり、第2層エージェントの出力（conclusion / 提案文面）には
   現れない。リスク受容の宣言は人間が行う。
 
