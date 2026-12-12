@@ -197,8 +197,8 @@ After approval, resume for the same tracking Issue with `--from release-starter`
 Items that must be checked when following up in a starter, so they are not missed when examining the diff between Releases.
 
 - **Issue #582 (English translation of skills and the output language)**:
-  - Remove the Claude Code-only root instruction file listed in the [Python Starter distribution contents](../../guides/python-starter.md)
-    from each starter, and merge its instructions into the English `AGENTS.md`. For the conditions under which Claude Code reads `AGENTS.md`, see
+  - Remove the Claude Code-only root instruction file (`CLAUDE.md`) from each starter (the python starter did so in `kaji-v0.29.0`;
+    see [Python Starter distribution contents](../../guides/python-starter.md#6-bundled-documentation)), and merge its instructions into the English `AGENTS.md`. For the conditions under which Claude Code reads `AGENTS.md`, see
     [Prerequisites in the README](../../../README.md#prerequisites).
   - The default of `[output] language` in `.kaji/config.toml` is English (`en`). In starters without `[output]`, follow up
     on the assumption that agent deliverables and harness reports are in English.
