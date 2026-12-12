@@ -6,6 +6,44 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.29.0] - 2026-12-12
+
+### Added
+
+- **`/run-watched` continues a stopped series** (#639). `run_watched plan`
+  accepts a `state:planned` Issue that is still pending in a stopped series
+  (and in no running series) as a continuation instead of excluding it,
+  shows it in the plan, and always asks for approval. When no profile is
+  specified, the member takes the profile from the stopped series' YAML
+  (`profile_origin: previous_series`); a `:<profile>` suffix still wins.
+  `execute` checks again that the continuation is still valid before it
+  changes anything. The stopped series' `state.json` and YAML are only read.
+- **`run_watched execute` runs from a linked worktree of the default
+  branch** (#640). Stage 0 no longer requires the main checkout
+  (git-dir == common-dir); checking out the default branch is enough, so the
+  `main/` worktree of a bare-repo layout can run `execute`. Feature branches
+  and a detached HEAD still exit 2.
+
+### Fixed
+
+- **Each series member runs with the profile chosen for it** (#638). A
+  series member can name a `profile`, and `run_watched plan` /
+  `series_generate` accept `<workflow>[:<profile>]` per Issue. The profile
+  decided at start is recorded in the series state and every child
+  `kaji run` gets `--profile`, so the profile shown before the run is the one
+  that runs. On `--resume` the order is parent `profile.json` > state record >
+  member profile > config. `validate-series` and `--dry-run` show each
+  member's profile and where it came from. States written by 0.28.0 still
+  resume.
+
+### Changed / Docs / Internal
+
+- The `run-watched`, `watch-triage`, and `series-create` skills, the watch
+  guide, failure recovery, configuration, ARCHITECTURE, and the label notes
+  (en/ja) describe per-member profiles, continuations, and linked worktrees
+  (#638, #639, #640). `/series-create` no longer treats `thorough` as a
+  workflow variant.
+
 ## [0.28.0] - 2026-12-07
 
 ### BREAKING CHANGE
