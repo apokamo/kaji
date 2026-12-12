@@ -104,13 +104,25 @@ authority、cleanup、Ctrl-C）は v5 でも維持する。
 - **`HERDR_AGENT` ヒント**: recorder のプロセスだけに付け（`antigravity` → `agy`）、recorder は子の環境から
   取り除く。Herdr の agent 検出（idle / working / blocked / done）を直接起動と同じに保ち、nested kaji へ
   漏らさない。
-- **記録の完全性**: recorder は `terminal.log.state`（固定長）に `recording` / `complete` /
-  `incomplete <ERRNO>` を書く。log 書き込み失敗時は記録を止めて relay を続け（fail-open）、状態を上書き
-  できなければ状態ファイルを unlink する。harness は `pane-metadata.json` に `transcript_kind =
-  "raw_pty_recording"`、`transcript_recorder_state`、`transcript_truncated`（`false` / `true` / `null`）、
-  `transcript_error`、`transcript_revision = null`、`transcript_bytes` を記録する。状態の保存・読み取りの
-  失敗は verdict・元の例外を置き換えない。残余リスク: 状態の上書きと unlink の両方が失敗した場合だけ、
-  欠落があっても `recording` が残る。
+- **記録の完全性**（Issue #648 で記述を補正）: recorder は `terminal.log.state`（固定長）に `recording` /
+  `complete` / `incomplete <ERRNO>` を書く。状態の意味は次のとおり。
+  - `complete`: 子の出力を EOF まで log に書き切った（書き込み失敗なし）。
+  - `recording`: recorder が子の EOF を見届ける前に止まった、またはまだ動いている。その時点までは書き込みの
+    欠落を検出していない。
+  - `incomplete <ERRNO>`: log の書き込み失敗（欠落）を検出した。
+  - 状態ファイル無し（harness は `unknown`）: 欠落を検出したが状態を上書きできず unlink した、または読めない。
+
+  log 書き込み失敗時は記録を止めて relay を続け（fail-open）、状態を上書きできなければ状態ファイルを unlink
+  する。recorder が登録するシグナル handler は SIGWINCH だけで、外から止められたとき（kaji の
+  close-on-verdict・max-two の prune・timeout による pane close で届く SIGHUP、SIGTERM／SIGKILL）は状態を
+  書かずに終了する。このため kaji が pane を閉じた attempt の状態は `recording` のまま残る。`complete` は
+  agent 自身の終了などで子の EOF を見届けた場合だけ。close 時点で kernel のバッファに残っていて recorder が
+  まだ読んでいなかった出力は log に入らない場合があり、これは検出されない欠落である（`transcript_truncated
+  = false` は「既知の欠落なし」であって欠落なしの保証ではない）。harness は `pane-metadata.json` に
+  `transcript_kind = "raw_pty_recording"`、`transcript_recorder_state`、`transcript_truncated`（`false` /
+  `true` / `null`）、`transcript_error`、`transcript_revision = null`、`transcript_bytes` を記録する。状態の
+  保存・読み取りの失敗は verdict・元の例外を置き換えない。残余リスク: 欠落を検出したのに `recording` が
+  残るのは、状態の上書きと unlink の両方が失敗した場合だけ。
 - Herdr rendered snapshot（`pane read`）の取得は廃止し、別名ファイルでも残さない（正本を 1 つにする。
   alternate screen では snapshot に会話がほぼ残らない。#476 報告書）。
 - **過去 artifact 互換**: `recovery/classify.py` は過去 run の `TmuxSessionRequiredError` 型名を文字列で

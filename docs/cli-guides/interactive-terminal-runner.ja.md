@@ -286,7 +286,18 @@ kaji run .kaji/wf/official/dev.yaml 224 --log-level WARNING
 - **記録状態**（`terminal.log.state`、内部契約）: recorder は agent 起動前に `recording`、子の EOF 後に
   `complete`、log 書き込み失敗時に `incomplete <ERRNO>`（例 `ENOSPC`）を書き、以後は記録を止めて pane の
   relay を続ける。状態を上書きできなければファイルを削除し、harness は `unknown` と報告する。残余リスク:
-  上書きと削除の両方に失敗した場合だけ、byte が欠落しても `recording` が残る。
+  上書きと削除の両方に失敗した場合だけ、書き込みの欠落を検出したのに `recording` が残る。
+  - **EOF の前に止められた場合**: recorder は外から止められたとき（kaji が close-on-verdict・max-two の
+    prune・timeout で pane を閉じたときに届く SIGHUP、SIGTERM／SIGKILL）は状態を書かない。状態は
+    `recording` のまま残るため、kaji が通常どおり閉じた pane も `recording` になる。`complete` になるのは
+    子の EOF を見届けた場合（例: agent が自分で終了した）だけ。close 時点で kernel のバッファに残っていて
+    recorder がまだ読んでいなかった出力は、log に入らない場合がある。この欠落は検出されない。
+  - **`recording` から分かること**: recorder は子の EOF を見届けていない（まだ動いている、または EOF の前に
+    止まった）。その時点までは書き込みの欠落を検出していない（`transcript_truncated = false`）。recorder が
+    まだ動いているか、誰が・なぜ止めたか（kaji の close-on-verdict／timeout、後続 step の prune、手動 close、
+    SIGTERM など）は分からない。pane と recorder は寿命が別で、recorder が SIGTERM で止まっても pane（中の
+    shell）は残りうるため、pane が存在することは記録が続いている証拠にならない。記録中と言えるのは
+    recorder プロセス自体の生存を確かめた場合だけ。
 
 ### Pane metadata（診断）
 
@@ -302,7 +313,7 @@ attempt directory の `pane-metadata.json` には ownership、配置診断（`la
 | `untracked_record_error` | その記録を書けなかったときだけ |
 | `transcript_kind` | `"raw_pty_recording"` |
 | `transcript_available` | metadata 書き込み時点で `terminal.log` が通常ファイルとして存在するか |
-| `transcript_recorder_state` | `"recording"` / `"complete"` / `"incomplete"` / `"unknown"`（状態ファイルが無い・読めない・不正） |
+| `transcript_recorder_state` | `"recording"` / `"complete"` / `"incomplete"` / `"unknown"`（状態ファイルが無い・読めない・不正）。metadata を書いた時点の値。`recording` は記録中の場合と、EOF の前に外から止められた後の場合のどちらもありうる（記録状態の項を参照）。後の prune や手動 close では、この attempt の metadata は書き直されない |
 | `transcript_truncated` | `recording` / `complete` は `false`（既知の欠落なし）、`incomplete` は `true`、`unknown` は `null`。log が無ければ出力しない |
 | `transcript_error` | `incomplete` のときだけ errno 名（例 `ENOSPC`）。transcript の内容は含めない |
 | `transcript_revision` | 常に `null`（recorder に revision 概念はない）。log が無ければ出力しない |
@@ -310,6 +321,12 @@ attempt directory の `pane-metadata.json` には ownership、配置診断（`la
 
 記録状態が `incomplete` / `unknown` のとき、異常終了の error detail に
 `; transcript may be incomplete (recorder state: <state>)` を付ける。
+
+`pane-metadata.json` は書いた時点のスナップショットである。例えば `close_on_verdict = false` で PASS して
+pane を残した attempt では、後で後続 step が prune した場合と利用者が手動で閉じた場合とで、
+`close_on_verdict = false`・`close_error` 無し・step 結果 PASS・状態 `recording` がすべて同じになり、
+区別できない。後続 attempt の `kaji_agent_panes_pruned` にその pane ID があれば prune された証跡になる。
+そうした証跡が無ければ、recorder を止めた主体・理由は不明として扱う。
 
 ### Codex / Claude Codeからkajiを起動
 
