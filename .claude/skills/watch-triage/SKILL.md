@@ -53,6 +53,7 @@ Write human-readable output in the output language: follow [_shared/output-langu
 | series-yaml | Create or change a series YAML |
 | code | Change code or commit |
 | model-switch | Switch the model or agent |
+| approve-confirmation | Choose an approving option (`Yes` or any other choice that lets the operation run) on an agent's confirmation screen for a dangerous operation or a permission |
 <!-- watch-triage-forbidden:end -->
 
 ## Automatic recovery list
@@ -71,8 +72,10 @@ Only these 5 kinds may be recovered without approval (Issue #545 D1. `kaji watch
 
 Exclusion conditions (if one matches, do not recover automatically; report and hand it to the maintainer):
 
-- dialog-answered: dialogs for a CLI update, model switch, a path outside the repo, authentication, or login
-- question-answered: category 3, and anything whose category is unclear
+- dialog-answered: dialogs for a CLI update, model switch, a path outside the repo, authentication, or login, and
+  confirmation screens for a dangerous operation or a permission (they are not trust / import dialogs)
+- question-answered: category 3, anything whose category is unclear, and confirmation screens for a dangerous
+  operation or a permission (they are not questions from the agent)
 - retry-sent: a regular ABORT, the cycle limit, a worktree / branch mismatch, signs of an authentication / permission
   problem, an interruption, a skill that must not be resumed (`issue-start` / `i-pr` / `issue-close`), or a leftover old
   agent / pane. Even if this judgment is wrong, the safety gate of `kaji recover` refuses it
@@ -100,6 +103,12 @@ If the agent was working for `pane_idle`, record `still-working`; if it was prog
 
 Decide which of the 5 kinds of the automatic recovery list it matches; if it matches, do the following. If not, go to
 step 3.
+
+**A confirmation screen for a dangerous operation or a permission matches none of the 5 kinds.** If the pane shows the
+agent asking whether to run a command or edit (for example a dangerous `rm`) or asking for a permission, do not choose
+an approving option (forbidden ID `approve-confirmation`), and do not reject it with `No` / Esc as a recovery either.
+Go to step 3, report it, and hand it to the maintainer. Do not stop the run: the maintainer answers in the step's pane
+or stops the run.
 
 - **continue-sent** (transient error):
 

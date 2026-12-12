@@ -82,6 +82,9 @@ kaji が作るタブ（`kaji-series-<id>`・`kaji-watch`・`watch-triage-<issue>
 kaji のソースの root で始まる（`<python> -P -c '<bootstrap>' <kaji のソースの root> recover ...`。`recover` 以降は上のとおり）。
 実行中の Python を特定できない場合は、何も記録せず exit 2。再試行の run は、失敗した run が `profile.json` に記録したプロファイル名を `kaji recover` が `--profile` で引き継ぐ（[失敗からの復旧](failure-recovery.ja.md)）。
 
+- 危険操作や permission の確認画面（危険な `rm` など）は、信頼・取り込みのダイアログでも agent の質問でもない。
+  `/watch-triage` は承認を選ばず（復旧として拒否もしない）、run を止めずに報告して保守者に引き継ぐ。保守者は pane で
+  答えるか、run を止めるかを選べる（Issue #656）。
 - `wait` の予定時刻の前は、その Issue・run の `pane_idle` / `log_stall` を出さず、新しい `aborted` は報告して起動だけを
   遅らせる。過ぎたら `waited_until` 付きの `<key>:w<n>` を出す（`aborted` の `:w<n>` は報告・通知を出し直さない）。
 - `pane_idle` の `wait` は、同じ step の pane（run・step・attempt・episode）が実行中の間だけ効く。新しい run、別の step・

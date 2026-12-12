@@ -157,7 +157,11 @@ only on exit 0. Limits are counted from `records.jsonl` lines under its `flock`.
 | `question-answered` | agent question of class 1 or 2 in `critical-decision-checklist.md` | answer (class 2 adds an Issue comment) | issue, run, step, attempt | 3 |
 | `retry-sent` | environment-caused member failure (`aborted`) | `kaji watch retry` (one `kaji recover --retry-failed-step`) | issue, anchor | 1 |
 
-Everything else, including class-3 questions, is reported and handed off as before. Successful
+Everything else, including class-3 questions, is reported and handed off as before. A
+confirmation screen for a dangerous operation or a permission (for example a dangerous `rm`) is
+neither a trust / import dialog nor an agent question: `/watch-triage` never approves it (nor
+rejects it as a recovery), and reports and hands it off without stopping the run, so the
+maintainer can answer in the pane or stop the run (Issue #656). Successful
 `continue-sent` / `dialog-answered` / `question-answered` recoveries are not notified;
 `retry` and `handoff` are. For a series member (event `anchor` `member:<run_id>`) the `retry`
 summary adds that the remaining members stay stopped and the maintainer resumes the series with
