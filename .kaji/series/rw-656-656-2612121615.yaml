@@ -1,0 +1,6 @@
+id: rw-656-656-2612121615
+strategy: sequential
+members:
+- issue: 656
+  workflow: .kaji/wf/custom/dev/dev-small.yaml
+on_failure: stop
