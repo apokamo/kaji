@@ -30,7 +30,7 @@ def _forbidden_ids(path: Path) -> set[str]:
 
 
 def test_triage_forbidden_list_matches_design() -> None:
-    expected = {
+    expected_543 = {
         "merge",
         "force-push",
         "rebase",
@@ -42,9 +42,38 @@ def test_triage_forbidden_list_matches_design() -> None:
         "code",
         "model-switch",
     }
-    assert _forbidden_ids(TRIAGE) == expected
+    # Issue #656 で危険操作・permission の確認画面の承認を足した（#543 の設計書は #543 時点の集合のまま）
+    assert _forbidden_ids(TRIAGE) == expected_543 | {"approve-confirmation"}
     if DESIGN.is_file():  # 設計書は merge 前の draft にだけある
-        assert _forbidden_ids(DESIGN) == expected
+        assert _forbidden_ids(DESIGN) == expected_543
+
+
+def test_triage_hands_off_confirmation_screens() -> None:
+    """#656: 危険操作・permission の確認画面は承認せず、maintainer に引き継ぐ。"""
+    text = TRIAGE.read_text(encoding="utf-8")
+    # 禁止事項の一覧は、maintainer がこの pane で明示的に許した場合だけ実行できる
+    assert (
+        "Carry out an operation in the forbidden list below only when the maintainer explicitly"
+        " approves it in this pane" in text
+    )
+    assert "approve-confirmation" in _forbidden_ids(TRIAGE)
+    # 除外条件: trust / import ダイアログ、agent の質問と取り違えない
+    assert (
+        "- dialog-answered: dialogs for a CLI update, model switch, a path outside the repo,"
+        " authentication, or login, and\n  confirmation screens for a dangerous operation or a"
+        " permission (they are not trust / import dialogs)" in text
+    )
+    assert (
+        "- question-answered: category 3, anything whose category is unclear, and confirmation"
+        " screens for a dangerous\n  operation or a permission (they are not questions from the"
+        " agent)" in text
+    )
+    assert (
+        "**A confirmation screen for a dangerous operation or a permission matches none of the"
+        " 5 kinds.**" in text
+    )
+    assert "do not reject it with `No` / Esc as a recovery either" in text
+    assert "Do not stop the run" in text
 
 
 def test_triage_answers_only_class_1_and_2_questions() -> None:
