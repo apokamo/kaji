@@ -65,6 +65,28 @@ def _parse_time(value: str) -> datetime:
     return datetime.fromisoformat(value.replace("Z", "+00:00"))
 
 
+def verify_target_repo(collected: Collected, target_repo: str) -> None:
+    """Refuse to write to a repo other than the one the plan was built (and approved) for.
+
+    The plan SHA binds ``collected.repo``; the write provider and the GET client are built
+    from the current config. A mismatch (config changed between collect / approval and apply,
+    including a resume that reuses ``applied.jsonl``) must stop before any side effect.
+
+    Args:
+        collected: ``collected.json`` (its ``repo`` is in the approved plan).
+        target_repo: ``provider.github.repo`` of the current config.
+
+    Raises:
+        ApplyStopError: Exit 2 when the repos differ.
+    """
+    if collected.repo != target_repo:
+        raise ApplyStopError(
+            EXIT_INVALID_INPUT,
+            f"the approved plan is for repo {collected.repo!r}, but the current config "
+            f"targets {target_repo!r}; nothing was written",
+        )
+
+
 def verify_approval(collected: Collected, sweep_dir: Path, approved_sha: str) -> list[Op]:
     """Rebuild the plan and bind it to the approved SHA and ``ops.json``.
 

@@ -27,6 +27,7 @@ from kaji_harness.scripts.maintainer_sweep.apply import (
     Applier,
     ApplyStopError,
     verify_approval,
+    verify_target_repo,
 )
 from kaji_harness.scripts.maintainer_sweep.collect import (
     collect_issues,
@@ -165,9 +166,10 @@ def _run_apply(
     assert config.provider is not None
     sweep_dir = _sweep_dir(config, args.sweep)
     collected: Collected = load_collected(sweep_dir / "collected.json")
-    resolved = provider if provider is not None else get_provider(config)
     applier: Applier | None = None
     try:
+        verify_target_repo(collected, config.provider.github.repo)
+        resolved = provider if provider is not None else get_provider(config)
         ops = verify_approval(collected, sweep_dir, args.approved_plan_sha)
         if any(op.op == "mark-done" for op in ops):
             try:

@@ -18,7 +18,7 @@ from kaji_harness.scripts.maintainer_sweep.collect import new_sweep_id, sweep_ro
 from kaji_harness.scripts.maintainer_sweep.models import load_applied
 from kaji_harness.scripts.watch_labels import apply_action
 from kaji_harness.watch.constants import CONTRACT_LABELS
-from tests.maintainer_sweep_helpers import K, followup_body
+from tests.maintainer_sweep_helpers import REPO, K, followup_body
 from tests.maintainer_sweep_world import Crash, World, write_config
 
 pytestmark = pytest.mark.medium
@@ -320,6 +320,53 @@ def test_write_failure_stops_and_resume_skips_done(
     failing["on"] = False
     assert _apply(root, sweep, world, sha) == 0
     assert [w[0] for w in world.writes if w[1] == 10] == ["comment", "body", "close", "labels"]
+
+
+def _retarget_repo(root: Path, repo: str) -> None:
+    config = root / ".kaji" / "config.toml"
+    text = config.read_text("utf-8")
+    assert f'repo = "{REPO}"' in text
+    config.write_text(text.replace(f'repo = "{REPO}"', f'repo = "{repo}"'), "utf-8")
+
+
+def test_apply_to_another_repo_than_approved_is_exit_2_without_writes(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    world = _followup_world()
+    sweep, sha = _approved(root, world, capsys)
+    _retarget_repo(root, "other/repo")
+    gets_before = len(world.gets)
+    capsys.readouterr()
+    assert _apply(root, sweep, world, sha) == 2
+    assert "other/repo" in capsys.readouterr().err
+    assert world.writes == []
+    assert len(world.gets) == gets_before
+    assert not (sweep / "applied.jsonl").exists()
+
+
+def test_resume_against_another_repo_does_not_reuse_journal(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    world = _followup_world()
+    sweep, sha = _approved(root, world, capsys)
+
+    def fail_body(event: str, number: int) -> None:
+        if event == "before_edit" and number == 10:
+            raise RuntimeError("gh issue edit failed")
+
+    world.hooks.append(fail_body)
+    assert _apply(root, sweep, world, sha) == 3
+    assert [w[0] for w in world.writes] == ["comment"]
+    journal = (sweep / "applied.jsonl").read_text("utf-8")
+    world.hooks.clear()
+    _retarget_repo(root, "other/repo")
+    gets_before = len(world.gets)
+    capsys.readouterr()
+    assert _apply(root, sweep, world, sha) == 2
+    assert "other/repo" in capsys.readouterr().err
+    assert [w[0] for w in world.writes] == ["comment"]
+    assert len(world.gets) == gets_before
+    assert (sweep / "applied.jsonl").read_text("utf-8") == journal
 
 
 # --------------------------------------------------------------------------- resume (a)–(i)

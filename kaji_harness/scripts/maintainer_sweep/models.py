@@ -179,7 +179,7 @@ class IncidentJudgement(_Strict):
     proposal: IncidentProposal
     action: IncidentAction
     labels: LabelChange | None = None
-    merge_into: int | None = None
+    merge_into: int | None = Field(default=None, ge=1)
     excluded: bool = False
 
 

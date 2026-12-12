@@ -300,6 +300,13 @@ def test_incident_cycle_and_merge_rules() -> None:
     assert not _violations(collected, {7: _inc("merge", "close", merge_into=3)})
 
 
+@pytest.mark.parametrize("target", [0, -5])
+def test_merge_into_must_be_a_positive_issue_number(target: int) -> None:
+    collected = make_collected([make_incident(7)])
+    violations = _violations(collected, {7: _inc("merge", "close", merge_into=target)})
+    assert any("merge_into" in v for v in violations)
+
+
 def test_unknown_fields_are_rejected() -> None:
     collected = make_collected([make_followup(1)])
     assert _violations(collected, {1: _fu("none", surprise=True)})
