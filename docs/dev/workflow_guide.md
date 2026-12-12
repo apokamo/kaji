@@ -239,7 +239,7 @@ one failure", layer 1 is the layer that "bundles recurrences of the same fault i
   It searches all issues with the kind-key label (`[incident] kind_label`; default `kaji:incident`), strictly parses the identity marker, and looks for an equal signature.
   - open match → append an occurrence comment (count +1)
   - closed match with the transient label (`transient_label`; default `kaji:incident:cause:transient`) → append an occurrence without reopening
-  - closed match already resolved by a human → file a new issue and link it to the old issue (regression detection)
+  - closed match without the transient label → file a new incident and link it to the previous issue
   - no match → file a new issue with the kind key + initial status label (`initial_status_label`; default `kaji:incident:investigating`) and post the first occurrence comment
 - **The recurrence count** is not held as a mutable counter; it is derived from the **number of unique `run_id`s**
   among the occurrence markers in all comments of the issue. Even if comments from the same run are posted twice in the

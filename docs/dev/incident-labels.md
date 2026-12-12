@@ -27,7 +27,7 @@ configured names.
 | `kaji:incident` | kind key | layer 1 (always, at filing) | The incident issue itself. The key for search and matching |
 | `kaji:incident:investigating` | status | layer 1 (initial value at filing) | Under investigation. The initial state that layer 1 adds automatically at filing |
 | `kaji:incident:mitigated` | status | human | Temporarily mitigated (permanent fix not yet done). A human moves it here based on decisions from layer 2 onward |
-| `kaji:incident:resolved` | status | human | Permanently resolved. Added by a human. Later matches on the same signature are treated as regressions |
+| `kaji:incident:resolved` | status | human | Permanently resolved |
 | `kaji:incident:cause:internal` | classification | human | Caused inside kaji. A human adds it based on the layer 2 investigation conclusion |
 | `kaji:incident:cause:upstream` | classification | human | Caused upstream (external CLI / API). Added by a human |
 | `kaji:incident:cause:environment` | classification | human | Caused by the execution environment. Added by a human |
@@ -71,20 +71,19 @@ are **all added by humans**. Layer 1 never adds them automatically.
 
 ## Relation to the matching rules
 
-Labels are branch conditions of matching (`plan_incident_action`).
+Layer 1 applies the first matching row below (`plan_incident_action`).
 
 | State of the matched existing incident | Layer 1 action |
 |--------------------------------|-------------------|
 | open | Append an occurrence comment (count +1) |
 | closed and has `kaji:incident:cause:transient` | Append an occurrence comment without reopening |
-| closed and does not have `kaji:incident:cause:transient` (resolved by a human) | File a new issue and link it to the old issue (regression detection) |
+| closed without `kaji:incident:cause:transient` | File a new incident issue and link it to the old issue |
 | no match | File a new issue |
 
 - A closed incident with `kaji:incident:cause:transient` (one auto-closed by layer 1) stays closed afterward while
   occurrences are appended, and becomes input for deciding whether to escalate a frequent pattern.
-- When the same signature recurs on an incident that a human closed as the equivalent of `kaji:incident:resolved`,
-  layer 1 files a new issue without reopening and links it to the old issue (it does not reopen something already
-  resolved, and it tracks the regression independently).
+- The last closed-incident rule applies both after a handoff and after permanent resolution. The new issue's
+  link to the previous incident is based on the matching signature.
 
 ## Causes that layer 1 does not record as incidents
 
@@ -147,6 +146,15 @@ touch labels.
   automatically). Layer 2 does not operate labels automatically.
 - `risk-accepted` is disposition vocabulary reserved for humans and does not appear in the output of the layer 2
   agent (conclusion / proposal text). Declaring risk acceptance is done by a human.
+
+### Closing after handing off to a follow-up issue
+
+Once the impact has ended, a maintainer can close the incident after filing a follow-up issue for the fix or further
+investigation and linking the two issues to each other. Record the context and next action in the follow-up issue,
+and track the remaining work there. Use `kaji:incident:resolved` when the incident is permanently resolved.
+
+If layer 1 files a new incident for the same signature while the follow-up is still open, link the new incident to
+that follow-up issue so remediation can be tracked in one place.
 
 ## Migrating from the old names
 

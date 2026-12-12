@@ -26,7 +26,7 @@ incident ラベルは **種別キー 1 つ**と、直交する **2 軸**から�
 | `kaji:incident` | 種別キー | 第1層（起票時に必ず） | インシデントイシュー本体。検索・照合のキー |
 | `kaji:incident:investigating` | status | 第1層（起票時の初期値） | 調査中。第1層が起票時に自動付与する初期状態 |
 | `kaji:incident:mitigated` | status | 人間 | 暫定緩和済み（恒久対処は未完）。第2層以降の判断で人間が遷移 |
-| `kaji:incident:resolved` | status | 人間 | 恒久解決済み。人間が付与。以後の同一署名一致はリグレッションとして扱う |
+| `kaji:incident:resolved` | status | 人間 | 恒久解決済み |
 | `kaji:incident:cause:internal` | classification | 人間 | kaji 内部起因。第2層の調査結論を受けて人間が付与 |
 | `kaji:incident:cause:upstream` | classification | 人間 | 上流（外部 CLI / API）起因。人間が付与 |
 | `kaji:incident:cause:environment` | classification | 人間 | 実行環境起因。人間が付与 |
@@ -69,20 +69,19 @@ status 軸の `mitigated` / `resolved` と、classification 軸の `internal` / 
 
 ## 照合規則との関係
 
-ラベルは照合（`plan_incident_action`）の分岐条件になる。
+第1層は上から最初に一致した行を適用する（`plan_incident_action`）。
 
 | 一致した既存インシデントの状態 | 第1層のアクション |
 |--------------------------------|-------------------|
 | open | occurrence コメントを追記（回数 +1） |
 | closed かつ `kaji:incident:cause:transient` あり | reopen せず occurrence コメントを追記 |
-| closed かつ `kaji:incident:cause:transient` なし（人間 resolve 済み） | 新規起票し旧イシューへリンク（リグレッション検知） |
+| closed かつ `kaji:incident:cause:transient` なし | 新しいインシデントを起票し、元の Issue にリンク |
 | 一致なし | 新規起票 |
 
 - `kaji:incident:cause:transient` が付いた closed インシデント（第1層の自動クローズ分）は、以後も
   closed のまま occurrence が追記され、頻発パターンの昇格判断材料になる。
-- 人間が `kaji:incident:resolved` 相当でクローズしたインシデントに同一署名が再来した場合は、
-  reopen せず新規起票して旧イシューへリンクする（resolve 済みを蒸し返さず、リグレッションを
-  独立に追跡する）。
+- transient ラベルのない Closed の規則は、対応 Issue への引き継ぎ後と恒久解決後の両方に適用する。
+  新しいインシデントから元の Issue へのリンクは、署名の一致に基づく。
 
 ## 第1層が incident 記録しない cause
 
@@ -139,6 +138,15 @@ status 軸・classification 軸の遷移順序（例: investigating → mitigate
   受けて**人間が付与する**（第1層の transient 自動付与を除く）。第2層はラベルを自動で操作しない。
 - `risk-accepted` は人間専用の処遇語彙であり、第2層エージェントの出力（conclusion / 提案文面）には
   現れない。リスク受容の宣言は人間が行う。
+
+### 対応 Issue への引き継ぎとクローズ
+
+影響が収まったら、保守者は修正または追加調査のための対応 Issue を起票し、相互リンクを付けたうえで
+元のインシデントをクローズできる。対応 Issue に経緯と次のアクションを記録し、残作業を追跡する。
+`kaji:incident:resolved` は恒久解決した時点で付与する。
+
+対応 Issue が Open の間に、同じ署名で第1層が新しいインシデントを起票した場合は、新しいインシデントを
+既存の対応 Issue にリンクし、対策の追跡先をまとめる。
 
 ## 旧名からの移行手順
 
