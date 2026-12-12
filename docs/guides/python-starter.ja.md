@@ -301,9 +301,9 @@ skills は同梱コピーであり kaji 本体とは同期されない: kaji を
    既存の `review` step は残す: bot が応答しないときは `BACK_FALLBACK` で
    そちらへ fallback し、bot なしでも workflow が収束する。kaji リポジトリ
    自体の [dev.yaml](../../.kaji/wf/official/dev.yaml) が同じ構成の参照実装。
-3. validate する: `uv run kaji validate .kaji/wf/custom/dev/dev-review-poll.yaml`
-   （commit 後は `make validate-workflows` の対象になる）。workflow はその custom
-   の path で実行する
+3. 作成・編集した custom YAML をそれぞれ `uv run kaji validate <path>` で
+   validate する（commit 後は `make validate-workflows` の対象になる）。workflow は
+   その custom の path で実行する
 
 ## 6. 同梱ドキュメント
 

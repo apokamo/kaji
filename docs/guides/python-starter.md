@@ -317,9 +317,9 @@ converts its outcome into a workflow verdict.
    The kaji repository's own
    [dev.yaml](../../.kaji/wf/official/dev.yaml) uses this exact construction as a
    reference.
-3. Validate: `uv run kaji validate .kaji/wf/custom/dev/dev-review-poll.yaml`
-   (once committed, `make validate-workflows` covers it), and run the workflow
-   by that custom path
+3. Validate each custom YAML you created or edited with
+   `uv run kaji validate <path>` (once committed, `make validate-workflows`
+   covers it), and run the workflow by its custom path
 
 ## 6. Bundled documentation
 
