@@ -298,8 +298,9 @@ python -m kaji_harness.scripts.run_watched execute --draft <draft-id>
   series' `state.json` and YAML are only read, and the continuation keeps its `state:planned`
   label (stage 5 does not edit it).
 - `execute` runs, in order: preconditions (`[watch]`, labels, github provider, Herdr including
-  `HERDR_WORKSPACE_ID`; the caller's workspace must match the draft's recorded origin; main
-  checkout on the default branch, no staged change other than the series YAML, `HEAD` equal to
+  `HERDR_WORKSPACE_ID`; the caller's workspace must match the draft's recorded origin; a
+  checkout of the default branch (the main checkout or a linked worktree; a feature branch or a
+  detached HEAD exits 2), no staged change other than the series YAML, `HEAD` equal to
   the fetched remote) → series YAML (`.kaji/series/rw-<first>-<last>-<YYMMDDHHMM>.yaml`, never
   overwriting a file with different content) → `kaji validate-series` and
   `kaji run-series --dry-run` → commit of the YAML only and `git push <remote> <sha>:refs/heads/<default>`

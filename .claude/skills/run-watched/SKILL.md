@@ -11,7 +11,9 @@ The source of truth of the CLI and the JSON is the "`/run-watched`" section of
 
 ## Prerequisites
 
-- Run it inside a Herdr pane, in the **main checkout** of the kaji repo (not a worktree).
+- Run it inside a Herdr pane, in a checkout of the kaji repo whose current branch is the
+  **default branch**: the main checkout, or a linked worktree that has the default branch checked
+  out (such as `main/`). Do not run it from a feature worktree or a detached HEAD.
 - The tracked `.kaji/config.toml` declares `[watch]`, and the `state:*` labels of the contract exist on GitHub.
 - If the prerequisites are not met, `execute` stops with exit 2 and writes nothing.
 
