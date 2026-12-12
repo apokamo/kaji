@@ -498,3 +498,17 @@ class RunWatchedError(HarnessError):
     def __init__(self, exit_code: int, message: str) -> None:
         self.exit_code = exit_code
         super().__init__(message)
+
+
+class ContinuationProfileError(HarnessError):
+    """止まった series の YAML から member の profile を確かめられない（Issue #639）。
+
+    Attributes:
+        series_id: 止まった series の ID。
+        reason: 確かめられない理由。
+    """
+
+    def __init__(self, series_id: str, reason: str) -> None:
+        self.series_id = series_id
+        self.reason = reason
+        super().__init__(f"cannot read the member profiles of series {series_id}: {reason}")

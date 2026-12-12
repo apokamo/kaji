@@ -170,6 +170,9 @@ Make line 1 of the retry comment `<!-- kaji-watch-triage: retry key=<event key> 
 the step retried, `1/1`, and the pane of the new tab. If it is a series member, write in the comment: "The remaining
 members of the series stay stopped. After the retry has gone as far as close, the maintainer starts the rest with
 `/run-watched` (`run-series --resume` is not used because it retries the failed member from its first step)".
+Passing the remaining members to `/run-watched` starts them as a continuation of the stopped series: `state:planned`
+stays on them, the plan asks the maintainer for approval, and each member keeps its `profile` from the stopped series'
+YAML (Issue #639).
 On exit 5 / 2, do not operate; go to step 3.
 
 ### 3. Report comment

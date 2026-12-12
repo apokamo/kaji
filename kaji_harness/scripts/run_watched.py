@@ -35,6 +35,7 @@ from ..config import KajiConfig
 from ..errors import (
     ConfigLoadError,
     ConfigNotFoundError,
+    ContinuationProfileError,
     HarnessError,
     RunWatchedError,
     WatchPreconditionError,
@@ -56,6 +57,7 @@ from ..watch.herdr import (
 from ..watch.preflight import check_watch_preconditions
 from ..watch.store import WatchStore
 from ..watch.workflows import WorkflowResolutionError, resolve_workflow_name, workflow_files
+from .run_watched_continuation import find_continuations, previous_series_profiles
 
 ExclusionReason = Literal[
     "closed",
@@ -139,7 +141,11 @@ class IssueFacts:
 
 
 def classify(
-    facts: IssueFacts, *, workflow_arg: Path | None, wf_label_path: Path | None
+    facts: IssueFacts,
+    *,
+    workflow_arg: Path | None,
+    wf_label_path: Path | None,
+    continues: str | None = None,
 ) -> ExclusionReason | None:
     """除外の理由（なければ ``None``）を返す。
 
@@ -147,13 +153,16 @@ def classify(
         facts: Issue の事実。
         workflow_arg: 引数で指定された workflow（解決済み）。
         wf_label_path: ``wf:*`` ラベルから解決した workflow（ラベルがなければ ``None``）。
+        continues: 止まった series の続きなら、その series の ID（Issue #639）。続きの
+            ``state:planned`` だけは除外しない。ほかの判定は変えない。
     """
     if facts.state.lower() != "open":
         return "closed"
     state_labels = [label for label in facts.labels if label.startswith("state:")]
     if len(state_labels) >= 2:
         return "state_conflict"
-    if any(label in _BLOCKING_STATE_LABELS for label in state_labels):
+    continuing = continues is not None and state_labels == ["state:planned"]
+    if not continuing and any(label in _BLOCKING_STATE_LABELS for label in state_labels):
         return "state_label"
     if workflow_arg is not None and wf_label_path is not None and workflow_arg != wf_label_path:
         return "workflow_mismatch"
@@ -164,9 +173,15 @@ def classify(
     return None
 
 
-def approval_required(*, chosen_by_skill: bool, order_ambiguous: bool, excluded: int) -> bool:
-    """承認が要るか（skill が workflow を選んだ・順番が曖昧・除外が 1 件以上）。"""
-    return chosen_by_skill or order_ambiguous or excluded > 0
+def approval_required(
+    *, chosen_by_skill: bool, order_ambiguous: bool, excluded: int, continuations: int = 0
+) -> bool:
+    """承認が要るかを返す。
+
+    skill が workflow を選んだ・順番が曖昧・除外が 1 件以上・止まった series の続きの member が
+    1 件以上（Issue #639）のとき承認が要る。
+    """
+    return chosen_by_skill or order_ambiguous or excluded > 0 or continuations > 0
 
 
 # ---------------------------------------------------------------------------
@@ -183,13 +198,16 @@ class _Strict(BaseModel):
 class DraftMember(_Strict):
     """series に入る 1 Issue（workflow は repo 相対パス）。
 
-    ``profile`` は ``--member <issue>=<workflow>:<profile>`` などで指定した profile 名（Issue #638）。
-    None なら series YAML に ``profile`` を書かず、起動時の設定で決まる。
+    ``profile`` は ``--member <issue>=<workflow>:<profile>`` などで指定した profile 名（Issue #638）、
+    または止まった series の YAML から引き継いだ profile 名（Issue #639）。None なら series YAML に
+    ``profile`` を書かず、起動時の設定で決まる。``continues`` は止まった series の続きなら
+    その series の ID（Issue #639）。
     """
 
     issue: int
     workflow: str
     profile: str | None = None
+    continues: str | None = None
 
 
 class DraftExclusion(_Strict):
@@ -395,6 +413,37 @@ def _new_draft_id(artifacts_dir: Path, moment: datetime) -> str:
     return candidate
 
 
+ProfileOrigin = Literal["specified", "previous_series", "config"]
+
+
+@dataclass
+class _InheritedProfiles:
+    """止まった series の YAML から引き継ぐ profile（series ごとに 1 回だけ読む）。"""
+
+    deps: PlanDeps
+    loaded: dict[str, dict[int, str | None] | ContinuationProfileError] = field(
+        default_factory=dict
+    )
+
+    def get(self, series_id: str, issue: int) -> str | None:
+        """止まった series の YAML の member の ``profile`` を返す。
+
+        Raises:
+            ContinuationProfileError: その series の YAML を確かめられない場合。
+        """
+        if series_id not in self.loaded:
+            try:
+                self.loaded[series_id] = previous_series_profiles(
+                    self.deps.repo_root, self.deps.artifacts_dir, series_id
+                )
+            except ContinuationProfileError as exc:
+                self.loaded[series_id] = exc
+        result = self.loaded[series_id]
+        if isinstance(result, ContinuationProfileError):
+            raise result
+        return result.get(issue)
+
+
 def run_plan(
     deps: PlanDeps,
     issues: Sequence[int],
@@ -408,6 +457,8 @@ def run_plan(
     """``plan`` を実行し ``(exit code, 出力 JSON)`` を返す。GitHub には書かない。
 
     ``workflow`` と ``member_workflows`` の値は ``<workflow>[:<profile>]``（Issue #638）。
+    止まった series に ``pending`` のまま残った ``state:planned`` の Issue は、その series の
+    続きとして受け付け、前の series の YAML の member の ``profile`` を既定にする（Issue #639）。
 
     Raises:
         ValueError: ``<workflow>[:<profile>]`` の書式に合わない値がある場合。
@@ -418,12 +469,22 @@ def run_plan(
     members: list[DraftMember] = []
     member_rows: list[JsonDict] = []
     profile_errors: list[str] = []
+    continuation_errors: list[str] = []
     excluded: list[DraftExclusion] = []
     needs_selection: list[int] = []
     snapshot: dict[str, IssueSnapshot] = {}
-    for issue in issues:
-        facts, view = gather_facts(deps, issue)
+    gathered = [gather_facts(deps, issue) for issue in issues]
+    planned = [
+        facts.issue
+        for facts, _ in gathered
+        if facts.state.lower() == "open" and "state:planned" in facts.labels
+    ]
+    found = find_continuations(deps.artifacts_dir, planned)
+    inherited = _InheritedProfiles(deps)
+    for facts, view in gathered:
+        issue = facts.issue
         snapshot[str(issue)] = IssueSnapshot(state=view.state, labels=list(facts.labels))
+        continues = found.by_issue.get(issue)
         spec = member_specs.get(issue, default_spec)
         arg_value, specified_profile = spec if spec is not None else (None, None)
         arg_path: Path | None = None
@@ -440,7 +501,9 @@ def run_plan(
         except WorkflowResolutionError as exc:
             reason = "wf_ambiguous" if exc.reason == "ambiguous" else "wf_unresolvable"
         if reason is None:
-            reason = classify(facts, workflow_arg=arg_path, wf_label_path=label_path)
+            reason = classify(
+                facts, workflow_arg=arg_path, wf_label_path=label_path, continues=continues
+            )
         if reason is not None:
             excluded.append(DraftExclusion(issue=issue, reason=reason))
             continue
@@ -448,24 +511,40 @@ def run_plan(
         if chosen is None:
             needs_selection.append(issue)
             continue
-        # wf:* ラベルは workflow だけを決める。profile は引数で指定したときだけ付く
+        # wf:* ラベルは workflow だけを決める。profile は引数の明示 > 前の series の YAML > 設定
         profile = specified_profile if arg_path is not None else None
+        origin: ProfileOrigin = "specified" if profile is not None else "config"
+        if profile is None and continues is not None:
+            try:
+                profile = inherited.get(continues, issue)
+            except ContinuationProfileError as exc:
+                continuation_errors.append(
+                    f"#{issue}: {exc}; specify the profile with "
+                    f"--member {issue}=<workflow>:<profile>"
+                )
+                continue
+            if profile is not None:
+                origin = "previous_series"
         try:
             selection = select_profile(
                 profile, deps.configured_profile, deps.configured_source, deps.profiles
             )
         except WorkflowValidationError:
-            profile_errors.append(f"#{issue}: profile {profile!r} is not defined")
+            source = f" from series {continues}" if origin == "previous_series" else ""
+            profile_errors.append(f"#{issue}: profile {profile!r}{source} is not defined")
             continue
         member = DraftMember(
-            issue=issue, workflow=_relative(chosen, deps.repo_root), profile=profile
+            issue=issue,
+            workflow=_relative(chosen, deps.repo_root),
+            profile=profile,
+            continues=continues,
         )
         members.append(member)
         member_rows.append(
             {
                 **member.model_dump(),
                 "effective_profile": selection.name,
-                "profile_origin": "specified" if profile is not None else "config",
+                "profile_origin": origin,
             }
         )
     document: JsonDict = {
@@ -473,15 +552,23 @@ def run_plan(
         "members": member_rows,
         "excluded": [e.model_dump() for e in excluded],
         "needs_selection": needs_selection,
+        "continuations": {str(issue): sid for issue, sid in found.by_issue.items()},
+        "continuation_error": found.error,
         "approval_required": approval_required(
             chosen_by_skill=chosen_by_skill,
             order_ambiguous=order_ambiguous,
             excluded=len(excluded),
+            continuations=sum(1 for m in members if m.continues is not None),
         ),
     }
-    if profile_errors:
-        defined = ", ".join(deps.profiles) or "(none)"
-        document["error"] = f"undefined profile: {'; '.join(profile_errors)} (defined: {defined})"
+    if profile_errors or continuation_errors:
+        messages: list[str] = []
+        if profile_errors:
+            defined = ", ".join(deps.profiles) or "(none)"
+            messages.append(f"undefined profile: {'; '.join(profile_errors)} (defined: {defined})")
+        if continuation_errors:
+            messages.append(f"previous series profile: {'; '.join(continuation_errors)}")
+        document["error"] = "; ".join(messages)
         return 2, document
     if needs_selection:
         return 0, document
@@ -730,12 +817,28 @@ class _Executor:
                     f"#{member.issue} state/wf labels changed: {sorted(current)}"
                     f" (expected {sorted(expected)})",
                 )
+        self.recheck_continuations()
         document = collect_status(
             self.deps.artifacts_dir, [str(m.issue) for m in self.draft.members]
         )
         for entry in document.get("issues", []):
             if entry.get("any_run_alive") is not False or entry.get("launching") is not False:
                 raise self.fail(2, f"#{entry.get('issue')} has a live or unknown run")
+
+    def recheck_continuations(self) -> None:
+        """draft の続きの member が、今も同じ止まった series の続きかを確かめる（Issue #639）。
+
+        止まった series が ``--resume`` された・state を読めなくなった等で変わっていれば止める。
+        """
+        continuing = {m.issue: m.continues for m in self.draft.members if m.continues is not None}
+        if not continuing:
+            return
+        found = find_continuations(self.deps.artifacts_dir, list(continuing))
+        for issue, series_id in continuing.items():
+            current = found.by_issue.get(issue)
+            if current != series_id:
+                detail = found.error or f"now {current or 'not a continuation'}"
+                raise self.fail(2, f"#{issue} no longer continues series {series_id}: {detail}")
 
     # 段 2
     def ensure_yaml(self) -> Path:

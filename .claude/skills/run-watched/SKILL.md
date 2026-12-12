@@ -44,6 +44,17 @@ python -m kaji_harness.scripts.run_watched plan --issues 101,102 --member 101=de
   uses the configured selection. A `wf:*` label chooses only the workflow, never the profile.
   When re-running `plan` for `needs_selection`, keep the profiles that were asked for.
 
+- The remaining Issues of a stopped series (still `pending` there, with `state:planned` on GitHub) are passed
+  in `--issues` as they are (Issue #639). Do not remove `state:planned` by hand and do not use
+  `run-series --resume`. `plan` accepts such an Issue as a continuation of the stopped series
+  (`continues: <series_id>` in `members`, the whole map in `continuations`) and always asks for approval.
+  Any other `state:planned` Issue (a member of a running series, in no series, or when a series state
+  cannot be read: `continuation_error`) is excluded with `state_label` as before.
+- A continuation member inherits the `profile` of that Issue in the stopped series' YAML
+  (`profile_origin: previous_series`). The workflow is not inherited: it is still chosen by `--workflow` /
+  `--member` or the `wf:*` label. A `:<profile>` suffix on `--member` / `--workflow` overrides the inherited
+  profile (`specified`); when the previous YAML has no `profile` for the Issue, the configured selection
+  is used (`config`).
 - Put the Issues in `--issues` in the order of the maintainer's request. If the order cannot be decided from the request
   and the skill chose the order, add `--order-ambiguous`.
 - If `needs_selection` in the output is not empty, the skill chooses the workflow for those Issues (judging from the
@@ -52,12 +63,18 @@ python -m kaji_harness.scripts.run_watched plan --issues 101,102 --member 101=de
 - On exit 2 (0 Issues go into the series), report the reasons in `excluded` to the maintainer and stop.
   Exit 2 is also returned, without a draft, for an undefined profile (`error` names the Issue and the
   profile) and for a malformed `:<profile>` suffix (stderr). Report it and stop; do not drop the
-  profile on your own.
+  profile on your own. The same applies when an inherited profile is no longer defined (`error` names the
+  Issue, the profile, and the stopped series) and when the stopped series' YAML
+  (`.kaji/series/<series_id>.yaml`) is missing or differs from the one the series was started with:
+  ask the maintainer which profile to use and re-run `plan` with `--member <issue>=<workflow>:<profile>`.
+  Never choose that profile on your own.
 
 ### Step 2: Approval (only when `approval_required: true`)
 
-Show the maintainer the table of `members` (Issue, workflow, `effective_profile` and `profile_origin`:
-`specified` or `config`) and `excluded` (Issue and reason), and get approval.
+Show the maintainer the table of `members` (Issue, workflow, `effective_profile`, `profile_origin`:
+`specified`, `previous_series` or `config`, and `continues`: the stopped series an Issue continues) and
+`excluded` (Issue and reason), and get approval. A plan with a continuation of a stopped series always
+needs approval, even when the request was explicit.
 If it is not approved, stop (the draft may be left).
 
 ### Step 3: execute
@@ -68,7 +85,8 @@ python -m kaji_harness.scripts.run_watched execute --draft <draft-id>
 
 - exit 0: report `series_id`, `commit`, `series_pane`, and `watch` from the output to the maintainer.
 - exit 2: a prerequisite violation or a difference in external state (an Issue was closed, `state:hold` was added, an
-  unrelated commit is on main, an existing YAML has different content, a check failed, etc.). Report stderr and the
+  unrelated commit is on main, an existing YAML has different content, a check failed, a continuation no
+  longer continues the same stopped series because it was resumed or its state became unreadable, etc.). Report stderr and the
   stages already done, and stop. Once the cause is resolved, **re-run `execute` with the same draft** (stages already
   done are skipped by the external checks).
 - exit 3: a person must resolve it, for example the remote moved ahead. Report the guidance in stderr
