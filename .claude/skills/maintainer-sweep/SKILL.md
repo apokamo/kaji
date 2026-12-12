@@ -135,7 +135,7 @@ $MS apply --sweep <sweep-id> --approved-plan-sha <the approved plan-sha256>
 | 0 | done | report |
 | 2 | the plan changed after approval, a comment file is missing, or a precondition is not met | show the plan again with `table` and get a new approval; nothing was written |
 | 3 | a GitHub GET or write failed | report the done and remaining seqs (stderr); after the cause is removed, rerun the same `apply` (only ops without a result are done) |
-| 4 | someone else changed an Issue (`updated_at`, body, or labels) | do not overwrite; start a new sweep from `collect` to review the current state |
+| 4 | someone else changed an Issue (`updated_at`, body, labels, state, or a comment after ours; also checked right before every write after the first comment, including on a resume) | do not overwrite; start a new sweep from `collect` to review the current state |
 
 Never resume with `collect`: a closed Issue is no longer in the open list.
 

@@ -4,7 +4,8 @@ Every write goes through ``IssueProvider``. ``applied.jsonl`` gets an ``intent``
 before each write and a ``result`` line right after it. An op with only an ``intent`` is
 reconciled with the external state; "done" is decided only by a result or by the evidence of
 our own side effect. The guards ``pre`` / ``post`` / ``conflict`` of each Issue decide whether
-the Issue may be written (design: "apply").
+the Issue may be written, and every later op re-reads the Issue right before its write and
+stops unless only this sweep's own done ops explain the current state (design: "apply").
 """
 
 from __future__ import annotations
@@ -265,7 +266,7 @@ class Applier:
         if not self.journal.has_guard(number, "post"):
             self._post_guard(number, first)
         for op in issue_ops[1:]:
-            self._apply_op(op)
+            self._apply_op(op, first)
 
     def _post_first_comment(self, number: int, first: Op) -> None:
         updated_at, _, _, _ = self._get_issue(number)
@@ -334,30 +335,87 @@ class Applier:
         state_labels = [label for label in labels if label.startswith("state:")]
         return state_labels == ["state:done"]
 
-    def _apply_op(self, op: Op) -> None:
+    def _expected_state(self, number: int) -> tuple[str, list[str], bool]:
+        """Return the body SHA, the incident axes, and ``closed`` that our own writes explain.
+
+        Starts from ``collected.json`` and applies the ops of this Issue that have a result.
+        """
+        issue = self.collected.issue(number)
+        body_sha = issue.body_sha256
+        axes = axis_labels(issue.labels, self.collected.incident_labels)
+        closed = False
+        done = self.journal.results()
+        for op in self.ops:
+            if op.issue != number or op.seq not in done:
+                continue
+            if op.op == "check-items" and op.new_body_sha256 is not None:
+                body_sha = op.new_body_sha256
+            elif op.op == "labels" and op.labels_after is not None:
+                axes = op.labels_after
+            elif op.op == "close":
+                closed = True
+        return body_sha, axes, closed
+
+    def _revalidate(self, op: Op, first: Op) -> str:
+        """Check, right before a remaining op, that only our own writes changed the Issue.
+
+        The ``post`` guard covers the time up to our first comment; it is not a permanent
+        permission. Before each later write (in the first run and on a resume after a stop)
+        the current body, incident axes, state, and comments must equal what the done ops of
+        this sweep explain. Anything else is a change by someone else: record ``conflict``.
+
+        Returns:
+            The current body.
+
+        Raises:
+            ApplyStopError: Exit 4 on a change by someone else, exit 3 when a GET fails.
+        """
+        updated_at, body, labels, state = self._get_issue(op.issue)
+        own = self._find_own_comment(first)
+        if own is None:
+            raise ApplyStopError(
+                EXIT_RUNTIME_ERROR, f"#{op.issue}: own comment (seq {first.seq}) not found"
+            )
+        try:
+            comments = self.reader.list_comments(op.issue)
+        except SweepGitHubError as exc:
+            raise ApplyStopError(
+                EXIT_RUNTIME_ERROR, f"#{op.issue}: cannot list comments: {exc}"
+            ) from exc
+        body_sha, axes, closed = self._expected_state(op.issue)
+        problems: list[str] = []
+        if sha256_text(body) != body_sha:
+            problems.append("body")
+        if axis_labels(labels, self.collected.incident_labels) != axes:
+            problems.append("status/cause labels")
+        if (state == "closed") != closed:
+            problems.append(f"state ({state})")
+        own_at = _parse_time(own.created_at)
+        if any(c.url != own.url and _parse_time(c.created_at) >= own_at for c in comments):
+            problems.append("a comment after ours")
+        if problems:
+            self.journal.guard(op.issue, "conflict", updated_at)
+            raise ApplyStopError(
+                EXIT_CONFLICT,
+                f"#{op.issue}: changed by someone since our writes ({', '.join(problems)}); "
+                f"seq {op.seq} {op.op} not written; start a new sweep",
+            )
+        return body
+
+    def _apply_op(self, op: Op, first: Op) -> None:
         if op.seq in self.journal.results():
             return
         if op.seq in self.journal.intents() and self._reconcile(op):
             self.journal.op(op, "result", {"reconciled": "true"})
             return
+        body = self._revalidate(op, first)
         new_body: str | None = None
         if op.op == "check-items":
-            _, body, _, _ = self._get_issue(op.issue)
-            if sha256_text(body) != op.body_sha256:
-                raise ApplyStopError(
-                    EXIT_CONFLICT, f"#{op.issue}: body changed since collect; not checked"
-                )
             assert op.items is not None
             try:
                 new_body = check_items(body, op.items)
             except ChecklistError as exc:
                 raise ApplyStopError(EXIT_CONFLICT, f"#{op.issue}: {exc}") from exc
-        elif op.op == "labels":
-            _, _, labels, _ = self._get_issue(op.issue)
-            if axis_labels(labels, self.collected.incident_labels) != op.labels_before:
-                raise ApplyStopError(
-                    EXIT_CONFLICT, f"#{op.issue}: status/cause labels changed since collect"
-                )
         self.journal.op(op, "intent")
         try:
             self._execute(op, new_body)

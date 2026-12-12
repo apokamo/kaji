@@ -593,3 +593,68 @@ def test_plan_shows_op_list_and_full_comment_bodies(
         )
     assert re.search(r"\nplan-sha256: [0-9a-f]{64}\n", out)
     assert not (sweep / "ops.json").exists()
+
+
+# --------------------------------------------------------------------------- resume after post
+
+
+def _stop_before_close(world: World, number: int) -> None:
+    """Stop the run right before ``close`` of ``number`` (post guard and earlier ops are done)."""
+    _crash_once(world, "before_close", number)
+
+
+@pytest.mark.parametrize("change", ["body", "comment", "reopen_labels"])
+def test_resume_after_post_revalidates_before_remaining_ops(
+    root: Path, capsys: pytest.CaptureFixture[str], change: str
+) -> None:
+    """A recorded post guard is not a permanent permission: a stop after it re-reads the Issue."""
+    world = _followup_world()
+    sweep, sha = _approved(root, world, capsys)
+    number = 10 if change != "reopen_labels" else 20
+    _stop_before_close(world, number)
+    _run_crashing(root, sweep, world, sha)
+    assert "post" in _guards(sweep, number)
+    writes_before = list(world.writes)
+    if change == "body":
+        # the maintainer adds a new unchecked requirement while the run is stopped
+        world.touch(10, body=str(world.issues[10]["body"]) + "\n- [ ] 新しい要件")
+    elif change == "comment":
+        comments = world.issues[10]["comments"]
+        comments.append(  # type: ignore[attr-defined]
+            {"body": "まだ閉じないで", "created_at": world.tick(), "html_url": "https://x/10#cX"}
+        )
+    else:
+        world.touch(20, labels=[K, f"{K}:mitigated", f"{K}:cause:internal"])
+    assert _apply(root, sweep, world, sha) == 4
+    assert world.writes == writes_before
+    assert world.issues[number]["state"] == "open"
+    assert _guards(sweep, number)[-1] == "conflict"
+    assert _apply(root, sweep, world, sha) == 4  # the conflict stays
+
+
+def test_resume_after_post_without_change_counts_own_writes(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Our own comment, checked body, and label change do not stop the resume."""
+    world = _followup_world()
+    sweep, sha = _approved(root, world, capsys)
+    _stop_before_close(world, 20)
+    _run_crashing(root, sweep, world, sha)
+    assert _apply(root, sweep, world, sha) == 0
+    assert [w[0] for w in world.writes if w[1] == 10] == ["comment", "body", "close", "labels"]
+    assert [w[0] for w in world.writes if w[1] == 20] == ["comment", "labels", "close"]
+    assert world.issues[20]["state"] == "closed"
+
+
+def test_reopened_issue_is_not_closed_again_by_mark_done_resume(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """After our close, someone reopens the Issue while stopped: mark-done does not run."""
+    world = _followup_world()
+    sweep, sha = _approved(root, world, capsys)
+    _crash_once(world, "before_edit", 10, nth=2)  # 1st edit = body, 2nd = mark-done labels
+    _run_crashing(root, sweep, world, sha)
+    assert world.issues[10]["state"] == "closed"
+    world.touch(10, state="open")
+    assert _apply(root, sweep, world, sha) == 4
+    assert [w[0] for w in world.writes if w[1] == 10] == ["comment", "body", "close"]
