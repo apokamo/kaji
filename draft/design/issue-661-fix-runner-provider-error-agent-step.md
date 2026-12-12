@@ -155,20 +155,31 @@ _CONTINUE_COOLDOWN_SECONDS = 120 # 送り手を問わず、直前の送信の確
 _CONTINUE_LEASE_SECONDS = 60     # claim から settle までの上限。超えた pending は送り手の異常終了とみなす
 _RECOVERY_GRACE_SECONDS = 120    # 最後の送信の確定後、諦める前に復帰を待つ時間
 
-# 停止 + gate 成立のたびに:
-view = continue_ledger.inspect(attempt_dir, now=wall_clock)   # 送信可否と諦めてよいかを別々に返す
+# 時計: 台帳・出力時刻・判定の予定はすべて同じ壁時計 now = time.time() で扱う（台帳は別プロセスの
+# watch-triage と共有するため monotonic を使えない）。step の期限だけは従来どおり time.monotonic()。
+# 2 つの変数を分ける:
+#   last_output_at … terminal.log のサイズが実際に変わったのを観測した時刻。サイズの変化でだけ更新する
+#   next_check_at  … 次に停止判定をしてよい時刻。判定の間隔を制御するだけで、出力の証拠には使わない
+# 毎 poll:
+size = log_size(terminal_log)
+if size != last_size:
+    last_size, last_output_at = size, now
+stalled = now - last_output_at >= _PROVIDER_STALL_SECONDS
+if not (stalled and now >= next_check_at and gate_ok()):
+    continue
+next_check_at = now + _PROVIDER_STALL_SECONDS   # 判定の結果にかかわらず次の判定まで待つ（last_output_at は触らない）
+view = continue_ledger.inspect(attempt_dir, now=now)   # 送信可否と諦めてよいかを別々に返す
 if view.may_send:
-    n = continue_ledger.claim(attempt_dir, sender="runner", now=wall_clock)  # 拒否されたら None
+    n = continue_ledger.claim(attempt_dir, sender="runner", now=now)  # 拒否されたら None
     if n is not None:           # 台帳に「送信中」を書いてから送る（claim-before-send）
         ok = send_text(pane, "continue") and send_keys(pane, "Enter")
         continue_ledger.settle(attempt_dir, n, "sent" if ok else ("uncertain" if 一部成功/timeout else "failed"))
-elif view.may_give_up and last_growth <= view.last_settled_at:
-    _raise_provider_stall(...)  # 早期終了（諦めの条件は下の「方針 4」）
+elif view.may_give_up:
+    _raise_provider_stall(...)  # 早期終了（stalled と gate はこの分岐の前提として成立済み）
 # それ以外（他方の送信中・復帰待ち・クールダウン中）は何もしない
-last_growth = now   # 判定の結果にかかわらず、次の判定まで _PROVIDER_STALL_SECONDS 待つ
 ```
 
-- **送信の拒否と、諦めて pane を閉じてよいことを分ける**。台帳が追加の送信を拒否しても、それだけでは早期終了しない。早期終了は `may_give_up` が真で、かつ最後の送信の確定後に出力が増えていない（再送待ち画面のまま）ときに限る。他方の送信が進行中（有効な lease 内の `pending`）または確定直後（`_RECOVERY_GRACE_SECONDS` 内）のときは、送らず、閉じもしない。
+- **送信の拒否と、諦めて pane を閉じてよいことを分ける**。台帳が追加の送信を拒否しても、それだけでは早期終了しない。早期終了は、`may_give_up` が真（最後の確定から猶予が経過）で、かつその判定の時点で「実際の出力が `_PROVIDER_STALL_SECONDS` 以上増えていない（`last_output_at` で判定）」と「末尾が再送待ち画面（gate）」が成立しているときに限る。agent が復帰すれば出力が増えて `last_output_at` が進むので、停止判定そのものが成立しない。送信した `continue` の echo で出力が増えた場合も、その後 120 秒増えなければ再び停止と判定される（echo が確定時刻より後に届いても、早期終了が恒久的に妨げられることはない）。判定の間隔の制御（`next_check_at`）は `last_output_at` を更新しないので、猶予内の判定を何度挟んでも、猶予後の判定で早期終了できる。他方の送信が進行中（有効な lease 内の `pending`）または確定直後（`_RECOVERY_GRACE_SECONDS` 内）のときは、送らず、閉じもしない。
 
 - **回数は claim の時点で消費する**。送信が失敗しても、結果が分からなくても、取り消さない。よって実際に pane に届いた `continue` の回数は、どんな失敗の組み合わせでも台帳の回数（≤ 3）を超えない。
 - **部分成功・結果不明は以後の送信を止める**。`send-text` が成功して `send-keys Enter` が失敗した場合、または Herdr 呼び出しが timeout した場合（`_run_herdr` の timeout は「実行されなかった」ことを保証しない）、台帳にその送信を `uncertain` と記録する。`uncertain` が 1 件でもあれば、以後どちらの送り手も送らない（入力欄に `continue` が積み重なるのを防ぐ）。runner は、その記録の確定（または lease の期限）から `_RECOVERY_GRACE_SECONDS` 後も再送待ち画面が続いていれば早期終了する。
@@ -222,6 +233,7 @@ last_growth = now   # 判定の結果にかかわらず、次の判定まで _PR
 | 画面の識別 | 再送待ちの placeholder 行 + 直前の `API Error` 行 + 後ろは補助行だけ、の肯定条件。対象は `claude` のみ | AI の前提（カテゴリ 2）: #613 の実ログの末尾。review-design（Finding 1）の反例を除外条件にした。verify-design と implement のテスト（実ログ形・反例の fixture）で確かめる | 正規表現と行数を定数にして 1 か所で直せるようにする |
 | 送ってよい状態 | 許可リスト（ownership 確認済みの `idle` / `done`、recorder state `recording`）。それ以外は何もしない | 既存方針: #422、ADR 007 v4/v6（ownership）、v5（recorder 欠落契約）。review-design（Finding 2） | 失敗を `unknown` にまとめる既存関数を使わず、`None` を返す helper を新設 |
 | 再送の上限・文言 | attempt 全体で 3 回、`continue` + Enter、クールダウン 120 秒 | AI の前提（カテゴリ 2）: `/watch-triage` の `continue-sent`（上限 3、同じ 2 呼び出し）。人が決めた「上限付き」を送り手全体で守る | 台帳で claim 時点に消費する |
+| 停止判定の時刻管理 | 実際の出力の時刻（`last_output_at`）と判定の予定（`next_check_at`）を別の変数にし、台帳と同じ壁時計で比べる | AI の前提（カテゴリ 2）: verify-design の 2 回目の指摘（判定のたびに出力時刻を更新すると猶予後に終了できない反例） | 早期終了の条件から「確定後に出力なし」の比較を外し、判定時点の停止 + 画面で判断する |
 | 送信の拒否と諦めの分離 | 生きた送信（lease 内の `pending`）の間と、最後の確定から 120 秒の猶予の間は早期終了しない。lease 60 秒を超えた `pending` は異常終了とみなす | AI の前提（カテゴリ 2）: verify-design Regression 1 の反例。lease は Herdr 呼び出しの timeout（10 秒 × 2）と ownership 確認を含む上限 | `inspect` が `may_send` と `may_give_up` を別々に返す |
 | 部分失敗・結果不明 | 回数を取り消さず、`uncertain` 以後は送らない | AI の前提（カテゴリ 2）: 既存 `_run_herdr` の timeout 契約。review-design（Finding 4） | `pending` の残留も `uncertain` 扱い |
 | `kaji watch` との二重送信 | 送信直前に共有台帳を flock の下で確かめる。triage は `kaji watch send-continue` 経由で送る | AI の前提（カテゴリ 2）: 完了条件が「扱いを決めて示す」ことを求め、方式は委ねている。review-design（Finding 3）の反例（watch 先行・起動済み triage の反復）を検証観点にした | 検知側の抑止（旧 `provider-stall.json`）はやめ、送信側の排他に一本化 |
@@ -255,6 +267,7 @@ last_growth = now   # 判定の結果にかかわらず、次の判定まで _PR
 - 送ってよい状態でないときは何もしない（期限で従来どおり `StepTimeoutError`）: `agent_status` が `blocked` / `working` / `unknown` / 欠落、`pane get` の失敗、ownership tokens の不一致、recorder state が `incomplete` / `unknown`、agent が `codex`、出力が増え続けている
 - 部分失敗: `send-text` 成功・`send-keys` 失敗 → 台帳は `uncertain`、以後は送らず、確定から猶予後の判定で早期終了（猶予内の判定では閉じない）。Herdr 呼び出しの timeout → 同じ。`send-text` の確定的な失敗 → `failed`、回数は消費、上限内で次の claim が可能
 - watch との協調: 台帳に `watch-triage` の直前の送信がある（クールダウン中）→ runner は送らない。`watch-triage` の送信が 2 件ある → runner は 1 件だけ送れ、その確定から猶予後に早期終了
+- 猶予内の判定を挟んだ後の早期終了（verify-design の 2 回目の指摘）: 出力は増えないまま、(a) 正常 settle: 3 件目の claim t=360.0・settle t=361.0、判定 t=360.1（送信中のため何もしない）/ t=480.1（猶予内のため何もしない）/ t=600.1 → t=600.1 で早期終了 (b) lease 切れ: 3 件目の claim t=360.0 の直後に送り手が異常終了（lease の期限 t=420.0）、判定 t=360.1 / 480.1（猶予内）/ 600.1 → t=600.1 で早期終了。どちらも `last_output_at` は判定で変わらないことを確かめる。(c) `continue` の echo が settle の後に届き、その後 120 秒以上増えない → 猶予後の判定で早期終了する。(d) 猶予内に出力が増え続ける（復帰）→ 早期終了せず verdict で完了
 - 競合（verify-design Regression 1）: 台帳 `[sent, sent, pending(lease 内)]`（watch の 3 件目の claim 直後・送信途中）で runner が判定 → 送らず、pane を閉じない。`[sent, sent, sent(確定直後)]` → 閉じない。同じ台帳で猶予経過後も再送待ち画面 → 早期終了。3 件目の確定後に出力が増えて復帰 → 早期終了せず verdict で完了。`pending` が lease 切れ（送り手の異常終了）→ `uncertain` とみなして送らず、lease の期限 + 猶予の後に早期終了
 - 時間方向: 停止後に 120 秒未満の周期で再描画が続く → 判定しない（期限で従来どおり終わる）ことを固定し、ドキュメントの限界の記述と一致させる
 - 既存の `test_never_sends_input_keys` が通る（通常経路は入力を送らない）
