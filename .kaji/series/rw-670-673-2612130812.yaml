@@ -1,0 +1,19 @@
+id: rw-670-673-2612130812
+strategy: sequential
+members:
+- issue: 670
+  workflow: .kaji/wf/official/dev.yaml
+  profile: default
+- issue: 584
+  workflow: .kaji/wf/official/dev.yaml
+  profile: thorough
+- issue: 671
+  workflow: .kaji/wf/official/dev.yaml
+  profile: default
+- issue: 672
+  workflow: .kaji/wf/official/dev.yaml
+  profile: default
+- issue: 673
+  workflow: .kaji/wf/official/dev.yaml
+  profile: thorough
+on_failure: stop
