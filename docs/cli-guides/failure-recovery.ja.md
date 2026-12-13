@@ -48,7 +48,7 @@ resume、または auto recovery 無効時は `comment_only`）は、他の tran
 ### Interactive terminal: provider error の再送待ち画面で止まった agent（Issue #661）
 
 Herdr pane の Claude の agent が provider error の後に Claude Code の `❯ Resend your message to try again` で
-止まったままのとき、runner は `continue` を attempt あたり最大 3 回（`/watch-triage` と共有）再送し、戻らなければ
+止まったままのとき、runner は `continue` を attempt あたり最大 3 回（`/kaji-watch-triage` と共有）再送し、戻らなければ
 step の期限を待たずに早期終了する。早期終了は `CLIExecutionError` で、detail は上と同じ方法で transcript から
 作る（`Agent stayed stopped at a provider error after continue resends before writing verdict.yaml; …
 transient provider error detected (pattern: 'try again')`）。そのため `dispatch_failure`・
@@ -185,7 +185,7 @@ retry-gate: branch_mismatch worktree=feat/9 state=feat/540
 | `artifact_unreadable` | 必須の artifact が欠落・破損（読めない・非 UTF-8・JSON 不正、`result.json` は必須 key 欠落・型不正、省略可能な `error` / `synthetic` の型不正も含む。run.log の `workflow_end` / `failure_event` と `session-state.json` の文字列項目の型不正も同様）（run.log、`step_end` のある attempt の `result.json`、`session-state.json`、`recovery-chain.json`、`recovery.json`） |
 | `workflow_mismatch` | run の workflow 名が `<workflow.yaml>` と異なる |
 | `unknown_failed_step` | 失敗 step を特定できない、または workflow に無い |
-| `non_resumable_skill` | 失敗 step か実際の再開先が `issue-start` / `i-pr` / `issue-close` を実行する（`start` で止まった場合は main checkout で `kaji issue start <issue_id>` を再実行する。一致する worktree を検証して再利用し、NOTE と同一の start 報告を重複させない。その後、次の step から再開する） |
+| `non_resumable_skill` | 失敗 step か実際の再開先が `kaji-issue-start` / `kaji-i-pr` / `kaji-issue-close` を実行する（`start` で止まった場合は main checkout で `kaji issue start <issue_id>` を再実行する。一致する worktree を検証して再利用し、NOTE と同一の start 報告を重複させない。その後、次の step から再開する） |
 | `agent_declared_abort` / `cycle_exhausted` / `user_interrupted` / `ambiguous_worktree_abort` | triage の cause がこれら |
 | `sensitive_failure_pattern` | エラー文字列が認証・権限の pattern に一致する |
 | `session_agent_mismatch` | 失敗が `SessionAgentMismatchError`（今のプロファイルで、別の agent が作った session か生成元の記録が無い session を resume しようとした。Issue #612）。再試行しても同じ確認で止まるので、`kaji run <workflow> <issue> --from <resume 先の step>` でやり直す |

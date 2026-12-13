@@ -6,6 +6,83 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### BREAKING CHANGE
+
+- **Every official skill is renamed with a `kaji-` prefix, and skills take the
+  development procedures from the repository's `AGENTS.md`** (#669). Each
+  executable kaji skill gets `kaji-` once (`issue-start` → `kaji-issue-start`,
+  `i-pr` → `kaji-i-pr`, `review` → `kaji-review`, `herdr-kaji-launch` →
+  `kaji-herdr-kaji-launch`); `kaji-run-verify`, the vendored `show-and-grill`
+  and `_shared` keep their names. Workflow step IDs do not change. Skills no
+  longer run kaji's own `.venv` / `make check` / ruff / mypy / pytest or read
+  `docs/reference/python/`: they resolve the `develop` / `test` / `commit` /
+  `worktree` procedures from `AGENTS.md` (or `CLAUDE.md`) and the sections it
+  links, following `.claude/skills/_shared/project-procedures.md`.
+  - What breaks: the slash commands, the `.claude/skills/` and
+    `.agents/skills/` directory names, and the workflow YAML `skill:` values of
+    the official skills. There is no alias for the old names: `kaji validate`
+    and `kaji run` fail for a workflow that still names an old skill. A step
+    that runs tests or commits stops with `ABORT` (it never passes) when
+    `AGENTS.md` gives no executable `test` / `commit` command, and reports the
+    missing category, the reason (`no_entry` / `empty_section` /
+    `broken_link` / `no_command`) and the documents it searched. Every step
+    that commits, design documents and docs included, runs the `commit` gate
+    first unless `AGENTS.md` explicitly exempts that kind of commit. Steps that
+    run tests or commit first run the `worktree` preparation (a failure stops
+    the step); the custom `dev-small` workflow runs it in a new `prepare` step
+    (`kaji-worktree-prepare`) between `start` and the agentless `baseline`.
+    Extra checks for docs, packaging and workflow files also come
+    from `AGENTS.md`. `kaji issue start` links `.venv` only when the main
+    checkout has one. The
+    `baseline` step returns the new PASS status `not_applicable` (no pytest
+    run, no known-failure allowance) when the repository declares no pytest
+    configuration or its `.venv/bin/python` cannot import pytest (proved by
+    the probe's marker line, not by an exit code alone); before,
+    such repositories stopped with `invalid` → ABORT.
+  - How to tell if you are affected: run these in the repository root. Any
+    output means you are affected; then read each hit with the table of the
+    design document (`skill:` values, frontmatter `name:`, slash commands,
+    `skills/` paths and skill names in prose are old official names; step IDs
+    such as `review-poll` in `id:` / `on:` / `--from` / `step=` are kept, and so
+    are the incident cycle name `incident-review` and the maintainer-sweep
+    folder `_watch/maintainer-sweep`; your own skills are kept).
+
+    ```bash
+    # (1) old official skill directories and Codex links
+    for n in baseline-precheck grill-me herdr-kaji-launch i-dev-final-check i-doc-final-check i-doc-fix i-doc-review i-doc-update i-doc-verify i-pr incident-cycle incident-fix incident-investigate incident-report incident-review incident-verify issue-close issue-create issue-design issue-fix-code issue-fix-design issue-fix-ready issue-implement issue-review-code issue-review-design issue-review-ready issue-small-change-execute issue-small-change-review issue-start issue-verify-code issue-verify-design maintainer-sweep pr-fix pr-verify release-starter review-cycle review-poll review-starter-update run-watched series-create update-starter watch-triage review release; do ls -d ".claude/skills/$n" ".agents/skills/$n" 2>/dev/null; done
+    # (2) old names that are not common words, in any form
+    git grep -nE "(^|[^A-Za-z0-9_-])(baseline-precheck|grill-me|herdr-kaji-launch|i-dev-final-check|i-doc-final-check|i-doc-fix|i-doc-review|i-doc-update|i-doc-verify|i-pr|incident-cycle|incident-fix|incident-investigate|incident-report|incident-review|incident-verify|issue-close|issue-create|issue-design|issue-fix-code|issue-fix-design|issue-fix-ready|issue-implement|issue-review-code|issue-review-design|issue-review-ready|issue-small-change-execute|issue-small-change-review|issue-start|issue-verify-code|issue-verify-design|maintainer-sweep|pr-fix|pr-verify|release-starter|review-cycle|review-poll|review-starter-update|run-watched|series-create|update-starter|watch-triage)([^A-Za-z0-9_-]|$)" -- . ':!CHANGELOG.md' ':!draft/' ':!docs/adr/' ':!docs/rfc/'
+    # (3) the common-word names review / release where a name is written
+    git grep -nE "(skill|name): *[\"']?(review|release)[\"']? *(#.*)?$|(^|[^A-Za-z0-9_./-])/(review|release)([^A-Za-z0-9_-]|$)|skills/(review|release)([^A-Za-z0-9_-]|$)|\`(review|release)\`" -- . ':!CHANGELOG.md' ':!draft/' ':!docs/adr/' ':!docs/rfc/'
+    ```
+
+    Also check that the `test` and `commit` lines of your `AGENTS.md` give a
+    command, for example `- commit: run pnpm lint && pnpm test before every commit`.
+  - What to do (keep your own skills; leave no old official directory or link):
+    1. For each directory found by (1), compare it with the previous official
+       skill: `diff -r .claude/skills/<old> <kaji v0.30.0>/.claude/skills/<old>`.
+       No difference means an unmodified official skill; a difference means a
+       customised official skill or your own skill with the same name. If it
+       is your own skill, leave it (the new names start with `kaji-`, so they
+       no longer collide).
+    2. Unmodified official skills: delete the old directory, then copy the new
+       `kaji-*` directories and workflow YAML from this release. Copying over
+       the old tree is not enough, because the old directory would stay.
+    3. Customised official skills: `git mv` the directory to the new name and
+       fix the frontmatter `name:`, the YAML `skill:` values and the
+       references between skills with the same rule (prefix `kaji-` once;
+       `kaji-run-verify` and `show-and-grill` are excluded). Move quality gate
+       commands you wrote into the skill to the `test` / `commit` lines of
+       `AGENTS.md`. The pull request of #669 shows the full diff.
+    4. Codex links: delete only the `.agents/skills/<old>` links that point to
+       the official directories moved in step 2 or 3, and create them again
+       with the new names. Leave links that point elsewhere.
+    5. Run (1)–(3) again; only your own skills may remain.
+  - Runs started with the old names: finish them in the old checkout. In the
+    updated checkout, start a new run (`--from` still takes the same step IDs,
+    and resume restrictions now match `kaji-issue-start` / `kaji-i-pr` /
+    `kaji-issue-close`).
+
 ## [0.30.0] - 2026-12-13
 
 ### Added

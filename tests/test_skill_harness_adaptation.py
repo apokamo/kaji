@@ -27,28 +27,28 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 FIXTURE_WORKFLOW_PATH = Path(__file__).resolve().parent / "fixtures" / "test_workflow.yaml"
 
 WORKFLOW_SKILLS = [
-    "issue-design",
-    "issue-review-design",
-    "issue-fix-design",
-    "issue-verify-design",
-    "issue-implement",
-    "issue-review-code",
-    "issue-fix-code",
-    "issue-verify-code",
-    "i-dev-final-check",
-    "i-doc-final-check",
-    "i-pr",
-    "issue-close",
+    "kaji-issue-design",
+    "kaji-issue-review-design",
+    "kaji-issue-fix-design",
+    "kaji-issue-verify-design",
+    "kaji-issue-implement",
+    "kaji-issue-review-code",
+    "kaji-issue-fix-code",
+    "kaji-issue-verify-code",
+    "kaji-i-dev-final-check",
+    "kaji-i-doc-final-check",
+    "kaji-i-pr",
+    "kaji-issue-close",
 ]
 
 MANUAL_ONLY_SKILLS = [
-    "issue-create",
-    "issue-start",
+    "kaji-issue-create",
+    "kaji-issue-start",
 ]
 
 ALL_SKILLS = WORKFLOW_SKILLS + MANUAL_ONLY_SKILLS
 
-FIX_SKILLS = ["issue-fix-code", "issue-fix-design"]
+FIX_SKILLS = ["kaji-issue-fix-code", "kaji-issue-fix-design"]
 
 HARDCODE_PATH = "bugfix_agent/"
 
@@ -95,12 +95,12 @@ class TestManualSkillsPreserved:
     """Manual-only skills should keep their existing $ARGUMENTS format."""
 
     def test_issue_create_has_title_argument(self) -> None:
-        content = _read_skill("issue-create")
+        content = _read_skill("kaji-issue-create")
         assert "title" in content.lower()
         assert "$ARGUMENTS" in content
 
     def test_issue_start_has_prefix_argument(self) -> None:
-        content = _read_skill("issue-start")
+        content = _read_skill("kaji-issue-start")
         assert "prefix" in content.lower()
         assert "$ARGUMENTS" in content
 
@@ -154,7 +154,7 @@ class TestFixtureWorkflowValidation:
     def test_workflow_has_review_cycle(self) -> None:
         workflow = load_workflow(FIXTURE_WORKFLOW_PATH)
         cycle_names = [c.name for c in workflow.cycles]
-        assert "review-cycle" in cycle_names
+        assert "kaji-review-cycle" in cycle_names
 
     def test_review_cycle_integrity(self) -> None:
         workflow = load_workflow(FIXTURE_WORKFLOW_PATH)
@@ -191,18 +191,18 @@ class TestSkillVerdictParseable:
 
     # Mapping from skill name to valid statuses (derived from standard verdict values)
     _SKILL_STATUSES: dict[str, set[str]] = {
-        "issue-design": {"PASS", "ABORT"},
-        "issue-review-design": {"PASS", "RETRY", "ABORT"},
-        "issue-fix-design": {"PASS", "ABORT"},
-        "issue-verify-design": {"PASS", "RETRY", "ABORT"},
-        "issue-implement": {"PASS", "RETRY", "BACK", "ABORT"},
-        "issue-review-code": {"PASS", "RETRY", "BACK", "ABORT"},
-        "issue-fix-code": {"PASS", "ABORT"},
-        "issue-verify-code": {"PASS", "RETRY", "ABORT"},
-        "i-dev-final-check": {"PASS", "RETRY", "BACK", "ABORT"},
-        "i-doc-final-check": {"PASS", "RETRY", "BACK", "ABORT"},
-        "i-pr": {"PASS", "RETRY", "ABORT"},
-        "issue-close": {"PASS", "RETRY", "ABORT"},
+        "kaji-issue-design": {"PASS", "ABORT"},
+        "kaji-issue-review-design": {"PASS", "RETRY", "ABORT"},
+        "kaji-issue-fix-design": {"PASS", "ABORT"},
+        "kaji-issue-verify-design": {"PASS", "RETRY", "ABORT"},
+        "kaji-issue-implement": {"PASS", "RETRY", "BACK", "ABORT"},
+        "kaji-issue-review-code": {"PASS", "RETRY", "BACK", "ABORT"},
+        "kaji-issue-fix-code": {"PASS", "ABORT"},
+        "kaji-issue-verify-code": {"PASS", "RETRY", "ABORT"},
+        "kaji-i-dev-final-check": {"PASS", "RETRY", "BACK", "ABORT"},
+        "kaji-i-doc-final-check": {"PASS", "RETRY", "BACK", "ABORT"},
+        "kaji-i-pr": {"PASS", "RETRY", "ABORT"},
+        "kaji-issue-close": {"PASS", "RETRY", "ABORT"},
     }
 
     @pytest.mark.parametrize("skill_name", WORKFLOW_SKILLS)

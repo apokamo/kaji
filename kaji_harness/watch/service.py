@@ -355,7 +355,7 @@ def retry(deps: WatchDeps, event_file: Path, reason: str) -> JsonDict:
 #: series の member をやり直したときに通知の summary へ足す案内（#545 方針 2。skill のコメントと同じ内容）
 SERIES_RETRY_NOTE = (
     "series: the remaining members stay stopped; after this retry reaches close, "
-    "the maintainer resumes the series with /run-watched (not run-series --resume)"
+    "the maintainer resumes the series with /kaji-run-watched (not run-series --resume)"
 )
 
 

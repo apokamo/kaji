@@ -3,8 +3,8 @@ description: |
   type:docs 作業に対する series 自動選択の標準 workflow。
   GitHub Issue から docs 更新、PR review、close まで進める。品質優先・担当の入れ替えはプロファイルで選ぶ
   （kaji run --profile か .kaji/config.local.toml の [execution] profile。.kaji/config.toml の [profiles]）。
-  issue-create は事前に完了していることが前提。
-  PR 作成後、review-poll / pr-fix / pr-verify / issue-close まで実行する。
+  kaji-issue-create は事前に完了していることが前提。
+  PR 作成後、review-poll / pr-fix / pr-verify / kaji-issue-close まで実行する。
 execution_policy: auto
 requires_provider: github
 
@@ -37,7 +37,7 @@ cycles:
 
 steps:
   - id: review-ready
-    skill: issue-review-ready
+    skill: kaji-issue-review-ready
     tier: check-strong
     on:
       PASS: start
@@ -45,27 +45,27 @@ steps:
       ABORT: end
 
   - id: fix-ready
-    skill: issue-fix-ready
+    skill: kaji-issue-fix-ready
     tier: create-strong
     on:
       PASS: review-ready
       ABORT: end
 
   - id: start
-    skill: issue-start
+    skill: kaji-issue-start
     on:
       PASS: doc-update
       ABORT: end
 
   - id: doc-update
-    skill: i-doc-update
+    skill: kaji-i-doc-update
     tier: create-strong
     on:
       PASS: doc-review
       ABORT: end
 
   - id: doc-review
-    skill: i-doc-review
+    skill: kaji-i-doc-review
     tier: check-strong
     on:
       PASS: final-check
@@ -73,7 +73,7 @@ steps:
       ABORT: end
 
   - id: doc-fix
-    skill: i-doc-fix
+    skill: kaji-i-doc-fix
     tier: create-strong
     resume: doc-update
     on:
@@ -81,7 +81,7 @@ steps:
       ABORT: end
 
   - id: doc-verify
-    skill: i-doc-verify
+    skill: kaji-i-doc-verify
     tier: check-standard
     resume: doc-review
     on:
@@ -90,7 +90,7 @@ steps:
       ABORT: end
 
   - id: final-check
-    skill: i-doc-final-check
+    skill: kaji-i-doc-final-check
     tier: check-standard
     on:
       PASS: pr
@@ -99,7 +99,7 @@ steps:
       ABORT: end
 
   - id: pr
-    skill: i-pr
+    skill: kaji-i-pr
     tier: routine
     on:
       PASS: review-poll
@@ -115,7 +115,7 @@ steps:
       ABORT: end
 
   - id: review
-    skill: review
+    skill: kaji-review
     tier: check-strong
     on:
       PASS: close
@@ -123,14 +123,14 @@ steps:
       ABORT: end
 
   - id: pr-fix
-    skill: pr-fix
+    skill: kaji-pr-fix
     tier: create-strong
     on:
       PASS: pr-verify
       ABORT: end
 
   - id: pr-verify
-    skill: pr-verify
+    skill: kaji-pr-verify
     tier: check-standard
     on:
       PASS: close
@@ -138,7 +138,7 @@ steps:
       ABORT: end
 
   - id: close
-    skill: issue-close
+    skill: kaji-issue-close
     tier: routine
     on:
       PASS: end

@@ -49,7 +49,7 @@ any other transient dispatch failure described below.
 
 When a Claude agent in a Herdr pane stays at Claude Code's `❯ Resend your message to try again`
 prompt after a provider error, the runner resends `continue` up to 3 times per attempt (shared with
-`/watch-triage`) and, if the agent does not resume, ends the step early instead of waiting for the
+`/kaji-watch-triage`) and, if the agent does not resume, ends the step early instead of waiting for the
 step timeout. The early exit is a `CLIExecutionError` whose detail is built from the transcript the
 same way as above (`Agent stayed stopped at a provider error after continue resends before writing
 verdict.yaml; … transient provider error detected (pattern: 'try again')`), so it is classified as
@@ -216,7 +216,7 @@ contract; `kaji run-series --resume` uses the same gates.
 | `artifact_unreadable` | A required artifact is missing or broken — unreadable, not UTF-8, invalid JSON, or (for `result.json`) a missing required key / wrong type, including a wrongly typed optional `error` / `synthetic`; a wrongly typed string field of run.log's `workflow_end` / `failure_event` or of `session-state.json` counts too (run.log, `result.json` of an attempt that has `step_end`, `session-state.json`, `recovery-chain.json`, `recovery.json`) |
 | `workflow_mismatch` | The run's workflow name differs from `<workflow.yaml>` |
 | `unknown_failed_step` | The failed step cannot be determined or is not in the workflow |
-| `non_resumable_skill` | The failed step or the actual restart step runs `issue-start` / `i-pr` / `issue-close` (for a stopped `start` step, re-run `kaji issue start <issue_id>` in the main checkout — it verifies and reuses the matching worktree and does not repeat the NOTE or the same start report — then resume from the next step) |
+| `non_resumable_skill` | The failed step or the actual restart step runs `kaji-issue-start` / `kaji-i-pr` / `kaji-issue-close` (for a stopped `start` step, re-run `kaji issue start <issue_id>` in the main checkout — it verifies and reuses the matching worktree and does not repeat the NOTE or the same start report — then resume from the next step) |
 | `agent_declared_abort` / `cycle_exhausted` / `user_interrupted` / `ambiguous_worktree_abort` | The triage cause is one of these |
 | `sensitive_failure_pattern` | The error text matches an auth / permission pattern |
 | `session_agent_mismatch` | The failure is a `SessionAgentMismatchError`: the step resumes a session made by another agent (or an unrecorded one) under the current profile (Issue #612). Retrying would hit the same check; restart from the resume target with `kaji run <workflow> <issue> --from <step>` |

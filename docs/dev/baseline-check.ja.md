@@ -16,15 +16,16 @@ review-design / verify-design --PASS--> baseline --PASS--> implement
                                       `--ABORT--> end
 ```
 
-custom の `dev-small`（設計工程を持たない試験導入 workflow）は `start` の PASS 後に同じ
-`baseline` step を実行し、PASS の場合だけ `change` へ進む。
+設計工程のない custom の `dev-small` では、`start` の後に `prepare` が利用先の worktree 準備手順（任意）を実行する。
+コマンドが失敗した場合や作業ツリーに変更がある場合は、`prepare` が ABORT を返し、baseline を実行せずに終了する。
 
 ```text
-start --PASS--> baseline --PASS--> change
-                          `--ABORT--> end
+start --PASS--> prepare --PASS--> baseline --PASS--> change
+  |               |                 |
+  +--ABORT--> end +--ABORT--> end   +--ABORT--> end
 ```
 
-baseline step は全 pytest を一度実行し、固定 path
+baseline step は計測対象の場合に全 pytest を一度実行し、判定結果を固定 path
 `[worktree]/.kaji-artifacts/baseline/baseline.json` へ atomic write する。
 「未実行」は artifact 不在、「実行済み clean」は `status: clean` であり、コメント有無では
 判定しない。
@@ -37,7 +38,7 @@ failure 一覧を持つ。failure の regression 比較キーは
 `(nodeid, kind, error_type)`。`kind` は call failure が `FAILED`、setup / teardown / collection
 error が `ERROR` となる。
 
-status は次の 4 値だけを取る。
+status は次の 5 値だけを取る。
 
 | 条件 | status | verdict |
 |------|--------|---------|
@@ -45,9 +46,28 @@ status は次の 4 値だけを取る。
 | exit 1、failure 1〜10 | `known_failures` | PASS |
 | exit 1、failure 11 以上 | `blocked` (`mass_failures`) | ABORT |
 | report 不整合・欠損、または exit 0/1 以外 | `invalid` | ABORT |
+| 計測しない: pytest の設定の宣言が無い、または pytest を import できない（下記） | `not_applicable` | PASS |
 
 exit code は fail-closed とし、2〜6、未知値、signal 由来の負値をすべて
 `unexpected_exit_code:<code>` の `invalid` にする。
+
+### `not_applicable`（計測しない repo、Issue #669）
+
+baseline を計測するのは、repo が pytest の設定（`pyproject.toml` の `[tool.pytest.ini_options]`、
+`pytest.ini`、`setup.cfg` の `[tool:pytest]`、`tox.ini` の `[pytest]`）を宣言し、計測に使う
+interpreter（`[worktree]/.venv/bin/python`）が pytest と baseline plugin を import できる場合だけ。
+それ以外では pytest を起動せず、`stop_reason` が `no_pytest_config` か `pytest_unavailable`、
+`pytest_exit_code: null`、failure なし、既知失敗の許容が無いことを示す `note` を持つ
+`not_applicable` の artifact を書く。verdict は PASS で、証跡コメントにも同じ note を残す。
+`pytest_unavailable` には証拠が要る。interpreter が無いか、import probe が終了コード 3 **かつ** 実行ごとの nonce と
+欠けた module（`pytest`・`kaji_harness`・plugin）を含む marker 行を出力した場合だけ。marker の無い exit 3
+（import 中の `SystemExit(3)` など）を含むそれ以外の probe 結果は計測に進み、`invalid`（ABORT）で止まる。
+
+`not_applicable` で失敗が成功扱いになることはない。baseline は既知失敗の許容を作るだけの仕組みで、
+許容が無ければ後続の step は repo の `commit` 手順のゲートを素のまま全件通す。設定を宣言しているのに
+テストを収集しない場合（exit 5）は従来どおり `invalid` → ABORT。読めない設定ファイルは宣言ありとして
+扱い、計測して fail-closed にする。判定は repo の宣言と interpreter だけで決め、config key は無い。
+kaji 本体は pytest を宣言し import できるので、常に計測する。
 
 ## pytest report の取得
 
@@ -58,23 +78,29 @@ entrypoint は worktree の `.venv/bin/python` を使い、shell を介さず py
 
 ## implement 開始時
 
-`issue-implement` は artifact を検証し、`measured_commit` が HEAD の ancestor であることを
+`kaji-issue-implement` は artifact を検証し、`measured_commit` が HEAD の ancestor であることを
 確認する。`known_failures` の場合、設計書の変更 scope を次の評価関数へ渡す。
 `--evaluate` / `--compare` の呼び出しでは `--worktree [worktree_dir]` を必ず渡す
 （agent step には `KAJI_WORKTREE_DIR` が注入されない）。
+これらの呼び出しは、インストール済みの `kaji` コマンドの Python interpreter（launcher の 1 行目にある
+interpreter）で実行する。agent を起動しない baseline step が使った interpreter と同じである。kaji を隔離環境
+（例: `uv tool install`）に入れている場合、shell の `python` は `kaji_harness` を import できない。interpreter を
+解決できない、または `kaji_harness` を import できない場合、agent は呼び出しを省略せず ABORT を返す。
 
 ```bash
-python -m kaji_harness.scripts.baseline_precheck --worktree [worktree_dir] \
+KAJI_PY=$(sed -n '1s/^#![[:space:]]*//p' "$(readlink -f "$(command -v kaji)")")
+"$KAJI_PY" -m kaji_harness.scripts.baseline_precheck --worktree [worktree_dir] \
   --evaluate --scope kaji_harness/example.py --scope tests/test_example.py
 ```
 
 dev-small では設計書を持たないため、scope の入力は次のとおりとする。
 
-- `issue-small-change-execute`: 編集前に方針として確定した変更対象 path
-- `issue-small-change-review`: `git diff --name-only [git_remote]/[default_branch]...HEAD` の実 diff の path
+- `kaji-issue-small-change-execute`: 編集前に方針として確定した変更対象 path
+- `kaji-issue-small-change-review`: `git diff --name-only [git_remote]/[default_branch]...HEAD` の実 diff の path
 
 ```bash
-python -m kaji_harness.scripts.baseline_precheck --worktree [worktree_dir] \
+KAJI_PY=$(sed -n '1s/^#![[:space:]]*//p' "$(readlink -f "$(command -v kaji)")")
+"$KAJI_PY" -m kaji_harness.scripts.baseline_precheck --worktree [worktree_dir] \
   --evaluate --scope kaji_harness/example.py --scope tests/test_example.py
 ```
 
@@ -84,17 +110,20 @@ failure nodeid の file path が scope と完全一致、または scope directo
 
 ## コミット前と後段 review
 
-artifact が `clean` の場合は通常どおり `make check` を使う。`known_failures` の場合は
+これは kaji 本体の比較手順で、AGENTS.md の Development procedures の `commit` 区分から辿れ、
+skill は `.claude/skills/_shared/project-procedures.md` 経由で見つける（Issue #669）。
+artifact が `clean`（または `not_applicable`）の場合は通常どおり `make check` を使う。`known_failures` の場合は
 非 pytest gate を全対象へ実行した上で、pytest を次の比較へ置換する。
 
 ```bash
-python -m kaji_harness.scripts.baseline_precheck --worktree [worktree_dir] --compare
+KAJI_PY=$(sed -n '1s/^#![[:space:]]*//p' "$(readlink -f "$(command -v kaji)")")
+"$KAJI_PY" -m kaji_harness.scripts.baseline_precheck --worktree [worktree_dir] --compare
 ```
 
 コミットを許可するのは、ruff / format / mypy が全 PASS し、`--compare` が
-`verdict: ok`、`regressions: []` を返す場合だけ。`issue-implement` / `issue-review-code` /
-`issue-fix-code` / `issue-verify-code` / `i-dev-final-check`、dev-small の `issue-small-change-execute` /
-`issue-small-change-review` は同じ artifact と比較関数を使い、
+`verdict: ok`、`regressions: []` を返す場合だけ。`kaji-issue-implement` / `kaji-issue-review-code` /
+`kaji-issue-fix-code` / `kaji-issue-verify-code` / `kaji-i-dev-final-check`、dev-small の `kaji-issue-small-change-execute` /
+`kaji-issue-small-change-review` は同じ artifact と比較関数を使い、
 Issue コメントの検索、pytest text の再パース、手動 3 タプル比較を行わない。
 
 ## 再測定・resume

@@ -206,11 +206,11 @@ class TestClaudeAdapter:
             "type": "assistant",
             "message": {
                 "content": [
-                    {"type": "tool_use", "name": "Skill", "input": {"skill": "issue-design"}}
+                    {"type": "tool_use", "name": "Skill", "input": {"skill": "kaji-issue-design"}}
                 ]
             },
         }
-        assert adapter.extract_text(event) == "[tool] Skill issue-design"
+        assert adapter.extract_text(event) == "[tool] Skill kaji-issue-design"
 
     @pytest.mark.small
     def test_extract_text_from_tool_use_toolsearch(self, adapter: ClaudeAdapter) -> None:

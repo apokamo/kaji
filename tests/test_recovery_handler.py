@@ -69,9 +69,14 @@ def _workflow() -> Workflow:
         execution_policy="auto",
         steps=[
             Step(
-                id="implement", skill="issue-implement", agent="claude", on={"PASS": "review-code"}
+                id="implement",
+                skill="kaji-issue-implement",
+                agent="claude",
+                on={"PASS": "review-code"},
             ),
-            Step(id="review-code", skill="issue-review-code", agent="codex", on={"PASS": "end"}),
+            Step(
+                id="review-code", skill="kaji-issue-review-code", agent="codex", on={"PASS": "end"}
+            ),
         ],
     )
 
@@ -554,7 +559,7 @@ def test_branch_mismatch_blocks_resume(tmp_path: Path) -> None:
 
 
 def test_non_resumable_skill_step_blocks_child_launch(tmp_path: Path) -> None:
-    # Issue #349: 副作用 skill (`i-pr`) を実行する step は、step ID が denylist の
+    # Issue #349: 副作用 skill (`kaji-i-pr`) を実行する step は、step ID が denylist の
     # skill 名と一致しなくても auto_recover=True で child launcher を起動しない。
     wt = _git_repo(tmp_path)
     _seed_state(tmp_path, wt)
@@ -598,14 +603,14 @@ def test_non_resumable_skill_step_blocks_child_launch(tmp_path: Path) -> None:
         encoding="utf-8",
     )
     launched: list[list[str]] = []
-    # step ID (`pr`) は skill 名 (`i-pr`) と一致しない実 workflow 相当の構造。
+    # step ID (`pr`) は skill 名 (`kaji-i-pr`) と一致しない実 workflow 相当の構造。
     workflow = Workflow(
         name="dev",
         description="",
         execution_policy="auto",
         steps=[
-            Step(id="implement", skill="issue-implement", agent="claude", on={"PASS": "pr"}),
-            Step(id="pr", skill="i-pr", agent="claude", on={"PASS": "end"}),
+            Step(id="implement", skill="kaji-issue-implement", agent="claude", on={"PASS": "pr"}),
+            Step(id="pr", skill="kaji-i-pr", agent="claude", on={"PASS": "end"}),
         ],
     )
     handler = _handler(

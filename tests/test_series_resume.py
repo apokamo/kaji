@@ -45,7 +45,7 @@ execution_policy: auto
 
 steps:
   - id: start
-    skill: issue-start
+    skill: kaji-issue-start
     agent: claude
     model: test-model
     effort: medium
@@ -53,7 +53,7 @@ steps:
       PASS: implement
       ABORT: end
   - id: implement
-    skill: issue-implement
+    skill: kaji-issue-implement
     agent: claude
     model: test-model
     effort: medium

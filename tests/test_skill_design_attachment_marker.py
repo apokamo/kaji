@@ -1,4 +1,4 @@
-"""i-dev-final-check Step 7.5-1 の設計書の二重添付チェックを実 ``bash`` / ``grep`` で検証する（Issue #582 M1）。
+"""kaji-i-dev-final-check Step 7.5-1 の設計書の二重添付チェックを実 ``bash`` / ``grep`` で検証する（Issue #582 M1）。
 
 添付は言語非依存の marker 行 ``<!-- kaji-design-attachment -->`` を見出しの直前に書く。照合は marker と、
 翻訳前に添付した既存 Issue の見出し ``## 設計書`` の両方を読む。skill のブロックの本文取得
@@ -15,7 +15,7 @@ import pytest
 
 from tests.test_issue_close_reviewed_sha import extract_shell_blocks
 
-_SKILL = Path(__file__).resolve().parent.parent / ".claude/skills/i-dev-final-check/SKILL.md"
+_SKILL = Path(__file__).resolve().parent.parent / ".claude/skills/kaji-i-dev-final-check/SKILL.md"
 _FETCH = "kaji issue view [issue_id] --json body -q '.body'"
 _MARKER = "<!-- kaji-design-attachment -->"
 _NOTE = "> [!NOTE]\n> **Worktree**: `/tmp/wt`\n> **Branch**: `feat/582`\n\n"

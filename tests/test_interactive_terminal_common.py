@@ -60,7 +60,7 @@ _PASS_VERDICT = "status: PASS\nreason: ok\nevidence: e\nsuggestion: ''\n"
 def _step(
     agent: str, *, step_id: str = "design", model: str | None = None, effort: str | None = None
 ) -> Step:
-    return Step(id=step_id, skill="issue-design", agent=agent, model=model, effort=effort)
+    return Step(id=step_id, skill="kaji-issue-design", agent=agent, model=model, effort=effort)
 
 
 def _completed(
@@ -154,7 +154,7 @@ class TestWrapperSkillInvocationArgument:
         assert argv[10] == ""
 
     def test_wrapper_skill_invocation_is_codex_only(self) -> None:
-        assert _wrapper_skill_invocation(_step("codex")) == "$issue-design — run this skill."
+        assert _wrapper_skill_invocation(_step("codex")) == "$kaji-issue-design — run this skill."
         assert _wrapper_skill_invocation(_step("claude")) == ""
         assert _wrapper_skill_invocation(_step("antigravity")) == ""
 

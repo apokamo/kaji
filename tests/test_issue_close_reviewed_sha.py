@@ -1,4 +1,4 @@
-"""issue-close SKILL.md が承認 SHA を Bash 呼び出しをまたいで失わないことを検証する（Issue #537）。
+"""kaji-issue-close SKILL.md が承認 SHA を Bash 呼び出しをまたいで失わないことを検証する（Issue #537）。
 
 Bash tool は呼び出しのたびに新しいシェルを起動するため、Step 2.5.4 で代入したシェル変数
 ``$REVIEWED_SHA`` は Step 3 のブロックに届かない。次を固定する。
@@ -18,7 +18,7 @@ from pathlib import Path
 
 import pytest
 
-_SKILL = Path(__file__).resolve().parent.parent / ".claude/skills/issue-close/SKILL.md"
+_SKILL = Path(__file__).resolve().parent.parent / ".claude/skills/kaji-issue-close/SKILL.md"
 _SHELL_BLOCK_RE = re.compile(
     r"^(?P<indent>[ \t]*)```(?:bash|sh|shell|console)?[ \t]*\n(?P<body>.*?)\n(?P=indent)```",
     re.DOTALL | re.MULTILINE,

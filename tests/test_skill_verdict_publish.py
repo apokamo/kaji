@@ -17,13 +17,13 @@ _SKILLS = Path(__file__).resolve().parent.parent / ".claude" / "skills"
 
 # 設計書「同根の他の壊れ箇所」で手書き指示を持っていた skill（publish への移行対象）。
 _MIGRATED_SKILLS = (
-    "issue-implement",
-    "issue-small-change-execute",
-    "issue-small-change-review",
-    "incident-investigate",
-    "review-starter-update",
-    "release-starter",
-    "update-starter",
+    "kaji-issue-implement",
+    "kaji-issue-small-change-execute",
+    "kaji-issue-small-change-review",
+    "kaji-incident-investigate",
+    "kaji-review-starter-update",
+    "kaji-release-starter",
+    "kaji-update-starter",
 )
 
 
@@ -50,8 +50,8 @@ class TestAgentSkillsUseVerdictPublish:
         names = {path.parent.name for path in _agent_skill_files()}
 
         assert set(_MIGRATED_SKILLS) <= names
-        assert "baseline-precheck" not in names
-        assert "review-poll" not in names
+        assert "kaji-baseline-precheck" not in names
+        assert "kaji-review-poll" not in names
 
     @pytest.mark.parametrize("path", _agent_skill_files(), ids=lambda p: p.parent.name)
     def test_no_handwritten_pure_yaml_instruction(self, path: Path) -> None:

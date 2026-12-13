@@ -17,25 +17,25 @@ _REBUTTAL = _SKILLS / "_shared" / "rebuttal.md"
 _REF = "_shared/rebuttal.md"
 
 FIX_SKILLS = (
-    "issue-fix-ready",
-    "issue-fix-design",
-    "issue-fix-code",
-    "i-doc-fix",
-    "pr-fix",
-    "incident-fix",
-    "issue-small-change-execute",
+    "kaji-issue-fix-ready",
+    "kaji-issue-fix-design",
+    "kaji-issue-fix-code",
+    "kaji-i-doc-fix",
+    "kaji-pr-fix",
+    "kaji-incident-fix",
+    "kaji-issue-small-change-execute",
 )
 VERIFY_SKILLS = (
-    "issue-review-ready",
-    "issue-verify-design",
-    "issue-verify-code",
-    "i-doc-verify",
-    "pr-verify",
-    "incident-verify",
-    "issue-small-change-review",
+    "kaji-issue-review-ready",
+    "kaji-issue-verify-design",
+    "kaji-issue-verify-code",
+    "kaji-i-doc-verify",
+    "kaji-pr-verify",
+    "kaji-incident-verify",
+    "kaji-issue-small-change-review",
 )
-FINAL_CHECK_SKILLS = ("i-dev-final-check", "i-doc-final-check")
-REENTRY_SKILLS = ("issue-design", "issue-implement", "i-doc-update")
+FINAL_CHECK_SKILLS = ("kaji-i-dev-final-check", "kaji-i-doc-final-check")
+REENTRY_SKILLS = ("kaji-issue-design", "kaji-issue-implement", "kaji-i-doc-update")
 
 RESULT_WORDS = (
     "Fixed",
@@ -49,13 +49,13 @@ DEFINITION_HEADINGS = ("When a rebuttal is allowed", "What a rebuttal must conta
 
 # 方針 2a の表: 修正側が入力にする marker の step id
 FIX_INPUT_STEPS: dict[str, tuple[str, ...]] = {
-    "issue-fix-ready": ("step=review-ready",),
-    "issue-fix-design": ("step=review-design", "step=verify-design"),
-    "issue-fix-code": ("step=review-code", "step=verify-code"),
-    "i-doc-fix": ("step=doc-review", "step=doc-verify"),
-    "incident-fix": ("step=review", "step=verify"),
-    "pr-fix": ("Changes Requested",),
-    "issue-small-change-execute": ("review-change", "verify-change"),
+    "kaji-issue-fix-ready": ("step=review-ready",),
+    "kaji-issue-fix-design": ("step=review-design", "step=verify-design"),
+    "kaji-issue-fix-code": ("step=review-code", "step=verify-code"),
+    "kaji-i-doc-fix": ("step=doc-review", "step=doc-verify"),
+    "kaji-incident-fix": ("step=review", "step=verify"),
+    "kaji-pr-fix": ("Changes Requested",),
+    "kaji-issue-small-change-execute": ("review-change", "verify-change"),
 }
 
 
@@ -160,7 +160,7 @@ def test_rebuttal_regression_table_covers_verify_skills(rebuttal: str) -> None:
     for skill in VERIFY_SKILLS:
         matches = [row for key, row in rows.items() if f"`{skill}`" in key]
         assert len(matches) == 1, skill
-        if skill == "issue-verify-code":
+        if skill == "kaji-issue-verify-code":
             assert "Only recorded and reported" in matches[0]
         else:
             assert "Included in the verdict (`RETRY`)" in matches[0], skill
@@ -207,7 +207,7 @@ def test_fix_skill_has_disposition_table_and_input(name: str) -> None:
     assert "| Finding | Disposition | Reason | Evidence |" in text
     assert "Disposition table" in text
     assert "Input:" in text
-    if name == "issue-fix-ready":
+    if name == "kaji-issue-fix-ready":
         # Issue 本文が対象のため、版は変更前の文と変更後の文で書く
         assert "text before the change" in text and "text after the change" in text
     else:
@@ -218,20 +218,20 @@ def test_fix_skill_has_disposition_table_and_input(name: str) -> None:
 
 @pytest.mark.medium
 def test_incident_fix_uses_child_ids() -> None:
-    text = _skill("incident-fix")
+    text = _skill("kaji-incident-fix")
     assert "Finding N.1" in text
     assert "一部対応" not in text
     assert "Partially addressed" not in text
 
 
 INITIAL_REVIEW_SKILLS = (
-    "issue-review-ready",
-    "issue-review-design",
-    "issue-review-code",
-    "i-doc-review",
-    "incident-review",
-    "review",
-    "issue-small-change-review",
+    "kaji-issue-review-ready",
+    "kaji-issue-review-design",
+    "kaji-issue-review-code",
+    "kaji-i-doc-review",
+    "kaji-incident-review",
+    "kaji-review",
+    "kaji-issue-small-change-review",
 )
 
 
@@ -248,7 +248,7 @@ def test_initial_review_skill_outputs_remaining_table(name: str) -> None:
 
 @pytest.mark.medium
 def test_review_design_early_return_has_remaining_table() -> None:
-    text = _skill("issue-review-design")
+    text = _skill("kaji-issue-review-design")
     start = text.index("#### Primary sources or provenance not listed properly")
     end = text.index("**The review ends here.", start)
     section = text[start:end]
@@ -258,7 +258,7 @@ def test_review_design_early_return_has_remaining_table() -> None:
 
 @pytest.mark.medium
 def test_pr_fix_maps_external_review_to_finding_ids() -> None:
-    text = _skill("pr-fix")
+    text = _skill("kaji-pr-fix")
     assert "Mapping an external review that has no Remaining items" in text
     assert "inline comment" in text
     assert "Input mapping" in text
@@ -288,7 +288,7 @@ def test_pr_fix_maps_external_review_to_finding_ids() -> None:
 def test_rebuttal_pr_fix_row_requires_all_pages_without_count_abort() -> None:
     """共有ルール § 1.2 の pr-fix 行も、全ページ取得・取得失敗で ABORT・件数では止めないで pr-fix と一致する。"""
     text = _REBUTTAL.read_text(encoding="utf-8")
-    row = next(line for line in text.splitlines() if line.startswith("| `pr-fix` |"))
+    row = next(line for line in text.splitlines() if line.startswith("| `kaji-pr-fix` |"))
     assert "fetch all pages of the reviews and inline comments (`ABORT` if fetching fails)" in row
     for removed in ("1 ページ", "30 件", "first page", "30 items"):
         assert removed not in row, removed
@@ -297,7 +297,7 @@ def test_rebuttal_pr_fix_row_requires_all_pages_without_count_abort() -> None:
 @pytest.mark.medium
 def test_pr_fix_replies_only_to_input_inline_ids() -> None:
     """返信先は入力（残件表・外部レビューの対応付け）に結び付いた inline comment ID だけ（一般取得の全件ではない）。"""
-    text = _skill("pr-fix")
+    text = _skill("kaji-pr-fix")
     begin = text.index("#### 5.1 Thread replies to inline comments")
     step = text[begin : text.index("#### 5.2", begin)]
     assert "fetched in Step 1" not in step
@@ -310,12 +310,12 @@ def test_pr_fix_replies_only_to_input_inline_ids() -> None:
     assert "it is not the list of reply targets" in text
     rebuttal = _REBUTTAL.read_text(encoding="utf-8")
     assert "**IDs of inline PR findings**" in rebuttal
-    verify = _skill("pr-verify")
+    verify = _skill("kaji-pr-verify")
     assert "carry over the inline comment ID" in verify
 
 
 @pytest.mark.medium
-@pytest.mark.parametrize("skill", ["i-dev-final-check", "i-doc-final-check"])
+@pytest.mark.parametrize("skill", ["kaji-i-dev-final-check", "kaji-i-doc-final-check"])
 def test_final_check_retry_report_has_residual_table(skill: str) -> None:
     """final-check の RETRY 報告にも残件表を載せる（RETRY は BACK 系の回数に数えない）。"""
     text = _skill(skill)
@@ -327,7 +327,7 @@ def test_final_check_retry_report_has_residual_table(skill: str) -> None:
 
 @pytest.mark.medium
 def test_design_fail_safe_does_not_suggest_reposting_consumed_back() -> None:
-    text = _skill("issue-design")
+    text = _skill("kaji-issue-design")
     start = text.index(
         "**fail-safe ABORT (design document present + post-design commits present + no marker)**"
     )
@@ -342,8 +342,8 @@ def test_design_fail_safe_does_not_suggest_reposting_consumed_back() -> None:
 
 @pytest.mark.medium
 def test_incident_fix_keeps_pre_fix_copy_and_verify_compares() -> None:
-    fix = _skill("incident-fix")
-    verify = _skill("incident-verify")
+    fix = _skill("kaji-incident-fix")
+    verify = _skill("kaji-incident-verify")
     assert "versions/report.$PRE_SHA.md" in fix
     assert "Copy of the pre-fix text" in fix
     assert "Copy of the pre-fix text" in verify
@@ -359,14 +359,16 @@ def test_verify_skill_uses_result_words_and_regression_rule(name: str) -> None:
         assert word in text, (name, word)
     assert re.search(r"regressions? (?:caused by|introduced by|from) the fix", text, re.IGNORECASE)
     expected = (
-        "only recorded and reported" if name == "issue-verify-code" else "included in the verdict"
+        "only recorded and reported"
+        if name == "kaji-issue-verify-code"
+        else "included in the verdict"
     )
     assert expected in text.lower(), name
     assert "report-unrelated-issues.md" in text
 
 
 @pytest.mark.medium
-@pytest.mark.parametrize("name", ("issue-verify-code", "pr-verify"))
+@pytest.mark.parametrize("name", ("kaji-issue-verify-code", "kaji-pr-verify"))
 def test_verify_skill_does_not_diff_against_head_parent(name: str) -> None:
     text = _skill(name)
     assert "git diff HEAD~1" not in text
@@ -452,7 +454,7 @@ def test_report_unrelated_issues_has_verify_usage() -> None:
 
 @pytest.mark.medium
 def test_small_change_review_keeps_full_review_and_head_checks() -> None:
-    text = _skill("issue-small-change-review")
+    text = _skill("kaji-issue-small-change-review")
     assert "ancestor" in text
     assert "new findings allowed" in text
     for condition in (
@@ -469,7 +471,7 @@ def test_small_change_review_keeps_full_review_and_head_checks() -> None:
 @pytest.mark.medium
 def test_small_change_review_judges_disposition_table_in_full_review_path() -> None:
     """全体レビューへ分岐しても処置表の行ごとの判定を行う（指摘を元の ID で返す）。"""
-    text = _skill("issue-small-change-review")
+    text = _skill("kaji-issue-small-change-review")
     assert "**Judging the Disposition table (required on both paths)**" in text
     assert "Even when you go on to the full review" in text
     assert "original ID" in text
@@ -482,7 +484,7 @@ def test_small_change_review_judges_disposition_table_in_full_review_path() -> N
 
 @pytest.mark.medium
 def test_pr_verify_thread_aggregation_uses_result_words() -> None:
-    text = _skill("pr-verify")
+    text = _skill("kaji-pr-verify")
     begin = text.index("### Step 3.5: Resolve confirmed threads")
     step = text[begin : text.index("### Step 4:", begin)]
     assert "root comment ID" in step

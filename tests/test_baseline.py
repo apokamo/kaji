@@ -233,7 +233,7 @@ def test_dev_workflows_route_design_approval_through_agentless_baseline() -> Non
         validate_workflow(workflow)
         baseline = workflow.find_step("baseline")
         assert baseline is not None
-        assert baseline.skill == "baseline-precheck"
+        assert baseline.skill == "kaji-baseline-precheck"
         assert baseline.agent is None
         assert baseline.timeout == 1800
         assert baseline.on == {"PASS": "implement", "ABORT": "end"}

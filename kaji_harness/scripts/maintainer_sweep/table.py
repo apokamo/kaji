@@ -411,7 +411,7 @@ def render_table(collected: Collected, judgements: dict[int, Judgement], ops: li
             )
             proposal = j.proposal + (f" → #{j.merge_into}" if j.merge_into else "")
             if j.proposal == "incident-cycle" and not j.excluded:
-                cycles.append(f"- `/incident-cycle {issue.number}`")
+                cycles.append(f"- `/kaji-incident-cycle {issue.number}`")
         alternative = (
             f"⚠ {j.alternative}" if isinstance(j, FollowupJudgement) and j.alternative else "-"
         )
@@ -436,7 +436,7 @@ def render_table(collected: Collected, judgements: dict[int, Judgement], ops: li
     blocks = [
         "\n".join(lines),
         "### Human tasks (who runs what)\n\n" + ("\n".join(human) or "- none"),
-        "### `/incident-cycle` proposals (commands the maintainer starts)\n\n"
+        "### `/kaji-incident-cycle` proposals (commands the maintainer starts)\n\n"
         + ("\n".join(cycles) or "- none"),
         "### Issues whose time has not come\n\n" + ("\n".join(not_yet) or "- none"),
     ]

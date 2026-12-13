@@ -155,8 +155,8 @@ does not create the directory.
   [Discovery rule](#discovery-rule). `[provider]` is not required.
 - Exits 2 with a stderr diagnostic when the config is missing or invalid, or when `--workdir` is not a
   directory.
-- The `incident-*` skills (`incident-investigate` / `incident-review` / `incident-fix` /
-  `incident-verify` / `incident-report`) use it to read run artifacts independently of the current
+- The `kaji-incident-*` skills (`kaji-incident-investigate` / `kaji-incident-review` / `kaji-incident-fix` /
+  `kaji-incident-verify` / `kaji-incident-report`) use it to read run artifacts independently of the current
   worktree (`ART="$(kaji config artifacts-dir)"`).
 
 `kaji run-series` uses the same resolution and stores orchestration state under
@@ -332,8 +332,8 @@ See [incident label guide](../dev/incident-labels.md) for the meaning of each la
 ### `[watch]`
 
 Optional, **opt-in** (Issue #543). Declaring the table — even empty — enables
-[`kaji watch`](../cli-guides/watch.md) and the `state:*` label operations of `issue-close`.
-Without it, `kaji watch` exits 2 and `issue-close` skips the label operations.
+[`kaji watch`](../cli-guides/watch.md) and the `state:*` label operations of `kaji-issue-close`.
+Without it, `kaji watch` exits 2 and `kaji-issue-close` skips the label operations.
 
 | key | Required/Optional | Type | Default | Purpose |
 |-----|-------------------|------|---------|---------|
@@ -396,8 +396,8 @@ the only accepted value, a successful run always prints `github` (exit 0). It go
 provider validation as `kaji issue` / `kaji pr` / `kaji run` (`get_provider`), so it exits 2 with a
 stderr diagnostic when the config is missing or invalid, when `[provider]` is unset, when
 `[provider.github] repo` is empty, or when `--workdir` is not a directory.
-Manually invoked skills that do not receive the harness-injected `provider_type` (`pr-fix` /
-`pr-verify` / `review` / `i-pr`) use it as the fallback, and `series-create` stops unless it prints
+Manually invoked skills that do not receive the harness-injected `provider_type` (`kaji-pr-fix` /
+`kaji-pr-verify` / `kaji-review` / `kaji-i-pr`) use it as the fallback, and `kaji-series-create` stops unless it prints
 `github`.
 
 ### `[provider.github]`
@@ -411,9 +411,9 @@ Manually invoked skills that do not receive the harness-injected `provider_type`
 - `repo` is passed to `gh --repo <owner>/<name>` / `gh api repos/<owner>/<name>/...`. Setting it keeps
   the write target stable even when the worktree's git remote points at a fork.
 - `kaji config default-branch` prints the effective `default_branch` (overlay applied; `main` when unset).
-  Manually invoked skills (such as `/pr-verify`), which do not receive the harness-injected `[default_branch]`, use it.
+  Manually invoked skills (such as `/kaji-pr-verify`), which do not receive the harness-injected `[default_branch]`, use it.
 - `git_remote` is the git remote name targeted by `git push` / `git fetch` inside skills. Together with
-  `default_branch`, `<git_remote>/<default_branch>` (after `git fetch`) is the base of `issue-start` worktrees
+  `default_branch`, `<git_remote>/<default_branch>` (after `git fetch`) is the base of `kaji-issue-start` worktrees
   and of feature-branch diff ranges in review skills and the baseline check. In release
   operation, `provider.github.git_remote` is used to verify the remote name pointing at GitHub (see
   [Release Runbook](../operations/release/runbook.md)).

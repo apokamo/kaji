@@ -7,7 +7,7 @@ description: |
   `--before release-starter` で停止し、承認後に `--from release-starter` で再開する。
   警告: `--before release-starter` を付けずに実行すると、review PASS 直後に
   `release-starter` へ自動遷移する（execution_policy: auto）。publish 前の人間承認は
-  `release-starter` skill 内の instruction に依存し、workflow 側に機械可読な承認 gate は
+  `kaji-release-starter` skill 内の instruction に依存し、workflow 側に機械可読な承認 gate は
   存在しない。tracking Issue に対する `kaji run` は必ず `--before release-starter` を
   付けて起動すること。
 execution_policy: auto
@@ -23,14 +23,14 @@ cycles:
 
 steps:
   - id: update-starter
-    skill: update-starter
+    skill: kaji-update-starter
     tier: create-strong
     on:
       PASS: review-starter-update
       ABORT: end
 
   - id: review-starter-update      # update-starter と別 session（resume を持たない）
-    skill: review-starter-update
+    skill: kaji-review-starter-update
     tier: check-strong
     on:
       PASS: release-starter
@@ -40,7 +40,7 @@ steps:
   - id: release-starter            # 通常は --before release-starter で手前停止する。
                                     # 停止しない場合、publish 前承認は skill 内 instruction のみが
                                     # 拠り所（workflow に機械可読 gate なし）。上記 description 参照
-    skill: release-starter
+    skill: kaji-release-starter
     tier: create-strong
     on:
       PASS: end

@@ -1,4 +1,4 @@
-"""Entry module for the `review-poll` skill (exec_script dispatch).
+"""Entry module for the `kaji-review-poll` skill (exec_script dispatch).
 
 env から argv 変換と PR / head 解決を担当し、polling 本体である
 ``codex_review_poll.main()`` に委譲する薄い shim。polling ロジックには手を入れず、

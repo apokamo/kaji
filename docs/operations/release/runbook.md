@@ -1,13 +1,13 @@
-# Release Runbook (`/release` skill)
+# Release Runbook (`/kaji-release` skill)
 
 [日本語版](runbook.ja.md)
 
-The release operations runbook for kaji. It covers the local run by the maintainer with the `/release` skill and
+The release operations runbook for kaji. It covers the local run by the maintainer with the `/kaji-release` skill and
 the PyPI publish flow through GitHub Actions + PyPI Trusted Publisher.
 
 - **Audience**: the person in charge of the release (maintainer)
 - **Prerequisites**: the kaji development environment is set up (`uv sync` / `.venv` can be activated). The `gh` CLI is authenticated (`gh auth status`)
-- **Policy**: the maintainer starts the `/release` skill locally to create the version / tag / GitHub Release, and hands the PyPI publish over to `publish-pypi.yml`
+- **Policy**: the maintainer starts the `/kaji-release` skill locally to create the version / tag / GitHub Release, and hands the PyPI publish over to `publish-pypi.yml`
 
 ## Release flow overview
 
@@ -17,7 +17,7 @@ Merge releasable PRs into main
   * Follow Conventional Commits strictly (feat: -> minor, fix: -> patch, BREAKING CHANGE -> major)
 
 [At release time]
-The maintainer starts `/release` in the main worktree
+The maintainer starts `/kaji-release` in the main worktree
     ↓
 The skill runs pre-flight check -> version proposal -> CHANGELOG -> version bump -> make check
     ↓ user approval
@@ -49,10 +49,10 @@ cd /path/to/kaji  # main worktree (not a feature branch)
 git checkout main && git pull --ff-only "$GITHUB_REMOTE" main
 
 # Normal run
-/release
+/kaji-release
 
 # dry-run (checks everything up to just before push and Release page creation)
-/release --dry-run
+/kaji-release --dry-run
 ```
 
 The skill guides through the following:
@@ -71,10 +71,10 @@ The skill guides through the following:
    `uv tool install kaji` for the check, because in an environment where it is already installed it succeeds while keeping the old version
 10. For each managed starter, run `kaji starter tracking-plan`; if there is no unfinished open tracking Issue,
     create a new one (`CREATE`), otherwise add the follow-up task to the same Issue (`APPEND`), link it from the Release
-    status table, and hand off to `/update-starter <tracking_issue_id>` (if several unfinished Issues are
+    status table, and hand off to `/kaji-update-starter <tracking_issue_id>` (if several unfinished Issues are
     found, it returns `ABORT`; a human specifies one explicitly and then reruns it)
 
-For details, see [`.claude/skills/release/SKILL.md`](../../../.claude/skills/release/SKILL.md).
+For details, see [`.claude/skills/kaji-release/SKILL.md`](../../../.claude/skills/kaji-release/SKILL.md).
 The source of truth for starter follow-up, independent review, and snapshot publishing is the
 [Managed Starter Sync Runbook](starter-sync-runbook.md).
 
@@ -82,11 +82,11 @@ The source of truth for starter follow-up, independent review, and snapshot publ
 
 | File | Purpose | Updated by |
 |---------|------|----------|
-| `pyproject.toml` | Python package version (**source of truth**) | Rewritten by the `/release` skill after user approval |
-| `CHANGELOG.md` | Release notes | Appended by the `/release` skill after user approval |
-| `uv.lock` | Python dependency lockfile | Synced by the `/release` skill with `uv lock` |
-| git tag `vX.Y.Z` | release marker | The `/release` skill creates an annotated tag |
-| GitHub Release page | Distribution point for consumers | Published by the `/release` skill with `gh release create` |
+| `pyproject.toml` | Python package version (**source of truth**) | Rewritten by the `/kaji-release` skill after user approval |
+| `CHANGELOG.md` | Release notes | Appended by the `/kaji-release` skill after user approval |
+| `uv.lock` | Python dependency lockfile | Synced by the `/kaji-release` skill with `uv lock` |
+| git tag `vX.Y.Z` | release marker | The `/kaji-release` skill creates an annotated tag |
+| GitHub Release page | Distribution point for consumers | Published by the `/kaji-release` skill with `gh release create` |
 | `.github/workflows/publish-pypi.yml` | PyPI publish workflow | Started by the GitHub Release published event |
 | PyPI project `kaji` | PyPI distribution point | Published with `uv publish` through Trusted Publisher |
 
@@ -112,7 +112,7 @@ The skill shows the user the basis for the decision (which commit is decisive), 
 When you want to check the behavior locally before the real push:
 
 ```bash
-/release --dry-run
+/kaji-release --dry-run
 ```
 
 The skill runs Steps 1-5 and **skips** Step 6 (push), Step 7 (Release page), and the PyPI publish workflow check.
@@ -121,11 +121,11 @@ At the end, the skill shows the following:
 
 - How to check the created commit and tag (`git show vX.Y.Z --stat`)
 - The rollback procedure (dry-run only. Not used on the real path)
-- How to proceed to the real run (if the dry-run result has no problems, push by hand, or roll back and rerun `/release`)
+- How to proceed to the real run (if the dry-run result has no problems, push by hand, or roll back and rerun `/kaji-release`)
 
 ## Emergency manual fallback
 
-The manual procedure for when the `/release` skill cannot be used (the claude harness does not start, etc.). **Not used in normal operation**.
+The manual procedure for when the `/kaji-release` skill cannot be used (the claude harness does not start, etc.). **Not used in normal operation**.
 
 Check the name of the remote that points to GitHub with `git remote -v` beforehand (usually `origin`). The following assumes the resolved remote name is in `$GITHUB_REMOTE`.
 
@@ -199,12 +199,12 @@ the token must not be left in `.pypirc`, shell history, Issue comments, docs, or
 
 | Symptom | Action |
 |------|------|
-| `/release` stops at Step 1 (not on main) | Run `git checkout main && git pull --ff-only "$GITHUB_REMOTE" main` and rerun (`GITHUB_REMOTE` is the remote name the skill resolves dynamically in Step 1) |
-| `/release` stops at Step 1 (GitHub remote not found) | Check `provider.github.git_remote` in `.kaji/config.toml` (for the specification, see the [configuration reference](../../reference/configuration.md#providergithub)) and the `git remote -v` output, and if needed add the remote with `git remote add origin <github-url>` |
+| `/kaji-release` stops at Step 1 (not on main) | Run `git checkout main && git pull --ff-only "$GITHUB_REMOTE" main` and rerun (`GITHUB_REMOTE` is the remote name the skill resolves dynamically in Step 1) |
+| `/kaji-release` stops at Step 1 (GitHub remote not found) | Check `provider.github.git_remote` in `.kaji/config.toml` (for the specification, see the [configuration reference](../../reference/configuration.md#providergithub)) and the `git remote -v` output, and if needed add the remote with `git remote add origin <github-url>` |
 | Working tree dirty at Step 1 | Move the changes aside to another branch / stash and rerun (the skill performs no destructive operations at all) |
 | ABORT at Step 2 with 0 commits | There are no changes to release since the previous tag. Wait for merges |
 | `make check` fails at Step 4 | Stop the release, land a fix commit on main, and rerun |
-| `non-fast-forward` rejection at Step 6 | main has advanced because of someone else's push. Because of `--atomic`, the tag is not left on the remote either. Stop `/release` once -> roll back the tag/commit -> `git pull --ff-only` -> rerun `/release` (force push is forbidden) |
+| `non-fast-forward` rejection at Step 6 | main has advanced because of someone else's push. Because of `--atomic`, the tag is not left on the remote either. Stop `/kaji-release` once -> roll back the tag/commit -> `git pull --ff-only` -> rerun `/kaji-release` (force push is forbidden) |
 | Rejected at Step 6 because of a tag name collision / permission denied | Because of `--atomic`, main is not reflected on the remote either. Delete the local tag with `git tag -d vX.Y.Z`, check the cause, and retry |
 | `gh release create` fails at Step 7 | The tag is already pushed, so do not roll back. Retry `gh release create`, or create the Release page manually from the GitHub UI |
 | `publish-pypi.yml` does not start | Check that the GitHub Release is in the `published` state and that the workflow filename is `.github/workflows/publish-pypi.yml` |
@@ -214,5 +214,5 @@ the token must not be left in `.pypirc`, shell history, Issue comments, docs, or
 
 ## Related
 
-- The skill itself: [`.claude/skills/release/SKILL.md`](../../../.claude/skills/release/SKILL.md)
+- The skill itself: [`.claude/skills/kaji-release/SKILL.md`](../../../.claude/skills/kaji-release/SKILL.md)
 - Starter follow-up operations: [Managed Starter Sync Runbook](starter-sync-runbook.md)

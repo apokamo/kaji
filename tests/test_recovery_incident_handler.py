@@ -40,9 +40,14 @@ def _workflow() -> Workflow:
         execution_policy="auto",
         steps=[
             Step(
-                id="implement", skill="issue-implement", agent="claude", on={"PASS": "review-code"}
+                id="implement",
+                skill="kaji-issue-implement",
+                agent="claude",
+                on={"PASS": "review-code"},
             ),
-            Step(id="review-code", skill="issue-review-code", agent="codex", on={"PASS": "end"}),
+            Step(
+                id="review-code", skill="kaji-issue-review-code", agent="codex", on={"PASS": "end"}
+            ),
         ],
     )
 

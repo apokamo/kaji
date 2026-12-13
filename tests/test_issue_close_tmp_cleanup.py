@@ -1,4 +1,4 @@
-"""issue-close SKILL.md の Step 5.6（Issue の一時作業ディレクトリ削除）を検証する（Issue #509）。
+"""kaji-issue-close SKILL.md の Step 5.6（Issue の一時作業ディレクトリ削除）を検証する（Issue #509）。
 
 - small: SKILL.md の静的構造（識別コメント付きブロック、Step 順序、Step 6 の報告行、BSD 互換）
 - large (large_local): 抽出したブロックを実 ``bash`` で実行し、実 ``git`` で作った
@@ -23,7 +23,7 @@ from pathlib import Path
 
 import pytest
 
-_SKILL = Path(__file__).resolve().parent.parent / ".claude/skills/issue-close/SKILL.md"
+_SKILL = Path(__file__).resolve().parent.parent / ".claude/skills/kaji-issue-close/SKILL.md"
 _BLOCK_RE = re.compile(r"```(?:bash|sh)\n(# kaji-issue-tmp-cleanup\n.*?)\n```", re.DOTALL)
 _RESULT_PREFIX = "TMP_CLEANUP_RESULT="
 _ISSUE = "509"

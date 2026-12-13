@@ -5,11 +5,11 @@
 `kaji watch` monitors Issues queued in a series without an LLM. Every poll it recomputes
 the `state:*` label of each Issue from facts and fixes only the difference on GitHub.
 When a run stops, it posts a report comment, sends an external notification, and opens
-the `/watch-triage` skill in a new Herdr tab.
+the `/kaji-watch-triage` skill in a new Herdr tab.
 
 The feature is **opt-in**: it works only in repositories that declare `[watch]` in the
 tracked `.kaji/config.toml`. Without the declaration every existing behaviour (including
-`issue-close`) is unchanged.
+`kaji-issue-close`) is unchanged.
 
 Run and series facts come only from `kaji status` (`kaji_harness.runstate.query`, the
 same path as [`kaji status --json`](run-status.md)); `kaji watch` does not read kaji's
@@ -84,12 +84,12 @@ outcomes below (`retry-sent` is written only by `kaji watch retry`).
 
 | Label | Meaning | Added by | Removed by |
 |---|---|---|---|
-| `state:planned` | queued in a series, no run yet | `/run-watched`, `kaji watch` | `kaji watch`, `issue-close` |
-| `state:running` | a `kaji run` for the Issue is alive (or launching) | `kaji watch` | `kaji watch`, `issue-close` |
-| `state:aborted` | the latest run since queueing failed or vanished, or it COMPLETEd while the Issue is still open | `kaji watch` | `kaji watch`, `issue-close` |
-| `state:done` | closed as completed | `issue-close`, `kaji watch` | `kaji watch` (after reopening and a new run) |
-| `state:hold` | on hold; do not hand to unattended workflows | people | people, `issue-close` |
-| `state:needs-maintainer` | waiting for the maintainer | people, `issue-close` (follow-up) | people, `issue-close` |
+| `state:planned` | queued in a series, no run yet | `/kaji-run-watched`, `kaji watch` | `kaji watch`, `kaji-issue-close` |
+| `state:running` | a `kaji run` for the Issue is alive (or launching) | `kaji watch` | `kaji watch`, `kaji-issue-close` |
+| `state:aborted` | the latest run since queueing failed or vanished, or it COMPLETEd while the Issue is still open | `kaji watch` | `kaji watch`, `kaji-issue-close` |
+| `state:done` | closed as completed | `kaji-issue-close`, `kaji watch` | `kaji watch` (after reopening and a new run) |
+| `state:hold` | on hold; do not hand to unattended workflows | people | people, `kaji-issue-close` |
+| `state:needs-maintainer` | waiting for the maintainer | people, `kaji-issue-close` (follow-up) | people, `kaji-issue-close` |
 
 - At most one `state:*` per Issue. `kaji watch` adds the target first and then removes the
   others; a crash in between leaves two labels for one poll.
@@ -98,7 +98,7 @@ outcomes below (`retry-sent` is written only by `kaji watch retry`).
 - An Issue counts runs from its anchor: the run of its member in the most recently updated
   series, or (outside series) the latest run when `kaji watch` first saw it as
   `state:planned`. Run IDs are compared, not GitHub timestamps.
-- `wf:<name>` (people only, optional) names the default workflow for `/run-watched`;
+- `wf:<name>` (people only, optional) names the default workflow for `/kaji-run-watched`;
   `<name>` is the workflow YAML `name:`.
 
 ## Events and triage
@@ -112,7 +112,7 @@ outcomes below (`retry-sent` is written only by `kaji watch retry`).
 Detection uses facts and the ledger, not label transitions, so a second failed run on an
 Issue that is already `state:aborted` is still detected. Each event is persisted before any
 label change and launched at most once (`detected` → `launching` → `launched`, or
-`launch_failed` after 3 attempts; then start `/watch-triage <event-file>` by hand).
+`launch_failed` after 3 attempts; then start `/kaji-watch-triage <event-file>` by hand).
 No triage tab is launched while a `watch-triage-<issue>` tab is open, or after a `handoff`
 record until the Issue's progress changes. While the tab is open, `pane_idle` and `log_stall`
 are not raised, but a new failed run is still recorded as an `aborted` event and reported;
@@ -147,7 +147,7 @@ The `aborted` report is independent of the triage launch and still reaches the I
 
 ## Automatic recovery
 
-`/watch-triage` may undo exactly these five kinds of stop without the maintainer's approval
+`/kaji-watch-triage` may undo exactly these five kinds of stop without the maintainer's approval
 (Issue #545). Before each action it calls `kaji watch record` / `kaji watch retry` and acts
 only on exit 0. Limits are counted from `records.jsonl` lines under its `flock`.
 
@@ -161,14 +161,14 @@ only on exit 0. Limits are counted from `records.jsonl` lines under its `flock`.
 
 Everything else, including class-3 questions, is reported and handed off as before. A
 confirmation screen for a dangerous operation or a permission (for example a dangerous `rm`) is
-neither a trust / import dialog nor an agent question: `/watch-triage` never approves it (nor
+neither a trust / import dialog nor an agent question: `/kaji-watch-triage` never approves it (nor
 rejects it as a recovery), and reports and hands it off without stopping the run, so the
 maintainer can answer in the pane or stop the run (Issue #656). Successful
 `continue-sent` / `dialog-answered` / `question-answered` recoveries are not notified;
 `retry` and `handoff` are. For a series member (event `anchor` `member:<run_id>`) the `retry`
 summary adds that the remaining members stay stopped and the maintainer resumes the series with
-`/run-watched` after the retry reaches close (not `run-series --resume`). `/run-watched` accepts those
-members as a continuation of the stopped series (see [`/run-watched`](#run-watched)).
+`/kaji-run-watched` after the retry reaches close (not `run-series --resume`). `/kaji-run-watched` accepts those
+members as a continuation of the stopped series (see [`/kaji-run-watched`](#kaji-run-watched)).
 
 - **`wait`**: until the reset time, `kaji watch` raises no `pane_idle` / `log_stall` for the
   Issue's run and delays the triage launch of a new `aborted` event (it is still reported).
@@ -197,7 +197,7 @@ For each `aborted` event the Issue gets one comment whose first line is
 State lives under `<artifacts>/_watch/` (`state.json`, `events/`, `records.jsonl`,
 `labels.jsonl`, `lock`, and the workspace records `origin.json`, `origins/<issue>.json`,
 `event-origins/`). These are internal formats; the event file carries
-`schema_version: 1` because `/watch-triage` reads it.
+`schema_version: 1` because `/kaji-watch-triage` reads it.
 
 ## JSON
 
@@ -260,9 +260,9 @@ jq -n --arg c "$(jq -r '"[\(.kind)] #\(.issue // "-") \(.summary) \(.comment_url
   | curl -fsS -H 'Content-Type: application/json' -d @- "$DISCORD_WEBHOOK_URL" >/dev/null
 ```
 
-## `/run-watched`
+## `/kaji-run-watched`
 
-`/run-watched` is the entry point that turns an explicit request ("run #101, #102 with dev in
+`/kaji-run-watched` is the entry point that turns an explicit request ("run #101, #102 with dev in
 sequence") into a launched, watched series. The skill only makes judgements (workflow choice,
 order); everything deterministic is done by `kaji_harness.scripts.run_watched`:
 
@@ -330,9 +330,9 @@ python -m kaji_harness.scripts.run_watched execute --draft <draft-id>
   moved past our parent or the push failed (no rebase or force push; resolve by hand, e.g.
   `git reset --soft <parent>`), or an unexpected error.
 
-## `issue-close`
+## `kaji-issue-close`
 
-`issue-close` calls `python -m kaji_harness.scripts.watch_labels mark-done <issue>` after
+`kaji-issue-close` calls `python -m kaji_harness.scripts.watch_labels mark-done <issue>` after
 closing and `mark-follow-up <follow-up>` after creating a follow-up Issue. Without
 `[watch]` the script prints `watch labels: skipped (no [watch])` and exits 0. With
 `[watch]` but missing labels it exits 2; a failed GitHub write exits 3. `mark-done` adds

@@ -733,9 +733,9 @@ class TestSendContinueCommand:
 
 @pytest.mark.small
 def test_watch_triage_sends_continue_only_through_the_ledger_command() -> None:
-    text = (Path(__file__).resolve().parents[1] / ".claude/skills/watch-triage/SKILL.md").read_text(
-        encoding="utf-8"
-    )
+    text = (
+        Path(__file__).resolve().parents[1] / ".claude/skills/kaji-watch-triage/SKILL.md"
+    ).read_text(encoding="utf-8")
     assert "kaji watch send-continue --event <event-file>" in text
     assert "On exit 6" in text
     assert "herdr pane send-text <pane.pane_id> continue" not in text

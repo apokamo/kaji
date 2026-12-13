@@ -27,7 +27,7 @@ Documents are managed as "base name = English (source of truth), `.ja.md` = opti
 | [Completion criteria](dev/workflow_completion_criteria.md) | Concrete checklists for treating each phase as PASS ([日本語](dev/workflow_completion_criteria.ja.md)) |
 | [Testing convention](dev/testing-convention.md) | Test strategy per S/M/L size and the Given-When-Then principle ([日本語](dev/testing-convention.ja.md)) |
 | [Baseline Check](dev/baseline-check.md) | Source of truth for the dev workflow's pre-change pytest artifact, stop criteria, and regression comparison ([日本語](dev/baseline-check.ja.md)) |
-| [Implementation quick reference](dev/implement-quickref.md) | Minimal discipline of `/issue-implement` and pointers to the source of truth per situation ([日本語](dev/implement-quickref.ja.md)) |
+| [Implementation quick reference](dev/implement-quickref.md) | Minimal discipline of `/kaji-issue-implement` and pointers to the source of truth per situation ([日本語](dev/implement-quickref.ja.md)) |
 | [Documentation update criteria](dev/documentation_update_criteria.md) | Framework for deciding whether docs need an update for each code change ([日本語](dev/documentation_update_criteria.ja.md)) |
 | [Shared skill rules](dev/shared_skill_rules.md) | Separation of duties in the review / fix / verify cycle, and handling of rebuttals and regressions caused by fixes ([日本語](dev/shared_skill_rules.ja.md)) |
 | [GitHub label operations](dev/labels.md) | Managing `.github/labels.yml`, adding and removing labels, and the boundary with bot-owned labels ([日本語](dev/labels.ja.md)) |
@@ -55,7 +55,7 @@ Documents are managed as "base name = English (source of truth), `.ja.md` = opti
 | [CLI guides](cli-guides/) | CLI operation reference ([GitHub Mode](cli-guides/github-mode.md) (English source, [日本語](cli-guides/github-mode.ja.md)) / [Interactive Terminal Runner](cli-guides/interactive-terminal-runner.md) (English source, [日本語](cli-guides/interactive-terminal-runner.ja.md)) / [Failure Triage / Recovery](cli-guides/failure-recovery.md) (English source, [日本語](cli-guides/failure-recovery.ja.md)) / [Run Status](cli-guides/run-status.md) (English source, [日本語](cli-guides/run-status.ja.md)) / [Claude Code CLI](cli-guides/claude-code-cli-guide.md) (English source, [日本語](cli-guides/claude-code-cli-guide.ja.md)) / [Codex CLI](cli-guides/codex-cli-session-guide.md) (English source, [日本語](cli-guides/codex-cli-session-guide.ja.md)) / [Antigravity CLI](cli-guides/antigravity-cli-session-guide.md) (English source)) |
 
 [Series monitoring (`kaji watch`)](cli-guides/watch.md) ([日本語](cli-guides/watch.ja.md)) explains
-how to set up monitoring, the label contract, starting with `/run-watched`, and decisions at a stop with `/watch-triage`.
+how to set up monitoring, the label contract, starting with `/kaji-run-watched`, and decisions at a stop with `/kaji-watch-triage`.
 
 ### Python quality conventions
 
@@ -72,7 +72,7 @@ how to set up monitoring, the label contract, starting with `/run-watched`, and 
 
 | Document | Summary |
 |-------------|------|
-| [Release Runbook](operations/release/runbook.md) | Release operations based on the `/release` skill (no CI dependency / run on the maintainer's machine) and the emergency fallback ([日本語](operations/release/runbook.ja.md)) |
+| [Release Runbook](operations/release/runbook.md) | Release operations based on the `/kaji-release` skill (no CI dependency / run on the maintainer's machine) and the emergency fallback ([日本語](operations/release/runbook.ja.md)) |
 | [Managed Starter Sync Runbook](operations/release/starter-sync-runbook.md) | Following a kaji Release in the starters, independent review, and publishing a verified snapshot ([日本語](operations/release/starter-sync-runbook.ja.md)) |
 | [Release-Please Admin setup (historical)](operations/release/admin-setup.md) | Initial admin setup for the old GitHub release-please operation. Not in use now. Reference material if GitHub-based operation is resumed ([日本語](operations/release/admin-setup.ja.md)) |
 

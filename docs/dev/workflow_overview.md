@@ -6,22 +6,22 @@ The entry-point document for choosing which workflow to use depending on the kin
 
 ## Human interview before a workflow starts
 
-After `/issue-create`, for an important Issue that may contain a one-way door, a human can explicitly start
+After `/kaji-issue-create`, for an important Issue that may contain a one-way door, a human can explicitly start
 one of the following two. Both check the open decision tree one question at a time with a recommended answer,
 and pin the result in the Issue body `## Decisions` and a provenance comment.
 Minor Issues with no one-way door, such as typo or link fixes, may skip this.
 
 | skill | Display | Suited to |
 |-------|---------|-----------|
-| [`/grill-me <issue_id>`](../../.claude/skills/grill-me/SKILL.md) | Terminal only | Decisions where the options can be compared in prose. Environments where a browser cannot be used |
+| [`/kaji-grill-me <issue_id>`](../../.claude/skills/kaji-grill-me/SKILL.md) | Terminal only | Decisions where the options can be compared in prose. Environments where a browser cannot be used |
 | [`/show-and-grill <issue_id>`](../../.claude/skills/show-and-grill/SKILL.md) | Opens a page of figures and tables in the browser for each question; answers are given in the terminal (`cui` for terminal only) | Decisions you want to compare with figures or tables, such as screen layout, data flow, or processing order |
 
 ```text
-/issue-create → (/grill-me or /show-and-grill: optional, started explicitly, human-attended) → /issue-review-ready → /issue-start → …
+/kaji-issue-create → (/kaji-grill-me or /show-and-grill: optional, started explicitly, human-attended) → /kaji-issue-review-ready → /kaji-issue-start → …
 ```
 
 Neither is a step in a workflow YAML, and neither brings synchronous dialogue into headless / auto execution.
-They also do not replace the independent readiness judgment of `/issue-review-ready`. The decision axes and stop
+They also do not replace the independent readiness judgment of `/kaji-issue-review-ready`. The decision axes and stop
 conditions for questions use
 [critical-decision-checklist.md](../../.claude/skills/_shared/critical-decision-checklist.md)
 as the source of truth.
@@ -35,9 +35,9 @@ comment is `## show-and-grill provenance`. To update it, re-run `install.sh`.
 
 | Condition | Workflow to use | Main skills |
 |-----------|-----------------|-------------|
-| Includes code changes | dev workflow | `/issue-create` → `/issue-review-ready` → `/issue-start` → `/issue-design` → `/issue-review-design` → `/issue-implement` → `/issue-review-code` → `/i-dev-final-check` → `/i-pr` → `/issue-close` |
-| Changes docs only | docs-only workflow | `/issue-create` → `/issue-review-ready` → `/issue-start` → `/i-doc-update` → `/i-doc-review` → `/i-doc-final-check` → `/i-pr` → `/issue-close` |
-| A small fix that includes code changes, but whose expected behavior and fix scope are settled in the Issue and leaves no large design decisions (chosen explicitly by whoever starts it) | dev-small (custom, on trial) | `/issue-create` → `/issue-review-ready` → `/issue-start` → `issue-small-change-execute` → `issue-small-change-review` → `/i-pr` → `/issue-close` |
+| Includes code changes | dev workflow | `/kaji-issue-create` → `/kaji-issue-review-ready` → `/kaji-issue-start` → `/kaji-issue-design` → `/kaji-issue-review-design` → `/kaji-issue-implement` → `/kaji-issue-review-code` → `/kaji-i-dev-final-check` → `/kaji-i-pr` → `/kaji-issue-close` |
+| Changes docs only | docs-only workflow | `/kaji-issue-create` → `/kaji-issue-review-ready` → `/kaji-issue-start` → `/kaji-i-doc-update` → `/kaji-i-doc-review` → `/kaji-i-doc-final-check` → `/kaji-i-pr` → `/kaji-issue-close` |
+| A small fix that includes code changes, but whose expected behavior and fix scope are settled in the Issue and leaves no large design decisions (chosen explicitly by whoever starts it) | dev-small (custom, on trial) | `/kaji-issue-create` → `/kaji-issue-review-ready` → `/kaji-issue-start` → `kaji-worktree-prepare` → `kaji-issue-small-change-execute` → `kaji-issue-small-change-review` → `/kaji-i-pr` → `/kaji-issue-close` |
 
 Choose between the dev workflow and dev-small by the size of the remaining design decisions, not by the number of
 changed lines. When in doubt, use the dev workflow.
@@ -57,9 +57,9 @@ branches is the check viewpoints, templates, and implementation procedures each 
 | `type:refactor` | Refactoring | Measurable improvement metrics are required. Guaranteeing no behavior change is an absolute requirement |
 | `type:docs` | docs-only change | Routed to the docs-only workflow instead of the dev workflow |
 
-**Skills that branch**: `issue-review-ready` / `issue-create` / `issue-design` / `issue-implement` / `issue-review-design` / `issue-review-code`
+**Skills that branch**: `kaji-issue-review-ready` / `kaji-issue-create` / `kaji-issue-design` / `kaji-issue-implement` / `kaji-issue-review-design` / `kaji-issue-review-code`
 
-**Skills that do not branch**: `issue-fix-ready` / `issue-fix-design` / `issue-fix-code` / `issue-verify-design` / `issue-verify-code` / `pr-fix` / `pr-verify` — type branching is **not** added to them, because it would undermine the convergence guarantee of the review cycle (the handling of regressions caused by fixes in [`_shared/rebuttal.md`](../../.claude/skills/_shared/rebuttal.md)).
+**Skills that do not branch**: `kaji-issue-fix-ready` / `kaji-issue-fix-design` / `kaji-issue-fix-code` / `kaji-issue-verify-design` / `kaji-issue-verify-code` / `kaji-pr-fix` / `kaji-pr-verify` — type branching is **not** added to them, because it would undermine the convergence guarantee of the review cycle (the handling of regressions caused by fixes in [`_shared/rebuttal.md`](../../.claude/skills/_shared/rebuttal.md)).
 
 **Fallback for non-canonical types**: when `type:test` / `type:chore` / `type:perf` / `type:security` is received, the skills that branch above apply the same path as `type:feature`.
 
@@ -72,8 +72,8 @@ branches is the check viewpoints, templates, and implementation procedures each 
 
 ## Shared skills
 
-- `/i-pr`: has no workflow-specific judgment and focuses on creating the PR
-- `/issue-close`: in addition to cleanup after merge, transfers incomplete post-workflow checks to a follow-up Issue before closing the parent Issue
+- `/kaji-i-pr`: has no workflow-specific judgment and focuses on creating the PR
+- `/kaji-issue-close`: in addition to cleanup after merge, transfers incomplete post-workflow checks to a follow-up Issue before closing the parent Issue
 
 For the boundaries of shared skills, see [shared_skill_rules.md](./shared_skill_rules.md).
 

@@ -13,7 +13,7 @@ trusted bot の summary 以外の Issue comment がともに 0 件）を記録�
 summary comment の表で承認した旧経路の schema v1 は Issue #478 で撤去し、拒否する。
 
 producer（``codex_review_poll``）はこの model で書き込み前に不変条件 I1〜I9 を検証し、
-consumer（``issue-close`` skill）は同じ不変条件を jq で検証する。両者の契約は
+consumer（``kaji-issue-close`` skill）は同じ不変条件を jq で検証する。両者の契約は
 ``docs/ARCHITECTURE.md`` の「review-poll の承認証跡」節にある不変条件表。
 """
 

@@ -174,7 +174,7 @@ step は `tier` を宣言し、担当の agent・model・effort は `.kaji/confi
 [TypeScript Starterガイド](docs/guides/typescript-starter.ja.md)に従ってください。
 
 `dev.yaml` の例は、GitHub Issueが存在し、必要なskillがあり、選択するagent CLIが使え、
-`/issue-create` が完了していることを前提にします。`issue-start` はworkflow内で実行します。
+`/kaji-issue-create` が完了していることを前提にします。`kaji-issue-start` はworkflow内で実行します。
 
 workflowを実行:
 
@@ -204,7 +204,7 @@ kaji run-series .kaji/series/my-series.yaml
 kaji run-series .kaji/series/my-series.yaml --resume
 ```
 
-`/series-create <issue>... --id <series-id>` は、本実行を開始せず検証済み定義を生成する。
+`/kaji-series-create <issue>... --id <series-id>` は、本実行を開始せず検証済み定義を生成する。
 runner は前段 workflow の正常終了と Issue の `closed/completed` を確認した場合だけ次へ進む。
 
 ### kaji自体を開発する
@@ -394,14 +394,14 @@ cycles:
 
 steps:
   - id: implement
-    skill: issue-implement
+    skill: kaji-issue-implement
     agent: claude
     on:
       PASS: review-code
       ABORT: end
 
   - id: review-code
-    skill: issue-review-code
+    skill: kaji-issue-review-code
     agent: codex
     on:
       PASS: end
@@ -410,14 +410,14 @@ steps:
       ABORT: end
 
   - id: fix-code
-    skill: issue-fix-code
+    skill: kaji-issue-fix-code
     agent: claude
     on:
       PASS: verify-code
       ABORT: end
 
   - id: verify-code
-    skill: issue-verify-code
+    skill: kaji-issue-verify-code
     agent: codex
     resume: review-code
     on:

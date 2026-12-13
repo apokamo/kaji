@@ -144,7 +144,7 @@ def _register_config(subparsers: argparse._SubParsersAction[argparse.ArgumentPar
         default=Path.cwd(),
         help="Starting directory for config discovery (default: current directory)",
     )
-    # Issue #305: incident-* skill 群が main worktree 基準の artifact root を
+    # Issue #305: kaji-incident-* skill 群が main worktree 基準の artifact root を
     # 副作用なく取得するための read-only エントリ。`kaji run` と同じ
     # `resolve_artifacts_dir()` を経由するため、feature worktree から呼んでも
     # main worktree に集約された run/state artifact の絶対パスを返す。

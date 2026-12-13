@@ -28,7 +28,7 @@ kaji のドキュメント一覧。[Diataxis フレームワーク](https://diat
 | [完了条件](dev/workflow_completion_criteria.md) | 各フェーズで PASS とみなすための具体的チェックリスト |
 | [テスト規約](dev/testing-convention.md) | S/M/L サイズ別テスト戦略と Given-When-Then 原則 |
 | [Baseline Check](dev/baseline-check.md) | dev workflow の変更前 pytest artifact・停止基準・regression 比較の正本 |
-| [実装クイックリファレンス](dev/implement-quickref.md) | `/issue-implement` の最小規律と状況別の正本 pointer |
+| [実装クイックリファレンス](dev/implement-quickref.md) | `/kaji-issue-implement` の最小規律と状況別の正本 pointer |
 | [ドキュメント更新基準](dev/documentation_update_criteria.md) | コード変更ごとに docs 更新要否を判断するフレームワーク |
 | [スキル横断ルール](dev/shared_skill_rules.md) | review / fix / verify サイクルの責務分離、反論と修正による退行の扱い |
 | [GitHub ラベル運用](dev/labels.md) | `.github/labels.yml` 管理・追加削除手順・bot 所有ラベルとの境界 |
@@ -55,7 +55,7 @@ kaji のドキュメント一覧。[Diataxis フレームワーク](https://diat
 | [CLI ガイド](cli-guides/) | CLI 操作リファレンス（[GitHub Mode](cli-guides/github-mode.md)（英語正本、[日本語](cli-guides/github-mode.ja.md)） / [Interactive Terminal Runner](cli-guides/interactive-terminal-runner.md)（英語正本、[日本語](cli-guides/interactive-terminal-runner.ja.md)） / [Failure Triage / Recovery](cli-guides/failure-recovery.md)（英語正本、[日本語](cli-guides/failure-recovery.ja.md)） / [Run Status](cli-guides/run-status.md)（英語正本、[日本語](cli-guides/run-status.ja.md)） / [Claude Code CLI](cli-guides/claude-code-cli-guide.md)（英語正本、[日本語](cli-guides/claude-code-cli-guide.ja.md)） / [Codex CLI](cli-guides/codex-cli-session-guide.md)（英語正本、[日本語](cli-guides/codex-cli-session-guide.ja.md)） / [Antigravity CLI](cli-guides/antigravity-cli-session-guide.md)（英語正本）） |
 
 [Series monitoring (`kaji watch`)](cli-guides/watch.md)（[日本語](cli-guides/watch.ja.md)）は、
-監視の導入・ラベル契約・`/run-watched` による起動・`/watch-triage` による停止時の判断を説明する。
+監視の導入・ラベル契約・`/kaji-run-watched` による起動・`/kaji-watch-triage` による停止時の判断を説明する。
 
 ### Python 品質規約
 
@@ -72,7 +72,7 @@ kaji のドキュメント一覧。[Diataxis フレームワーク](https://diat
 
 | ドキュメント | 概要 |
 |-------------|------|
-| [Release Runbook](operations/release/runbook.md) | `/release` skill ベースのリリース運用（CI 非依存 / maintainer 手元実行）と緊急時 fallback |
+| [Release Runbook](operations/release/runbook.md) | `/kaji-release` skill ベースのリリース運用（CI 非依存 / maintainer 手元実行）と緊急時 fallback |
 | [Managed Starter Sync Runbook](operations/release/starter-sync-runbook.md) | kaji Release 後の starter 追随・独立 review・検証済み snapshot 公開運用 |
 | [Release-Please Admin 設定（historical）](operations/release/admin-setup.md) | 旧 GitHub release-please 運用の admin 初期設定。現在は非運用。GitHub 運用を再開する場合の参考資料 |
 

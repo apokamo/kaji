@@ -82,8 +82,8 @@ This cannot be omitted.
 > not correspond to the OB, or the reason is merely saving effort, shortening run time, or after-the-fact convenience,
 > the substitution is not allowed.
 
-Follow the size definitions in [docs/dev/testing-convention.md](../../../../docs/dev/testing-convention.md) and choose
-the size to match the layer of the root cause:
+Follow the size definitions in the repository's `test` conventions (resolve the `test` procedure with
+[project-procedures.md](../project-procedures.md)) and choose the size to match the layer of the root cause:
 
 - Pure logic → Small
 - File I/O / subprocess / internal service integration → Medium
@@ -94,7 +94,7 @@ to PASS after the fix.
 
 ### 9. Affected documents
 
-- If specifications (`docs/cli-guides/`, `docs/reference/python/`, `docs/dev/`) describe the OB as the "correct
+- If specifications (`docs/cli-guides/`, the coding conventions of the `develop` procedure, `docs/dev/`) describe the OB as the "correct
   behavior", they are targets of the fix
 - Entries in the `CHANGELOG` / release notes (depends on operating rules; not currently used in kaji)
 

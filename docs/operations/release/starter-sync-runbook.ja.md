@@ -69,11 +69,11 @@ kaji GitHub Release 本文の repository 別状態表を状態正本とする。
 
 判定は skill の散文ではなく決定的 CLI に置く（ADR 008 決定 3）。skill は判定結果を適用するだけ。
 
-- `kaji starter tracking-plan`（release 時、`/release` Step 8）: 同じ starter の open tracking
+- `kaji starter tracking-plan`（release 時、`/kaji-release` Step 8）: 同じ starter の open tracking
   Issue が 0 件なら新規作成（`CREATE`）、1 件なら既存行を壊さず末尾に `open` 行を追加
   （`APPEND`）、追加済みなら無変更（`IDEMPOTENT`）、2 件以上見つかったら自動選択・自動統合せず
   停止する（`ABORT`。人間が `selected_issue_id` を明示指定してから再実行する）。
-- `kaji starter task-plan`（sync 時、`/update-starter` 冒頭・`/release-starter` の完了
+- `kaji starter task-plan`（sync 時、`/kaji-update-starter` 冒頭・`/kaji-release-starter` の完了
   bookkeeping）: 進行中 batch の継続（`SYNC`、本文不変）、未着手 `open` 全件を束ねた新 batch の
   開始（`SYNC`、`covered_targets` = 全 `open`）、全 task 完了の報告（`CLOSABLE`）、公開成功後の
   bookkeeping 適用（`COMPLETED`）を判定する。`completion`（`batch` + `completed_targets` +
@@ -111,15 +111,15 @@ kaji 側に元の変更がない starter 固有の修正（例: starter reposito
 starter_repo: owner/repo
 ```
 
-- 発見: `update-starter` と `review-starter-update` がそれぞれ独立に、`starter-fix` label を持つ
+- 発見: `kaji-update-starter` と `kaji-review-starter-update` がそれぞれ独立に、`starter-fix` label を持つ
   open Issue のうち本文の `starter_repo:` 行が tracking Issue の `starter_repo` と完全一致する
   ものを調査集合へ加える。title の文字列検索はしない（`starter-sync` label を発見キーにしたのと
   同じ理由）。
-- 対象になる時点: Issue 作成後の次回の `update-starter`。区分 (1) に分類し、Release 間差分と同じ
+- 対象になる時点: Issue 作成後の次回の `kaji-update-starter`。区分 (1) に分類し、Release 間差分と同じ
   candidate → 独立 review → 承認後 atomic push の経路で公開する。開始点に既に含まれていれば
   理由付きで区分 (3)（反映済み）とする。
 - close の責任: 公開と事後確認（公開 snapshot 上で Issue の完了条件を確認）の後に人間が close する。
-  `update-starter` / `review-starter-update` / `release-starter` は close しない。
+  `kaji-update-starter` / `kaji-review-starter-update` / `kaji-release-starter` は close しない。
 - kaji Release を伴わない starter 単独の修正: 単独の `-rN` を手作業で公開せず、次の kaji Release
   （patch release を含む。必要なら version を上げる）の追随 batch に載せる。
 
@@ -141,15 +141,15 @@ starter-fix Issue の発見・分類は `kaji starter` CLI ではなく skill �
 
 ## Workflow
 
-1. `/release` が PyPI publish 確認後、starter ごとに `kaji starter tracking-plan` を実行し、
+1. `/kaji-release` が PyPI publish 確認後、starter ごとに `kaji starter tracking-plan` を実行し、
    `CREATE`（新規 tracking Issue 作成）または `APPEND`（既存の open tracking Issue へ追随タスクを
    追加）を適用して kaji Release 状態表へリンクする。
-2. `/update-starter <id>` が `kaji starter task-plan` の `active_target`（batch 内 target の
+2. `/kaji-update-starter <id>` が `kaji starter task-plan` の `active_target`（batch 内 target の
    最大値） / `covered_targets` を対象に、全変更を 3 区分し、remote main と同期した local main へ
    直接 commit する。feature branch / worktree / PR / merge は使わず、review 前には push しない。
-3. 別 session の `/review-starter-update <id>` が target（= `active_target`） / base / candidate に
+3. 別 session の `/kaji-review-starter-update <id>` が target（= `active_target`） / base / candidate に
    固定した独立 review を行う。
-4. `/release-starter <id>` が最新 PASS と SHA、quality gate、release-plan を確認し、ref push が
+4. `/kaji-release-starter <id>` が最新 PASS と SHA、quality gate、release-plan を確認し、ref push が
    ある場合は workflow 外の人間承認後に annotated tag と main を atomic push する。公開後は
    `kaji starter task-plan` の `completion` で状態表更新と（`close_allowed` が真のときだけ）
    tracking Issue close を行う。
@@ -206,7 +206,7 @@ Release 間の差分を調べるときに見落とさないよう、starter へ�
 Issue 341 の merge / close 後、別の kaji tracking Issue と有人手順で現在の starter main を
 `kaji-v0.12.1` annotated tag + GitHub Release として固定する。remote identity、dependency pin、quality
 gate、人間承認を確認して atomic push する。通常 skill に初回 fallback を追加せず、bootstrap 完了前の
-`update-starter` は Release 不在として ABORT する。managed starter の GitHub Issues は無効化し、報告先を
+`kaji-update-starter` は Release 不在として ABORT する。managed starter の GitHub Issues は無効化し、報告先を
 kaji Issue tracker にする。
 
 ## Verification boundary and follow-up Issue

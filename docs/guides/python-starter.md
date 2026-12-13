@@ -19,7 +19,7 @@ The starter ships:
     go under `.kaji/wf/custom/`
 - 26 generalized skills under `.claude/skills/` (`_shared` excluded). Non-Claude
   agents reference them via per-skill `.agents/skills/` symlinks; the
-  script-backed `baseline-precheck` (an `exec_script` skill that no agent
+  script-backed `kaji-baseline-precheck` (an `exec_script` skill that no agent
   reads) has no symlink
 - A code-review subagent definition, `.claude/agents/kaji-code-reviewer.md`
 
@@ -190,7 +190,7 @@ uv run kaji run .kaji/wf/official/dev.yaml <issue-id>
 `official/dev.yaml` then advances the issue through: readiness review of the issue
 body (`review-ready`) → worktree creation (`start`) → design + design review
 cycle → TDD implementation + code review cycle → final check → PR creation →
-PR review by the `review` skill (with `pr-fix` / `pr-verify` convergence) →
+PR review by the `kaji-review` skill (with `kaji-pr-fix` / `kaji-pr-verify` convergence) →
 merge and worktree cleanup (`close`). Each step posts its work report and
 verdict to the issue, and run artifacts are written under
 `.kaji/artifacts/<issue>/runs/<timestamp>/` (gitignored).
@@ -269,7 +269,7 @@ The starter deliberately starts with a minimal docs set. When you grow it:
 `.claude/skills/` is the canonical location; `.agents/skills/` contains
 per-skill relative symlinks for non-Claude agents. When you add or adjust a
 skill, keep both in sync (one symlink per agent-run skill, `_shared` included;
-script-backed `exec_script` skills such as `baseline-precheck` need none). Skills
+script-backed `exec_script` skills such as `kaji-baseline-precheck` need none). Skills
 call the starter's `make check` family as their quality gate — if you change
 Makefile target names, update the skills that reference them.
 
@@ -284,9 +284,15 @@ record which change types require which gates in
 `docs/dev/change-types-and-gates.md`. `make verify-docs` (doc link checker,
 `AGENTS.md` included) is available from the start as an optional gate.
 
+The kaji skills do not run `make check` by name: they read the `test` and
+`commit` lines of the Development procedures in `AGENTS.md` (since
+#669; see `.claude/skills/_shared/project-procedures.md`). When you change the
+gate, change those lines too. A step that runs tests or commits stops with
+`ABORT` when either line gives no command.
+
 ## 5. Optional: Codex auto-review (`review-poll`)
 
-By default, the GitHub workflows review PRs with the bundled `review` skill —
+By default, the GitHub workflows review PRs with the bundled `kaji-review` skill —
 no external bot involved. If your repository has the **Codex GitHub
 integration** (`chatgpt-codex-connector[bot]`) installed, you can switch to
 kaji's `review-poll` flow, which waits for Codex's auto-review on the PR and
@@ -338,8 +344,8 @@ converts its outcome into a workflow verdict.
 | `docs/reference/python-standards.md` (+ `.en.md`) | Python coding standards the skills load before writing code (Japanese primary + English — the starter's current layout, see the note below) |
 | `LICENSE` | 0BSD — no attribution obligation, replace freely. Intentionally different from kaji itself (Apache-2.0): the starter's contents become *your* repository |
 | `scripts/` | `set_agent.py` (agent conversion) / `setup_labels.sh` (labels) / `check_doc_links.py` (doc link checker) |
-| `.claude/skills/` + `.agents/skills/` | 26 generalized skills (canonical, `_shared` excluded) + per-skill symlinks for the 25 agent-run skills (`baseline-precheck` is script-backed and has none) |
-| `.claude/agents/kaji-code-reviewer.md` | Claude Code subagent that `issue-implement` uses for the pre-handoff code review (advisory; it does not issue the workflow verdict) |
+| `.claude/skills/` + `.agents/skills/` | 26 generalized skills (canonical, `_shared` excluded) + per-skill symlinks for the 25 agent-run skills (`kaji-baseline-precheck` is script-backed and has none) |
+| `.claude/agents/kaji-code-reviewer.md` | Claude Code subagent that `kaji-issue-implement` uses for the pre-handoff code review (advisory; it does not issue the workflow verdict) |
 | `.kaji/config.toml` | kaji configuration: provider, paths, execution, incident labels, and `[output] language` ([§ 2.6](#26-output-language)) |
 
 Language policy (provisional; describes the **starter template as it ships
@@ -365,7 +371,7 @@ here.
 | `review-poll` keeps polling and never progresses | You switched to the review-poll configuration but `chatgpt-codex-connector[bot]` is not installed on the repo | Install the Codex GitHub connector, or revert to the default `review` step (see § 5) |
 | Interactive terminal runner fails to start panes | Running outside a Herdr pane (`HerdrSessionRequiredError`), or Herdr is missing / older than 0.8.2 | Start kaji inside a Herdr pane, install or upgrade Herdr, or keep the default `headless` runner |
 | Config loading fails with `interactive_terminal_backend = 'tmux' is no longer supported` | A removed tmux setting remains in `.kaji/config.toml` or `.kaji/config.local.toml` | Change it to `"herdr"` or remove it in both files ([Migrating from tmux](../cli-guides/interactive-terminal-runner.md#migrating-from-tmux)) |
-| `issue-close` aborts, warning about untracked files | A stray log file sits in the repository root (e.g. a redirected `kaji run ... > run.log`) and trips the close safety guard | No redirect is needed — full logs are already in `.kaji/artifacts/<issue>/runs/<ts>/`. If you must keep stdout, write it outside the repo (or a gitignored `tmp/`) |
+| `kaji-issue-close` aborts, warning about untracked files | A stray log file sits in the repository root (e.g. a redirected `kaji run ... > run.log`) and trips the close safety guard | No redirect is needed — full logs are already in `.kaji/artifacts/<issue>/runs/<ts>/`. If you must keep stdout, write it outside the repo (or a gitignored `tmp/`) |
 
 ## Related documents
 

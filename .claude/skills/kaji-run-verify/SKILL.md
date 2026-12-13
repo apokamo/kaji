@@ -84,10 +84,12 @@ Only when `extra_args` does not contain `--workdir`, resolve the worktree from t
 
 ### Step 3: Pre-validation
 
-First run `kaji validate`.
+First run `kaji validate`. Run `kaji` from the environment it is installed in: if the `develop` procedure resolved
+with [_shared/project-procedures.md](../_shared/project-procedures.md) describes how to activate the development
+environment, do that first (also for Step 4).
 
 ```bash
-cd [main-repo-absolute-path] && source .venv/bin/activate && kaji validate [workflow-path]
+cd [main-repo-absolute-path] && kaji validate [workflow-path]
 ```
 
 - exit 0: go on
@@ -102,7 +104,7 @@ Run `kaji run` while saving the log.
 
 ```bash
 LOG_FILE=$(mktemp)
-cd [main-repo-absolute-path] && source .venv/bin/activate && \
+cd [main-repo-absolute-path] && \
   kaji run [workflow-path] [issue_id] [extra_args...] 2>&1 | tee "$LOG_FILE"
 RUN_EXIT=${PIPESTATUS[0]}
 ```

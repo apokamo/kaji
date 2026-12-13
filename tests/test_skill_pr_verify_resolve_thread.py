@@ -24,7 +24,9 @@ import pytest
 import kaji_harness
 from tests.test_issue_close_reviewed_sha import extract_shell_blocks, find_cross_block_references
 
-_SKILL = Path(__file__).resolve().parent.parent / ".claude" / "skills" / "pr-verify" / "SKILL.md"
+_SKILL = (
+    Path(__file__).resolve().parent.parent / ".claude" / "skills" / "kaji-pr-verify" / "SKILL.md"
+)
 
 
 @pytest.fixture(scope="module")

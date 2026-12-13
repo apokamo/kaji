@@ -6,7 +6,7 @@ Skills are written in English. The artifacts they produce for people follow the 
 ## 1. Decide the output language
 
 1. If the prompt has the context variable `output_language`, use it.
-2. Otherwise (a skill started by hand, such as `/pr-fix`), run:
+2. Otherwise (a skill started by hand, such as `/kaji-pr-fix`), run:
 
    ```bash
    kaji config output-language 2>/dev/null || echo en
@@ -52,22 +52,22 @@ whatever the output language is.
 |-------|---------------------|
 | `<!-- kaji-verdict: step=<step> status=<STATUS> ... -->` (first line of a comment) | harness, `kaji issue comment --verdict-*`, re-entry checks in skills |
 | `---VERDICT---` / `---END_VERDICT---` and the status values (`PASS`, `RETRY`, `BACK`, `BACK_*`, `ABORT`) | harness verdict parser |
-| `<!-- kaji-follow-up-issue: N -->` / `<!-- kaji-follow-up-parent: #N -->` | `issue-close` |
-| `<!-- kaji-design-attachment -->` (the line just before the attached design heading) | `i-dev-final-check` (duplicate attachment check) |
-| `## Pre-Handoff Review` | `issue-review-code` Step 1.4, `issue-implement/references/pre-handoff-review.md` |
-| `- **Route**:` (existing comments may have `- **経路**:`; read both) | `issue-review-code` Step 1.4 |
-| The five check-timing formats `- 即時` / `- 日付: YYYY-MM-DD 以降` / `- close: #<n> の close の後` / `- release: vX.Y.Z の後` / `- その他: <free text>` | `issue-close` § 3. Source of truth: [workflow_completion_criteria.md § Check timing formats](../../../docs/dev/workflow_completion_criteria.md#check-timing-formats). Only the `<free text>` after `その他:` and the reason note in `（…）` at the end of a line follow the output language |
-| The fixed parts of the `issue-close` § 3 replacement lines: `- その他: 親の記載「` … `」は標準の書き方ではない` and `- その他: 親 Issue ` … `に確認できる時期の記載がない` | `issue-close` § 3 |
-| `> **Worktree**:` / `> **Branch**:` (the NOTE the harness writes) | `_shared/worktree-resolve.md`, `issue-close` |
+| `<!-- kaji-follow-up-issue: N -->` / `<!-- kaji-follow-up-parent: #N -->` | `kaji-issue-close` |
+| `<!-- kaji-design-attachment -->` (the line just before the attached design heading) | `kaji-i-dev-final-check` (duplicate attachment check) |
+| `## Pre-Handoff Review` | `kaji-issue-review-code` Step 1.4, `kaji-issue-implement/references/pre-handoff-review.md` |
+| `- **Route**:` (existing comments may have `- **経路**:`; read both) | `kaji-issue-review-code` Step 1.4 |
+| The five check-timing formats `- 即時` / `- 日付: YYYY-MM-DD 以降` / `- close: #<n> の close の後` / `- release: vX.Y.Z の後` / `- その他: <free text>` | `kaji-issue-close` § 3. Source of truth: [workflow_completion_criteria.md § Check timing formats](../../../docs/dev/workflow_completion_criteria.md#check-timing-formats). Only the `<free text>` after `その他:` and the reason note in `（…）` at the end of a line follow the output language |
+| The fixed parts of the `kaji-issue-close` § 3 replacement lines: `- その他: 親の記載「` … `」は標準の書き方ではない` and `- その他: 親 Issue ` … `に確認できる時期の記載がない` | `kaji-issue-close` § 3 |
+| `> **Worktree**:` / `> **Branch**:` (the NOTE the harness writes) | `_shared/worktree-resolve.md`, `kaji-issue-close` |
 | Labels such as `type:feature` / `type:bug` / `type:refactor` / `type:docs` | `startswith("type:")` in skills |
-| `## [Unreleased]` / `### BREAKING CHANGE` (CHANGELOG) | `release` |
+| `## [Unreleased]` / `### BREAKING CHANGE` (CHANGELOG) | `kaji-release` |
 
 ## 5. Heading table
 
 The `ja` column is the exact text of the Japanese headings used before skills were translated. Writing in `ja`
 produces the same strings, so new and existing Issues share one set of headings.
 
-### Issue body (issue-create templates)
+### Issue body (kaji-issue-create templates)
 
 | English | ja |
 |---------|----|
@@ -92,7 +92,7 @@ produces the same strings, so new and existing Issues share one set of headings.
 | Decisions | 決定事項 |
 | Key decisions | 重要判断 |
 
-### Follow-up Issue body (issue-close template)
+### Follow-up Issue body (kaji-issue-close template)
 
 | English | ja |
 |---------|----|
@@ -103,7 +103,7 @@ produces the same strings, so new and existing Issues share one set of headings.
 | Completion and close policy | 完了と close 方針 |
 | Reference docs | 参照 docs |
 
-### Design document (issue-design)
+### Design document (kaji-issue-design)
 
 | English | ja |
 |---------|----|

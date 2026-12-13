@@ -194,7 +194,9 @@ def tabs_with_label(tabs: Iterable[TabRef], label: str) -> list[TabRef]:
 
 def triage_command(event_file: Path) -> str:
     """triage タブで実行する 1 行のコマンド（A7: agent は claude に固定）。"""
-    return shlex.join(["claude", "--dangerously-skip-permissions", f"/watch-triage {event_file}"])
+    return shlex.join(
+        ["claude", "--dangerously-skip-permissions", f"/kaji-watch-triage {event_file}"]
+    )
 
 
 def foreground_has(commands: Iterable[str], needle: str) -> bool:

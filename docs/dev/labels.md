@@ -10,9 +10,9 @@ Design rationale: [RFC: GitHub label standardization](../rfc/github-labels-stand
 
 ### type:* (11) — Conventional Commits compliant
 
-The primary classification of an Issue / PR. **Only one label per Issue / PR (single-select)**. The dev workflow and the `issue-create` / `issue-review-ready` / `issue-review-code` skills branch on the assumption of single-select, so attaching more than one is forbidden.
+The primary classification of an Issue / PR. **Only one label per Issue / PR (single-select)**. The dev workflow and the `kaji-issue-create` / `kaji-issue-review-ready` / `kaji-issue-review-code` skills branch on the assumption of single-select, so attaching more than one is forbidden.
 
-**Operational handling of `type:release` / `type:build` / `type:ci`**: They are defined as labels, but they are not currently included in the type argument of `/issue-create` or in the skill branching table of [development_workflow.md](./development_workflow.md). To file an Issue of one of these types, file it in `issue-create` as `type:chore` or similar, as non-canonical (the feat-equivalent fallback), and after filing, relabel it by hand to `type:release` / `type:build` / `type:ci`. Formal integration into the skills is handled in a separate Issue.
+**Operational handling of `type:release` / `type:build` / `type:ci`**: They are defined as labels, but they are not currently included in the type argument of `/kaji-issue-create` or in the skill branching table of [development_workflow.md](./development_workflow.md). To file an Issue of one of these types, file it in `kaji-issue-create` as `type:chore` or similar, as non-canonical (the feat-equivalent fallback), and after filing, relabel it by hand to `type:release` / `type:build` / `type:ci`. Formal integration into the skills is handled in a separate Issue.
 
 | Label | Conventional Commits | Purpose |
 |--------|----------------------|------|
@@ -42,7 +42,7 @@ The primary classification of an Issue / PR. **Only one label per Issue / PR (si
 | `invalid` | Invalid |
 | `wontfix` | Will not be addressed |
 | `starter-sync` | Discovery key of the tracking Issue for incomplete managed starter follow-up (Issue #423) |
-| `starter-fix` | A kaji Issue that requests a managed-starter-specific fix; investigated by `update-starter` (Issue #490) |
+| `starter-fix` | A kaji Issue that requests a managed-starter-specific fix; investigated by `kaji-update-starter` (Issue #490) |
 
 ### incident (8) — the 2 axes of the failure detection and aggregation layer (layer 1)
 
@@ -63,24 +63,24 @@ The source of truth for the meaning and intended transitions of each label is [i
 
 ### state:* (6) — execution stage (synced by `kaji watch` in repos that declare `[watch]`. #543)
 
-The execution stage of an Issue queued in a series. Only in repos that declare `[watch]` do `kaji watch` / `/run-watched` /
-`issue-close` attach and remove them. The source of truth for the contract (meaning, who attaches and who removes, exclusivity, which ones humans may attach) is
+The execution stage of an Issue queued in a series. Only in repos that declare `[watch]` do `kaji watch` / `/kaji-run-watched` /
+`kaji-issue-close` attach and remove them. The source of truth for the contract (meaning, who attaches and who removes, exclusivity, which ones humans may attach) is
 [`docs/cli-guides/watch.md` § Label contract](../cli-guides/watch.md#label-contract) and the
 [RFC](../rfc/github-labels-standardization.md).
 
 | Label | Attached by |
 |--------|--------|
-| `state:planned` | `/run-watched` (when queued), `kaji watch` |
+| `state:planned` | `/kaji-run-watched` (when queued), `kaji watch` |
 | `state:running` | `kaji watch` |
 | `state:aborted` | `kaji watch` |
-| `state:done` | `issue-close`, `kaji watch` |
+| `state:done` | `kaji-issue-close`, `kaji watch` |
 | `state:hold` | Human |
-| `state:needs-maintainer` | Human, `issue-close` (when filing a follow-up) |
+| `state:needs-maintainer` | Human, `kaji-issue-close` (when filing a follow-up) |
 
 An Issue carries at most one `state:*`. `kaji watch` does not touch an Issue that has `state:hold` / `state:needs-maintainer`.
 `state:ready` / `state:needs-verify` / `state:needs-grill` / `prio:*` are not defined.
 
-### wf:* (3) — the default workflow of `/run-watched` (optionally attached by a human at filing)
+### wf:* (3) — the default workflow of `/kaji-run-watched` (optionally attached by a human at filing)
 
 The `<name>` in `wf:<name>` is the `name:` of a workflow YAML. It resolves only when exactly one of `.kaji/wf/**/*.yaml`
 has a matching `name:`. The kaji repo defines `wf:dev` / `wf:dev-small` / `wf:docs`
@@ -93,7 +93,7 @@ Number of managed labels: type:* (11) + meta (11) + incident (8) + state:* (6) +
 
 Use `epic` as a meta label dedicated to parent Issues that bundle GitHub sub-issues. In principle, do not attach it to sub-issues. A sub-issue is an ordinary unit of work that has exactly one `type:*` and is the target of the dev / docs-only workflow.
 
-Treat an Epic parent Issue as a management Issue that is not run directly by a workflow. In principle, do not run `/issue-start` on it and do not create an implementation worktree for it. Design, implementation, review, and verification proceed in the ordinary Issues / sub-issues under it; the Epic parent Issue is limited to being the place where scope, dependencies, progress, and completion criteria are aggregated.
+Treat an Epic parent Issue as a management Issue that is not run directly by a workflow. In principle, do not run `/kaji-issue-start` on it and do not create an implementation worktree for it. Design, implementation, review, and verification proceed in the ordinary Issues / sub-issues under it; the Epic parent Issue is limited to being the place where scope, dependencies, progress, and completion criteria are aggregated.
 
 In principle, do not attach `type:*` to an Epic parent Issue. An Epic naturally bundles sub-issues of multiple types, and forcing the parent Issue to pick exactly one `type:*` distorts reality. Attaching all the `type:*` of its children to the parent Issue is not adopted either, because it breaks the skill decisions that assume single-select. Express an Epic parent Issue with `epic` only, or with `epic` + non-`type:*` meta labels.
 
@@ -174,7 +174,7 @@ using both together is recommended (introducing Dependabot itself is a separate 
 
 ## Policy on attaching multiple `type:*`
 
-**Forbidden** (single-select). Attach only one `type:*` to an Issue / PR. The dev workflow and the skills (`issue-create` / `issue-review-ready` / `issue-review-code`) branch on the assumption of single-select, so attaching more than one breaks the assumptions the skills operate on.
+**Forbidden** (single-select). Attach only one `type:*` to an Issue / PR. The dev workflow and the skills (`kaji-issue-create` / `kaji-issue-review-ready` / `kaji-issue-review-code`) branch on the assumption of single-select, so attaching more than one breaks the assumptions the skills operate on.
 
 This rule is kept for ordinary Issues / sub-issues that are run directly by a workflow. Epic parent Issues are treated as management Issues outside the workflow, so they are identified by the `epic` meta label without attaching `type:*`.
 

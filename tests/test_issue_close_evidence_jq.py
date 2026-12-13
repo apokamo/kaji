@@ -1,4 +1,4 @@
-"""issue-close SKILL.md の jq 検証が証跡 model（schema v2 / v3 の I1〜I9）と同じ判定をすることを確認する。
+"""kaji-issue-close SKILL.md の jq 検証が証跡 model（schema v2 / v3 の I1〜I9）と同じ判定をすることを確認する。
 
 consumer（SKILL.md の jq）と producer（``ReviewPollEvidenceV2`` / ``V3``）は別実装のため、
 時刻不変条件（小数秒・暦日）と security_review の null 経路（Issue #557）の境界で判定が
@@ -37,7 +37,7 @@ from tests.test_review_poll_evidence import (
     _valid_payload_v3_null,
 )
 
-_SKILL = Path(__file__).resolve().parent.parent / ".claude/skills/issue-close/SKILL.md"
+_SKILL = Path(__file__).resolve().parent.parent / ".claude/skills/kaji-issue-close/SKILL.md"
 _JQ_RE = re.compile(r"VERIFIED=\$\(jq -r '\n(?P<program>.*?)\n' \"\$EVIDENCE\"\)", re.DOTALL)
 
 _REACTION = ("approval", "reaction", "created_at")
@@ -133,7 +133,7 @@ _AGREEMENT_V3: list[tuple[str, dict[str, Any]]] = [
 
 def _jq_program() -> str:
     match = _JQ_RE.search(_SKILL.read_text(encoding="utf-8"))
-    assert match, "issue-close SKILL.md の jq プログラムを抽出できない"
+    assert match, "kaji-issue-close SKILL.md の jq プログラムを抽出できない"
     return match.group("program")
 
 

@@ -654,7 +654,7 @@ class TestAttemptDeadlineInjection:
         """OB: timeout=6000 の implement prompt に timeout / deadline が出なかった。"""
         step = Step(
             id="implement",
-            skill="issue-implement",
+            skill="kaji-issue-implement",
             agent="codex",
             timeout=6000,
             on={"PASS": "end", "RETRY": "implement", "ABORT": "end"},

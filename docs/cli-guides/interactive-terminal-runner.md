@@ -370,7 +370,7 @@ classifies it as `dispatch_failure` with `recoverability_hint = candidate`.
 `Checking for updates…`), no check happens and the step still ends at its timeout, as before this
 change.
 
-**Shared send ledger (`continue-ledger.json`).** The runner and `/watch-triage` (through
+**Shared send ledger (`continue-ledger.json`).** The runner and `/kaji-watch-triage` (through
 `kaji watch send-continue`) both send `continue` to the same pane. Before sending, each sender
 claims one record under an exclusive `flock` (`continue-ledger.json.lock`); the record is written
 as `pending` before the Herdr calls and then settled as `sent`, `failed` (send-text certainly did
@@ -455,9 +455,9 @@ pane was pruned. Without such evidence, treat who stopped the recorder, and why,
 
 ### Launch kaji from Codex or Claude Code
 
-Use repository skill `herdr-kaji-launch` from an agent already running inside Herdr. Claude and
-Codex share the canonical instructions through `.claude/skills/herdr-kaji-launch` and the
-`.agents/skills/herdr-kaji-launch` symlink. The skill loads the release-matched `herdr --skill`,
+Use repository skill `kaji-herdr-kaji-launch` from an agent already running inside Herdr. Claude and
+Codex share the canonical instructions through `.claude/skills/kaji-herdr-kaji-launch` and the
+`.agents/skills/kaji-herdr-kaji-launch` symlink. The skill loads the release-matched `herdr --skill`,
 confirms with `herdr pane get "$HERDR_PANE_ID"` that the caller pane exists (on failure it stops
 without any pane operation and reports the stale-ID cause and workarounds), splits from the explicit
 caller pane, preserves cwd/focus, and runs kaji as an ordinary interactive

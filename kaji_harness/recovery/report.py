@@ -177,7 +177,7 @@ def _next_action_lines(decision: RecoveryDecision) -> list[str]:
 def render_triage_comment(*, decision: RecoveryDecision, issue_ref: str) -> str:
     """Issue に投稿する機械生成 triage report を返す。
 
-    kaji-verdict マーカーは付与しない（step verdict ではないため、``issue-design``
+    kaji-verdict マーカーは付与しない（step verdict ではないため、``kaji-issue-design``
     Step 1.6 の BACK 検出母集団を汚さない）。
     """
     classification = decision.classification

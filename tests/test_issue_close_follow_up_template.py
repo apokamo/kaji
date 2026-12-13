@@ -1,4 +1,4 @@
-"""issue-close の follow-up Issue 本文テンプレートの構造を検証する（Issue #520）。
+"""kaji-issue-close の follow-up Issue 本文テンプレートの構造を検証する（Issue #520）。
 
 テンプレートファイル全体がそのまま follow-up 本文になるため、説明用の見出し・説明文・
 コードフェンスを含めない。用途説明は SKILL.md § 3 側に置く。
@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-_SKILL_DIR = Path(__file__).resolve().parent.parent / ".claude/skills/issue-close"
+_SKILL_DIR = Path(__file__).resolve().parent.parent / ".claude/skills/kaji-issue-close"
 _TEMPLATE = _SKILL_DIR / "templates/follow-up-issue.md"
 _SKILL = _SKILL_DIR / "SKILL.md"
 _PARENT_MARKER = "<!-- kaji-follow-up-parent: [parent_issue_ref] -->"

@@ -77,13 +77,13 @@ class TestSkillsHaveNoFixedLabelName:
     """incident-* skill が固定の旧ラベル名を持たない。"""
 
     @pytest.mark.parametrize(
-        "skill", ["incident-investigate", "incident-review", "incident-report"]
+        "skill", ["kaji-incident-investigate", "kaji-incident-review", "kaji-incident-report"]
     )
     def test_no_legacy_label_token(self, skill: str) -> None:
         text = (SKILLS_DIR / skill / "SKILL.md").read_text(encoding="utf-8")
         assert LEGACY_LABEL_TOKEN.findall(text) == []
 
-    @pytest.mark.parametrize("skill", ["incident-investigate", "incident-review"])
+    @pytest.mark.parametrize("skill", ["kaji-incident-investigate", "kaji-incident-review"])
     def test_step0_references_kind_label(self, skill: str) -> None:
         text = (SKILLS_DIR / skill / "SKILL.md").read_text(encoding="utf-8")
         step0 = text.split("### Step 0", 1)[1].split("### Step 1", 1)[0]

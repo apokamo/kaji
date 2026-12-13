@@ -10,9 +10,9 @@ kaji の GitHub Issue / PR ラベルは [`.github/labels.yml`](../../.github/lab
 
 ### type:* (11) — Conventional Commits 準拠
 
-Issue / PR の主分類。**1 Issue / PR に 1 ラベルのみ（single-select）**。dev workflow / `issue-create` / `issue-review-ready` / `issue-review-code` の各スキルが single-select を前提に分岐するため、複数付与は禁止する。
+Issue / PR の主分類。**1 Issue / PR に 1 ラベルのみ（single-select）**。dev workflow / `kaji-issue-create` / `kaji-issue-review-ready` / `kaji-issue-review-code` の各スキルが single-select を前提に分岐するため、複数付与は禁止する。
 
-**`type:release` / `type:build` / `type:ci` の運用上の扱い**: ラベルとしては定義するが、`/issue-create` の type 引数や [development_workflow.md](./development_workflow.md) のスキル分岐表には現時点で含まれていない。これらの type に該当する Issue を起票する場合は、`issue-create` では canonical 外（feat 相当のフォールバック）として `type:chore` 等で起票し、起票後に手動で `type:release` / `type:build` / `type:ci` へ付け替える。スキル側への正式組み込みは別 Issue で扱う。
+**`type:release` / `type:build` / `type:ci` の運用上の扱い**: ラベルとしては定義するが、`/kaji-issue-create` の type 引数や [development_workflow.md](./development_workflow.md) のスキル分岐表には現時点で含まれていない。これらの type に該当する Issue を起票する場合は、`kaji-issue-create` では canonical 外（feat 相当のフォールバック）として `type:chore` 等で起票し、起票後に手動で `type:release` / `type:build` / `type:ci` へ付け替える。スキル側への正式組み込みは別 Issue で扱う。
 
 | ラベル | Conventional Commits | 用途 |
 |--------|----------------------|------|
@@ -42,7 +42,7 @@ Issue / PR の主分類。**1 Issue / PR に 1 ラベルのみ（single-select�
 | `invalid` | 無効 |
 | `wontfix` | 対応しない |
 | `starter-sync` | managed starter の未完了追随 tracking Issue の発見キー（Issue #423） |
-| `starter-fix` | managed starter 固有修正を要求する kaji Issue。`update-starter` の調査対象（Issue #490） |
+| `starter-fix` | managed starter 固有修正を要求する kaji Issue。`kaji-update-starter` の調査対象（Issue #490） |
 
 ### incident (8) — 障害検知・集約層（第1層）の 2 軸
 
@@ -63,24 +63,24 @@ classification 軸の 2 軸からなり、`kaji:incident:cause:transient` のみ
 
 ### state:* (6) — 実行段階（`[watch]` 宣言 repo で `kaji watch` が同期。#543）
 
-series に投入した Issue の実行段階。`[watch]` を宣言した repo でだけ `kaji watch` / `/run-watched` /
-`issue-close` が付け外しする。契約（意味・付ける主体と外す主体・排他・人が付けてよいもの）の正本は
+series に投入した Issue の実行段階。`[watch]` を宣言した repo でだけ `kaji watch` / `/kaji-run-watched` /
+`kaji-issue-close` が付け外しする。契約（意味・付ける主体と外す主体・排他・人が付けてよいもの）の正本は
 [`docs/cli-guides/watch.md` § Label contract](../cli-guides/watch.md#label-contract) と
 [RFC](../rfc/github-labels-standardization.md)。
 
 | ラベル | 付与者 |
 |--------|--------|
-| `state:planned` | `/run-watched`（投入時）・`kaji watch` |
+| `state:planned` | `/kaji-run-watched`（投入時）・`kaji watch` |
 | `state:running` | `kaji watch` |
 | `state:aborted` | `kaji watch` |
-| `state:done` | `issue-close`・`kaji watch` |
+| `state:done` | `kaji-issue-close`・`kaji watch` |
 | `state:hold` | 人間 |
-| `state:needs-maintainer` | 人間・`issue-close`（follow-up 起票時） |
+| `state:needs-maintainer` | 人間・`kaji-issue-close`（follow-up 起票時） |
 
 1 Issue に付く `state:*` は高々 1 個。`state:hold` / `state:needs-maintainer` が付いた Issue に
 `kaji watch` は触れない。`state:ready` / `state:needs-verify` / `state:needs-grill` / `prio:*` は定義しない。
 
-### wf:* (3) — `/run-watched` の既定 workflow（人間が起票時に任意で付与）
+### wf:* (3) — `/kaji-run-watched` の既定 workflow（人間が起票時に任意で付与）
 
 `wf:<name>` の `<name>` は workflow YAML の `name:`。`.kaji/wf/**/*.yaml` のうち `name:` が一致するものが
 ちょうど 1 個のときだけ解決する。kaji の repo では `wf:dev` / `wf:dev-small` / `wf:docs`
@@ -93,7 +93,7 @@ workflow ではなくプロファイルで選ぶ）。kaji は書かない。
 
 `epic` は GitHub sub-issues を束ねる親 Issue 専用の meta ラベルとして使う。sub-issue 側には原則付与しない。sub-issue は通常の作業単位として `type:*` を 1 つだけ持ち、dev / docs-only workflow の対象にする。
 
-Epic 親 Issue は workflow で直接実行しない管理 Issue として扱う。原則として `/issue-start` せず、実装 worktree も切らない。設計・実装・レビュー・検証は配下の通常 Issue / sub-issue 側で進め、Epic 親 Issue はスコープ、依存関係、進捗、完了条件の集約場所に限定する。
+Epic 親 Issue は workflow で直接実行しない管理 Issue として扱う。原則として `/kaji-issue-start` せず、実装 worktree も切らない。設計・実装・レビュー・検証は配下の通常 Issue / sub-issue 側で進め、Epic 親 Issue はスコープ、依存関係、進捗、完了条件の集約場所に限定する。
 
 Epic 親 Issue には原則 `type:*` を付けない。Epic は複数 type の sub-issue を束ねることが自然であり、親 Issue に `type:*` を 1 つだけ選ばせると実態を歪める。親 Issue に配下の `type:*` をすべて付ける運用も、single-select 前提の skill 判定を壊すため採用しない。Epic 親 Issue は `epic` のみ、または `epic` + 非 `type:*` の meta ラベルで表現する。
 
@@ -174,7 +174,7 @@ updates:
 
 ## 複数 `type:*` 付与ポリシー
 
-**禁止**（single-select）。1 Issue / PR には 1 つの `type:*` のみを付与する。dev workflow と各スキル（`issue-create` / `issue-review-ready` / `issue-review-code`）は single-select 前提で分岐するため、複数付与はスキル動作の前提を崩す。
+**禁止**（single-select）。1 Issue / PR には 1 つの `type:*` のみを付与する。dev workflow と各スキル（`kaji-issue-create` / `kaji-issue-review-ready` / `kaji-issue-review-code`）は single-select 前提で分岐するため、複数付与はスキル動作の前提を崩す。
 
 このルールは workflow で直接実行する通常 Issue / sub-issue に対して維持する。Epic 親 Issue は workflow 対象外の管理 Issue として扱うため、`type:*` を付けずに `epic` meta ラベルで識別する。
 

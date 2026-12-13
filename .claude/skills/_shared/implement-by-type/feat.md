@@ -1,6 +1,6 @@
 # Implement by Type: feat (implementing a new feature)
 
-The procedure for implementing an Issue of `type:feature` with `/issue-implement`.
+The procedure for implementing an Issue of `type:feature` with `/kaji-issue-implement`.
 
 ## Nature of a feat implementation
 
@@ -19,12 +19,11 @@ The procedure for implementing an Issue of `type:feature` with `/issue-implement
 ### Step F2: Start with Small tests (Red)
 
 - Write failing tests per unit of validation, mapping, and pure logic
-- Add `@pytest.mark.small`
-- Run them and confirm they go red as expected (ImportError or assert failure)
+- Mark them `small` the way the repository's `test` conventions say
+- Run them and confirm they go red as expected (import error or assert failure)
 
-```bash
-cd [worktree_dir] && source .venv/bin/activate && pytest tests/<path> -v
-```
+Run the targeted tests with the repository's `test` procedure, resolved with
+[project-procedures.md](../project-procedures.md) (`cd [worktree_dir] && <resolved test command, narrowed to the target tests>`).
 
 ### Step F3: Green with the minimal implementation
 
@@ -35,9 +34,9 @@ cd [worktree_dir] && source .venv/bin/activate && pytest tests/<path> -v
 
 If the design document defines Medium tests:
 
-- File I/O tests using the tmp_path fixture, integration tests that start subprocesses, round-trip tests of CLI calls,
+- File I/O tests using a temporary directory, integration tests that start subprocesses, round-trip tests of CLI calls,
   and so on
-- Add `@pytest.mark.medium`
+- Mark them `medium` the way the repository's `test` conventions say
 - If you would mock in an integration test, move it up to Large instead (a gap between the mock and the real behavior
   hides regressions)
 
@@ -46,7 +45,7 @@ If the design document defines Medium tests:
 If the design document defines Large tests:
 
 - Include real API connectivity, connections to external services, and E2E that actually starts the CLI
-- Add `@pytest.mark.large`
+- Mark them `large` the way the repository's `test` conventions say
 - No skipping (a missing API key or an unprepared environment is a problem on the environment side to be fixed)
 
 ### Step F6: Refactor
@@ -59,25 +58,21 @@ If the design document defines Large tests:
 Update the documents marked "yes" in "Affected documents" of the design document:
 
 - `docs/cli-guides/` — new CLI specification
-- `docs/reference/python/` — impact on coding conventions
+- The coding convention documents of the `develop` procedure — impact on coding conventions
 - `docs/dev/` — impact on the development workflow and test conventions
 - `docs/adr/` — technology choices (such as adopting a new library)
 - `AGENTS.md` — updates to project conventions or required reading
 
 ### Step F8: Quality gate
 
-Run `make check` and confirm that ruff / mypy / pytest are all green (the pre-commit contract in
-[AGENTS.md](../../../../AGENTS.md)).
-
-```bash
-cd [worktree_dir] && source .venv/bin/activate && make check
-```
+Run the repository's `commit` procedure, resolved with [project-procedures.md](../project-procedures.md), in
+`[worktree_dir]`, and confirm that every gate command is green (`/kaji-issue-implement` Step 7 decides how the baseline
+artifact changes the test part).
 
 ## Pre-commit checklist
 
 - [ ] Tests pass with calls exactly as in the usage examples
 - [ ] The use cases in the design document are covered by E2E tests or similar (for cases that need Large)
-- [ ] If you added a new library, it is registered in `pyproject.toml` (no manual `pip install`; sync with `uv sync`)
+- [ ] If you added a dependency, it is registered the way the `develop` procedure says (no manual, unrecorded install)
 - [ ] `any` / `Any` is not used (if needed, state the reason)
-- [ ] Logs and error messages follow [docs/reference/python/logging.md](../../../../docs/reference/python/logging.md) /
-  [docs/reference/python/error-handling.md](../../../../docs/reference/python/error-handling.md)
+- [ ] Logs and error messages follow the repository's `develop` conventions

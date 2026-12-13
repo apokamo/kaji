@@ -36,7 +36,7 @@ cycles:
     on_exhaust: ABORT
 steps:
   - id: implement
-    skill: issue-implement
+    skill: kaji-issue-implement
     agent: antigravity
     model: gemini-3-pro
     effort: high
@@ -124,7 +124,7 @@ Do not set `resume:` on an Antigravity step:
 ```yaml
 steps:
   - id: implement
-    skill: issue-implement
+    skill: kaji-issue-implement
     agent: antigravity
     resume: design
     on:

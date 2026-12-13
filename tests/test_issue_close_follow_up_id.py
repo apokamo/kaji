@@ -1,4 +1,4 @@
-"""issue-close の follow-up ID が Bash 呼び出しをまたいでも失われないことを確認する（Issue #551）。
+"""kaji-issue-close の follow-up ID が Bash 呼び出しをまたいでも失われないことを確認する（Issue #551）。
 
 agent の Bash tool は呼び出しごとに別の shell プロセスで実行するため、§ 2 / § 3 で設定した
 シェル変数 ``FOLLOW_UP_ID`` は § 4 のブロックへ引き継がれない。SKILL.md の各ブロックは
@@ -22,7 +22,7 @@ from pathlib import Path
 
 import pytest
 
-_SKILL = Path(__file__).resolve().parent.parent / ".claude/skills/issue-close/SKILL.md"
+_SKILL = Path(__file__).resolve().parent.parent / ".claude/skills/kaji-issue-close/SKILL.md"
 _SECTION_2 = "### 2. Check the parent marker and existing Issues"
 _SECTION_3 = "### 3. Create the follow-up Issue"
 _SECTION_4 = "### 4. Append the marker to the parent body"
@@ -317,9 +317,7 @@ _FULL_LINE_MARKER_RE = re.compile(r"^<!-- kaji-follow-up-issue: [0-9]+ -->$")
 _FOLLOW_UP_ID = "777"
 _PARENT_REF_MARKER = f"<!-- kaji-follow-up-parent: #{_PARENT_ID} -->"
 # (A) #582 本文 201 行目と同形の説明行（ID が数字でない）
-_DESCRIPTION_NON_NUMERIC = (
-    "| `<!-- kaji-follow-up-issue: N -->` / `<!-- kaji-follow-up-parent: #N -->` | `issue-close` |"
-)
+_DESCRIPTION_NON_NUMERIC = "| `<!-- kaji-follow-up-issue: N -->` / `<!-- kaji-follow-up-parent: #N -->` | `kaji-issue-close` |"
 # (B) ID が数字の説明行。数字 ID に限定した部分一致では誤検出する
 _DESCRIPTION_NUMERIC = (
     "| `<!-- kaji-follow-up-issue: 123 -->` | 説明 |\n"

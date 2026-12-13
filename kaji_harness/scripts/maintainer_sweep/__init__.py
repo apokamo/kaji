@@ -1,4 +1,4 @@
-"""Deterministic helpers for the ``/maintainer-sweep`` skill (Issue #546).
+"""Deterministic helpers for the ``/kaji-maintainer-sweep`` skill (Issue #546).
 
 ``python -m kaji_harness.scripts.maintainer_sweep collect|table|apply``
 

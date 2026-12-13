@@ -1293,7 +1293,7 @@ class WorkflowRunner:
                     break
 
                 # Issue #218: physical worktree が確定した瞬間に state へ capture。
-                # 同一 run 内で issue-start が新規作成した worktree を捕捉する経路
+                # 同一 run 内で kaji-issue-start が新規作成した worktree を捕捉する経路
                 # （backfill は旧 state file の救済、こちらは新規 run の確定）。
                 if state.worktree_dir is None and Path(issue_context.worktree_dir).is_dir():
                     state.capture_worktree(issue_context.worktree_dir, issue_context.branch_name)

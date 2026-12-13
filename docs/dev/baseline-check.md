@@ -16,15 +16,16 @@ review-design / verify-design --PASS--> baseline --PASS--> implement
                                       `--ABORT--> end
 ```
 
-The custom `dev-small` (a workflow on trial that has no design phase) runs the same
-`baseline` step after `start` returns PASS, and proceeds to `change` only on PASS.
+In custom `dev-small`, `prepare` runs the repository’s optional worktree setup after `start`.
+If a command fails or the worktree is dirty, `prepare` returns ABORT before the baseline runs.
 
 ```text
-start --PASS--> baseline --PASS--> change
-                          `--ABORT--> end
+start --PASS--> prepare --PASS--> baseline --PASS--> change
+  |               |                 |
+  +--ABORT--> end +--ABORT--> end   +--ABORT--> end
 ```
 
-The baseline step runs the whole pytest suite once and writes atomically to the fixed path
+The baseline step runs the whole pytest suite once when applicable and writes the result atomically to
 `[worktree]/.kaji-artifacts/baseline/baseline.json`.
 "Not run" means the artifact is absent, and "run and clean" means `status: clean`; the decision is not
 based on whether a comment exists.
@@ -37,7 +38,7 @@ list of failures. The regression comparison key of a failure is
 `(nodeid, kind, error_type)`. `kind` is `FAILED` for a call failure, and `ERROR` for a setup / teardown / collection
 error.
 
-status takes only the following 4 values.
+status takes only the following 5 values.
 
 | Condition | status | verdict |
 |------|--------|---------|
@@ -45,9 +46,31 @@ status takes only the following 4 values.
 | exit 1, 1 to 10 failures | `known_failures` | PASS |
 | exit 1, 11 or more failures | `blocked` (`mass_failures`) | ABORT |
 | Inconsistent or missing report, or an exit other than 0/1 | `invalid` | ABORT |
+| Not measured: no pytest configuration declared, or pytest cannot be imported (see below) | `not_applicable` | PASS |
 
 The exit code is fail-closed: 2 to 6, unknown values, and negative values caused by signals all become `invalid` with
 `unexpected_exit_code:<code>`.
+
+### `not_applicable` (repositories that are not measured, Issue #669)
+
+The baseline is measured only when the repository declares a pytest configuration
+(`[tool.pytest.ini_options]` in `pyproject.toml`, a `pytest.ini`, `[tool:pytest]` in `setup.cfg`, or
+`[pytest]` in `tox.ini`) and the measuring interpreter (`[worktree]/.venv/bin/python`) can import
+pytest and the baseline plugin. Otherwise the step does not start pytest and writes a
+`not_applicable` artifact with `stop_reason` `no_pytest_config` or `pytest_unavailable`,
+`pytest_exit_code: null`, no failures, and a `note` saying that there is no known-failure allowance.
+The verdict is PASS and the evidence comment records the same note.
+`pytest_unavailable` needs proof: the interpreter is absent, or the import probe exits 3 **and** prints its
+marker line with the per-run nonce and the missing module (`pytest`, `kaji_harness`, or the plugin).
+Any other probe result, exit 3 without the marker included (for example `SystemExit(3)` raised while
+importing), is measured and fails closed as `invalid` (ABORT).
+
+`not_applicable` never turns a failure into a success: the baseline only creates an allowance for
+known failures, and without it every later step runs every gate of the repository's `commit`
+procedure as is. A declared configuration that collects nothing (exit 5) stays `invalid` → ABORT.
+A config file that cannot be parsed counts as declared, so the measurement runs and fails closed.
+The decision uses only the repository's declaration and the interpreter; there is no config key.
+kaji itself declares pytest and can import it, so it is always measured.
 
 ## Obtaining the pytest report
 
@@ -58,23 +81,29 @@ The entrypoint uses the worktree's `.venv/bin/python` and starts pytest without 
 
 ## At the start of implement
 
-`issue-implement` validates the artifact and confirms that `measured_commit` is an ancestor of HEAD.
+`kaji-issue-implement` validates the artifact and confirms that `measured_commit` is an ancestor of HEAD.
 For `known_failures`, it passes the change scope of the design document to the following evaluation function.
 Calls with `--evaluate` / `--compare` must always pass `--worktree [worktree_dir]`
 (`KAJI_WORKTREE_DIR` is not injected into agent steps).
+Run these calls with the Python interpreter of the installed `kaji` command (the interpreter on the first line of
+its launcher), which is the interpreter the agentless baseline step used. The shell's `python` cannot import
+`kaji_harness` when kaji is installed in an isolated environment (for example `uv tool install`). If the interpreter
+cannot be resolved or cannot import `kaji_harness`, the agent returns ABORT instead of skipping the call.
 
 ```bash
-python -m kaji_harness.scripts.baseline_precheck --worktree [worktree_dir] \
+KAJI_PY=$(sed -n '1s/^#![[:space:]]*//p' "$(readlink -f "$(command -v kaji)")")
+"$KAJI_PY" -m kaji_harness.scripts.baseline_precheck --worktree [worktree_dir] \
   --evaluate --scope kaji_harness/example.py --scope tests/test_example.py
 ```
 
 dev-small has no design document, so the scope input is as follows.
 
-- `issue-small-change-execute`: the target paths fixed as the policy before editing
-- `issue-small-change-review`: the paths of the actual diff from `git diff --name-only [git_remote]/[default_branch]...HEAD`
+- `kaji-issue-small-change-execute`: the target paths fixed as the policy before editing
+- `kaji-issue-small-change-review`: the paths of the actual diff from `git diff --name-only [git_remote]/[default_branch]...HEAD`
 
 ```bash
-python -m kaji_harness.scripts.baseline_precheck --worktree [worktree_dir] \
+KAJI_PY=$(sed -n '1s/^#![[:space:]]*//p' "$(readlink -f "$(command -v kaji)")")
+"$KAJI_PY" -m kaji_harness.scripts.baseline_precheck --worktree [worktree_dir] \
   --evaluate --scope kaji_harness/example.py --scope tests/test_example.py
 ```
 
@@ -84,17 +113,21 @@ Counts and path overlap are the responsibility of the deterministic entrypoint; 
 
 ## Before commit and in later reviews
 
-When the artifact is `clean`, use `make check` as usual. For `known_failures`, run the
+This is the comparison procedure of the kaji repository; AGENTS.md reaches it from the `commit`
+category of its Development procedures, and the skills find it through
+`.claude/skills/_shared/project-procedures.md` (Issue #669). When the artifact is `clean` (or
+`not_applicable`), use `make check` as usual. For `known_failures`, run the
 non-pytest gates on all targets, and then replace pytest with the following comparison.
 
 ```bash
-python -m kaji_harness.scripts.baseline_precheck --worktree [worktree_dir] --compare
+KAJI_PY=$(sed -n '1s/^#![[:space:]]*//p' "$(readlink -f "$(command -v kaji)")")
+"$KAJI_PY" -m kaji_harness.scripts.baseline_precheck --worktree [worktree_dir] --compare
 ```
 
 A commit is allowed only when ruff / format / mypy all PASS and `--compare` returns
-`verdict: ok` and `regressions: []`. `issue-implement` / `issue-review-code` /
-`issue-fix-code` / `issue-verify-code` / `i-dev-final-check`, and dev-small's `issue-small-change-execute` /
-`issue-small-change-review` use the same artifact and comparison function, and do not
+`verdict: ok` and `regressions: []`. `kaji-issue-implement` / `kaji-issue-review-code` /
+`kaji-issue-fix-code` / `kaji-issue-verify-code` / `kaji-i-dev-final-check`, and dev-small's `kaji-issue-small-change-execute` /
+`kaji-issue-small-change-review` use the same artifact and comparison function, and do not
 search Issue comments, re-parse pytest text, or compare 3-tuples by hand.
 
 ## Re-measurement and resume

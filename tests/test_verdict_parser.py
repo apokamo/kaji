@@ -268,13 +268,13 @@ class TestBackPrefixSuggestionRequired:
         valid = {"PASS", "RETRY", "BACK_DESIGN", "BACK_IMPLEMENT", "ABORT"}
         body = (
             'status: BACK_DESIGN\nreason: "設計起因"\n'
-            'evidence: "影響ドキュメント漏れ"\nsuggestion: "/issue-design に戻る"'
+            'evidence: "影響ドキュメント漏れ"\nsuggestion: "/kaji-issue-design に戻る"'
         )
         output = _wrap_verdict(body)
         result = parse_verdict(output, valid)
 
         assert result.status == "BACK_DESIGN"
-        assert result.suggestion == "/issue-design に戻る"
+        assert result.suggestion == "/kaji-issue-design に戻る"
 
 
 # ============================================================
@@ -661,13 +661,13 @@ class TestRelaxedPatternReasonEvidenceSuggestion:
             "Result: BACK\n"
             "Reason: 設計変更が必要\n"
             "Evidence: インターフェース不整合を検出\n"
-            "Suggestion: issue-design を再実行\n"
+            "Suggestion: kaji-issue-design を再実行\n"
         )
         result = parse_verdict(output, VALID_STATUSES)
         assert result.status == "BACK"
         assert "設計変更" in result.reason
         assert "インターフェース不整合" in result.evidence
-        assert "issue-design" in result.suggestion
+        assert "kaji-issue-design" in result.suggestion
 
 
 @pytest.mark.small

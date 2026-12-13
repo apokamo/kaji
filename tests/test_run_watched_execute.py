@@ -297,7 +297,7 @@ def test_plan_saves_draft_and_reports_exclusions(env: Env) -> None:
 
 
 def test_plan_excludes_worktree_without_run_artifact(env: Env, tmp_path: Path) -> None:
-    """run artifact も PR も無い worktree（手動の issue-start 等）も除外する（PR #576 review）。"""
+    """run artifact も PR も無い worktree（手動の kaji-issue-start 等）も除外する（PR #576 review）。"""
     worktree = tmp_path / "kaji-feat-106"
     worktree.mkdir()
     env.provider.issues[106] = FakeIssue()

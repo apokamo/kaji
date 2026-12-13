@@ -13,7 +13,7 @@ repository as code and goes through the same review process.
 
 - Manage Markdown under `docs/`
 - Include documentation updates caused by code changes in the same PR
-- Check documentation impact in each phase and finalize it in `/i-dev-final-check`
+- Check documentation impact in each phase and finalize it in `/kaji-i-dev-final-check`
 
 ### 2. Progressive disclosure
 
@@ -48,19 +48,19 @@ Documentation consistency is protected by three lines of defense:
    design document and make the expected scope explicit
 2. **Impact checks inside each cycle**: check impact-scope diffs in the design,
    implementation, and review cycles
-3. **`/i-dev-final-check`**: gate completeness before PR creation and send work
+3. **`/kaji-i-dev-final-check`**: gate completeness before PR creation and send work
    back if anything is missing
 
 ### docs
 
-1. Update documentation with `/i-doc-update`
-2. Review consistency with `/i-doc-review`
-3. Run link checks and completion-condition verification with `/i-doc-final-check`
+1. Update documentation with `/kaji-i-doc-update`
+2. Review consistency with `/kaji-i-doc-review`
+3. Run link checks and completion-condition verification with `/kaji-i-doc-final-check`
 
 ## Design document lifecycle
 
 | Phase | Location | Description |
 |-------|----------|-------------|
 | In progress | `<design_dir>/issue-XXX-*.md` (default `draft/design`; set via `[paths].design_dir`) | In the worktree; committed |
-| At final-check | Archived in the issue body | Inserted directly below the NOTE block under a collapsible `<details>` tag (responsibility of the `/i-dev-final-check` skill) |
+| At final-check | Archived in the issue body | Inserted directly below the NOTE block under a collapsible `<details>` tag (responsibility of the `/kaji-i-dev-final-check` skill) |
 | Permanent | `docs/adr/` or `docs/dev/` | Promoted as an ADR / general guide only when applicable (procedure: `.claude/skills/_shared/promote-design.md`) |

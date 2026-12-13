@@ -1,13 +1,13 @@
-# Release Runbook (`/release` skill)
+# Release Runbook (`/kaji-release` skill)
 
 [English](runbook.md)（英語正本）
 
-kaji のリリース運用 runbook。`/release` skill を使った maintainer 手元実行と、
+kaji のリリース運用 runbook。`/kaji-release` skill を使った maintainer 手元実行と、
 GitHub Actions + PyPI Trusted Publisher による PyPI publish のフロー。
 
 - **対象**: リリース担当者（maintainer）
 - **前提**: kaji 開発環境セットアップ済み（`uv sync` / `.venv` 有効化可）。`gh` CLI が認証済み（`gh auth status`）
-- **方針**: maintainer が手元で `/release` skill を起動して version / tag / GitHub Release を作成し、PyPI publish は `publish-pypi.yml` に引き継ぐ
+- **方針**: maintainer が手元で `/kaji-release` skill を起動して version / tag / GitHub Release を作成し、PyPI publish は `publish-pypi.yml` に引き継ぐ
 
 ## リリースフロー全体像
 
@@ -17,7 +17,7 @@ releasable な PR を main に merge
   ※ Conventional Commits 厳守（feat: → minor、fix: → patch、BREAKING CHANGE → major）
 
 [リリース時]
-maintainer が main worktree で `/release` を起動
+maintainer が main worktree で `/kaji-release` を起動
     ↓
 skill が pre-flight check → version 提案 → CHANGELOG → version bump → make check
     ↓ user 承認
@@ -49,10 +49,10 @@ cd /path/to/kaji  # main worktree（feature branch ではない）
 git checkout main && git pull --ff-only "$GITHUB_REMOTE" main
 
 # 通常実行
-/release
+/kaji-release
 
 # dry-run（push と Release ページ作成手前まで確認）
-/release --dry-run
+/kaji-release --dry-run
 ```
 
 skill 側で以下を guide する:
@@ -71,10 +71,10 @@ skill 側で以下を guide する:
    インストール済みの環境では古い版のまま成功するため、確認に使わない
 10. managed starter ごとに `kaji starter tracking-plan` を実行し、未完了の open tracking Issue が
     なければ新規作成（`CREATE`）、あれば同じ Issue に追随タスクを追加（`APPEND`）して Release
-    状態表へリンクし、`/update-starter <tracking_issue_id>` へ handoff（複数の未完了 Issue が
+    状態表へリンクし、`/kaji-update-starter <tracking_issue_id>` へ handoff（複数の未完了 Issue が
     見つかった場合は `ABORT` し、人間が明示指定してから再実行する）
 
-詳細は [`.claude/skills/release/SKILL.md`](../../../.claude/skills/release/SKILL.md) を参照。
+詳細は [`.claude/skills/kaji-release/SKILL.md`](../../../.claude/skills/kaji-release/SKILL.md) を参照。
 starter 追随・独立 review・snapshot 公開の正本は
 [Managed Starter Sync Runbook](starter-sync-runbook.md) を参照。
 
@@ -82,11 +82,11 @@ starter 追随・独立 review・snapshot 公開の正本は
 
 | ファイル | 用途 | 更新主体 |
 |---------|------|----------|
-| `pyproject.toml` | Python パッケージバージョン（**source of truth**） | `/release` skill が user 承認後に書き換え |
-| `CHANGELOG.md` | リリースノート | `/release` skill が user 承認後に追記 |
-| `uv.lock` | Python 依存 lockfile | `/release` skill が `uv lock` で同期 |
-| git tag `vX.Y.Z` | release marker | `/release` skill が annotated tag を作成 |
-| GitHub Release ページ | consumer 向け配布点 | `/release` skill が `gh release create` で公開 |
+| `pyproject.toml` | Python パッケージバージョン（**source of truth**） | `/kaji-release` skill が user 承認後に書き換え |
+| `CHANGELOG.md` | リリースノート | `/kaji-release` skill が user 承認後に追記 |
+| `uv.lock` | Python 依存 lockfile | `/kaji-release` skill が `uv lock` で同期 |
+| git tag `vX.Y.Z` | release marker | `/kaji-release` skill が annotated tag を作成 |
+| GitHub Release ページ | consumer 向け配布点 | `/kaji-release` skill が `gh release create` で公開 |
 | `.github/workflows/publish-pypi.yml` | PyPI publish workflow | GitHub Release published event で起動 |
 | PyPI project `kaji` | PyPI 配布点 | Trusted Publisher 経由の `uv publish` で公開 |
 
@@ -112,7 +112,7 @@ skill が直近 tag (`git describe --tags --abbrev=0`) 〜 HEAD の commit を�
 本番 push 前にローカルで動作確認したい場合:
 
 ```bash
-/release --dry-run
+/kaji-release --dry-run
 ```
 
 skill が Step 1-5 までを実行し、Step 6 (push)、Step 7 (Release ページ)、PyPI publish workflow 確認を **スキップ**。
@@ -121,11 +121,11 @@ dry-run では tag push / GitHub Release 作成を行わないため、PyPI publ
 
 - 作成された commit と tag の確認方法（`git show vX.Y.Z --stat`）
 - rollback 手順（dry-run のみ。本番経路では使わない）
-- 本番実行への進み方（dry-run 結果に問題がなければ手で push、または rollback してから `/release` 再実行）
+- 本番実行への進み方（dry-run 結果に問題がなければ手で push、または rollback してから `/kaji-release` 再実行）
 
 ## 緊急時の手動フォールバック
 
-`/release` skill が使えない（claude harness が起動しない等）場合の手動手順。**通常運用では使わない**。
+`/kaji-release` skill が使えない（claude harness が起動しない等）場合の手動手順。**通常運用では使わない**。
 
 事前に GitHub を指す remote 名を `git remote -v` で確認しておく（通常は `origin`）。以下は `$GITHUB_REMOTE` に解決済み remote 名を入れた前提。
 
@@ -199,12 +199,12 @@ token を `.pypirc`、shell history、Issue コメント、docs、repo 内ファ
 
 | 症状 | 対処 |
 |------|------|
-| `/release` が Step 1 で stop（main 以外） | `git checkout main && git pull --ff-only "$GITHUB_REMOTE" main` してから再実行（`GITHUB_REMOTE` は Step 1 で skill が動的解決する remote 名） |
-| `/release` が Step 1 で stop（GitHub remote 未発見） | `.kaji/config.toml` の `provider.github.git_remote`（仕様は [設定リファレンス](../../reference/configuration.md#providergithub) 参照）と `git remote -v` 出力を確認し、必要なら `git remote add origin <github-url>` で remote を追加 |
+| `/kaji-release` が Step 1 で stop（main 以外） | `git checkout main && git pull --ff-only "$GITHUB_REMOTE" main` してから再実行（`GITHUB_REMOTE` は Step 1 で skill が動的解決する remote 名） |
+| `/kaji-release` が Step 1 で stop（GitHub remote 未発見） | `.kaji/config.toml` の `provider.github.git_remote`（仕様は [設定リファレンス](../../reference/configuration.md#providergithub) 参照）と `git remote -v` 出力を確認し、必要なら `git remote add origin <github-url>` で remote を追加 |
 | Step 1 で working tree dirty | 別 branch / stash で退避してから再実行（skill は破壊操作を一切しない） |
 | Step 2 で commit 0 件 ABORT | 前回 tag 以降に release 対象の変更が無い。merge を待つ |
 | Step 4 で `make check` 失敗 | release を中断し、修正 commit を main に入れてから再実行 |
-| Step 6 で `non-fast-forward` 拒否 | 他者 push で main が進んでいる。`--atomic` のため tag も remote には残らない。`/release` を一度中断 → tag/commit を rollback → `git pull --ff-only` → `/release` 再実行（force push は禁止） |
+| Step 6 で `non-fast-forward` 拒否 | 他者 push で main が進んでいる。`--atomic` のため tag も remote には残らない。`/kaji-release` を一度中断 → tag/commit を rollback → `git pull --ff-only` → `/kaji-release` 再実行（force push は禁止） |
 | Step 6 で 同名 tag 衝突 / 権限拒否で reject | `--atomic` のため main も remote 反映されていない。`git tag -d vX.Y.Z` で local tag を消し、原因確認後に再試行 |
 | Step 7 で `gh release create` 失敗 | tag は push 済みなので rollback しない。`gh release create` を再試行、または GitHub UI から Release ページを手動作成 |
 | `publish-pypi.yml` が起動しない | GitHub Release が `published` 状態か、workflow filename が `.github/workflows/publish-pypi.yml` か確認 |
@@ -214,5 +214,5 @@ token を `.pypirc`、shell history、Issue コメント、docs、repo 内ファ
 
 ## 関連
 
-- skill 本体: [`.claude/skills/release/SKILL.md`](../../../.claude/skills/release/SKILL.md)
+- skill 本体: [`.claude/skills/kaji-release/SKILL.md`](../../../.claude/skills/kaji-release/SKILL.md)
 - starter 追随運用: [Managed Starter Sync Runbook](starter-sync-runbook.md)

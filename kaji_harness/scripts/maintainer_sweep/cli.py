@@ -56,7 +56,7 @@ def create_parser() -> argparse.ArgumentParser:
     """Build the CLI parser."""
     parser = argparse.ArgumentParser(
         prog="python -m kaji_harness.scripts.maintainer_sweep",
-        description="Deterministic part of the /maintainer-sweep skill",
+        description="Deterministic part of the /kaji-maintainer-sweep skill",
     )
     sub = parser.add_subparsers(dest="command", required=True)
     collect = sub.add_parser("collect", help="collect open follow-up / incident Issues")

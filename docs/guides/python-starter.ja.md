@@ -18,7 +18,7 @@ starter には以下が同梱されている。
     `.kaji/wf/custom/` 配下で行う
 - `.claude/skills/` の汎用化 skills 26 本（`_shared` を除く）。Claude 以外の
   agent は `.agents/skills/` の per-skill symlink から参照する。script で動く
-  `baseline-precheck`（agent が読まない `exec_script` skill）には symlink がない
+  `kaji-baseline-precheck`（agent が読まない `exec_script` skill）には symlink がない
 - コードレビュー用 subagent 定義 `.claude/agents/kaji-code-reviewer.md`
 
 本ガイドが starter 側ではなく kaji リポジトリにあるのは、template から作られた
@@ -177,8 +177,8 @@ uv run kaji run .kaji/wf/official/dev.yaml <issue-id>
 
 `official/dev.yaml` は Issue を次のとおり進める: Issue 本文のレディネスレビュー
 （`review-ready`）→ worktree 作成（`start`）→ 設計 + 設計レビューサイクル →
-TDD 実装 + コードレビューサイクル → 最終チェック → PR 作成 → `review` skill
-による PR レビュー（`pr-fix` / `pr-verify` で収束）→ merge と worktree 掃除
+TDD 実装 + コードレビューサイクル → 最終チェック → PR 作成 → `kaji-review` skill
+による PR レビュー（`kaji-pr-fix` / `kaji-pr-verify` で収束）→ merge と worktree 掃除
 （`close`）。各 step は作業報告と verdict を Issue に投稿し、実行記録は
 `.kaji/artifacts/<issue>/runs/<timestamp>/`（gitignored）に出力される。
 
@@ -254,7 +254,7 @@ starter は意図的に最小 docs 構成で始まる。育てるときは:
 
 `.claude/skills/` が正本で、`.agents/skills/` には Claude 以外の agent 向けの
 per-skill 相対 symlink がある。skill を追加・調整するときは両者を同期させる
-（agent が実行する skill ごとに symlink 1 本、`_shared` 含む。`baseline-precheck`
+（agent が実行する skill ごとに symlink 1 本、`_shared` 含む。`kaji-baseline-precheck`
 のような script で動く `exec_script` skill には不要）。skills は品質 gate として
 starter の `make check` 系ターゲットを呼ぶため、Makefile のターゲット名を
 変えた場合は参照する skill も更新する。
@@ -270,9 +270,14 @@ skills は同梱コピーであり kaji 本体とは同期されない: kaji を
 `docs/dev/change-types-and-gates.md` に記録する。`make verify-docs`
 （doc link checker、`AGENTS.md` も対象）は最初から任意 gate として使える。
 
+kaji の skill は `make check` を名前で実行しない。`AGENTS.md` の Development
+procedures の `test` / `commit` 行を読む（#669 以降。
+`.claude/skills/_shared/project-procedures.md` 参照）。gate を変えたらこの行も
+変える。どちらかの行にコマンドが無いと、テストやコミットを行う step は `ABORT` で止まる。
+
 ## 5. オプション: Codex auto-review（`review-poll`）
 
-既定では、GitHub 系 workflow は同梱の `review` skill で PR をレビューする —
+既定では、GitHub 系 workflow は同梱の `kaji-review` skill で PR をレビューする —
 外部 bot には依存しない。repository に **Codex GitHub integration**
 （`chatgpt-codex-connector[bot]`）を導入している場合は、kaji の `review-poll`
 フロー（PR への Codex auto-review を待ち、その結果を workflow verdict に変換
@@ -322,8 +327,8 @@ skills は同梱コピーであり kaji 本体とは同期されない: kaji を
 | `docs/reference/python-standards.md`（+ `.en.md`） | skill がコードを書く前にロードする Python コーディング規約（日本語正本 + 英語 — starter の現行構成、下記注記参照） |
 | `LICENSE` | 0BSD — 帰属義務なし、自由に差し替え可。kaji 本体（Apache-2.0）とは意図的に別: starter の中身は*あなたの* repository になるため |
 | `scripts/` | `set_agent.py`（agent 変換）/ `setup_labels.sh`（ラベル）/ `check_doc_links.py`（doc link checker） |
-| `.claude/skills/` + `.agents/skills/` | 汎用化 skills 26 本（正本。`_shared` を除く）+ agent が実行する 25 本の per-skill symlink（`baseline-precheck` は script で動くため symlink なし） |
-| `.claude/agents/kaji-code-reviewer.md` | `issue-implement` が引き渡し前のコードレビューに使う Claude Code subagent（助言のみで、workflow の verdict は出さない） |
+| `.claude/skills/` + `.agents/skills/` | 汎用化 skills 26 本（正本。`_shared` を除く）+ agent が実行する 25 本の per-skill symlink（`kaji-baseline-precheck` は script で動くため symlink なし） |
+| `.claude/agents/kaji-code-reviewer.md` | `kaji-issue-implement` が引き渡し前のコードレビューに使う Claude Code subagent（助言のみで、workflow の verdict は出さない） |
 | `.kaji/config.toml` | kaji の設定: provider、paths、execution、incident ラベル、`[output] language`（[§ 2.6](#26-出力言語)） |
 
 ドキュメント言語方針（暫定。**現時点の starter template 同梱物の説明**であり、
@@ -346,7 +351,7 @@ starter template 側の追随は starter リポジトリで扱い、本ガイド
 | `review-poll` が polling し続けて進まない | review-poll 構成へ書き換えたが `chatgpt-codex-connector[bot]` が repo に未導入 | Codex GitHub connector を導入するか、既定の `review` step 構成へ戻す（§ 5 参照） |
 | interactive terminal runner の pane が起動しない | Herdr pane 外で実行している（`HerdrSessionRequiredError`）、または Herdr が未インストール / 0.8.2 未満 | Herdr pane 内で kaji を起動する、Herdr をインストール・更新する、または既定の `headless` runner を使う |
 | config 読み込みが `interactive_terminal_backend = 'tmux' is no longer supported` で失敗する | 削除済みの tmux 設定が `.kaji/config.toml` か `.kaji/config.local.toml` に残っている | 両方のファイルで `"herdr"` に変更するか削除する（[Migrating from tmux](../cli-guides/interactive-terminal-runner.ja.md#migrating-from-tmux)） |
-| `issue-close` が未追跡ファイルを警告して ABORT する | repo 直下に stray なログファイル（例: `kaji run ... > run.log` のリダイレクト）があり、close の安全ガードが検知した | リダイレクトは不要 — 完全ログは `.kaji/artifacts/<issue>/runs/<ts>/` に残っている。stdout を残すなら repo 外（または gitignored な `tmp/`）へ |
+| `kaji-issue-close` が未追跡ファイルを警告して ABORT する | repo 直下に stray なログファイル（例: `kaji run ... > run.log` のリダイレクト）があり、close の安全ガードが検知した | リダイレクトは不要 — 完全ログは `.kaji/artifacts/<issue>/runs/<ts>/` に残っている。stdout を残すなら repo 外（または gitignored な `tmp/`）へ |
 
 ## 関連ドキュメント
 

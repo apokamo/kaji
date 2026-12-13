@@ -12,8 +12,8 @@ approval, and direction changes.
 
 ### 1. AI executes the process
 
-- Create design documents (`/issue-design`)
-- Implement with TDD (`/issue-implement`)
+- Create design documents (`/kaji-issue-design`)
+- Implement with TDD (`/kaji-issue-implement`)
 - Run code reviews and design reviews
 - Update documentation and check consistency
 
@@ -42,17 +42,17 @@ to the next step.
 
 ### Role of the pre-start gate and post-PR review cycle
 
-Rather than moving directly from `issue-create` to implementation, the workflow
+Rather than moving directly from `kaji-issue-create` to implementation, the workflow
 first filters the issue body's quality once. Similarly, after PR creation,
 review feedback handling is closed as a convergence-guaranteed cycle.
 
 | Skill | Role |
 |-------|------|
-| `issue-review-ready` | **Pre-start gate**: determines whether the issue body has enough description quality to start work (common to all workflows) |
-| `issue-fix-ready` | **Gate fix**: updates the issue body based on RETRY feedback from `issue-review-ready` |
-| `review-poll` | **PR review entry**: polls codex auto-review results and decides PASS / RETRY / fallback (`/review`) |
-| `pr-fix` | **PR review handling**: chooses between fixing and rebutting PR review comments |
-| `pr-verify` | **PR review convergence**: checks how existing findings were addressed and flags regressions introduced by the fixes |
+| `kaji-issue-review-ready` | **Pre-start gate**: determines whether the issue body has enough description quality to start work (common to all workflows) |
+| `kaji-issue-fix-ready` | **Gate fix**: updates the issue body based on RETRY feedback from `kaji-issue-review-ready` |
+| `kaji-review-poll` | **PR review entry**: polls codex auto-review results and decides PASS / RETRY / fallback (`/kaji-review`) |
+| `kaji-pr-fix` | **PR review handling**: chooses between fixing and rebutting PR review comments |
+| `kaji-pr-verify` | **PR review convergence**: checks how existing findings were addressed and flags regressions introduced by the fixes |
 
 ## Human intervention points
 
@@ -60,8 +60,8 @@ review feedback handling is closed as a convergence-guaranteed cycle.
 |-------|--------------|
 | Issue creation | Requirements definition and priority setting |
 | Design review result confirmation | Judgment on the validity of the direction |
-| PR review feedback judgment | Final quality confirmation; selecting fix vs rebuttal in `pr-fix` and reaching agreement with reviewers (the first review is handled by codex auto-review) |
-| Running `/issue-close` | Merge decision |
+| PR review feedback judgment | Final quality confirmation; selecting fix vs rebuttal in `kaji-pr-fix` and reaching agreement with reviewers (the first review is handled by codex auto-review) |
+| Running `/kaji-issue-close` | Merge decision |
 
 ## Prerequisites
 

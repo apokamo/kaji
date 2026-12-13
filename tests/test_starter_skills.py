@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_agent_skill_entries_resolve_to_canonical_skills() -> None:
-    for name in ("update-starter", "review-starter-update", "release-starter"):
+    for name in ("kaji-update-starter", "kaji-review-starter-update", "kaji-release-starter"):
         entry = ROOT / ".agents" / "skills" / name
         assert entry.is_symlink()
         assert entry.resolve() == (ROOT / ".claude" / "skills" / name).resolve()
@@ -20,10 +20,10 @@ def test_agent_skill_entries_resolve_to_canonical_skills() -> None:
 @pytest.mark.parametrize(
     "relative_path",
     [
-        ".claude/skills/update-starter/SKILL.md",
-        ".claude/skills/update-starter/references/classification-guide.md",
-        ".claude/skills/review-starter-update/SKILL.md",
-        ".claude/skills/review-starter-update/references/review-rubric.md",
+        ".claude/skills/kaji-update-starter/SKILL.md",
+        ".claude/skills/kaji-update-starter/references/classification-guide.md",
+        ".claude/skills/kaji-review-starter-update/SKILL.md",
+        ".claude/skills/kaji-review-starter-update/references/review-rubric.md",
         "docs/operations/release/starter-sync-runbook.md",
     ],
 )

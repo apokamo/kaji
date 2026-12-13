@@ -1,6 +1,6 @@
 # Implement by Type: bug (implementing a bug fix)
 
-The procedure for fixing an Issue of `type:bug` with `/issue-implement`.
+The procedure for fixing an Issue of `type:bug` with `/kaji-issue-implement`.
 
 ## Nature of a bug implementation
 
@@ -18,15 +18,13 @@ The procedure for fixing an Issue of `type:bug` with `/issue-implement`.
 3. Write the test so that it asserts the OB
    - Write it in the final form (EB) and confirm that it FAILs before the implementation (recommended)
    - Or write a test that asserts "the OB before the fix" and rewrite it to the EB in the Green phase
-4. Match the test size to the layer of the root cause (follow
-   [docs/dev/testing-convention.md](../../../../docs/dev/testing-convention.md)):
-   - Pure logic → `@pytest.mark.small`
-   - File I/O / subprocess / internal service integration → `@pytest.mark.medium`
-   - External API / E2E → `@pytest.mark.large`
-5. Run it and confirm the FAIL:
-   ```bash
-   cd [worktree_dir] && source .venv/bin/activate && pytest tests/<path> -k <test_name> -v
-   ```
+4. Match the test size to the layer of the root cause (follow the repository's `test` conventions, resolved with
+   [project-procedures.md](../project-procedures.md), for the concrete markers):
+   - Pure logic → `small`
+   - File I/O / subprocess / internal service integration → `medium`
+   - External API / E2E → `large`
+5. Run it with the repository's `test` procedure, narrowed to the reproduction test
+   (`cd [worktree_dir] && <resolved test command for that test>`), and confirm the FAIL:
    - If it PASSes by mistake: the reproduction conditions are wrong → go back to "Steps to reproduce" in the design
      document
 
@@ -46,9 +44,7 @@ The procedure for fixing an Issue of `type:bug` with `/issue-implement`.
 
 ### Step B3: Confirm the reproduction test is Green
 
-```bash
-cd [worktree_dir] && source .venv/bin/activate && pytest tests/<path> -v
-```
+Run the targeted tests with the repository's `test` procedure (`cd [worktree_dir] && <resolved test command for the affected module>`).
 
 - Confirm that the reproduction test PASSes
 - Also confirm that **existing related tests are not broken** (run the whole affected module)
@@ -62,17 +58,15 @@ If the reproduction test covers only a single case, adding **variants** improves
 
 ### Step B5: Update docs
 
-- If `docs/cli-guides/`, `docs/reference/python/`, or `docs/dev/` describe the OB as the "correct behavior", correct
-  them to the EB
+- If `docs/cli-guides/`, the coding convention documents of the `develop` procedure, or `docs/dev/` describe the OB as
+  the "correct behavior", correct them to the EB
 - Entries in the `CHANGELOG` / release notes (not currently used in kaji, so usually not needed)
 
 ### Step B6: Quality gate
 
-Run `make check` and confirm that ruff / mypy / pytest are all green.
-
-```bash
-cd [worktree_dir] && source .venv/bin/activate && make check
-```
+Run the repository's `commit` procedure, resolved with [project-procedures.md](../project-procedures.md), in
+`[worktree_dir]`, and confirm that every gate command is green (`/kaji-issue-implement` Step 7 decides how the baseline
+artifact changes the test part).
 
 ## Pre-commit checklist
 

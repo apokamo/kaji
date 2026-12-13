@@ -41,7 +41,7 @@ def test_stub_agy_runs_validated_workflow_step_to_pass(
             execution_policy: auto
             steps:
               - id: implement
-                skill: issue-implement
+                skill: kaji-issue-implement
                 agent: antigravity
                 model: gemini-3-pro
                 effort: high
@@ -78,14 +78,14 @@ def test_kaji_validate_rejects_antigravity_resume_with_context(tmp_path: Path) -
             execution_policy: auto
             steps:
               - id: design
-                skill: issue-design
+                skill: kaji-issue-design
                 agent: antigravity
                 model: test-model
                 effort: medium
                 on:
                   PASS: implement
               - id: implement
-                skill: issue-implement
+                skill: kaji-issue-implement
                 agent: antigravity
                 model: test-model
                 effort: medium

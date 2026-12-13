@@ -383,7 +383,7 @@ def test_excluded_and_none_rows_have_no_ops() -> None:
     judgements, _ = validate_judgements(collected, raw)
     table = render_table(collected, judgements, [])
     assert "excluded (proposal: close)" in table
-    assert "`/incident-cycle 7`" in table
+    assert "`/kaji-incident-cycle 7`" in table
 
 
 def test_missing_comment_file_is_violation() -> None:

@@ -1,4 +1,4 @@
-"""issue-close SKILL.md が ``watch_labels_result`` を報告・verdict に記録することを検証する（Issue #589）。
+"""kaji-issue-close SKILL.md が ``watch_labels_result`` を報告・verdict に記録することを検証する（Issue #589）。
 
 Step 5.5.1 は ``watch_labels_result`` を記録して「Step 6 で使用する」と定める。次を固定する。
 
@@ -17,7 +17,7 @@ import pytest
 
 pytestmark = pytest.mark.medium
 
-_SKILL = Path(__file__).resolve().parent.parent / ".claude/skills/issue-close/SKILL.md"
+_SKILL = Path(__file__).resolve().parent.parent / ".claude/skills/kaji-issue-close/SKILL.md"
 _REPORT_ROW = "| watch labels | [watch_labels_result] |"
 _RERUN = "python -m kaji_harness.scripts.watch_labels mark-done [issue_id]"
 _FAILED = "watch_labels_result: failed (rerun needed)"

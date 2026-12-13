@@ -97,7 +97,7 @@ def _single_step_workflow() -> Workflow:
         steps=[
             Step(
                 id="implement",
-                skill="issue-implement",
+                skill="kaji-issue-implement",
                 agent="claude",
                 on={"PASS": "end", "RETRY": "end", "ABORT": "end", "BACK": "end"},
             )
@@ -113,7 +113,7 @@ def _cycle_workflow() -> Workflow:
         steps=[
             Step(
                 id="implement",
-                skill="issue-implement",
+                skill="kaji-issue-implement",
                 agent="claude",
                 on={"PASS": "end", "RETRY": "implement", "ABORT": "end"},
             )

@@ -1,6 +1,6 @@
 """Routing invariants for the review-code step across all workflows.
 
-Issue: #192 — issue-review-code Step 1.4 hard gate (Pre-Handoff Review 証跡欠落)
+Issue: #192 — kaji-issue-review-code Step 1.4 hard gate (Pre-Handoff Review 証跡欠落)
 が発行する差し戻し verdict は design ではなく implement へ向かわなければならない。
 過去のバグでは Step 1.4 が bare `BACK` を発行し、`review-code.on.BACK: design`
 routing が approve 済み設計を再起動して ABORT を誘発した。
@@ -35,7 +35,7 @@ def _load_review_code(path: Path) -> tuple[Workflow, Step]:
     collection 時に YAML を読んでしまい、YAML 側の不備で small suite が落ちる。
     """
     wf = load_workflow(path)
-    step = next((s for s in wf.steps if s.skill == "issue-review-code"), None)
+    step = next((s for s in wf.steps if s.skill == "kaji-issue-review-code"), None)
     if step is None:
         pytest.skip(f"{path.name}: review-code step 無し（対象外）")
     return wf, step
@@ -54,7 +54,7 @@ class TestReviewCodeRouting:
         adopters = [
             path
             for path in WORKFLOW_PATHS
-            if any(s.skill == "issue-review-code" for s in load_workflow(path).steps)
+            if any(s.skill == "kaji-issue-review-code" for s in load_workflow(path).steps)
         ]
         assert adopters, (
             "review-code を採用する workflow が 1 つも見つからない。"
@@ -72,28 +72,28 @@ class TestReviewCodeRouting:
 
     @pytest.mark.parametrize("path", WORKFLOW_PATHS, ids=WORKFLOW_IDS)
     def test_back_implement_routes_to_implement_step(self, path: Path) -> None:
-        """BACK_IMPLEMENT の routing 先が issue-implement step を指す。"""
+        """BACK_IMPLEMENT の routing 先が kaji-issue-implement step を指す。"""
         wf, review_code = _load_review_code(path)
         target_id = review_code.on["BACK_IMPLEMENT"]
         target = wf.find_step(target_id)
         assert target is not None, (
             f"{path.name}: BACK_IMPLEMENT routing 先 '{target_id}' が存在しない。"
         )
-        assert target.skill == "issue-implement", (
+        assert target.skill == "kaji-issue-implement", (
             f"{path.name}: BACK_IMPLEMENT は implement step を指すべきだが "
             f"'{target_id}' は skill={target.skill!r} を指している。"
         )
 
     @pytest.mark.parametrize("path", WORKFLOW_PATHS, ids=WORKFLOW_IDS)
     def test_bare_back_routes_to_design_step(self, path: Path) -> None:
-        """bare BACK key がある場合、その先は issue-design step を指す。"""
+        """bare BACK key がある場合、その先は kaji-issue-design step を指す。"""
         wf, review_code = _load_review_code(path)
         if "BACK" not in review_code.on:
             pytest.skip(f"{path.name}: review-code に bare BACK key 無し（design 用途未使用）")
         target_id = review_code.on["BACK"]
         target = wf.find_step(target_id)
         assert target is not None, f"{path.name}: bare BACK routing 先 '{target_id}' が存在しない。"
-        assert target.skill == "issue-design", (
+        assert target.skill == "kaji-issue-design", (
             f"{path.name}: bare BACK は design step を指すべきだが "
             f"'{target_id}' は skill={target.skill!r} を指している。"
         )

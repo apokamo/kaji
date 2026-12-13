@@ -316,7 +316,7 @@ provider error detected (pattern: 'try again')` の `CLIExecutionError` を送�
 step を終える。出力があれば 120 秒の窓は最初からになる。画面が 120 秒より短い周期で再描画され続ける場合
 （例: `Checking for updates…`）は判定が起きず、変更前と同じく期限で終わる。
 
-**共有送信台帳（`continue-ledger.json`）**: runner と `/watch-triage`（`kaji watch send-continue` 経由）は
+**共有送信台帳（`continue-ledger.json`）**: runner と `/kaji-watch-triage`（`kaji watch send-continue` 経由）は
 同じ pane に `continue` を送る。送り手は送る前に排他 `flock`（`continue-ledger.json.lock`）の下で記録を
 1 件確保（claim）する。記録は Herdr を呼ぶ前に `pending` で書き、その後 `sent`、`failed`（send-text が確実に
 実行されなかった）、`uncertain`（send-text の timeout、または入力後の Enter の失敗）で確定する。規則:
@@ -394,8 +394,8 @@ pane を残した attempt では、後で後続 step が prune した場合と�
 
 ### Codex / Claude Codeからkajiを起動
 
-Herdr 内で動いている agent から repository skill `herdr-kaji-launch` を使う。Claude と Codex は
-`.claude/skills/herdr-kaji-launch` と `.agents/skills/herdr-kaji-launch` symlink で正本の手順を共有する。
+Herdr 内で動いている agent から repository skill `kaji-herdr-kaji-launch` を使う。Claude と Codex は
+`.claude/skills/kaji-herdr-kaji-launch` と `.agents/skills/kaji-herdr-kaji-launch` symlink で正本の手順を共有する。
 skill は release-matched の `herdr --skill` を読み、`herdr pane get "$HERDR_PANE_ID"` で caller pane の
 実在を確かめ（失敗したら pane を操作せずに止まり、古い ID という原因と回避策を伝える）、明示した caller pane
 から split し、cwd / focus を保ち、

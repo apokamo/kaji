@@ -1,6 +1,6 @@
 """``kaji config default-branch`` を検証する（Issue #589）。
 
-手動起動の ``/pr-verify`` は harness が注入する ``[default_branch]`` を持たないため、この
+手動起動の ``/kaji-pr-verify`` は harness が注入する ``[default_branch]`` を持たないため、この
 コマンドで overlay 込みの ``provider.github.default_branch`` を取得する。
 
 - medium: in-process の CLI handler と tmp の config ファイル

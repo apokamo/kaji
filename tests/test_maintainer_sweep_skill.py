@@ -1,4 +1,4 @@
-"""Small tests: contract of the ``/maintainer-sweep`` skill with its script (Issue #546)."""
+"""Small tests: contract of the ``/kaji-maintainer-sweep`` skill with its script (Issue #546)."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from kaji_harness.scripts.maintainer_sweep.cli import create_parser
 pytestmark = pytest.mark.small
 
 ROOT = Path(__file__).resolve().parent.parent
-SKILL = ROOT / ".claude" / "skills" / "maintainer-sweep" / "SKILL.md"
+SKILL = ROOT / ".claude" / "skills" / "kaji-maintainer-sweep" / "SKILL.md"
 _PLACEHOLDER_RE = re.compile(r"<[^>]+>")
 
 
@@ -33,7 +33,7 @@ def _script_calls() -> list[list[str]]:
 def test_frontmatter_names_the_skill() -> None:
     match = re.match(r"---\nname: (\S+)\ndescription: (.+?)\n---\n", _text(), re.S)
     assert match is not None
-    assert match.group(1) == "maintainer-sweep"
+    assert match.group(1) == "kaji-maintainer-sweep"
     assert "approval" in match.group(2)
 
 
@@ -61,7 +61,7 @@ def test_apply_requires_approved_plan_sha() -> None:
         "Before approval, write nothing to GitHub and nothing to tracked files.",
         "Never print secret values",
         "Never run an operation that writes to an external service or costs money.",
-        "Do not investigate incidents and do not start `/incident-cycle`.",
+        "Do not investigate incidents and do not start `/kaji-incident-cycle`.",
         "Do not read Issues whose time has not come",
         "Never create or use a way to write without approval.",
         "No verdict marker in the comments.",
@@ -75,6 +75,6 @@ def test_absolute_rules_are_written(phrase: str) -> None:
 
 
 def test_codex_discovery_link_points_to_canonical() -> None:
-    link = ROOT / ".agents" / "skills" / "maintainer-sweep"
+    link = ROOT / ".agents" / "skills" / "kaji-maintainer-sweep"
     assert link.is_symlink()
     assert link.resolve() == SKILL.parent.resolve()

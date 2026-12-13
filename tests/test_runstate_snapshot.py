@@ -39,7 +39,7 @@ def test_unterminated_snapshot_is_process_vanished(tmp_path: Path) -> None:
 
 
 def test_unterminated_snapshot_without_session_state_is_not_a_read_error(tmp_path: Path) -> None:
-    run_dir = write_run(tmp_path, ISSUE, "261112000000", [start(), step_start("issue-start")])
+    run_dir = write_run(tmp_path, ISSUE, "261112000000", [start(), step_start("kaji-issue-start")])
     snapshot = _snapshot(tmp_path, run_dir, allow=True)
     assert classify_failure(snapshot).cause == "process_vanished"  # type: ignore[arg-type]
 

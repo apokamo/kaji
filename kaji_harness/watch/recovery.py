@@ -1,6 +1,6 @@
 """Pure validation and bookkeeping for automatic recovery (Issue #545).
 
-``/watch-triage`` が承認なしで行う 5 種類の自動復旧（D1）の検証・単位の計算・一覧の組み立て・
+``/kaji-watch-triage`` が承認なしで行う 5 種類の自動復旧（D1）の検証・単位の計算・一覧の組み立て・
 ``kaji watch retry`` の子 run の判定を置く。I/O を持たない（checkout の一覧や時刻は引数で受け取る）。
 """
 

@@ -43,7 +43,7 @@ design → review-design → (fix-design → verify-design) → baseline → imp
        → review-poll → (pr-fix → pr-verify) → close → end
 ```
 
-After the PR is created, `review-poll` watches the codex auto-review; if there are findings, it converges them through the `pr-fix` / `pr-verify` cycle (`max_iterations: 3` / `on_exhaust: ABORT`) and then proceeds automatically to `close` (merge + cleanup). In environments where the auto-review does not run, convergence is reached through the fallback to the `review` skill (codex agent), or by starting `/pr-fix` / `/pr-verify` by hand.
+After the PR is created, `review-poll` watches the codex auto-review; if there are findings, it converges them through the `pr-fix` / `pr-verify` cycle (`max_iterations: 3` / `on_exhaust: ABORT`) and then proceeds automatically to `close` (merge + cleanup). In environments where the auto-review does not run, convergence is reached through the fallback to the `kaji-review` skill (codex agent), or by starting `/kaji-pr-fix` / `/kaji-pr-verify` by hand.
 
 Reference: [Workflow definition manual](dev/workflow-authoring.md)
 
@@ -64,14 +64,14 @@ The kaji standard skill set (the real files in `.claude/skills/`, 23 in total) i
 
 | Category | Skills |
 |----------|--------|
-| Lifecycle | `issue-create`, `issue-start`, `issue-close` |
-| Ready gate (shared by all workflows) | `issue-review-ready`, `issue-fix-ready` |
-| Design cycle | `issue-design`, `issue-review-design`, `issue-fix-design`, `issue-verify-design` |
-| Implement cycle | `issue-implement`, `issue-review-code`, `issue-fix-code`, `issue-verify-code` |
-| Docs cycle | `i-doc-update`, `i-doc-review`, `i-doc-fix`, `i-doc-verify` |
-| Final check | `i-dev-final-check`, `i-doc-final-check` |
-| PR | `i-pr` |
-| Post-PR-review cycle | `pr-fix`, `pr-verify` |
+| Lifecycle | `kaji-issue-create`, `kaji-issue-start`, `kaji-issue-close` |
+| Ready gate (shared by all workflows) | `kaji-issue-review-ready`, `kaji-issue-fix-ready` |
+| Design cycle | `kaji-issue-design`, `kaji-issue-review-design`, `kaji-issue-fix-design`, `kaji-issue-verify-design` |
+| Implement cycle | `kaji-issue-implement`, `kaji-issue-review-code`, `kaji-issue-fix-code`, `kaji-issue-verify-code` |
+| Docs cycle | `kaji-i-doc-update`, `kaji-i-doc-review`, `kaji-i-doc-fix`, `kaji-i-doc-verify` |
+| Final check | `kaji-i-dev-final-check`, `kaji-i-doc-final-check` |
+| PR | `kaji-i-pr` |
+| Post-PR-review cycle | `kaji-pr-fix`, `kaji-pr-verify` |
 | Other | `kaji-run-verify` |
 
 ---
@@ -104,8 +104,8 @@ kaji_harness/
   logger.py       # JSONL structured logging
   runner.py       # WorkflowRunner (automatic transitions, cycle management)
   scripts/baseline_precheck.py  # agentless baseline measure / evaluate / compare entrypoint
-  issue_start.py  # Body of issue-start worktree construction (fetch / matching / create-or-reuse decision / symlink / NOTE / report) (#569)
-  scripts/issue_start.py  # Shared entry for the issue-start exec_script / `kaji issue start` (#569)
+  issue_start.py  # Body of kaji-issue-start worktree construction (fetch / matching / create-or-reuse decision / symlink / NOTE / report) (#569)
+  scripts/issue_start.py  # Shared entry for the kaji-issue-start exec_script / `kaji issue start` (#569)
   series/         # schema / state / lock / runner / generator of ordered Issue series
   providers/      # Issue provider abstraction (GitHub) — depends only on foundation
     __init__.py   # facade. __all__ declares the package's public API
@@ -222,8 +222,8 @@ WorkflowRunner.run()
 ```
 
 There are 2 deterministic dispatch paths: the `exec:` step in workflow.yaml (arbitrary argv, Issue #205), and
-skills that have the `exec_script` frontmatter (`python -m <module>`, Issue #204. Examples: `review-poll`,
-`issue-start` → `kaji_harness.scripts.issue_start`, Issue #569). Neither starts an LLM; both run as a
+skills that have the `exec_script` frontmatter (`python -m <module>`, Issue #204. Examples: `kaji-review-poll`,
+`kaji-issue-start` → `kaji_harness.scripts.issue_start`, Issue #569). Neither starts an LLM; both run as a
 subprocess and do not call the AI formatter fallback. RunLogger distinguishes the 3 paths agent / exec /
 exec_script with the `dispatch` field. For details, see
 [Logging conventions](./reference/python/logging.md).
@@ -431,7 +431,7 @@ When verdict parsing fails, first check whether the collected output is missing 
 **session-state.json** (`<artifacts_dir>/<issue>/session-state.json`):
 
 - `artifacts_dir` is determined by `paths.artifacts_dir` in `.kaji/config.toml` (a required setting)
-- When a relative path is given, `kaji run` resolves it relative to the **main worktree (the worktree that has `provider.<type>.default_branch` checked out)** (Issue #177). Even when `kaji run` is run inside a feature worktree, artifacts are gathered under the main worktree, and the logs remain after `/issue-close` deletes the feature worktree. An absolute path is used as is. When not in git / no main worktree is set up / `provider` is not configured, it is resolved relative to `repo_root` as a legacy fallback
+- When a relative path is given, `kaji run` resolves it relative to the **main worktree (the worktree that has `provider.<type>.default_branch` checked out)** (Issue #177). Even when `kaji run` is run inside a feature worktree, artifacts are gathered under the main worktree, and the logs remain after `/kaji-issue-close` deletes the feature worktree. An absolute path is used as is. When not in git / no main worktree is set up / `provider` is not configured, it is resolved relative to `repo_root` as a legacy fallback
 - The main worktree resolution above happens only on the `kaji run` path (`kaji validate` / `kaji issue` / `kaji pr`, etc. read `KajiConfig.artifacts_dir` relative to `repo_root` as before)
 - One file per issue. The foundation for resuming after a crash
 - `session_id`: session ID for CLI resume, saved per step
@@ -543,9 +543,9 @@ to the launched process as 4 environment variables, `KAJI_TMP_DIR` / `TMPDIR` / 
 - If creation fails (`OSError`, an invalid path component), the attempt fails with `TmpDirPreparationError`
   without dispatching.
 - Deletion (Issue #509): the runner does not delete the dirs it created. The per-Issue `tmp/kaji/<issue_id>/` is deleted by
-  `issue-close` after the Issue is closed (via the harness, the close step's own attempt dir and the parent dirs leading to it
+  `kaji-issue-close` after the Issue is closed (via the harness, the close step's own attempt dir and the parent dirs leading to it
   are kept). There is no deletion on other triggers or by retention period. The source of truth for the procedure and safety conditions is
-  `.claude/skills/issue-close/SKILL.md` § Step 5.6.
+  `.claude/skills/kaji-issue-close/SKILL.md` § Step 5.6.
 - It is not enforced. It only steers the standard temp APIs (`tempfile` / `mktemp` / Node `os.tmpdir()`, etc.); explicit
   writes to `/tmp` and tools that do not read the environment variables are out of scope.
 - Note: because the temporary directory is inside the repository, processing that searches upward from it (searching for
@@ -692,7 +692,7 @@ validation of invariants). The producer writes only `schema_version: 3`. `load_e
   `BACK_FALLBACK`, or re-evaluates on the next poll. close does not re-fetch these additional checks
 - **Write order**: atomic write of the evidence → `PASS` verdict to stdout → the runner writes `verdict.yaml`.
   If `verdict.yaml` is PASS, the evidence always exists in the same attempt. Evidence is not written for anything other than `PASS`
-- **consumer**: `issue-close` (GitHub path) follows the evidence from the `verdict_path` obtained with `kaji issue resolve-verdict --step review-poll --current-verdict-path ...`,
+- **consumer**: `kaji-issue-close` (GitHub path) follows the evidence from the `verdict_path` obtained with `kaji issue resolve-verdict --step review-poll --current-verdict-path ...`,
   validates the consistency invariants (I1 to I9) with jq, matches it against the current PR (number, URL,
   `headRefOid`, `OPEN`), and runs `kaji pr merge --match-head-commit <reviewed_head.sha>`.
   Missing or mismatched evidence is not filled in from the current state of the PR; it stops. The presence of an Issue verdict marker is not used in the decision

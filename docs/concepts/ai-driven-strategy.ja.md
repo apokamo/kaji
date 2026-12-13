@@ -10,8 +10,8 @@ kaji は **95% AI / 5% 人間** の開発モデルを採用する。AI エージ
 
 ### 1. AI がプロセスを実行する
 
-- 設計書の作成（`/issue-design`）
-- TDD による実装（`/issue-implement`）
+- 設計書の作成（`/kaji-issue-design`）
+- TDD による実装（`/kaji-issue-implement`）
 - コードレビュー・設計レビュー
 - ドキュメント更新・整合性チェック
 
@@ -37,15 +37,15 @@ Issue 起票 → 着手前ゲート → 設計 → レビュー → 実装 → �
 
 ### 着手前ゲートと PR レビュー後サイクルの位置付け
 
-`issue-create` 後に直接実装フェーズへ進むのではなく、Issue 本文の品質を 1 度ふるいにかける。同様に PR 作成後も、レビュー指摘の処理を「収束保証されたサイクル」として閉じる。
+`kaji-issue-create` 後に直接実装フェーズへ進むのではなく、Issue 本文の品質を 1 度ふるいにかける。同様に PR 作成後も、レビュー指摘の処理を「収束保証されたサイクル」として閉じる。
 
 | スキル | 位置付け |
 |--------|----------|
-| `issue-review-ready` | **着手前ゲート**: Issue 本文が作業着手に足る記述品質かを判定するゲート（全 workflow 共通） |
-| `issue-fix-ready` | **ゲート修正**: `issue-review-ready` が RETRY を返した指摘に基づき Issue 本文を修正 |
-| `review-poll` | **PR レビュー入口**: codex auto-review の結果を polling し、PASS / RETRY / fallback（`/review`）を判定 |
-| `pr-fix` | **PR レビュー対応**: PR レビューコメントに対する修正と反論の使い分けを行う |
-| `pr-verify` | **PR レビュー収束**: 既出指摘への対応を確認し、修正による退行を判定に含める |
+| `kaji-issue-review-ready` | **着手前ゲート**: Issue 本文が作業着手に足る記述品質かを判定するゲート（全 workflow 共通） |
+| `kaji-issue-fix-ready` | **ゲート修正**: `kaji-issue-review-ready` が RETRY を返した指摘に基づき Issue 本文を修正 |
+| `kaji-review-poll` | **PR レビュー入口**: codex auto-review の結果を polling し、PASS / RETRY / fallback（`/kaji-review`）を判定 |
+| `kaji-pr-fix` | **PR レビュー対応**: PR レビューコメントに対する修正と反論の使い分けを行う |
+| `kaji-pr-verify` | **PR レビュー収束**: 既出指摘への対応を確認し、修正による退行を判定に含める |
 
 ## 人間の介入ポイント
 
@@ -53,8 +53,8 @@ Issue 起票 → 着手前ゲート → 設計 → レビュー → 実装 → �
 |---------|---------|
 | Issue 作成 | 要件定義・優先度設定 |
 | 設計レビュー結果の確認 | 方針の妥当性判断 |
-| PR レビュー指摘の妥当性判断 | 最終品質確認。`pr-fix` での修正・反論の選別、レビュアーとの合意形成（初回レビューは codex auto-review が担う） |
-| `/issue-close` の実行 | マージの意思決定 |
+| PR レビュー指摘の妥当性判断 | 最終品質確認。`kaji-pr-fix` での修正・反論の選別、レビュアーとの合意形成（初回レビューは codex auto-review が担う） |
+| `/kaji-issue-close` の実行 | マージの意思決定 |
 
 ## 前提条件
 

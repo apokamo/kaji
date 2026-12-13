@@ -142,8 +142,8 @@ worktree）基準で解決される（Issue #177、[ワークフロー作成](..
   checkout していない、`[provider]` が未設定）は、`<repository root>/<artifacts_dir>` に倒れる。repository root は
   [探索ルール](#探索ルール) で見つけた directory。`[provider]` は必須ではない。
 - config 不在・不正、または `--workdir` が directory でないときは、stderr に診断を出して exit 2。
-- `incident-*` skill（`incident-investigate` / `incident-review` / `incident-fix` / `incident-verify` /
-  `incident-report`）は、今いる worktree に依存せずに run の成果物を読むためにこれを使う
+- `kaji-incident-*` skill（`kaji-incident-investigate` / `kaji-incident-review` / `kaji-incident-fix` / `kaji-incident-verify` /
+  `kaji-incident-report`）は、今いる worktree に依存せずに run の成果物を読むためにこれを使う
   （`ART="$(kaji config artifacts-dir)"`）。
 
 `kaji run-series` も同じ解決規則を使い、実行状態を
@@ -321,8 +321,8 @@ provider 解決経路では `[provider]` は必須（未設定は exit 2。
 成功時は常に `github` を出力する（exit 0）。`kaji issue` / `kaji pr` / `kaji run` と同じ provider 検証（`get_provider`）を
 通すため、config 不在・不正、`[provider]` 未設定、`[provider.github] repo` が空、または `--workdir` が directory で
 ないときは、stderr に診断を出して exit 2。
-harness が注入する `provider_type` を持たない手動起動の skill（`pr-fix` / `pr-verify` / `review` / `i-pr`）は
-これを fallback に使い、`series-create` はこれが `github` を返さなければ止まる。
+harness が注入する `provider_type` を持たない手動起動の skill（`kaji-pr-fix` / `kaji-pr-verify` / `kaji-review` / `kaji-i-pr`）は
+これを fallback に使い、`kaji-series-create` はこれが `github` を返さなければ止まる。
 
 ### `[provider.github]`
 
@@ -335,9 +335,9 @@ harness が注入する `provider_type` を持たない手動起動の skill（`
 - `repo` は `gh --repo <owner>/<name>` / `gh api repos/<owner>/<name>/...` に渡される。設定すると
   worktree の git remote が fork を指していても書き先がズレない。
 - `default_branch` の実効値（overlay 込み、未設定なら `main`）は `kaji config default-branch` で取得できる。
-  harness が `[default_branch]` を注入しない手動起動の skill（`/pr-verify` 等）はこれを使う。
+  harness が `[default_branch]` を注入しない手動起動の skill（`/kaji-pr-verify` 等）はこれを使う。
 - `git_remote` は skill 内の `git push` / `git fetch` が対象とする git remote 名。`default_branch` と組み合わせた
-  fetch 後の `<git_remote>/<default_branch>` が、`issue-start` の worktree 基点と、review 系 skill・baseline check の
+  fetch 後の `<git_remote>/<default_branch>` が、`kaji-issue-start` の worktree 基点と、review 系 skill・baseline check の
   feature branch 差分範囲の基点になる。release 運用では
   `provider.github.git_remote` が GitHub を指す remote 名の整合確認に使われる
   （[Release Runbook](../operations/release/runbook.md) 参照）。

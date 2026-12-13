@@ -1,4 +1,4 @@
-"""Continuation of a stopped series for ``/run-watched`` (Issue #639).
+"""Continuation of a stopped series for ``/kaji-run-watched`` (Issue #639).
 
 止まった series に ``pending`` のまま残った Issue を「止まった series の続き」と判定し、
 前の series の YAML から member の ``profile`` を読み出す。series の ``state.json`` と YAML は

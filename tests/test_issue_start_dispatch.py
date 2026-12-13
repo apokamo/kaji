@@ -1,4 +1,4 @@
-"""Medium tests: ``issue-start`` の exec_script dispatch と ``kaji issue start`` CLI（Issue #569）。
+"""Medium tests: ``kaji-issue-start`` の exec_script dispatch と ``kaji issue start`` CLI（Issue #569）。
 
 - runner が start step を agent ではなく ``kaji_harness.scripts.issue_start`` の subprocess として
   起動し、PASS / ABORT で workflow の ``on:`` どおりに遷移する（headless / Herdr の両設定）
@@ -41,12 +41,12 @@ def _verdict(status: str) -> str:
 
 
 def _project(tmp_path: Path, *, agent_runner: str) -> KajiConfig:
-    """実 issue-start SKILL.md と後続 exec_script skill を持つ project を作る。"""
+    """実 kaji-issue-start SKILL.md と後続 exec_script skill を持つ project を作る。"""
     skills = tmp_path / ".claude" / "skills"
-    (skills / "issue-start").mkdir(parents=True)
+    (skills / "kaji-issue-start").mkdir(parents=True)
     shutil.copy(
-        _REPO_ROOT / ".claude" / "skills" / "issue-start" / "SKILL.md",
-        skills / "issue-start" / "SKILL.md",
+        _REPO_ROOT / ".claude" / "skills" / "kaji-issue-start" / "SKILL.md",
+        skills / "kaji-issue-start" / "SKILL.md",
     )
     (skills / "after").mkdir()
     (skills / "after" / "SKILL.md").write_text(
@@ -91,7 +91,7 @@ class TestStartStepDispatch:
             description="",
             execution_policy="auto",
             steps=[
-                Step(id="start", skill="issue-start", on={"PASS": "after", "ABORT": "end"}),
+                Step(id="start", skill="kaji-issue-start", on={"PASS": "after", "ABORT": "end"}),
                 Step(id="after", skill="after", on={"PASS": "end"}),
             ],
         )

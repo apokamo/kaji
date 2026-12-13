@@ -162,9 +162,9 @@ tests/
         └── dev-small.yaml
 
 .claude/skills/
-├── issue-start/
+├── kaji-issue-start/
 │   └── ...
-└── issue-implement/
+└── kaji-issue-implement/
     └── ...
 ```
 

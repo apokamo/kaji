@@ -1,4 +1,4 @@
-"""手動起動の 2 ラッパー（``review-cycle`` / ``incident-cycle``）の verdict と出力言語（Issue #582）。
+"""手動起動の 2 ラッパー（``kaji-review-cycle`` / ``incident-cycle``）の verdict と出力言語（Issue #582）。
 
 SKILL.md の bash ブロックを抽出し、``kaji`` を stub に差し替えて実 ``bash`` で実行する（subprocess のため
 large_local）。確かめること:
@@ -24,7 +24,7 @@ from tests.test_issue_close_reviewed_sha import extract_shell_blocks
 pytestmark = [pytest.mark.large, pytest.mark.large_local]
 
 _SKILLS = Path(__file__).resolve().parent.parent / ".claude" / "skills"
-_WRAPPERS = ("review-cycle", "incident-cycle")
+_WRAPPERS = ("kaji-review-cycle", "kaji-incident-cycle")
 
 # stub の kaji: `config output-language` は STUB_LANG を返す（STUB_LANG_FAIL=1 なら失敗）。
 # `run` は STUB_EXIT で終わり、STUB_ABORT_MARKER=1 なら stderr に harness の ABORT 行を出す。

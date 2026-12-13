@@ -1,4 +1,4 @@
-"""issue-close SKILL.md の main checkout の求め方とブロックまたぎ参照を検証する（Issue #593）。
+"""kaji-issue-close SKILL.md の main checkout の求め方とブロックまたぎ参照を検証する（Issue #593）。
 
 Bash tool は呼び出しのたびに新しいシェルを起動するため、Step 2 で代入した ``$MAIN_REPO`` は
 別のブロックに届かない。また ``git worktree list | head -1`` は bare 構成では ``.bare`` を返す。
@@ -32,7 +32,7 @@ from tests.test_issue_close_reviewed_sha import extract_shell_blocks, find_cross
 from tests.test_issue_close_tmp_cleanup import _substitute_default_branch
 from tests.test_skill_tmp_paths import _resolve_block
 
-_SKILL = Path(__file__).resolve().parent.parent / ".claude/skills/issue-close/SKILL.md"
+_SKILL = Path(__file__).resolve().parent.parent / ".claude/skills/kaji-issue-close/SKILL.md"
 # 言語指定のある bash / sh フェンスだけを対象にする（verdict 例・報告例の言語指定なしフェンスは実行しない）
 _EXPLICIT_SHELL_BLOCK_RE = re.compile(
     r"^(?P<indent>[ \t]*)```(?:bash|sh)[ \t]*\n(?P<body>.*?)\n(?P=indent)```",

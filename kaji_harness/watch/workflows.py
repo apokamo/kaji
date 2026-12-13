@@ -1,6 +1,6 @@
 """Resolve a workflow ``name:`` to its YAML file (Issue #545 MF-1).
 
-``/run-watched`` の ``wf:<name>`` と ``kaji watch retry`` の event の ``workflow`` は、どちらも
+``/kaji-run-watched`` の ``wf:<name>`` と ``kaji watch retry`` の event の ``workflow`` は、どちらも
 workflow のトップレベル ``name:`` である。ファイル名（stem）では照合しない。
 """
 

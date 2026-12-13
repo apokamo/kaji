@@ -80,7 +80,7 @@ def cmd_config_provider_type(args: argparse.Namespace) -> int:
 def cmd_config_default_branch(args: argparse.Namespace) -> int:
     """Print resolved ``provider.github.default_branch`` to stdout.
 
-    Issue #589 で導入。手動起動の skill（例: ``/pr-verify``）は harness が注入する
+    Issue #589 で導入。手動起動の skill（例: ``/kaji-pr-verify``）は harness が注入する
     ``[default_branch]`` を持たないため、overlay 込みの実効値を副作用なく取得する
     read-only エントリ。``cmd_config_provider_type`` と同じく ``KajiConfig.discover()``
     と ``get_provider()`` の検証を経由する。未設定時は config の既定値 ``main`` を返す。
@@ -142,7 +142,7 @@ def cmd_config_output_language(args: argparse.Namespace) -> int:
 def cmd_config_artifacts_dir(args: argparse.Namespace) -> int:
     """Print the resolved artifacts dir (main-worktree-based) to stdout.
 
-    Issue #305 で導入。incident-* skill 群が feature worktree の cwd に依存せず、
+    Issue #305 で導入。kaji-incident-* skill 群が feature worktree の cwd に依存せず、
     ``kaji run`` が run/state を書き込む同一の絶対 artifact root を副作用なく
     取得するための read-only エントリ。``resolve_artifacts_dir(config)`` を
     共有するため、``cmd_run`` と同じ解決契約（相対 ``artifacts_dir`` を main

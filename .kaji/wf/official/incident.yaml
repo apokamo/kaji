@@ -17,7 +17,7 @@ cycles:
 
 steps:
   - id: investigate              # 提案役（調査）
-    skill: incident-investigate
+    skill: kaji-incident-investigate
     tier: create-strong
     # 調査は最難度の認知タスク（#301 の実績）
     on:
@@ -25,7 +25,7 @@ steps:
       ABORT: end
 
   - id: review                   # 査読（実行型査読役 subagent を起動）
-    skill: incident-review
+    skill: kaji-incident-review
     tier: check-strong
     # 提案役（create）と別の担当にする（#303 決定 B）。分担はプロファイルで決める
     on:
@@ -34,7 +34,7 @@ steps:
       ABORT: end
 
   - id: fix                      # 指摘対応（調査セッションを継続）
-    skill: incident-fix
+    skill: kaji-incident-fix
     tier: create-strong
     resume: investigate
     on:
@@ -42,7 +42,7 @@ steps:
       ABORT: end
 
   - id: verify                   # 確認（新規指摘なし）
-    skill: incident-verify
+    skill: kaji-incident-verify
     tier: check-standard
     on:
       PASS: report
@@ -50,7 +50,7 @@ steps:
       ABORT: end
 
   - id: report                   # 最終提案コメントの投稿
-    skill: incident-report
+    skill: kaji-incident-report
     tier: create-standard
     on:
       PASS: end

@@ -1,4 +1,4 @@
-"""issue-start の worktree 基点と、差分範囲の基点を remote 側にそろえる契約を検証する（Issue #549）。
+"""kaji-issue-start の worktree 基点と、差分範囲の基点を remote 側にそろえる契約を検証する（Issue #549）。
 
 - medium: ``kaji_harness.issue_start`` が実行する git コマンドの順序（fetch → ``FETCH_HEAD`` と
   remote-tracking ref の照合 → ``--no-track`` で ``<remote>/<base>`` から作成）と、ローカル
@@ -28,13 +28,13 @@ _SKILL_DIR = _REPO_ROOT / ".claude" / "skills"
 
 # 同根箇所（設計書「同根箇所の調査結果」#2〜#9）。差分範囲の基点に `[git_remote]/` が付いていること。
 _DIFF_RANGE_USERS = [
-    "issue-review-code/SKILL.md",
-    "i-doc-review/SKILL.md",
-    "issue-implement/references/pre-handoff-review.md",
+    "kaji-issue-review-code/SKILL.md",
+    "kaji-i-doc-review/SKILL.md",
+    "kaji-issue-implement/references/pre-handoff-review.md",
     "_shared/report-unrelated-issues.md",
-    "issue-small-change-review/SKILL.md",
-    "issue-small-change-execute/SKILL.md",
-    "issue-design/SKILL.md",
+    "kaji-issue-small-change-review/SKILL.md",
+    "kaji-issue-small-change-execute/SKILL.md",
+    "kaji-issue-design/SKILL.md",
 ]
 _CODE_REVIEWER_AGENT = _REPO_ROOT / ".claude" / "agents" / "kaji-code-reviewer.md"
 # `[git_remote]/` が前に付かない `main..HEAD` / `main...HEAD` / `[default_branch]..HEAD` 等

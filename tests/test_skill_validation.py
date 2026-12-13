@@ -266,7 +266,7 @@ class TestSkillDirE2E:
         )
 
         # Create skill
-        _create_skill(tmp_path, ".claude/skills", "issue-design")
+        _create_skill(tmp_path, ".claude/skills", "kaji-issue-design")
 
         # Create workflow
         workflows_dir = tmp_path / "workflows"
@@ -277,7 +277,7 @@ description: test
 execution_policy: auto
 steps:
   - id: design
-    skill: issue-design
+    skill: kaji-issue-design
     agent: claude
     model: test-model
     effort: medium

@@ -129,7 +129,7 @@ skill の SKILL.md frontmatter に `exec_script` が宣言されている場合�
     ABORT: end
 ```
 
-`review-poll` は exec_script skill として単体起動・再利用も可能だが、official workflow
+`kaji-review-poll` は exec_script skill として単体起動・再利用も可能だが、official workflow
 （`official/dev.yaml` / `official/docs.yaml`）とその custom variant では
 `exec: [kaji, pr, review-poll]` で installed `kaji` CLI 経由
 （`kaji pr review-poll` → `review_poll_entry`）に dispatch する。
@@ -211,7 +211,7 @@ exec-step の規約:
 - **`exec:` を推奨**: ad-hoc / inline / その workflow に閉じた決定論 step。metrics 収集・
   artifact dump・外部（非 Python）CLI 呼び出しなど、再利用も詳細ドキュメントも要らないもの。
 - **`exec_script:` を推奨**: named・再利用・ドキュメント価値のある決定論 skill。Python module
-  限定の安全制約も活きる。例外として、`review-poll` は SKILL.md に単体起動・再利用契約を
+  限定の安全制約も活きる。例外として、`kaji-review-poll` は SKILL.md に単体起動・再利用契約を
   残しつつ、builtin workflow では `exec` step で entry module を直接起動する。
 
 
@@ -222,14 +222,14 @@ Phase 4 で導入。workflow が要求する provider を宣言する。`kaji ru
 
 | 値 | 意味 |
 |----|------|
-| `github` | `i-pr` / `pr-fix` / `pr-verify` / `kaji pr ...` 等の forge 機能を GitHub 経路で必要とする |
+| `github` | `kaji-i-pr` / `kaji-pr-fix` / `kaji-pr-verify` / `kaji pr ...` 等の forge 機能を GitHub 経路で必要とする |
 | `any` | provider 中立。設計のみ / Issue 操作のみで forge を呼ばない |
 
 未指定時は `any`（既存 workflow の破壊を避けるため）。
 
 **custom workflow への migration 推奨**:
 
-- forge 機能（`i-pr` / `pr-*` Skill / `kaji pr ...`）を含む custom workflow には
+- forge 機能（`kaji-i-pr` / `pr-*` Skill / `kaji pr ...`）を含む custom workflow には
   `requires_provider: github` を追加することで早期 fail-fast の保護を opt-in できる
 - 上記対応をしない custom workflow は本ガードの保護対象外であり、従来通り
   workflow 終盤で停止する挙動になる（ガードは fail-fast による早期検知のみで、
@@ -390,17 +390,17 @@ agent step の timeout は **attempt 開始時刻を起点とする hard deadlin
 - **wall clock 推定の限界**: hard deadline は monotonic clock で判定するが、agent が `date -u` で見る残時間は
   wall clock 基準の推定値になる。実行中に wall clock が monotonic より速く進むと（Incident #393 では約 10%）
   実残時間より短く見える（保守側）。逆に遅く進むと実残時間より長く見えるため、skill 側は予備時間
-  （`issue-implement` の予備時間 R）を取って早めに切り上げる。R が吸収するのはその範囲内の誤差であり、
+  （`kaji-issue-implement` の予備時間 R）を取って早めに切り上げる。R が吸収するのはその範囲内の誤差であり、
   任意の時計補正までは保証しない
 - **期限前 checkpoint**: deadline 内に完了できない場合の手順（status は `step.on` のキー内のみ）は skill が
-  定める。`issue-implement` は既存の `RETRY`（`implementation` cycle のカウント対象）で次 attempt に引き継ぐ。
+  定める。`kaji-issue-implement` は既存の `RETRY`（`implementation` cycle のカウント対象）で次 attempt に引き継ぐ。
   規則の書き方は [skill-authoring.md](skill-authoring.md) § 実行期限と期限前 checkpoint
 
 ### 長時間 acceptance の配置
 
 nested full workflow・外部 agent を含む dogfood・fresh 環境での反復 acceptance など、1 attempt の timeout 内に
-決定論的に収まらない受入処理は、単一 step attempt に置かない。設計段階（`issue-design` /
-`issue-review-design`）で、配置先 step の attempt 全体が timeout 内に収まる数値根拠（bounded 根拠）を示すか、
+決定論的に収まらない受入処理は、単一 step attempt に置かない。設計段階（`kaji-issue-design` /
+`kaji-issue-review-design`）で、配置先 step の attempt 全体が timeout 内に収まる数値根拠（bounded 根拠）を示すか、
 独立 acceptance step または別 workflow へ分離する。timeout の延長で対処しない。
 
 ## execution_policy
@@ -479,7 +479,7 @@ BREAKING エントリを参照。
 # Before（削除済み・エラーになる）
 steps:
   - id: fix-code
-    skill: issue-fix-code
+    skill: kaji-issue-fix-code
     agent: claude
     inject_verdict: true
     on:
@@ -488,7 +488,7 @@ steps:
 # After（同一 agent のセッション継続）
 steps:
   - id: fix-code
-    skill: issue-fix-code
+    skill: kaji-issue-fix-code
     agent: claude
     resume: review-code
     on:
@@ -513,7 +513,7 @@ cycles:
 
 steps:
   - id: design
-    skill: issue-design
+    skill: kaji-issue-design
     agent: claude
     model: claude-sonnet-4-6
     effort: medium
@@ -522,7 +522,7 @@ steps:
       ABORT: end
 
   - id: implement
-    skill: issue-implement
+    skill: kaji-issue-implement
     agent: claude
     resume: design
     on:
@@ -530,7 +530,7 @@ steps:
       ABORT: end
 
   - id: review-code
-    skill: issue-review-code
+    skill: kaji-issue-review-code
     agent: codex
     on:
       PASS: final-check
@@ -540,14 +540,14 @@ steps:
       ABORT: end
 
   - id: fix-code
-    skill: issue-fix-code
+    skill: kaji-issue-fix-code
     agent: claude
     on:
       PASS: verify-code
       ABORT: end
 
   - id: verify-code
-    skill: issue-verify-code
+    skill: kaji-issue-verify-code
     agent: codex
     resume: review-code
     on:
@@ -556,7 +556,7 @@ steps:
       ABORT: end
 
   - id: final-check
-    skill: i-dev-final-check
+    skill: kaji-i-dev-final-check
     agent: claude
     on:
       PASS: pr
@@ -564,7 +564,7 @@ steps:
       ABORT: end
 
   - id: pr
-    skill: i-pr
+    skill: kaji-i-pr
     agent: claude
     model: sonnet
     on:

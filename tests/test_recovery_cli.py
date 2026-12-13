@@ -190,15 +190,15 @@ def _repo(tmp_path: Path, execution_extra: str = "") -> Path:
         "name: single\ndescription: d\nrequires_provider: any\nexecution_policy: auto\n\n"
         "steps:\n"
         "  - id: implement\n"
-        "    skill: issue-implement\n"
+        "    skill: kaji-issue-implement\n"
         "    agent: claude\n    model: test-model\n    effort: medium\n"
         "    on:\n"
         "      PASS: end\n"
         "      ABORT: end\n"
     )
-    skill_dir = repo / ".claude" / "skills" / "issue-implement"
+    skill_dir = repo / ".claude" / "skills" / "kaji-issue-implement"
     skill_dir.mkdir(parents=True)
-    (skill_dir / "SKILL.md").write_text("# issue-implement\n", encoding="utf-8")
+    (skill_dir / "SKILL.md").write_text("# kaji-issue-implement\n", encoding="utf-8")
     # safety gate（worktree 実在 + branch 一致）を満たすため、repo 自身を worktree として
     # state に焼き込む。これを省くと triage が常に worktree_unavailable で止まる。
     state_dir = repo / ".kaji-artifacts" / _ISSUE
@@ -431,7 +431,7 @@ class TestCmdRecover:
         if replacement.startswith("PASS"):
             source = source.replace("PASS: end", replacement)
         else:
-            source = source.replace("skill: issue-implement", replacement)
+            source = source.replace("skill: kaji-issue-implement", replacement)
         workflow.write_text(source, encoding="utf-8")
 
         rc = main(["recover", str(workflow), "99", "--workdir", str(repo)])

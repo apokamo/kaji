@@ -1,4 +1,4 @@
-"""Small tests for the deterministic ``issue-start`` script (Issue #569).
+"""Small tests for the deterministic ``kaji-issue-start`` script (Issue #569).
 
 - SKILL.md の複数 bash block 間でシェル変数を受け渡さない（#560 の回帰）
 - worktree / symlink / NOTE / 報告コメントの判定関数
@@ -50,7 +50,7 @@ from kaji_harness.verdict import (
 from kaji_harness.workflow import load_workflow
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
-_ISSUE_START_SKILL = _REPO_ROOT / ".claude" / "skills" / "issue-start" / "SKILL.md"
+_ISSUE_START_SKILL = _REPO_ROOT / ".claude" / "skills" / "kaji-issue-start" / "SKILL.md"
 _START_MARKER = "<!-- kaji-verdict: step=start status=PASS -->"
 
 # #569 の実 start コメント（agent が現行テンプレートで投稿した旧形式）。
@@ -75,7 +75,7 @@ cd ../kaji-fix-569
 
 ### クリーンアップ（作業完了後）
 
-作業が完了したら `/issue-close 569` を実行してください。
+作業が完了したら `/kaji-issue-close 569` を実行してください。
 
 ---VERDICT---
 status: PASS
@@ -92,7 +92,7 @@ _IDENTITY = ReportIdentity(branch="fix/569", directory="../kaji-fix-569")
 _START_WORKFLOWS: dict[str, dict[str, str]] = {
     ".kaji/wf/official/dev.yaml": {"PASS": "design", "ABORT": "end"},
     ".kaji/wf/official/docs.yaml": {"PASS": "doc-update", "ABORT": "end"},
-    ".kaji/wf/custom/dev/dev-small.yaml": {"PASS": "baseline", "ABORT": "end"},
+    ".kaji/wf/custom/dev/dev-small.yaml": {"PASS": "prepare", "ABORT": "end"},
 }
 
 
@@ -127,7 +127,7 @@ def _facts(identity: ReportIdentity = _IDENTITY, **overrides: object) -> ReportF
         "base": "main",
         "base_sha": "abc1234",
         "reused": False,
-        "venv_created": True,
+        "venv": "created",
         "overlay": "created",
         "note_added": True,
         "local_ahead": 0,
@@ -181,7 +181,7 @@ def test_skill_does_not_carry_shell_variables_across_bash_blocks() -> None:
 def test_skill_declares_exec_script_entry() -> None:
     text = _ISSUE_START_SKILL.read_text(encoding="utf-8")
     frontmatter = yaml.safe_load(text.split("---", 2)[1])
-    assert frontmatter["name"] == "issue-start"
+    assert frontmatter["name"] == "kaji-issue-start"
     assert frontmatter["exec_script"] == "kaji_harness.scripts.issue_start"
 
 
@@ -496,7 +496,7 @@ def test_report_contains_current_template_items() -> None:
     assert "### Next steps" in body
     assert "cd ../kaji-fix-569" in body
     assert "### Cleanup (after the work is done)" in body
-    assert "`/issue-close 569`" in body
+    assert "`/kaji-issue-close 569`" in body
     assert body.rstrip("\n").endswith("---END_VERDICT---")
     assert parse_verdict(body, set(VALID_STATUSES)) == verdict
 
@@ -505,12 +505,13 @@ def test_report_contains_current_template_items() -> None:
 def test_report_shows_local_ahead_overlay_absent_and_reuse() -> None:
     facts = _facts(
         reused=True,
-        venv_created=False,
+        venv="existing",
         overlay="absent",
         note_added=False,
         local_ahead=2,
     )
     body = render_report(facts, build_pass_verdict(facts, comment_posted=True))
+    assert "| venv | symlink verified (existing) |" in body
     assert "| config overlay | not needed (absent in main) |" in body
     assert "local `main` has 2 commit(s) not pushed to `origin/main`" in body
     assert "| Reuse |" in body
@@ -586,7 +587,7 @@ def test_abort_verdict_without_side_effects_says_none() -> None:
 def test_workflow_start_step_uses_exec_script_skill(rel: str, expected_on: dict[str, str]) -> None:
     data = yaml.safe_load((_REPO_ROOT / rel).read_text(encoding="utf-8"))
     start = next(step for step in data["steps"] if step["id"] == "start")
-    assert start["skill"] == "issue-start"
+    assert start["skill"] == "kaji-issue-start"
     for key in ("agent", "model", "effort"):
         assert key not in start, f"{rel}: start step must not set {key}"
     workflow = load_workflow(_REPO_ROOT / rel)
@@ -602,3 +603,13 @@ def test_start_marker_is_parseable_without_metadata() -> None:
     parsed = parse_kaji_verdict_marker(_START_MARKER)
     assert parsed is not None
     assert (parsed.step, parsed.status, parsed.meta) == ("start", "PASS", {})
+
+
+@pytest.mark.small
+def test_report_shows_venv_absent_in_main() -> None:
+    """Issue #669: a repository without ``.venv`` in main gets no link and says so."""
+    facts = _facts(venv="absent")
+    verdict = build_pass_verdict(facts, comment_posted=True)
+    body = render_report(facts, verdict)
+    assert "| venv | not linked (absent in main) |" in body
+    assert "venv: not linked (absent in main)" in verdict.evidence

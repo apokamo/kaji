@@ -50,7 +50,7 @@ execution_policy: auto
 
 steps:
   - id: start
-    skill: issue-start
+    skill: kaji-issue-start
     agent: claude
     model: test-model
     effort: medium
@@ -58,7 +58,7 @@ steps:
       PASS: implement
       ABORT: end
   - id: implement
-    skill: issue-implement
+    skill: kaji-issue-implement
     agent: claude
     model: test-model
     effort: medium
@@ -66,7 +66,7 @@ steps:
       PASS: review
       ABORT: end
   - id: review
-    skill: issue-review-code
+    skill: kaji-issue-review-code
     agent: claude
     model: test-model
     effort: medium
@@ -106,7 +106,7 @@ def repo(tmp_path: Path) -> Path:
     subprocess.run(["git", "init", "-q", "--initial-branch=feat/540", str(root)], check=True)
     write_config(root)
     (root / "wf.yaml").write_text(WORKFLOW, encoding="utf-8")
-    for skill in ("issue-start", "issue-implement", "issue-review-code"):
+    for skill in ("kaji-issue-start", "kaji-issue-implement", "kaji-issue-review-code"):
         path = root / ".claude" / "skills" / skill / "SKILL.md"
         path.parent.mkdir(parents=True)
         path.write_text(f"# {skill}\n", encoding="utf-8")

@@ -30,7 +30,7 @@ RECOVERY_WAIT_SECONDS = 600
 
 #: irreversible / 外部公開系の副作用を持つ skill。これを実行する step は step ID に
 #: 依存せず自動再開・手動 resume 提示の対象にしない（Issue #349）。
-NON_RESUMABLE_SKILLS = frozenset({"issue-start", "i-pr", "issue-close"})
+NON_RESUMABLE_SKILLS = frozenset({"kaji-issue-start", "kaji-i-pr", "kaji-issue-close"})
 
 FailureCause = Literal[
     "dispatch_failure",

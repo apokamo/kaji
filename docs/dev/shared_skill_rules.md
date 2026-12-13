@@ -4,37 +4,37 @@
 
 Defines the responsibility boundaries of skills used across workflows.
 
-## Responsibilities of `/i-pr`
+## Responsibilities of `/kaji-i-pr`
 
 - Resolving the worktree / branch
 - Checking for uncommitted changes
 - push
 - `kaji pr create` (from Phase 2 on, calling `gh pr create` directly is forbidden; go through the `kaji` wrapper. Placeholders in Skill markdown use `[issue_id]` / `[issue_ref]`)
 
-## Responsibilities `/i-pr` does not have
+## Responsibilities `/kaji-i-pr` does not have
 
 - Judging workflow-specific completion criteria
 - Judging the individual dev / docs-only rules
 - Judging whether docs promotion or bundled docs are appropriate
 - Judging on another skill's behalf whether final-check has been run
 
-The workflow-specific final judgment belongs to `i-dev-final-check` or `i-doc-final-check` (`issue-small-change-review` in custom `dev-small`).
+The workflow-specific final judgment belongs to `kaji-i-dev-final-check` or `kaji-i-doc-final-check` (`kaji-issue-small-change-review` in custom `dev-small`).
 
 ## Responsibility boundaries of the review cycle
 
 | Responsibility | Skill in charge |
 |------|-----------|
-| New findings | `issue-review-design`, `issue-review-code`, `i-doc-review` |
-| Fix confirmation (new findings are limited to regressions caused by the fix; handling differs per skill) | `issue-verify-design`, `issue-verify-code`, `i-doc-verify`, `pr-verify`, `incident-verify` |
-| Independent review and final check for dev-small | `issue-small-change-review` (`review-change` makes new findings, `verify-change` confirms fixes; new findings are still allowed for the parts the full review has not yet covered) |
+| New findings | `kaji-issue-review-design`, `kaji-issue-review-code`, `kaji-i-doc-review` |
+| Fix confirmation (new findings are limited to regressions caused by the fix; handling differs per skill) | `kaji-issue-verify-design`, `kaji-issue-verify-code`, `kaji-i-doc-verify`, `kaji-pr-verify`, `kaji-incident-verify` |
+| Independent review and final check for dev-small | `kaji-issue-small-change-review` (`review-change` makes new findings, `verify-change` confirms fixes; new findings are still allowed for the parts the full review has not yet covered) |
 
-To guarantee that the review cycle converges, the `fix/verify` family (`issue-fix-*` / `issue-verify-*` / `pr-fix` / `pr-verify` / `i-doc-fix` / `i-doc-verify` / `incident-fix` / `incident-verify`)
+To guarantee that the review cycle converges, the `fix/verify` family (`kaji-issue-fix-*` / `kaji-issue-verify-*` / `kaji-pr-fix` / `kaji-pr-verify` / `kaji-i-doc-fix` / `kaji-i-doc-verify` / `kaji-incident-fix` / `kaji-incident-verify`)
 aligns its handling of rebuttals with [`_shared/rebuttal.md`](../../.claude/skills/_shared/rebuttal.md).
 The fixing side answers with a disposition table (`同意` (agree) / `反論` (rebut)), and the verifying side decides acceptance per row of the disposition table using the shared result categories.
 New findings on the verifying side are limited to regressions caused by the fix, and whether they count toward the verdict follows the table in `rebuttal.md` § 5
-(only `issue-verify-code` limits itself to recording and reporting them). Discoveries unrelated to both the previous findings and the fix do not count toward the verdict and are only reported.
-However, the full review and the HEAD-time checks of `verify-change`, and the re-review by `issue-review-ready` after fix-ready, do not narrow their scope.
-For the final checks (`i-dev-final-check` / `i-doc-final-check`), a `BACK`-family verdict from the second run on must have one of the 3 reasons in `rebuttal.md` § 6.
+(only `kaji-issue-verify-code` limits itself to recording and reporting them). Discoveries unrelated to both the previous findings and the fix do not count toward the verdict and are only reported.
+However, the full review and the HEAD-time checks of `verify-change`, and the re-review by `kaji-issue-review-ready` after fix-ready, do not narrow their scope.
+For the final checks (`kaji-i-dev-final-check` / `kaji-i-doc-final-check`), a `BACK`-family verdict from the second run on must have one of the 3 reasons in `rebuttal.md` § 6.
 
 ## Shared reference documents
 
@@ -48,13 +48,13 @@ For the final checks (`i-dev-final-check` / `i-doc-final-check`), a `BACK`-famil
 
 ## Propagating critical decisions (shared)
 
-`grill-me` / `show-and-grill` / `issue-review-ready` / `issue-design` / `issue-review-design` use
+`kaji-grill-me` / `show-and-grill` / `kaji-issue-review-ready` / `kaji-issue-design` / `kaji-issue-review-design` use
 [`critical-decision-checklist.md`](../../.claude/skills/_shared/critical-decision-checklist.md)
 as the single source of truth. They propagate the source of truth and critical policies a human specified to later stages,
 and distinguish AI assumptions through provenance. A gap that adding text can fix is `RETRY`; a one-way door
 with no human decision is `ABORT`, and the decision is not delegated to an AI fix step.
 
-Only `grill-me` / `show-and-grill` (a human picks one of them) are human front-loading outside the
+Only `kaji-grill-me` / `show-and-grill` (a human picks one of them) are human front-loading outside the
 workflow; they ask about open decisions and fix them in the Issue body. The 3 later skills inspect and propagate those decisions inside the unattended workflow and do not
 make new human decisions on a human's behalf.
 
@@ -64,7 +64,7 @@ The hard deadline of an agent step is not extended, and can be checked through t
 `step_timeout_seconds` (Issue #421). A skill that does long-running work checks the remaining time, and when it cannot
 finish within the deadline, it completes its external side effects and then saves the verdict last. The status must be one of the status candidates in the prompt.
 For how to write the rules, see [skill-authoring.md](skill-authoring.md) § Execution deadline and pre-deadline checkpoint.
-The placement rules for long-running acceptance at the design stage belong to `issue-design` / `issue-review-design`.
+The placement rules for long-running acceptance at the design stage belong to `kaji-issue-design` / `kaji-issue-review-design`.
 
 ## Verdict persistence (shared)
 
@@ -78,7 +78,7 @@ kaji **does not write backward-compatibility layers**.
 - Do not implement reading of old formats, fallbacks, or version branching in skills / the harness.
   Reviews (by humans and agents alike) do not point out or request the addition of compatibility fallbacks.
 - Breaking changes state **3 elements** (the contract that breaks / how to determine the impact / how to apply the change)
-  in the BREAKING section of the CHANGELOG / GitHub Release notes. Step 3 of the `/release` skill
+  in the BREAKING section of the CHANGELOG / GitHub Release notes. Step 3 of the `/kaji-release` skill
   checks that these 3 elements are covered.
 - A fail-safe that does not perform destructive operations in an ambiguous state (e.g. do not overwrite and ABORT when detection is impossible) is
   a permanent safety design, not backward compatibility, and is outside the scope of this rule (still recommended).
@@ -96,27 +96,27 @@ agreed point for judgment comments. **The source of truth for the contract is th
   `<STATUS>` must match the status the skill returns in `---VERDICT---`.
   Conditional output such as "add it only on BACK" is **forbidden** (forgetting it silently breaks the contract;
   this is exactly how the bug that led to this marker happened).
-  - Current producers: `issue-review-code` / `i-dev-final-check` / `issue-implement` /
-    `issue-review-design` / `issue-design` / `update-starter` /
-    `review-starter-update` / `release-starter` / `issue-small-change-execute` /
-    `issue-small-change-review` / `issue-review-ready` / `issue-fix-ready` /
-    `issue-fix-design` / `issue-verify-design` / `issue-fix-code` /
-    `issue-verify-code` / `i-doc-update` / `i-doc-review` / `i-doc-fix` /
-    `i-doc-verify` / `i-doc-final-check` / `issue-close`
-  - `issue-close` posts its report comment only on PASS, so it always adds
+  - Current producers: `kaji-issue-review-code` / `kaji-i-dev-final-check` / `kaji-issue-implement` /
+    `kaji-issue-review-design` / `kaji-issue-design` / `kaji-update-starter` /
+    `kaji-review-starter-update` / `kaji-release-starter` / `kaji-issue-small-change-execute` /
+    `kaji-issue-small-change-review` / `kaji-issue-review-ready` / `kaji-issue-fix-ready` /
+    `kaji-issue-fix-design` / `kaji-issue-verify-design` / `kaji-issue-fix-code` /
+    `kaji-issue-verify-code` / `kaji-i-doc-update` / `kaji-i-doc-review` / `kaji-i-doc-fix` /
+    `kaji-i-doc-verify` / `kaji-i-doc-final-check` / `kaji-worktree-prepare` / `kaji-issue-close`
+  - `kaji-issue-close` posts its report comment only on PASS, so it always adds
     `--verdict-status PASS` (on ABORT it posts no comment and prints the verdict to stdout)
-  - For `issue-start`, it is not SKILL.md but the exec_script entry (`kaji_harness.issue_start`) that
+  - For `kaji-issue-start`, it is not SKILL.md but the exec_script entry (`kaji_harness.issue_start`) that
     posts the report, only on PASS, with the same marker `<!-- kaji-verdict: step=start status=PASS -->`
     (Issue #569. No metadata is added. On ABORT no comment is posted)
-  - `issue-fix-ready` is a producer and at the same time a consumer of the review-ready judgment.
+  - `kaji-issue-fix-ready` is a producer and at the same time a consumer of the review-ready judgment.
     It selects only the single latest comment whose line 1 starts with `<!-- kaji-verdict: step=review-ready `,
     and validates the whole line against the marker grammar (including rejection of duplicate meta keys). With no marker, an invalid latest marker,
     or a latest status other than RETRY, it ABORTs, and it does not fall back to older RETRYs or heading searches
-  - `update-starter` / `review-starter-update` repeat `--verdict-meta key=value` to
-    embed target / base / candidate in the marker. `release-starter` is a consumer of the resolver and
+  - `kaji-update-starter` / `kaji-review-starter-update` repeat `--verdict-meta key=value` to
+    embed target / base / candidate in the marker. `kaji-release-starter` is a consumer of the resolver and
     does not add meta to its own verdict marker. Keys are `^[a-z][a-z0-9_]*$`, values are
     `^[A-Za-z0-9][A-Za-z0-9._/-]*$`. Markers without meta remain valid as before
-- **consumer (`issue-design` Step 1.6 / 1.7)**: refers only to this marker. It strictly matches the whole
+- **consumer (`kaji-issue-design` Step 1.6 / 1.7)**: refers only to this marker. It strictly matches the whole
   line 1 of the body against the CLI marker grammar (`^...-->$` with `capture`, no `m` flag;
   duplicate metadata keys are rejected, just as `parse_kaji_verdict_marker` does), and counts the status
   set that returns to design, `{BACK, BACK_DESIGN}`, as a design re-entry. The old judgment-heading gate /
@@ -147,7 +147,7 @@ agreed point for judgment comments. **The source of truth for the contract is th
   specifying only one of the flags fails loud (exit 2).
 - **BREAKING application guide**: if a downstream repo customizes skills that post judgment comments,
   the producer side adds `--verdict-step/--verdict-status` to the posting command
-  (replacing one call line), and the consumer side ports the diff of `issue-design` Step 1.6 to its own version.
+  (replacing one call line), and the consumer side ports the diff of `kaji-issue-design` Step 1.6 to its own version.
 
 ## Skill files
 
@@ -193,16 +193,16 @@ This convention assumes that the following repository setting is **disabled**.
 | State in this repository (apokamo/kaji) | **Disabled** (merging a linked PR does not close the issue automatically) |
 | Verification through the API | **Not possible**. The field is exposed neither in REST (`gh api repos/<owner>/<repo>`) nor in GraphQL, so it cannot be verified mechanically |
 
-- If this setting is enabled again, merging a PR generated by `/i-pr` closes the issue
-  unintentionally. kaji is operated on the premise of an explicit close through `/issue-close`, so
+- If this setting is enabled again, merging a PR generated by `/kaji-i-pr` closes the issue
+  unintentionally. kaji is operated on the premise of an explicit close through `/kaji-issue-close`, so
   **do not change the setting**.
 - When **reusing the skills in another repository**, disabling the same setting is a prerequisite.
   In an environment where it cannot be disabled, you need to switch to an operation that does not use the live closing keyword in the PR description
   (giving up the linked PR icon).
 
-### Closing keyword in the PR description (allowed / required for `/i-pr` only)
+### Closing keyword in the PR description (allowed / required for `/kaji-i-pr` only)
 
-- **The PR description generated by `/i-pr` includes one line with a live closing keyword (`Closes` +
+- **The PR description generated by `/kaji-i-pr` includes one line with a live closing keyword (`Closes` +
   `#` + issue number)** (written as `Closes [issue_ref]` in the template).
   This is because it is the only way to automate the PR↔Issue association (the linked PR shown in the Issue sidebar / list)
   (there is no public API to manually link an existing PR to an issue).
@@ -215,7 +215,7 @@ This convention assumes that the following repository setting is **disabled**.
 
 ### Shared convention (specification-based / required)
 
-Required for the **commit body** and the **PR description** (except the `Closes [issue_ref]` line of `/i-pr`)
+Required for the **commit body** and the **PR description** (except the `Closes [issue_ref]` line of `/kaji-i-pr`)
 that a skill generates:
 
 - Do not write text where `#` + digits immediately follows a close keyword (`Clos(e[sd]?|ing)` / `Fix(e[sd]|ing)?` / `Resolv(e[sd]?|ing)` /
@@ -253,11 +253,11 @@ Extra rules that are **not** covered by the GitHub specification, but that the k
 
 ### Affected skills
 
-`/issue-design` (Step 2.6 design self-check output), `/issue-implement` (Step 8.5
-pre-handoff review output), `/issue-review-design`, `/issue-review-code`,
-`/issue-fix-design`, `/issue-fix-code`, `/i-doc-review`, `/i-doc-fix`, `/pr-fix`,
-`/pr-verify`, `/i-pr`, `/i-dev-final-check`, `/i-doc-final-check`,
-`issue-small-change-execute`, `issue-small-change-review` (dev-small)
+`/kaji-issue-design` (Step 2.6 design self-check output), `/kaji-issue-implement` (Step 8.5
+pre-handoff review output), `/kaji-issue-review-design`, `/kaji-issue-review-code`,
+`/kaji-issue-fix-design`, `/kaji-issue-fix-code`, `/kaji-i-doc-review`, `/kaji-i-doc-fix`, `/kaji-pr-fix`,
+`/kaji-pr-verify`, `/kaji-i-pr`, `/kaji-i-dev-final-check`, `/kaji-i-doc-final-check`,
+`kaji-issue-small-change-execute`, `kaji-issue-small-change-review` (dev-small)
 
 The system prompt and output template of the subagent started in pre-handoff review (`.claude/agents/kaji-code-reviewer.md`)
 also comply with this convention. Finding indexes are unified in the
@@ -273,7 +273,7 @@ is not generated.
   ```
   If even 1 line matches, amend the commit to use a placeholder before pushing.
   Grep the PR description body passed to `kaji pr create` / `gh pr edit` the same way, and confirm
-  that the only match is **the single `Closes <issue_ref>` line of the `/i-pr` template**
+  that the only match is **the single `Closes <issue_ref>` line of the `/kaji-i-pr` template**
   (turn any other match into a placeholder).
 - **After push**: confirm that no unintended close happened:
   ```bash

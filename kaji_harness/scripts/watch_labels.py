@@ -1,4 +1,4 @@
-"""Deterministic ``state:*`` label operations for ``issue-close`` (Issue #543 D1・A8・M1).
+"""Deterministic ``state:*`` label operations for ``kaji-issue-close`` (Issue #543 D1・A8・M1).
 
 ``python -m kaji_harness.scripts.watch_labels mark-done|mark-follow-up <issue>``
 
@@ -29,7 +29,7 @@ EXIT_RUNTIME_ERROR = 3
 
 def create_parser() -> argparse.ArgumentParser:
     """CLI parser を作る。"""
-    parser = argparse.ArgumentParser(description="state:* label operations for issue-close")
+    parser = argparse.ArgumentParser(description="state:* label operations for kaji-issue-close")
     parser.add_argument("action", choices=("mark-done", "mark-follow-up"))
     parser.add_argument("issue")
     parser.add_argument("--workdir", default=".")
