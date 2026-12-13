@@ -102,7 +102,7 @@ cross-skill 契約（BACK 再入検出など）は SKILL.md の散文ではな�
     `kaji-issue-small-change-review` / `kaji-issue-review-ready` / `kaji-issue-fix-ready` /
     `kaji-issue-fix-design` / `kaji-issue-verify-design` / `kaji-issue-fix-code` /
     `kaji-issue-verify-code` / `kaji-i-doc-update` / `kaji-i-doc-review` / `kaji-i-doc-fix` /
-    `kaji-i-doc-verify` / `kaji-i-doc-final-check` / `kaji-issue-close`
+    `kaji-i-doc-verify` / `kaji-i-doc-final-check` / `kaji-worktree-prepare` / `kaji-issue-close`
   - `kaji-issue-close` は PASS のときだけ報告コメントを投稿するため、
     `--verdict-status PASS` を固定で付ける（ABORT 時はコメントを投稿せず stdout に verdict を出す）
   - `kaji-issue-start` は SKILL.md からではなく exec_script の entry（`kaji_harness.issue_start`）が

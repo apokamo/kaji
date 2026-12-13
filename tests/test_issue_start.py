@@ -92,7 +92,7 @@ _IDENTITY = ReportIdentity(branch="fix/569", directory="../kaji-fix-569")
 _START_WORKFLOWS: dict[str, dict[str, str]] = {
     ".kaji/wf/official/dev.yaml": {"PASS": "design", "ABORT": "end"},
     ".kaji/wf/official/docs.yaml": {"PASS": "doc-update", "ABORT": "end"},
-    ".kaji/wf/custom/dev/dev-small.yaml": {"PASS": "baseline", "ABORT": "end"},
+    ".kaji/wf/custom/dev/dev-small.yaml": {"PASS": "prepare", "ABORT": "end"},
 }
 
 

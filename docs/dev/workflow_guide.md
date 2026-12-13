@@ -423,12 +423,13 @@ The person starting it chooses it explicitly (it is not subject to automatic sel
 It is a trial specific to this repository, not covered by kaji's pytest regression tests, and not published in the starter.
 
 ```text
-review-ready → start → baseline (script step) → change → review-change → pr → review-poll → close
-                                  fix loop: review-change ─RETRY→ fix-change → verify-change ─RETRY→ fix-change
+review-ready → start → prepare → baseline (script step) → change → review-change → pr → review-poll → close
+                                            fix loop: review-change ─RETRY→ fix-change → verify-change ─RETRY→ fix-change
 ```
 
 | step | skill | Role |
 |------|-------|------|
+| `prepare` | `kaji-worktree-prepare` | Runs the repository's `worktree` procedure before the agentless baseline ([project-procedures.md § Worktree preparation](../../.claude/skills/_shared/project-procedures.md#worktree-preparation)). Not defined → records `worktree: not defined` and PASS; a failing command or a dirty worktree after it → ABORT |
 | `change` / `fix-change` | `kaji-issue-small-change-execute` | Short policy → baseline scope evaluation → implementation, tests, docs → diff check → required verification before commit → commit → report |
 | `review-change` / `verify-change` | `kaji-issue-small-change-review` | In a context separate from the implementation session, checks the actual diff against the acceptance conditions, runs quality verification itself, updates completion criteria to `[x]`, checks PR prerequisites, and decides |
 
@@ -436,11 +437,11 @@ review-ready → start → baseline (script step) → change → review-change �
   truth for requirements is the Issue body and the decisions made by humans; no design document is required. The policy
   is recorded in the report before the change, but this is not a phase that waits for approval.
 - Readiness, worktree, baseline, independent review, PR review, and close are kept. On the normal success path, agents
-  are started 6 times (9 times for `official/dev.yaml`). The difference in the number of starts is not to be taken as a token reduction rate.
+  are started 7 times (9 times for `official/dev.yaml`). The difference in the number of starts is not to be taken as a token reduction rate.
 - The only condition for independent review is "do not review in the same context as the session that implemented",
   and the review steps are started in separate sessions without `resume:`. A different agent / model is not a condition.
 - The scope mixing and auto-close rules that the Pre-Handoff Review of the standard dev checks are folded into the viewpoints of `review-change`.
-- The baseline is measured once right after start ([baseline-check.md](baseline-check.md)). `change` passes the
+- The baseline is measured once right after start and prepare ([baseline-check.md](baseline-check.md)). `change` passes the
   target paths fixed before editing, and `review-change` passes the paths of the actual diff, to `--evaluate --scope`,
   and the existing stop criteria apply.
   Both the pre-commit side (`change` / `fix-change`) and the review side (`review-change` / `verify-change`) run quality verification:

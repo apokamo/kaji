@@ -4,7 +4,7 @@ description: |
   期待動作・対象・受け入れ条件が Issue で確定し、大きな設計判断が残らない小修正向けの軽量 dev workflow。
   設計書・設計レビュー・Pre-Handoff Review・final-check の独立工程を持たず、
   方針確認・実装・検証（change）と独立レビュー・最終確認（review-change）の 2 工程で進める。
-  baseline・make check 相当の検証・独立レビュー・PR review は維持する。
+  worktree 準備（prepare）・baseline・commit ゲートの検証・独立レビュー・PR review は維持する。
   適用外と判明した場合は ABORT で停止し、再実行は初めから行う（中途再開・標準 dev への引継ぎはしない）。
   選択基準と運用は docs/dev/workflow_guide.md § dev-small を正本とする。
   kaji-issue-create は事前に完了していることが前提。
@@ -56,6 +56,15 @@ steps:
 
   - id: start
     skill: kaji-issue-start
+    on:
+      PASS: prepare
+      ABORT: end
+
+  # start と baseline は agent を起動しない。baseline は依存を使ってテストを実行するため、
+  # その前に利用先の worktree 準備（project-procedures.md § Worktree preparation）を実行する。
+  - id: prepare
+    skill: kaji-worktree-prepare
+    tier: routine
     on:
       PASS: baseline
       ABORT: end

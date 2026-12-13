@@ -103,6 +103,8 @@ The preparation is run by the later steps that need it: every step that runs a `
 or commits runs the `worktree` procedure first, as
 [_shared/project-procedures.md § Worktree preparation](../_shared/project-procedures.md#worktree-preparation)
 describes (a failing preparation stops that step with `ABORT`; a missing one is reported as `worktree: not defined`).
+When the next step that uses the dependencies runs no agent (the `baseline` of dev-small), the workflow runs the
+`prepare` step (`kaji-worktree-prepare`) right after `start`.
 
 On a manual run, after `kaji issue start` succeeds, you may run the same preparation right away: resolve the
 `worktree` procedure with [_shared/project-procedures.md](../_shared/project-procedures.md) in `<worktree_dir>`:

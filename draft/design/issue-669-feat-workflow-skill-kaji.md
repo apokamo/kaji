@@ -191,7 +191,7 @@ on command failure: the gate failed (not success); follow the skill's existing f
 
 code review（Finding 2・3・4・5）を受けて、`_shared/project-procedures.md` に次の 3 節を加える。
 
-- **Worktree preparation**: workflow の `start` step は agent を起動しないため、`worktree` 区分を実行する担当はいない。`test` / `commit` のコマンドを実行する step とコミットする step（design・fix-design・implement・fix-code・review-code・verify-code・final-check・doc-update・doc-fix・small-change など）は、その step の最初のテスト・コミットの前に `worktree` 区分を解決して実行する。準備は繰り返し実行できる前提とし、各 step で毎回実行する。失敗したらテスト・コミットの前に ABORT、未定義なら `worktree: not defined` と記録して続ける。dev では最初の agent step の design、docs では doc-update、dev-small では small-change-execute が最初に実行する。
+- **Worktree preparation**: workflow の `start` step は agent を起動しないため、`worktree` 区分を実行する担当はいない。`test` / `commit` のコマンドを実行する step とコミットする step（design・fix-design・implement・fix-code・review-code・verify-code・final-check・doc-update・doc-fix・small-change など）は、その step の最初のテスト・コミットの前に `worktree` 区分を解決して実行する。準備は繰り返し実行できる前提とし、各 step で毎回実行する。失敗したらテスト・コミットの前に ABORT、未定義なら `worktree: not defined` と記録して続ける。dev では最初の agent step の design、docs では doc-update が、依存を使う処理より前に実行する。dev-small は start の直後が agent を起動しない baseline（依存を使ってテストを実行する）なので、code review の verify（Finding 2 の再指摘）を受けて start と baseline の間に `prepare` step（新 skill `kaji-worktree-prepare`、tier `routine`）を置く。prepare は `worktree` 区分だけを解決して実行し、未定義なら `worktree: not defined` と記録して PASS、コマンドの失敗は ABORT、準備後に `git status --porcelain` が空でなければ（baseline が `dirty_worktree` で止まるため）ABORT する。テスト・コミットはしない。新 skill は Codex でも実行するため `.agents/skills/kaji-worktree-prepare` のリンクを追加する（既存リンクの 1 対 1 の付け替えに、この 1 件だけを加える）。
 - **Before every commit**: コミットする step は、コミットの前に `commit` 区分を解決してゲートを実行する。利用先の文書がその種類のコミットを明示的に免除している場合だけ省略し、免除の記述と出典を報告に書く（kaji 本体の AGENTS.md の「markdown / 設計書のみのコミットは省略可」がこれに当たる）。`commit` が無ければコミットの前に ABORT する。
 - **Checks for a kind of change**: docs・packaging・workflow 定義の追加検査は、`test` 区分か設計書のテスト戦略から取る。skill に `make verify-docs` などの固定コマンドを書かない。定義が無ければ `<kind> check: not defined` と記録し、skill に書いた手作業の確認をする（成功したコマンドとしては報告しない）。kaji 本体は AGENTS.md の `test` 区分に `make verify-docs`・`make verify-packaging`・`make validate-workflows`・`scripts/check_doc_links.py` を置く。
 
@@ -204,10 +204,15 @@ precheck(worktree):
   if worktree declares no pytest config
        (pyproject.toml [tool.pytest.ini_options] / pytest.ini / setup.cfg [tool:pytest] / tox.ini [pytest]):
       -> not_applicable(reason=no_pytest_config), PASS
-  if the probe reports that pytest / the baseline plugin is not installed (dedicated exit code 3
-       for ModuleNotFoundError of pytest / kaji_harness / the plugin), or the interpreter is absent:
+  if the probe proves that pytest / the baseline plugin is not installed, or the interpreter is absent:
+       proof = exit code 3 AND the last stdout line is
+               "kaji-baseline-probe: module-not-installed <nonce> <module>"
+               (<nonce>: random per run, passed in env KAJI_BASELINE_PROBE_NONCE;
+                <module>: pytest / kaji_harness / kaji_harness.pytest_baseline_plugin,
+                printed only from the probe's ModuleNotFoundError handler)
       -> not_applicable(reason=pytest_unavailable), PASS
-  any other probe result (another non-zero exit, 127, a signal, a launch error)
+  any other probe result (exit 3 without the marker, e.g. SystemExit(3) raised while importing;
+       another non-zero exit, 127, a signal, a launch error)
       -> measure; the measurement fails closed as invalid -> ABORT (code review Finding 7)
   otherwise: measure as today (clean / known_failures -> PASS, blocked / invalid -> ABORT; exit code 5 stays invalid)
 ```
@@ -309,6 +314,8 @@ precheck(worktree):
   - pytest の設定があり計測できる repo → 従来どおり `clean` / `known_failures` / `blocked` / `invalid`。設定があるのにテスト未収集（exit code 5）は従来どおり `invalid` → ABORT（異常時に成功扱いしない）。
   - kaji 本体の構成（pytest 設定あり・import 可）では `not_applicable` にならない（本体の要件の維持）。
   - import probe の区別（Finding 7）: pytest・kaji_harness の欠如は `pytest_unavailable`。exit 127・シグナル・import 中の異常終了は `not_applicable` にせず、計測に進んで `invalid` → ABORT。
+    verify の再指摘を受けて、終了コード 3 だけでは判定しない。site-packages の無い実 interpreter（`-I -S`）で pytest が本当に無い場合は `pytest_unavailable`。marker の無い exit 3（`exit 3` だけの interpreter、worktree の `pytest.py` が import 中に `SystemExit(3)`）、別の nonce・許可外の module 名の marker は `not_applicable` にせず、`main` は `invalid` → ABORT。
+- **dev-small の worktree 準備**（Finding 2 の再指摘）: dev-small の step 順が `start` → `prepare` → `baseline` であること（`prepare` の skill は `kaji-worktree-prepare`、PASS → baseline、ABORT → end、start と baseline は agent を起動しない）。`kaji-worktree-prepare` の本文が `worktree` 区分を解決して実行し、未定義時に `worktree: not defined` を記録して PASS、コマンド失敗時と準備後の dirty で ABORT し、テスト・コミットをしないこと。`project-procedures.md` の Worktree preparation 節が、agent の無い依存利用 step の前に prepare を置く規則と dev-small の順序を述べること。
 - **review 対応の静的検査**（Finding 2〜5）: `project-procedures.md` の Worktree preparation・Before every commit・Checks for a kind of change の各節、コミットする skill（design・fix-design・doc-update・doc-fix）のコミット前ゲート、review-code・dev final-check が pytest を要求しないことと `test` 区分の追加コマンドを実行すること、配布対象の固定コマンド（`make verify-docs`・`make verify-packaging`・`make validate-workflows`・`scripts/check_doc_links.py`）が残っていないこと。
   - kaji 本体の AGENTS.md も同じ探索で 4 区分に到達し、`commit` 区分に `make check` と baseline 比較手順への到達経路がある（本体の要件の維持）。
 - **CHANGELOG**: `## [Unreleased]` の `### BREAKING CHANGE` に、壊れる契約・影響判定コマンド・適用指針（カスタマイズ済み向けを含む）・旧 run の扱いがある。

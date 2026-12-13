@@ -77,6 +77,12 @@ every such step runs it again.
   with the failing command and its output. Do not continue on an unprepared worktree.
 - Missing: write `worktree: not defined` in the step report and continue.
 
+An agentless step that uses the dependencies, such as `baseline` (it runs the tests), cannot prepare
+the worktree itself. When such a step runs before any agent step that prepares, the workflow puts a
+`prepare` step (`kaji-worktree-prepare`) in front of it, which runs only this preparation with the same
+rules. `dev-small` runs `start` → `prepare` → `baseline`; in `dev` the `design` step, and in `docs` the
+`doc-update` step, prepare before anything uses the dependencies.
+
 ## Before every commit
 
 A step that commits (design documents, docs, code, tests, ...) resolves `commit` before the commit and

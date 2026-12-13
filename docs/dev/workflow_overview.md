@@ -37,7 +37,7 @@ comment is `## show-and-grill provenance`. To update it, re-run `install.sh`.
 |-----------|-----------------|-------------|
 | Includes code changes | dev workflow | `/kaji-issue-create` → `/kaji-issue-review-ready` → `/kaji-issue-start` → `/kaji-issue-design` → `/kaji-issue-review-design` → `/kaji-issue-implement` → `/kaji-issue-review-code` → `/kaji-i-dev-final-check` → `/kaji-i-pr` → `/kaji-issue-close` |
 | Changes docs only | docs-only workflow | `/kaji-issue-create` → `/kaji-issue-review-ready` → `/kaji-issue-start` → `/kaji-i-doc-update` → `/kaji-i-doc-review` → `/kaji-i-doc-final-check` → `/kaji-i-pr` → `/kaji-issue-close` |
-| A small fix that includes code changes, but whose expected behavior and fix scope are settled in the Issue and leaves no large design decisions (chosen explicitly by whoever starts it) | dev-small (custom, on trial) | `/kaji-issue-create` → `/kaji-issue-review-ready` → `/kaji-issue-start` → `kaji-issue-small-change-execute` → `kaji-issue-small-change-review` → `/kaji-i-pr` → `/kaji-issue-close` |
+| A small fix that includes code changes, but whose expected behavior and fix scope are settled in the Issue and leaves no large design decisions (chosen explicitly by whoever starts it) | dev-small (custom, on trial) | `/kaji-issue-create` → `/kaji-issue-review-ready` → `/kaji-issue-start` → `kaji-worktree-prepare` → `kaji-issue-small-change-execute` → `kaji-issue-small-change-review` → `/kaji-i-pr` → `/kaji-issue-close` |
 
 Choose between the dev workflow and dev-small by the size of the remaining design decisions, not by the number of
 changed lines. When in doubt, use the dev workflow.

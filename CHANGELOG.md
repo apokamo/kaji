@@ -29,12 +29,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
     that commits, design documents and docs included, runs the `commit` gate
     first unless `AGENTS.md` explicitly exempts that kind of commit. Steps that
     run tests or commit first run the `worktree` preparation (a failure stops
-    the step). Extra checks for docs, packaging and workflow files also come
+    the step); the custom `dev-small` workflow runs it in a new `prepare` step
+    (`kaji-worktree-prepare`) between `start` and the agentless `baseline`.
+    Extra checks for docs, packaging and workflow files also come
     from `AGENTS.md`. `kaji issue start` links `.venv` only when the main
     checkout has one. The
     `baseline` step returns the new PASS status `not_applicable` (no pytest
     run, no known-failure allowance) when the repository declares no pytest
-    configuration or its `.venv/bin/python` cannot import pytest; before,
+    configuration or its `.venv/bin/python` cannot import pytest (proved by
+    the probe's marker line, not by an exit code alone); before,
     such repositories stopped with `invalid` → ABORT.
   - How to tell if you are affected: run these in the repository root. Any
     output means you are affected; then read each hit with the table of the

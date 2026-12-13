@@ -59,6 +59,10 @@ pytest and the baseline plugin. Otherwise the step does not start pytest and wri
 `not_applicable` artifact with `stop_reason` `no_pytest_config` or `pytest_unavailable`,
 `pytest_exit_code: null`, no failures, and a `note` saying that there is no known-failure allowance.
 The verdict is PASS and the evidence comment records the same note.
+`pytest_unavailable` needs proof: the interpreter is absent, or the import probe exits 3 **and** prints its
+marker line with the per-run nonce and the missing module (`pytest`, `kaji_harness`, or the plugin).
+Any other probe result, exit 3 without the marker included (for example `SystemExit(3)` raised while
+importing), is measured and fails closed as `invalid` (ABORT).
 
 `not_applicable` never turns a failure into a success: the baseline only creates an allowance for
 known failures, and without it every later step runs every gate of the repository's `commit`

@@ -14,7 +14,9 @@ import shutil
 from pathlib import Path
 
 import pytest
+import yaml
 
+from kaji_harness.workflow import load_workflow
 from tests.procedure_resolver import resolve
 
 pytestmark = pytest.mark.medium
@@ -260,6 +262,61 @@ def test_worktree_preparation_runs_before_tests_and_commits() -> None:
     assert "`worktree: not defined`" in section
     start = (SKILLS_DIR / "kaji-issue-start" / "SKILL.md").read_text(encoding="utf-8")
     assert "project-procedures.md#worktree-preparation" in start
+
+
+DEV_SMALL = ROOT / ".kaji" / "wf" / "custom" / "dev" / "dev-small.yaml"
+PREPARE_SKILL = SKILLS_DIR / "kaji-worktree-prepare" / "SKILL.md"
+
+
+def _is_exec_script(skill: str) -> bool:
+    text = (SKILLS_DIR / skill / "SKILL.md").read_text(encoding="utf-8")
+    front = yaml.safe_load(text[4 : text.index("\n---", 4)])
+    return isinstance(front, dict) and "exec_script" in front
+
+
+def test_dev_small_prepares_the_worktree_before_the_agentless_baseline() -> None:
+    """verify Finding 2 (order): start -> prepare (agent) -> baseline (agentless) -> change."""
+    workflow = load_workflow(DEV_SMALL)
+    path = []
+    step = workflow.find_step("start")
+    while step is not None and step.id != "change":
+        path.append(step.id)
+        step = workflow.find_step(step.on["PASS"])
+    assert path == ["start", "prepare", "baseline"]
+    prepare = workflow.find_step("prepare")
+    assert prepare is not None
+    assert prepare.skill == "kaji-worktree-prepare"
+    assert prepare.on == {"PASS": "baseline", "ABORT": "end"}
+    assert prepare.tier is not None, "an agent must run the preparation"
+    # start and baseline run no agent, so neither can run the repository's preparation.
+    assert _is_exec_script("kaji-issue-start")
+    assert _is_exec_script("kaji-baseline-precheck")
+    assert not _is_exec_script("kaji-worktree-prepare")
+
+
+def test_worktree_prepare_records_undefined_and_stops_on_failure() -> None:
+    """verify Finding 2 (undefined record, failure stop): the prepare skill follows the shared rule."""
+    text = PREPARE_SKILL.read_text(encoding="utf-8")
+    assert "project-procedures.md#worktree-preparation" in text
+    # Undefined: record and PASS (worktree is optional).
+    assert "`worktree: not defined`" in text
+    assert (
+        "| PASS | The procedure is defined and every command exited 0, or it is not defined" in text
+    )
+    # Failure: stop at once with the failing command; never continue to the baseline.
+    assert "stop at once" in text
+    assert "Return `ABORT` with the failing command" in text
+    assert "The baseline must not run on an unprepared worktree" in text
+    # A preparation that leaves files would stop the baseline as dirty_worktree: report it here.
+    assert "git status --porcelain" in text
+    assert "`dirty_worktree`" in text
+    assert "| ABORT | A preparation command failed, or the worktree is dirty" in text
+    # Only the preparation: no tests, no commit gate, no commits.
+    assert "Do not run the `test` or `commit` procedures here" in text
+    assert "--verdict-step [step_id] --verdict-status <STATUS>" in text
+    section = _section_of(SHARED_PROCEDURES.read_text(encoding="utf-8"), "## Worktree preparation")
+    assert "`prepare` step (`kaji-worktree-prepare`)" in section
+    assert "`dev-small` runs `start` → `prepare` → `baseline`" in section
 
 
 @pytest.mark.parametrize("skill", COMMITTING_SKILLS)

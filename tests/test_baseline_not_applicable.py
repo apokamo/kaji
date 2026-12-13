@@ -279,7 +279,7 @@ def test_declared_config_with_no_tests_stays_invalid_abort(
 def _fake_interpreter(project: Path, script: str) -> None:
     """Install ``script`` as the measuring interpreter ``<project>/.venv/bin/python``."""
     python = project / ".venv" / "bin" / "python"
-    python.parent.mkdir(parents=True)
+    python.parent.mkdir(parents=True, exist_ok=True)
     python.write_text(script, encoding="utf-8")
     python.chmod(0o755)
 
@@ -295,6 +295,11 @@ def _hiding_module(module: str) -> str:
 
 _EXIT_127 = "#!/bin/sh\nexit 127\n"
 _KILLED = "#!/bin/sh\nkill -9 $$\n"
+_EXIT_3 = "#!/bin/sh\nexit 3\n"
+#: An interpreter where pytest is genuinely not installed: no site-packages, no PYTHONPATH.
+_NO_SITE_PACKAGES = f'#!/bin/sh\nexec {sys.executable} -I -S "$@"\n'
+#: The real interpreter, unchanged (``python -c`` puts the worktree first on ``sys.path``).
+_REAL_PYTHON = f'#!/bin/sh\nexec {sys.executable} "$@"\n'
 
 
 def _pytest_ini_repo(tmp_path: Path) -> Path:
@@ -316,10 +321,28 @@ def test_probe_reports_missing_module_as_unavailable(tmp_path: Path, module: str
 
 
 @pytest.mark.medium
+def test_probe_reports_genuinely_missing_pytest_as_unavailable(tmp_path: Path) -> None:
+    """A real interpreter without site-packages cannot import pytest: the probe proves it."""
+    project = _pytest_ini_repo(tmp_path)
+    _fake_interpreter(project, _NO_SITE_PACKAGES)
+    assert baseline_precheck._pytest_importable(project) is False
+    assert baseline_precheck._not_applicable_reason(project) == "pytest_unavailable"
+
+
+def _shadowing_pytest_exit_3(project: Path) -> None:
+    """Reviewer repro (verify Finding 7): a local ``pytest.py`` that only exits 3 on import."""
+    (project / "pytest.py").write_text("raise SystemExit(3)\n", encoding="utf-8")
+    _git(project, "add", "pytest.py")
+    _git(project, "commit", "-m", "test: shadow pytest with an exit-3 module")
+    _git(project, "update-ref", "refs/remotes/origin/main", "HEAD")
+    _fake_interpreter(project, _REAL_PYTHON)
+
+
+@pytest.mark.medium
 @pytest.mark.parametrize(
     "script",
-    [_EXIT_127, _KILLED, _hiding_module("pluggy")],
-    ids=["exit-127", "signal-kill", "dependency-crash"],
+    [_EXIT_127, _KILLED, _hiding_module("pluggy"), _EXIT_3],
+    ids=["exit-127", "signal-kill", "dependency-crash", "exit-3-without-evidence"],
 )
 def test_probe_abnormal_exit_is_not_unavailable(tmp_path: Path, script: str) -> None:
     """A broken interpreter, a signal or a crash inside pytest is not "pytest is missing"."""
@@ -330,13 +353,75 @@ def test_probe_abnormal_exit_is_not_unavailable(tmp_path: Path, script: str) -> 
 
 
 @pytest.mark.medium
-@pytest.mark.parametrize("script", [_EXIT_127, _KILLED], ids=["exit-127", "signal-kill"])
+def test_probe_exit_3_raised_during_import_is_not_unavailable(tmp_path: Path) -> None:
+    """Exit 3 from a module being imported carries no marker, so it is not "not installed"."""
+    project = _pytest_ini_repo(tmp_path)
+    _shadowing_pytest_exit_3(project)
+    assert baseline_precheck._pytest_importable(project) is True
+    assert baseline_precheck._not_applicable_reason(project) is None
+
+
+@pytest.mark.medium
+@pytest.mark.parametrize(
+    "marker_line",
+    [
+        "kaji-baseline-probe: module-not-installed wrong-nonce pytest",
+        "kaji-baseline-probe: module-not-installed {nonce} pluggy",
+        "",
+    ],
+    ids=["stale-nonce", "other-module", "no-output"],
+)
+def test_probe_exit_3_needs_this_runs_marker(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, marker_line: str
+) -> None:
+    """Only the marker with this run's nonce and an allowed module name counts as evidence."""
+    project = _pytest_ini_repo(tmp_path)
+    monkeypatch.setattr(baseline_precheck.secrets, "token_hex", lambda _n: "fixed-nonce")
+    line = marker_line.format(nonce="fixed-nonce")
+    _fake_interpreter(project, f"#!/bin/sh\nprintf '%s\\n' '{line}'\nexit 3\n")
+    assert baseline_precheck._pytest_importable(project) is True
+
+    # Control: the same interpreter with this run's marker is "not installed".
+    _fake_interpreter(
+        project,
+        "#!/bin/sh\nprintf '%s\\n' "
+        "'kaji-baseline-probe: module-not-installed fixed-nonce pytest'\nexit 3\n",
+    )
+    assert baseline_precheck._pytest_importable(project) is False
+
+
+@pytest.mark.medium
+@pytest.mark.parametrize(
+    "script",
+    [_EXIT_127, _KILLED, _EXIT_3],
+    ids=["exit-127", "signal-kill", "exit-3-without-evidence"],
+)
 def test_probe_abnormal_exit_fails_closed_as_invalid_abort(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, script: str
 ) -> None:
     """Reviewer repro: pytest.ini + an exit-127 interpreter must ABORT, never not_applicable."""
     project = _pytest_ini_repo(tmp_path)
     _fake_interpreter(project, script)
+    verdict_path = tmp_path / "verdict.yaml"
+    _set_run_env(monkeypatch, project, verdict_path)
+    monkeypatch.setattr(baseline_precheck, "_post_comment", lambda *_: None)
+
+    assert baseline_precheck.main([]) == 0
+
+    artifact = load_artifact(project / ".kaji-artifacts" / "baseline" / "baseline.json")
+    assert artifact.status == "invalid"
+    assert artifact.stop_reason != "pytest_unavailable"
+    verdict = yaml.safe_load(verdict_path.read_text(encoding="utf-8"))
+    assert verdict["status"] == "ABORT"
+
+
+@pytest.mark.medium
+def test_probe_exit_3_during_import_fails_closed_as_invalid_abort(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Reviewer repro (verify Finding 7): ``SystemExit(3)`` on import must ABORT, never PASS."""
+    project = _pytest_ini_repo(tmp_path)
+    _shadowing_pytest_exit_3(project)
     verdict_path = tmp_path / "verdict.yaml"
     _set_run_env(monkeypatch, project, verdict_path)
     monkeypatch.setattr(baseline_precheck, "_post_comment", lambda *_: None)

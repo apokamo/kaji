@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import secrets
 import subprocess
 import sys
 from datetime import UTC, datetime
@@ -114,44 +115,75 @@ def _measuring_python(worktree: Path) -> Path:
 
 
 PYTEST_UNAVAILABLE_EXIT = 3
-"""Exit code the import probe uses only when pytest or the baseline plugin is not installed."""
+"""Exit code the import probe uses when pytest or the baseline plugin is not installed.
+
+The exit code alone is not evidence: anything run during an import can exit 3 too. The probe
+also prints ``PROBE_UNAVAILABLE_MARKER`` with a per-run nonce and the missing module name.
+"""
+
+PROBE_UNAVAILABLE_MARKER = "kaji-baseline-probe: module-not-installed"
+"""Prefix of the stdout line the import probe prints only when an allowed module is missing."""
+
+PROBE_NONCE_ENV = "KAJI_BASELINE_PROBE_NONCE"
+"""Environment variable carrying the per-run nonce that the probe echoes back."""
+
+_PROBE_MISSING_MODULES = ("pytest", "kaji_harness", "kaji_harness.pytest_baseline_plugin")
 
 _IMPORT_PROBE = f"""
+import os
 import sys
 try:
     import pytest
     import kaji_harness.pytest_baseline_plugin
 except ModuleNotFoundError as error:
-    if error.name in ("pytest", "kaji_harness", "kaji_harness.pytest_baseline_plugin"):
+    if error.name in {_PROBE_MISSING_MODULES!r}:
+        nonce = os.environ.get({PROBE_NONCE_ENV!r}, "")
+        sys.stdout.write({PROBE_UNAVAILABLE_MARKER!r} + " " + nonce + " " + error.name + "\\n")
+        sys.stdout.flush()
         sys.exit({PYTEST_UNAVAILABLE_EXIT})
     raise
 """
 
 
+def _probe_reports_missing_module(stdout: str, nonce: str) -> bool:
+    """Return whether the probe output names one allowed missing module with this run's nonce."""
+    expected = {f"{PROBE_UNAVAILABLE_MARKER} {nonce} {module}" for module in _PROBE_MISSING_MODULES}
+    lines = [line.strip() for line in stdout.splitlines() if line.strip()]
+    return bool(lines) and lines[-1] in expected
+
+
 def _pytest_importable(worktree: Path) -> bool:
     """Return whether the measuring interpreter can import pytest and the baseline plugin.
 
-    False only when the interpreter is absent, or when the probe reports that ``pytest`` /
-    ``kaji_harness`` / the baseline plugin is not installed (exit ``PYTEST_UNAVAILABLE_EXIT``).
-    Any other result is not evidence that pytest is missing: another non-zero exit (a crash
-    inside an import, 127 from a broken interpreter, a signal) and a launch error
-    (``OSError``) return True, so the measurement itself fails closed as ``invalid`` (ABORT)
-    instead of becoming a ``not_applicable`` PASS.
+    False only when the interpreter is absent, or when the probe proves that ``pytest`` /
+    ``kaji_harness`` / the baseline plugin is not installed: exit ``PYTEST_UNAVAILABLE_EXIT``
+    **and** a last stdout line ``PROBE_UNAVAILABLE_MARKER <nonce> <module>`` that echoes this
+    run's random nonce and an allowed module name. Anything else is not evidence that pytest
+    is missing: exit 3 without that line (for example ``SystemExit(3)`` raised while importing
+    a module), another non-zero exit (a crash inside an import, 127 from a broken interpreter,
+    a signal) and a launch error (``OSError``) return True, so the measurement itself fails
+    closed as ``invalid`` (ABORT) instead of becoming a ``not_applicable`` PASS.
     """
     python = _measuring_python(worktree)
     if not python.exists():
         return False
+    nonce = secrets.token_hex(16)
+    env = os.environ.copy()
+    env[PROBE_NONCE_ENV] = nonce
     try:
         result = subprocess.run(
             [str(python), "-c", _IMPORT_PROBE],
             cwd=worktree,
+            env=env,
             capture_output=True,
             text=True,
             check=False,
         )
     except OSError:
         return True
-    return result.returncode != PYTEST_UNAVAILABLE_EXIT
+    if result.returncode != PYTEST_UNAVAILABLE_EXIT:
+        return True
+    return not _probe_reports_missing_module(result.stdout, nonce)
 
 
 def _not_applicable_reason(worktree: Path) -> NotApplicableReason | None:

@@ -102,7 +102,7 @@ agreed point for judgment comments. **The source of truth for the contract is th
     `kaji-issue-small-change-review` / `kaji-issue-review-ready` / `kaji-issue-fix-ready` /
     `kaji-issue-fix-design` / `kaji-issue-verify-design` / `kaji-issue-fix-code` /
     `kaji-issue-verify-code` / `kaji-i-doc-update` / `kaji-i-doc-review` / `kaji-i-doc-fix` /
-    `kaji-i-doc-verify` / `kaji-i-doc-final-check` / `kaji-issue-close`
+    `kaji-i-doc-verify` / `kaji-i-doc-final-check` / `kaji-worktree-prepare` / `kaji-issue-close`
   - `kaji-issue-close` posts its report comment only on PASS, so it always adds
     `--verdict-status PASS` (on ABORT it posts no comment and prints the verdict to stdout)
   - For `kaji-issue-start`, it is not SKILL.md but the exec_script entry (`kaji_harness.issue_start`) that

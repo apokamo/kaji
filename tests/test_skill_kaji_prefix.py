@@ -432,6 +432,9 @@ class TestRenameConsistency:
         expected = {
             name if name in UNPREFIXED_SKILL_DIRS else _new_name(name) for name in expected_old
         }
+        # The one new skill of #669 (review Finding 2: dev-small's prepare step, tier routine,
+        # which resolves to codex) gets its own link; no old link is added or removed.
+        expected.add("kaji-worktree-prepare")
         assert {p.name for p in AGENTS_SKILLS_DIR.iterdir()} == expected
 
     def test_workflow_skills_resolve(self) -> None:

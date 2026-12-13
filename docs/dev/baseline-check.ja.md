@@ -58,6 +58,9 @@ interpreter（`[worktree]/.venv/bin/python`）が pytest と baseline plugin を
 それ以外では pytest を起動せず、`stop_reason` が `no_pytest_config` か `pytest_unavailable`、
 `pytest_exit_code: null`、failure なし、既知失敗の許容が無いことを示す `note` を持つ
 `not_applicable` の artifact を書く。verdict は PASS で、証跡コメントにも同じ note を残す。
+`pytest_unavailable` には証拠が要る。interpreter が無いか、import probe が終了コード 3 **かつ** 実行ごとの nonce と
+欠けた module（`pytest`・`kaji_harness`・plugin）を含む marker 行を出力した場合だけ。marker の無い exit 3
+（import 中の `SystemExit(3)` など）を含むそれ以外の probe 結果は計測に進み、`invalid`（ABORT）で止まる。
 
 `not_applicable` で失敗が成功扱いになることはない。baseline は既知失敗の許容を作るだけの仕組みで、
 許容が無ければ後続の step は repo の `commit` 手順のゲートを素のまま全件通す。設定を宣言しているのに

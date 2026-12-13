@@ -412,23 +412,24 @@ kaji run .kaji/wf/official/dev.yaml 247 --agent-runner headless
 kaji の pytest 回帰対象外・starter 非公開。
 
 ```text
-review-ready → start → baseline（script step）→ change → review-change → pr → review-poll → close
-                                  修正ループ: review-change ─RETRY→ fix-change → verify-change ─RETRY→ fix-change
+review-ready → start → prepare → baseline（script step）→ change → review-change → pr → review-poll → close
+                                            修正ループ: review-change ─RETRY→ fix-change → verify-change ─RETRY→ fix-change
 ```
 
 | step | skill | 役割 |
 |------|-------|------|
+| `prepare` | `kaji-worktree-prepare` | agent を起動しない baseline の前に、利用先の `worktree` 区分を実行する（[project-procedures.md § Worktree preparation](../../.claude/skills/_shared/project-procedures.md#worktree-preparation)）。未定義なら `worktree: not defined` と記録して PASS、コマンドの失敗や準備後の dirty は ABORT |
 | `change` / `fix-change` | `kaji-issue-small-change-execute` | 短い方針 → baseline scope 評価 → 実装・テスト・docs → 差分確認 → commit 前の必須検証 → commit → 報告 |
 | `review-change` / `verify-change` | `kaji-issue-small-change-review` | 実装 session と別 context で実 diff と受け入れ条件を確認、自身で品質検証、完了条件の `[x]` 更新、PR 前提確認、判定 |
 
 - 設計書・設計レビュー・Pre-Handoff Review・final-check の独立工程を持たない。要件の正本は Issue 本文と
   人間の決定事項で、設計書は要求しない。方針は変更前に報告へ記録するが、承認待ち工程にはしない。
 - readiness・worktree・baseline・独立レビュー・PR review・close は維持する。通常成功経路の agent 起動は
-  6 回（`official/dev.yaml` は 9 回）。起動回数の差を token 削減率とはみなさない。
+  7 回（`official/dev.yaml` は 9 回）。起動回数の差を token 削減率とはみなさない。
 - 独立レビューの条件は「実装した session と同じ context でレビューしない」ことだけで、review 系 step は
   `resume:` を持たない別 session で起動する。agent / model の別指定は条件にしない。
 - 標準 dev の Pre-Handoff Review が見る Scope 混在・auto-close 規約は、`review-change` の観点に集約する。
-- baseline は start の直後に 1 回測定する（[baseline-check.md](baseline-check.md)）。`change` は編集前に確定した
+- baseline は start と prepare の直後に 1 回測定する（[baseline-check.md](baseline-check.md)）。`change` は編集前に確定した
   変更対象 path、`review-change` は実 diff の path を `--evaluate --scope` に渡し、既存の停止基準を適用する。
   commit 前（`change` / `fix-change`）とレビュー側（`review-change` / `verify-change`）の双方が品質検証を実行する:
   `clean` は `make check`、`known_failures` は非 pytest gate 全 PASS と `--compare` の `verdict: ok` かつ `regressions: []`。
