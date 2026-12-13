@@ -172,13 +172,46 @@ class TestLocalConfigEdit:
         assert '[execution]\nprofile = "default"\nagent_runner = "headless"  # keep\n' in new
         assert tomllib.loads(new)["provider"] == {"type": "github"}
 
-    @pytest.mark.parametrize("old", ['profile = "default"', "profile='claude-only'"])
-    def test_replaces_existing_profile_line(self, old: str) -> None:
+    @pytest.mark.parametrize(
+        ("old", "expected"),
+        [
+            ('profile = "default"', 'profile = "codex-only"'),
+            ("profile='claude-only'", 'profile="codex-only"'),
+            ('  "profile" = "a\\"b"', '  "profile" = "codex-only"'),
+        ],
+    )
+    def test_replaces_only_the_value(self, old: str, expected: str) -> None:
         text = f"# top comment\n[execution]   \n{old}\ndefault_timeout = 60\n"
         new = set_profile_text(text, "codex-only")
-        assert (
-            new == '# top comment\n[execution]   \nprofile = "codex-only"\ndefault_timeout = 60\n'
+        assert new == f"# top comment\n[execution]   \n{expected}\ndefault_timeout = 60\n"
+
+    def test_keeps_inline_comment_and_crlf(self) -> None:
+        text = (
+            "# mine\r\n[execution]\r\n"
+            'profile = "default" # preserve me\r\n'
+            'agent_runner = "headless"\r\n'
         )
+        new = set_profile_text(text, "codex-only")
+        assert new == text.replace('"default"', '"codex-only"')
+
+    def test_comment_without_trailing_newline_is_kept(self) -> None:
+        text = "[execution]\nprofile = 'default'\t# keep"
+        assert (
+            set_profile_text(text, "claude-only") == '[execution]\nprofile = "claude-only"\t# keep'
+        )
+
+    def test_added_lines_follow_crlf(self) -> None:
+        text = '# mine\r\n[provider]\r\ntype = "github"\r\n'
+        new = set_profile_text(text, "default")
+        assert new == text + '\r\n[execution]\r\nprofile = "default"\r\n'
+        header_only = '[execution] # mine\r\nagent_runner = "headless"\r\n'
+        assert set_profile_text(header_only, "default") == (
+            '[execution] # mine\r\nprofile = "default"\r\nagent_runner = "headless"\r\n'
+        )
+
+    def test_multiline_string_is_rejected(self) -> None:
+        with pytest.raises(LocalConfigError, match="by hand"):
+            set_profile_text('[execution]\nprofile = """default"""\n', "claude-only")
 
     def test_same_value_is_stable(self) -> None:
         text = '[execution]\nprofile = "default"\n'
@@ -276,6 +309,10 @@ class TestManifest:
             {"files": [{"path": ".kaji/./x", "sha256": "a" * 64}]},
             {"files": [{"path": ".kaji/x", "sha256": "A" * 64}]},
             {"links": [{"path": ".agents/skills/x", "target": "/abs"}]},
+            {"files": []},
+            {"links": []},
+            {"files": [{"path": ".claude/skills/x/SKILL.md", "sha256": "a" * 64}]},
+            {"files": [{"path": ".kaji/wf/official/sub/dev.yaml", "sha256": "a" * 64}]},
         ],
     )
     def test_invalid_documents_are_rejected(self, change: dict[str, object]) -> None:

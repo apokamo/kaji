@@ -17,7 +17,14 @@ from pathlib import Path
 from kaji_harness.distribution import Bundle, load_bundle
 from kaji_harness.fsio import atomic_publish_new_bytes
 
-from .manifest import MANIFEST_PATH, ManifestFile, ManifestLink, RepoManifest, render_manifest
+from .manifest import (
+    MANIFEST_PATH,
+    OFFICIAL_WORKFLOW_DIR,
+    ManifestFile,
+    ManifestLink,
+    RepoManifest,
+    render_manifest,
+)
 from .state import CONFIG_PATH, ExpectedFile, ExpectedLink
 
 KAJI_GITIGNORE_PATH = ".kaji/.gitignore"
@@ -27,7 +34,6 @@ ARTIFACTS_GITIGNORE = "*\n!.gitignore\n"
 ARTIFACTS_DIR = ".kaji-artifacts"
 SKILL_DIR = ".claude/skills"
 SKILL_LINK_DIR = ".agents/skills"
-OFFICIAL_WORKFLOW_DIR = ".kaji/wf/official"
 #: ``[execution] default_timeout`` is required by ``KajiConfig``; same value as kaji's own config.
 DEFAULT_TIMEOUT_SECONDS = 2400
 

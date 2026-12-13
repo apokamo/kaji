@@ -10,6 +10,8 @@ import errno
 import hashlib
 import json
 import os
+import shutil
+import stat
 import subprocess
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -138,6 +140,18 @@ def _env(
         load_bundle=load_bundle or (lambda: load_bundle_from(bundle_data)),
         label_client=lambda _repo, _root: labels,
     )
+
+
+def _recording(env: InitEnvironment, stub: StubLabels) -> list[str]:
+    """Make ``env`` record the repository of every label client it creates."""
+    repos: list[str] = []
+
+    def client(repo: str, _root: Path) -> StubLabels:
+        repos.append(repo)
+        return stub
+
+    env.label_client = client
+    return repos
 
 
 def _snapshot(root: Path) -> dict[str, tuple[str, str]]:
@@ -317,6 +331,108 @@ class TestInstalled:
         assert run_init(InitOptions(setup_labels=True), _env(repo, bundle_data, stub)) == 0
         assert [name for name, _, _ in stub.created] == _REQUIRED[5:]
 
+    @pytest.mark.parametrize("kind", ["file", "link"])
+    def test_profile_change_keeps_mode_and_unrelated_tmp(
+        self, repo: Path, bundle_data: Path, outside_project_tmp_path: Path, kind: str
+    ) -> None:
+        _install(repo, bundle_data)
+        local = repo / ".kaji" / "config.local.toml"
+        local.chmod(0o600)
+        fixed_tmp = repo / ".kaji" / "config.local.toml.tmp"
+        outside = outside_project_tmp_path / "outside.txt"
+        outside.write_text("outside\n", encoding="utf-8")
+        if kind == "file":
+            fixed_tmp.write_text("unrelated\n", encoding="utf-8")
+        else:
+            fixed_tmp.symlink_to(outside)
+        assert run_init(InitOptions(profile="codex-only"), _env(repo, bundle_data)) == 0
+        assert local.read_text(encoding="utf-8") == '[execution]\nprofile = "codex-only"\n'
+        assert stat.S_IMODE(os.lstat(local).st_mode) == 0o600
+        if kind == "file":
+            assert fixed_tmp.read_text(encoding="utf-8") == "unrelated\n"
+        else:
+            assert os.readlink(fixed_tmp) == str(outside)
+        assert outside.read_text(encoding="utf-8") == "outside\n"
+        assert _tmp_files(repo) == [".kaji/config.local.toml.tmp"]
+
+    def test_profile_change_keeps_comment_and_crlf_bytes(
+        self, repo: Path, bundle_data: Path
+    ) -> None:
+        _install(repo, bundle_data)
+        local = repo / ".kaji" / "config.local.toml"
+        original = b'# mine\r\n[execution]\r\nprofile = "default" # preserve me\r\n'
+        local.write_bytes(original)
+        assert run_init(InitOptions(profile="claude-only"), _env(repo, bundle_data)) == 0
+        assert local.read_bytes() == original.replace(b'"default"', b'"claude-only"')
+
+    def test_empty_manifest_with_removed_assets_stops(self, repo: Path, bundle_data: Path) -> None:
+        _install(repo, bundle_data)
+        manifest = repo / ".kaji" / "manifest.json"
+        document = json.loads(manifest.read_text(encoding="utf-8"))
+        document.update(files=[], links=[])
+        manifest.write_text(json.dumps(document), encoding="utf-8")
+        shutil.rmtree(repo / ".kaji" / "wf")
+        shutil.rmtree(repo / ".claude" / "skills")
+        shutil.rmtree(repo / ".agents")
+        before = _snapshot(repo)
+        stub = StubLabels()
+        env = _env(repo, bundle_data, stub)
+        assert run_init(InitOptions(profile="codex-only", setup_labels=True), env) == 1
+        assert _snapshot(repo) == before
+        assert stub.list_calls == 0 and stub.created == []
+
+
+class TestInstalledRemote:
+    """In an adopted repository ``--remote`` is checked, and labels go to the shared repository."""
+
+    _OVERLAY = '[execution]\nprofile = "default"\n\n[provider.github]\nrepo = "other/fork"\n'
+
+    @pytest.fixture
+    def adopted(self, outside_project_tmp_path: Path, bundle_data: Path) -> Path:
+        repo = _make_repo(outside_project_tmp_path / "repo")
+        _install(repo, bundle_data)
+        _git(repo, "remote", "add", "fork", "git@github.com:other/fork.git")
+        (repo / ".kaji" / "config.local.toml").write_text(self._OVERLAY, encoding="utf-8")
+        return repo
+
+    @pytest.mark.parametrize("remote", ["nope", "fork"])
+    def test_invalid_or_other_repo_stops_before_writing(
+        self, adopted: Path, bundle_data: Path, remote: str, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        before = _snapshot(adopted)
+        stub = StubLabels()
+        env = _env(adopted, bundle_data, stub)
+        repos = _recording(env, stub)
+        options = InitOptions(profile="codex-only", remote=remote, setup_labels=True)
+        assert run_init(options, env) == 2
+        assert _snapshot(adopted) == before
+        assert repos == [] and stub.list_calls == 0 and stub.created == []
+        assert f"{remote!r}" in capsys.readouterr().err
+
+    def test_retry_targets_the_repo_of_the_first_install(
+        self, outside_project_tmp_path: Path, bundle_data: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        repo = _make_repo(outside_project_tmp_path / "repo")
+        (repo / ".kaji").mkdir()
+        (repo / ".kaji" / "config.local.toml").write_text(self._OVERLAY, encoding="utf-8")
+        first = StubLabels()
+        env = _env(repo, bundle_data, first, interactive=True, answers=["n"])
+        first_repos = _recording(env, first)
+        assert run_init(InitOptions(), env) == 0
+        out = capsys.readouterr()
+        assert first.created == []
+        assert "missing in acme/widget" in out.out
+        assert "other/fork" in out.err
+        retry = StubLabels()
+        env = _env(repo, bundle_data, retry)
+        retry_repos = _recording(env, retry)
+        assert run_init(InitOptions(remote="origin", setup_labels=True), env) == 0
+        assert set(first_repos) == set(retry_repos) == {"acme/widget"}
+        assert [name for name, _, _ in retry.created] == _REQUIRED
+        out = capsys.readouterr()
+        assert "labels repository: acme/widget" in out.out
+        assert "does not check or create labels there" in out.err
+
 
 class TestBlocked:
     def _assert_stops(
@@ -422,6 +538,54 @@ class TestBlocked:
         before_outside = _snapshot(outside)
         self._assert_stops(repo, bundle_data, capsys, "invalid parent")
         assert _snapshot(outside) == before_outside
+
+    def test_kaji_is_a_regular_file(
+        self, repo: Path, bundle_data: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        (repo / ".kaji").write_text("not a dir\n", encoding="utf-8")
+        self._assert_stops(repo, bundle_data, capsys, ".kaji is not a directory")
+
+    def test_kaji_link_manifest_is_not_read(
+        self,
+        repo: Path,
+        bundle_data: Path,
+        outside_project_tmp_path: Path,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        outside = outside_project_tmp_path / "elsewhere"
+        outside.mkdir()
+        (outside / "manifest.json").write_text("{}", encoding="utf-8")
+        (repo / ".kaji").symlink_to(outside)
+        self._assert_stops(repo, bundle_data, capsys, ".kaji is not a directory")
+        assert (outside / "manifest.json").read_text(encoding="utf-8") == "{}"
+
+    @pytest.mark.parametrize("kind", ["file", "link"])
+    def test_kaji_not_a_directory_without_bundle(
+        self,
+        repo: Path,
+        bundle_data: Path,
+        outside_project_tmp_path: Path,
+        capsys: pytest.CaptureFixture[str],
+        kind: str,
+    ) -> None:
+        if kind == "file":
+            (repo / ".kaji").write_text("not a dir\n", encoding="utf-8")
+        else:
+            outside = outside_project_tmp_path / "elsewhere"
+            outside.mkdir()
+            (outside / "manifest.json").write_text("{}", encoding="utf-8")
+            (repo / ".kaji").symlink_to(outside)
+        before = _snapshot(repo)
+
+        def unavailable() -> Bundle:
+            raise BundleUnavailableError("editable install")
+
+        env = _env(repo, bundle_data, load_bundle=unavailable)
+        assert run_init(InitOptions(profile="default"), env) == 1
+        assert _snapshot(repo) == before
+        err = capsys.readouterr().err
+        assert ".kaji  (.kaji is not a directory)" in err
+        assert "invalid .kaji/manifest.json" not in err
 
 
 class TestClassification:
@@ -552,6 +716,19 @@ class TestRemoteAndProfile:
         )
         config = (repo / ".kaji" / "config.toml").read_text(encoding="utf-8")
         assert 'repo = "acme/widget"' in config and 'git_remote = "upstream"' in config
+
+    def test_trailing_space_in_repository_path(
+        self, outside_project_tmp_path: Path, bundle_data: Path
+    ) -> None:
+        spaced = _make_repo(outside_project_tmp_path / "project ")
+        sibling = _make_repo(
+            outside_project_tmp_path / "project", {"origin": "git@github.com:other/sibling.git"}
+        )
+        before = _snapshot(sibling)
+        assert run_init(InitOptions(profile="default"), _env(spaced, bundle_data)) == 0
+        assert _snapshot(sibling) == before
+        assert (spaced / ".kaji" / "config.toml").is_file()
+        assert 'repo = "acme/widget"' in (spaced / ".kaji" / "config.toml").read_text()
 
     def test_no_github_remote(self, outside_project_tmp_path: Path, bundle_data: Path) -> None:
         repo = _make_repo(

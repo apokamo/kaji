@@ -41,7 +41,7 @@ kaji init [--profile NAME] [--remote NAME] [--setup-labels] [--dry-run]
 | 引数 | 型 | 必須 | 意味 |
 |---|---|---|---|
 | `--profile NAME` | str | 非対話で個人設定が未設定のときは必須 | 個人プロファイル名。`.kaji/config.toml`（初回は書き込む予定の内容）に定義された名前だけを受け付ける |
-| `--remote NAME` | str | 任意（GitHub remote が複数の repo を指し、非対話のときは必須） | `provider.github.repo` と `git_remote` を決める git remote 名 |
+| `--remote NAME` | str | 任意（GitHub remote が複数の repo を指し、非対話のときは必須） | 初回導入で `provider.github.repo` と `git_remote` を決める git remote 名。導入済みでは共有設定を変えず検査だけを行い、remote が無い・GitHub でない・`.kaji/config.toml` の `provider.github.repo` と別の repo を指す場合は書き込み前に `EXIT_INVALID_INPUT`（2） |
 | `--setup-labels` | flag | 任意 | 不足ラベルの作成を承認する。非対話でラベルを作る唯一の方法。導入後の再試行にも使う |
 | `--dry-run` | flag | 任意 | ローカルと GitHub の変更予定だけを表示し、何も書かない・何も作らない・何も尋ねない |
 
@@ -77,6 +77,7 @@ kaji init [--profile NAME] [--remote NAME] [--setup-labels] [--dry-run]
 
 - 停止時の一覧は上の 5 分類で示す（部分導入と名前衝突を区別できる形）。導入済みでのリンクの欠落・リンク先違いも停止にする（Codex から skill が見えず、後の preflight で失敗するため）
 - 停止からの復旧: init は削除しない。初回導入の途中失敗で残ったファイルは未追跡なので、一覧の「同梱と同じ内容」と init が作るファイルを利用者が削除（例: `git status` で確認して取り除く）してから再実行する。この手順を標準エラーに示す
+- manifest に触れる前に `.kaji` 自体を `lstat` する。`.kaji` が通常ファイル・シンボリックリンクなら manifest を読まず（repo 外の manifest を読まないため）、同梱資材で分類して「親が不正」の一覧を示し停止（1）。同梱資材も読めなければ `.kaji` だけを「親が不正」として示し停止（1）
 - manifest が無く同梱資材も読めない（editable install の `BundleUnavailableError`）場合は、未導入か starter かを判別できないため、書き込まずに `EXIT_RUNTIME_ERROR`（3）とし、リリース版の kaji を入れて再実行するよう案内する。manifest がある導入済み repo では同梱資材を読まないので、editable install でも個人設定はできる
 
 **未導入のときに作るファイル**（すべて新規作成。既存なら失敗し、上書きしない。書く順序は表の上から下で、`.kaji/config.toml` を最後に書く）
@@ -109,10 +110,12 @@ kaji init [--profile NAME] [--remote NAME] [--setup-labels] [--dry-run]
 
 - `files` は同梱 index の `path` と `sha256` をそのまま記録する（書いた内容のハッシュと一致する）。設定（`config.toml`・`config.local.toml`・2 つの `.gitignore`）と利用者の文書（README、AGENTS.md、`docs/` など）は記録しない
 - 初回導入のときだけ書く。導入済みの再実行では読み取るだけで、書き換えない（編集済みファイルを基準に取り直さない）
+- `files`・`links` は空を許さず、`files` は公式 workflow（`.kaji/wf/official/*.yaml`）を 1 つ以上含む。満たさない manifest は検証エラー（停止 1、Git から復元する案内）。検査対象が 0 件のまま導入済みと判定しないため。導入後の検証でも公式 workflow が 0 件なら失敗にする
 
 **個人設定**（両方の状態で共通）
 
-- `.kaji/config.local.toml` の `[execution] profile` だけを書く。ファイルの他の行・コメント・他のキーは変えない
+- `.kaji/config.local.toml` の `[execution] profile` だけを書く。ファイルの他の行・コメント・他のキーは変えない。既存の `profile` 行は引用された値だけを差し替え、字下げ・キーの書き方・行末コメント・改行（LF / CRLF）を残す。追加する行は本文の改行の形に合わせる。改行を変換せずに読み書きする。1 行の文字列でない値は自動で編集せず、手で直すよう案内する（2）
+- 既存の `config.local.toml` の置き換えは、同じディレクトリの一意名の一時ファイル（`O_EXCL`、作成時 `0600`）に書いて fsync し、元のファイルの権限ビットに合わせてから `os.replace` する（`fsio.atomic_replace_existing`）。固定名の `config.local.toml.tmp` は使わず、隣の既存ファイルやリンクに触れない。権限は元のまま（`0600` は `0600`）
 - 事前検査（共有ファイルを含む最初の書き込みより前、両方の状態で）: `git ls-files` で `.kaji/config.local.toml` が追跡されていない、`.kaji/config.local.toml` がシンボリックリンクではない（worktree の overlay リンク越しに他の checkout のファイルを書き換えないため）。導入済みでは加えて `git check-ignore` で無視されていることを確かめる。未導入では、作る予定の `.kaji/.gitignore`（`config.local.toml`）がより深い階層の規則として優先されるので、追跡されていなければ無視される見込みとして扱う。満たさなければ何も書かずに `EXIT_INVALID_INPUT`（2）
 - 事後確認（未導入で共有ファイルを書いた後、`config.local.toml` を書く前）: `git check-ignore` で実際に無視されることを確かめる。失敗は init の不具合なので `config.local.toml` を書かずに `EXIT_RUNTIME_ERROR`（3）。`.kaji` 配下以外の S は対象にしない
 - 既に `profile` があり、`--profile` が無い場合は変えない（報告だけ）。`--profile` が既存と違う場合は変更し、変更前後を表示する
@@ -137,6 +140,7 @@ kaji init [--profile NAME] [--remote NAME] [--setup-labels] [--dry-run]
 | 初回導入・非対話・`--setup-labels` なし | 不足一覧と再試行コマンド（`kaji init --setup-labels`）を示すだけ |
 | 導入済み・`--setup-labels` なし | ラベルを確認しない |
 
+- ラベルの対象 repo は常に共有の `.kaji/config.toml` の `provider.github.repo`（初回は選んだ remote の repo、導入済みでは個人の overlay を含めずに読んだ値）。初回と再試行で同じ repo になる。`config.local.toml` の `provider.github.repo` はラベルには使わず、異なる場合は警告する。出力・確認の質問・`--dry-run` に対象 repo を表示する
 - ラベルの一覧取得や作成が失敗しても（`gh` 未導入・未認証・権限不足・通信失敗）、ローカルの導入は取り消さない
 
 **標準出力**
@@ -157,8 +161,8 @@ kaji init [--profile NAME] [--remote NAME] [--setup-labels] [--dry-run]
 | 状況 | 終了コード | 書き込み |
 |---|---|---|
 | 成功（ラベルを辞退・未承認でスキップした場合を含む） | `EXIT_OK`（0） | 予定どおり |
-| 部分導入・名前衝突（親が不正・リンクの欠落を含む）で停止 | `EXIT_ABORT`（1） | なし |
-| git repo の外、GitHub remote が無い、`--remote` / `--profile` が無効、非対話で remote またはプロファイルを選べない、`config.local.toml` が TOML として壊れている・`[profiles]` を持つ、`config.local.toml` が Git に追跡されている・シンボリックリンクである・（導入済みで）無視されていない | `EXIT_INVALID_INPUT`（2） | なし（共有ファイルの書き込みより前に検査する） |
+| 部分導入・名前衝突（親が不正・リンクの欠落を含む。`.kaji` が通常ファイル・リンクの場合を含む）で停止、manifest が不正（空の `files` / `links`、公式 workflow なしを含む） | `EXIT_ABORT`（1） | なし |
+| git repo の外、GitHub remote が無い、`--remote` / `--profile` が無効（導入済みで `--remote` が共有設定と別の repo を指す場合を含む）、非対話で remote またはプロファイルを選べない、`config.local.toml` が TOML として壊れている・`[profiles]` を持つ、`config.local.toml` が Git に追跡されている・シンボリックリンクである・（導入済みで）無視されていない | `EXIT_INVALID_INPUT`（2） | なし（共有ファイルの書き込みより前に検査する） |
 | manifest が無いのに同梱資材が無い（editable install の `BundleUnavailableError`）・壊れている（`BundleIntegrityError`）、ファイル書き込みの I/O 失敗、共有ファイル書き込み後の ignore の事後確認の失敗、導入後の検証の失敗 | `EXIT_RUNTIME_ERROR`（3） | 同梱資材の問題は書き込み前に検出するのでなし。I/O 失敗は書けた分の一覧と復旧手順を示す（`config.toml` は最後なので残らない） |
 | ローカル導入後、承認されたラベル作成が失敗 | `EXIT_RUNTIME_ERROR`（3） | ローカル導入は維持。再試行コマンドを示す |
 

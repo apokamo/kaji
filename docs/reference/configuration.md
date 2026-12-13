@@ -54,9 +54,13 @@ name, and `default_branch` is read from `refs/remotes/<remote>/HEAD` (else the c
 
 `.kaji/config.local.toml`:
 
-- Only `[execution] profile` is written, as a minimal text edit: the `profile` line in `[execution]` is replaced or
-  added, or an `[execution]` table is appended. Other lines, comments, and keys are kept, and the result is re-read
-  to check it.
+- Only `[execution] profile` is written, as a minimal text edit: in an existing `profile` line only the quoted value
+  is replaced (its indentation, key spelling, trailing comment, and line ending stay), a missing `profile` line is
+  added, or an `[execution]` table is appended. Other lines, comments, keys, and the file's line endings (LF or
+  CRLF) are kept, and the result is re-read to check it. A value that is not a one-line string is left alone and
+  `kaji init` asks you to edit it by hand.
+- An existing file is replaced through a new temporary file with a unique name next to it, and keeps its permission
+  bits (a `0600` file stays `0600`). Other files next to it, such as a `config.local.toml.tmp`, are not touched.
 - An existing `profile` is kept unless `--profile` is given. A `profile` that `[profiles]` does not define counts as
   unset.
 - `kaji init` refuses (exit 2, nothing written) when the file is tracked by Git, is a symbolic link, is not valid
@@ -79,7 +83,11 @@ repository's own files:
 - Configuration (`config.toml`, `config.local.toml`, the two `.gitignore` files) and the repository's own documents
   (`README.md`, `AGENTS.md`, `docs/`, ...) are not recorded.
 - It is tracked in Git and written only on the first install. Later runs of `kaji init` read it to recognize an
-  adopted repository and never rewrite it, so editing a managed file does not change it. Unknown keys are rejected.
+  adopted repository and never rewrite it, so editing a managed file does not change it. Unknown keys are rejected,
+  and so are an empty `files` or `links` list and a `files` list without an official workflow
+  (`.kaji/wf/official/*.yaml`): `kaji init` stops (exit 1) and asks you to restore the file from Git.
+- `kaji init` reads it only when `.kaji` is a real directory. If `.kaji` is a regular file or a symbolic link,
+  `kaji init` does not read anything through it and stops (exit 1) with `.kaji` listed as an invalid parent.
 - A repository created from a kaji starter has no manifest; `kaji init` treats it as adopted when
   `.kaji/config.toml` and every bundled file are present (local edits allowed) and every `.agents/skills/<name>`
   link points at its expected target.

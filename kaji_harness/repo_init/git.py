@@ -23,13 +23,17 @@ def _git(cwd: Path, *args: str) -> subprocess.CompletedProcess[str]:
 def toplevel(cwd: Path) -> Path:
     """``cwd`` を含む git repo の root（``git rev-parse --show-toplevel``）。
 
+    出力からは末尾の改行 1 つだけを外す。``strip()`` するとパスの先頭・末尾の空白まで消え、
+    ``project `` から実行したときに隣の ``project`` を対象にしてしまう。
+
     Raises:
         GitCommandError: git repo の外、または git が無い。
     """
     proc = _git(cwd, "rev-parse", "--show-toplevel")
-    if proc.returncode != 0 or not proc.stdout.strip():
+    path = proc.stdout.removesuffix("\n")
+    if proc.returncode != 0 or not path.strip():
         raise GitCommandError(proc.stderr.strip() or "not inside a git repository")
-    return Path(proc.stdout.strip())
+    return Path(path)
 
 
 def list_remotes(root: Path) -> list[tuple[str, str]]:

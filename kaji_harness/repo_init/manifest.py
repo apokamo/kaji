@@ -11,9 +11,17 @@ import json
 from pathlib import Path
 from typing import Annotated, Literal
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationError
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 MANIFEST_PATH = ".kaji/manifest.json"
+OFFICIAL_WORKFLOW_DIR = ".kaji/wf/official"
+
+
+def is_official_workflow(path: str) -> bool:
+    """``path`` が公式 workflow（``.kaji/wf/official/*.yaml``）か。"""
+    prefix = f"{OFFICIAL_WORKFLOW_DIR}/"
+    name = path.removeprefix(prefix)
+    return path.startswith(prefix) and "/" not in name and name.endswith(".yaml")
 
 
 def _check_repo_path(value: str) -> str:
@@ -57,14 +65,26 @@ class ManifestLink(BaseModel):
 
 
 class RepoManifest(BaseModel):
-    """``.kaji/manifest.json`` の永続スキーマ。"""
+    """``.kaji/manifest.json`` の永続スキーマ。
+
+    ``files`` と ``links`` は空にできず、``files`` は公式 workflow を 1 つ以上含む。空の manifest を
+    受け入れると、資材をすべて消しても検査対象が 0 件のまま「導入済み」と判定してしまうため。
+    """
 
     model_config = ConfigDict(extra="forbid", frozen=True, populate_by_name=True)
 
     schema_version: Literal[1] = Field(default=1, alias="schema")
     kaji_version: str = Field(min_length=1)
-    files: tuple[ManifestFile, ...]
-    links: tuple[ManifestLink, ...]
+    files: tuple[ManifestFile, ...] = Field(min_length=1)
+    links: tuple[ManifestLink, ...] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def _has_official_workflow(self) -> RepoManifest:
+        if not any(is_official_workflow(f.path) for f in self.files):
+            raise ValueError(
+                f"files must include an official workflow ({OFFICIAL_WORKFLOW_DIR}/*.yaml)"
+            )
+        return self
 
 
 class ManifestError(ValueError):

@@ -27,7 +27,7 @@ from ..errors import (
     ConfigNotFoundError,
     WorkflowValidationError,
 )
-from ..fsio import atomic_publish_new, atomic_write
+from ..fsio import atomic_publish_new, atomic_replace_existing
 from ..preflight import preflight_workflow
 from ..profiles import (
     Profile,
@@ -49,6 +49,7 @@ from ..repo_init import (
     LabelSpec,
     LocalConfigError,
     ManifestError,
+    PathReport,
     PathStatus,
     RemoteCandidate,
     RemoteResolutionError,
@@ -82,6 +83,7 @@ from ..workflow import load_workflow
 from .exit_codes import EXIT_ABORT, EXIT_INVALID_INPUT, EXIT_OK, EXIT_RUNTIME_ERROR
 
 _ABSENT_LIST_LIMIT = 20
+_KAJI_DIR = ".kaji"
 _SHARED_ADD = "git add .kaji .claude .agents .kaji-artifacts/.gitignore"
 
 
@@ -152,6 +154,8 @@ class _Shared:
     remote_candidates: tuple[RemoteCandidate, ...] = ()
     branch: str | None = None
     config_text: str | None = None
+    #: ``provider.github.repo`` set by the personal ``config.local.toml`` (labels never go there).
+    overlay_repo: str | None = None
 
 
 @dataclass
@@ -206,7 +210,10 @@ def _run(options: InitOptions, env: InitEnvironment) -> int:
             EXIT_INVALID_INPUT, str(exc), f"fix {LOCAL_CONFIG_PATH}, then rerun kaji init"
         ) from exc
 
-    shared = _plan_fresh_shared(root, options, env, bundle) if fresh else _load_installed(root)
+    shared = (
+        _plan_fresh_shared(root, options, env, bundle) if fresh else _load_installed(root, options)
+    )
+    shared.overlay_repo = _overlay_repo(local.text)
     local_plan = _plan_local(options, env, shared.profiles, local.text, local.profile)
     labels = _plan_label_check(root, options, env, shared, fresh)
 
@@ -214,9 +221,12 @@ def _run(options: InitOptions, env: InitEnvironment) -> int:
         _print_dry_run(fresh, state, shared, local_plan, labels, bundle)
         return EXIT_OK
 
+    if labels is not None:
+        _print_label_target(shared, "")  # before the question, so the answer names the repository
     approve = options.setup_labels
     if fresh and not approve and env.interactive and labels and labels.missing:
-        approve = _ask_labels(env, labels.missing)
+        assert shared.repo is not None
+        approve = _ask_labels(env, labels.missing, shared.repo)
 
     if fresh:
         assert bundle is not None and shared.config_text is not None
@@ -243,36 +253,73 @@ def _run(options: InitOptions, env: InitEnvironment) -> int:
 # ---------------------------------------------------------------- sources and state
 
 
-def _load_sources(root: Path, env: InitEnvironment) -> tuple[RepoManifest | None, Bundle | None]:
+def _kaji_dir_is_usable(root: Path) -> bool:
+    """``.kaji`` が無いか通常のディレクトリか（ファイル・リンクなら ``False``。リンクはたどらない）。"""
+    try:
+        st = os.lstat(root / _KAJI_DIR)
+    except FileNotFoundError:
+        return True
+    except OSError as exc:
+        raise _fail(EXIT_RUNTIME_ERROR, f"cannot inspect the repository: {exc}") from exc
+    return stat.S_ISDIR(st.st_mode)
+
+
+def _read_manifest_if_present(root: Path) -> RepoManifest | None:
     manifest_path = root / MANIFEST_PATH
     try:
         is_manifest = stat.S_ISREG(os.lstat(manifest_path).st_mode)
     except FileNotFoundError:
-        is_manifest = False
-    if is_manifest:
-        try:
-            return read_manifest(manifest_path), None
-        except ManifestError as exc:
-            raise _fail(
-                EXIT_ABORT,
-                str(exc),
-                f"restore {MANIFEST_PATH} from Git (git checkout -- {MANIFEST_PATH}), "
-                "then rerun kaji init",
-            ) from exc
+        return None
+    except OSError as exc:
+        raise _fail(EXIT_RUNTIME_ERROR, f"cannot inspect the repository: {exc}") from exc
+    if not is_manifest:
+        return None
+    try:
+        return read_manifest(manifest_path)
+    except ManifestError as exc:
+        raise _fail(
+            EXIT_ABORT,
+            str(exc),
+            f"restore {MANIFEST_PATH} from Git (git checkout -- {MANIFEST_PATH}), "
+            "then rerun kaji init",
+        ) from exc
+
+
+def _load_sources(root: Path, env: InitEnvironment) -> tuple[RepoManifest | None, Bundle | None]:
+    # .kaji itself is checked before the manifest: a regular file would make the manifest lstat
+    # fail, and a link would make kaji init read a manifest outside the repository.
+    kaji_dir_usable = _kaji_dir_is_usable(root)
+    if kaji_dir_usable:
+        manifest = _read_manifest_if_present(root)
+        if manifest is not None:
+            return manifest, None
     try:
         return None, env.load_bundle()
-    except BundleUnavailableError as exc:
+    except (BundleUnavailableError, BundleIntegrityError) as exc:
+        if not kaji_dir_usable:
+            # Without the bundle the full list cannot be built; .kaji alone already blocks.
+            _print_blocked(
+                RepoState(
+                    RepoStateKind.BLOCKED,
+                    (
+                        PathReport(
+                            _KAJI_DIR, PathStatus.BAD_PARENT, f"{_KAJI_DIR} is not a directory"
+                        ),
+                    ),
+                )
+            )
+            raise _Stop(EXIT_ABORT) from exc
+        if isinstance(exc, BundleIntegrityError):
+            raise _fail(
+                EXIT_RUNTIME_ERROR,
+                f"the bundled assets are broken: {exc}",
+                "reinstall kaji (uv tool install --reinstall kaji), then rerun kaji init",
+            ) from exc
         raise _fail(
             EXIT_RUNTIME_ERROR,
             "this kaji has no bundled assets (editable install?), so it cannot tell whether "
             f"the repository is new or adopted from a starter ({MANIFEST_PATH} is missing)",
             "install a released kaji (uv tool install kaji), then rerun kaji init",
-        ) from exc
-    except BundleIntegrityError as exc:
-        raise _fail(
-            EXIT_RUNTIME_ERROR,
-            f"the bundled assets are broken: {exc}",
-            "reinstall kaji (uv tool install --reinstall kaji), then rerun kaji init",
         ) from exc
 
 
@@ -394,7 +441,62 @@ def _plan_fresh_shared(
     return shared
 
 
-def _load_installed(root: Path) -> _Shared:
+def _tracked_repo(root: Path) -> str | None:
+    """``provider.github.repo`` of the tracked ``config.toml`` alone (no personal overlay)."""
+    try:
+        data = tomllib.loads((root / CONFIG_PATH).read_bytes().decode("utf-8"))
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as exc:
+        raise _fail(
+            EXIT_INVALID_INPUT, f"cannot read {CONFIG_PATH}: {exc}", f"fix {CONFIG_PATH}"
+        ) from exc
+    return _github_repo(data)
+
+
+def _github_repo(data: dict[str, object]) -> str | None:
+    provider = data.get("provider")
+    github = provider.get("github") if isinstance(provider, dict) else None
+    repo = github.get("repo") if isinstance(github, dict) else None
+    return repo if isinstance(repo, str) and repo else None
+
+
+def _overlay_repo(local_text: str | None) -> str | None:
+    """``provider.github.repo`` of ``config.local.toml`` (already parsed once, so valid TOML)."""
+    if not local_text:
+        return None
+    try:
+        return _github_repo(tomllib.loads(local_text))
+    except tomllib.TOMLDecodeError:
+        return None
+
+
+def _check_installed_remote(root: Path, requested: str, repo: str | None) -> None:
+    """An explicit ``--remote`` in an adopted repository must exist and match the shared repo."""
+    try:
+        remotes = list_remotes(root)
+    except GitCommandError as exc:
+        raise _fail(EXIT_RUNTIME_ERROR, f"git failed: {exc}") from exc
+    try:
+        chosen = resolve_remote(remotes, requested).chosen
+    except RemoteResolutionError as exc:
+        raise _fail(
+            EXIT_INVALID_INPUT,
+            str(exc),
+            "kaji is already adopted here, so --remote is not needed: rerun kaji init without it",
+        ) from exc
+    assert chosen is not None
+    if repo is None or chosen.repo.casefold() != repo.casefold():
+        shared_repo = repo or "(not set)"
+        raise _fail(
+            EXIT_INVALID_INPUT,
+            f"git remote {requested!r} points to {chosen.repo}, but provider.github.repo in "
+            f"{CONFIG_PATH} is {shared_repo}; kaji init does not change the shared settings of an "
+            "adopted repository",
+            "rerun kaji init without --remote (labels go to provider.github.repo of "
+            f"{CONFIG_PATH}), or fix {CONFIG_PATH} first",
+        )
+
+
+def _load_installed(root: Path, options: InitOptions) -> _Shared:
     try:
         config = KajiConfig.discover(root)
     except (ConfigLoadError, ConfigNotFoundError) as exc:
@@ -408,9 +510,11 @@ def _load_installed(root: Path) -> _Shared:
             f"add [profiles.<name>.tiers] tables to {CONFIG_PATH} (see "
             "docs/reference/configuration.md), then rerun kaji init",
         )
-    repo = None
-    if config.provider is not None and config.provider.github.repo:
-        repo = config.provider.github.repo
+    # Labels go to the shared repository that the first install wrote, never to a personal
+    # override in config.local.toml, so the first run and later retries use the same repository.
+    repo = _tracked_repo(root)
+    if options.remote is not None:
+        _check_installed_remote(root, options.remote, repo)
     return _Shared(profiles=dict(config.profiles), incident=config.incident, repo=repo)
 
 
@@ -485,7 +589,7 @@ def _write_local(root: Path, exists: bool, text: str) -> None:
     path = root / LOCAL_CONFIG_PATH
     try:
         if exists:
-            atomic_write(path, text)
+            atomic_replace_existing(path, text.encode("utf-8"))
         else:
             outcome = atomic_publish_new(path, text)
             if outcome.cleanup_error is not None:
@@ -528,12 +632,12 @@ def _plan_label_check(
     return plan_labels(env.label_client(shared.repo, root), _required(shared))
 
 
-def _ask_labels(env: InitEnvironment, missing: tuple[LabelSpec, ...]) -> bool:
-    print("These GitHub labels used by the kaji skills are missing:")
+def _ask_labels(env: InitEnvironment, missing: tuple[LabelSpec, ...], repo: str) -> bool:
+    print(f"These GitHub labels used by the kaji skills are missing in {repo}:")
     for spec in missing:
         print(f"  {spec.name}")
     try:
-        answer = env.ask(f"Create these {len(missing)} labels now? [y/N]: ")
+        answer = env.ask(f"Create these {len(missing)} labels in {repo} now? [y/N]: ")
     except EOFError:
         return False
     return answer.strip().lower() in ("y", "yes")
@@ -623,6 +727,9 @@ def _validate_installed(root: Path) -> list[str]:
     errors: list[str] = []
     workflows = sorted((root / OFFICIAL_WORKFLOW_DIR).glob("*.yaml"))
     print("validation:")
+    if not workflows:
+        print(f"  ✗ no official workflows in {OFFICIAL_WORKFLOW_DIR}")
+        return [f"no official workflows found in {OFFICIAL_WORKFLOW_DIR}"]
     for path in workflows:
         rel = path.relative_to(root).as_posix()
         file_errors: list[str] = []
@@ -672,6 +779,19 @@ def _print_provider(shared: _Shared) -> None:
         print(
             f"provider.github: repo={shared.remote.repo} default_branch={shared.branch} "
             f"git_remote={shared.remote.name}"
+        )
+
+
+def _print_label_target(shared: _Shared, indent: str) -> None:
+    if shared.repo is not None:
+        print(f"{indent}labels repository: {shared.repo} (provider.github.repo of {CONFIG_PATH})")
+    if shared.overlay_repo is not None and (
+        shared.repo is None or shared.overlay_repo.casefold() != shared.repo.casefold()
+    ):
+        print(
+            f"warning: {LOCAL_CONFIG_PATH} sets provider.github.repo = {shared.overlay_repo}; "
+            "kaji init does not check or create labels there",
+            file=sys.stderr,
         )
 
 
@@ -727,6 +847,8 @@ def _print_dry_run(
     print("  ", end="")
     _print_profile(local)
     print("GitHub changes:")
+    if labels is not None:
+        _print_label_target(shared, "  ")
     if labels is None:
         print("  labels: not checked (pass --setup-labels to check and create missing labels)")
     elif labels.missing is None:

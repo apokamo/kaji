@@ -123,7 +123,7 @@ kaji init --profile default --remote upstream     # several GitHub remotes point
 | Option | Meaning |
 |---|---|
 | `--profile NAME` | Your profile. Required when no profile is set yet. Any profile the repository defines is accepted, even when its CLI is not on `PATH` (you get a warning) |
-| `--remote NAME` | The git remote that sets `provider.github.repo` and `git_remote`. Required when the GitHub remotes are ambiguous |
+| `--remote NAME` | The git remote that sets `provider.github.repo` and `git_remote` on the first install. Required when the GitHub remotes are ambiguous. In an adopted repository it changes nothing: it is only checked, and `kaji init` exits 2 without writing if the remote does not exist, is not a GitHub remote, or points to a repository other than `provider.github.repo` in `.kaji/config.toml` |
 | `--setup-labels` | Approves creating the missing labels. The only way to create labels without a terminal |
 | `--dry-run` | Shows the plan; writes nothing, creates nothing, asks nothing |
 
@@ -138,6 +138,11 @@ The labels `kaji init` checks are the ones the bundled skills attach automatical
   `type:perf`, `type:security`
 - the 3 incident labels from `[incident]` `kind_label` / `initial_status_label` / `transient_label` (defaults
   `kaji:incident`, `kaji:incident:investigating`, `kaji:incident:cause:transient`)
+
+Labels are always checked and created in the repository of `provider.github.repo` in the shared
+`.kaji/config.toml`: on the first install the one chosen from the remote, and on a retry the same one. A
+`provider.github.repo` in your personal `.kaji/config.local.toml` is not used for labels (`kaji init` prints a
+warning when it differs). The output, the question, and `--dry-run` name the repository.
 
 A label is missing when the repository has no label with the same name, compared case-insensitively. `kaji init`
 reads every existing label (no page limit); if it cannot read the full list, it reports that the labels could not be
@@ -188,8 +193,8 @@ categories:
 | Code | When | Written |
 |---|---|---|
 | 0 | Success, including declined or skipped labels | as planned |
-| 1 | Stopped: partial install or name conflict (including an invalid parent or a missing link) | nothing |
-| 2 | Not inside a git repository; no GitHub remote; invalid `--remote` / `--profile`; no terminal and the remote or profile cannot be chosen; `.kaji/config.local.toml` is not valid TOML, defines `[profiles]`, is tracked by Git, is a symbolic link, or (adopted repository) is not ignored | nothing |
+| 1 | Stopped: partial install or name conflict (including an invalid parent such as a `.kaji` that is a file or a link, or a missing link); `.kaji/manifest.json` is invalid (for example empty `files` / `links`) | nothing |
+| 2 | Not inside a git repository; no GitHub remote; invalid `--remote` / `--profile` (in an adopted repository, also a `--remote` that points to another repository than `provider.github.repo`); no terminal and the remote or profile cannot be chosen; `.kaji/config.local.toml` is not valid TOML, defines `[profiles]`, is tracked by Git, is a symbolic link, or (adopted repository) is not ignored | nothing |
 | 3 | No bundled assets (an editable install) or damaged ones while the repository has no `.kaji/manifest.json`; a file write failed; the ignore check after writing failed; the post-install validation failed | nothing for missing or damaged assets; for a write failure, the files written so far and how to recover are printed (`config.toml` is never left behind) |
 | 3 | The approved label creation failed | the local install is kept; retry with `kaji init --setup-labels` |
 
