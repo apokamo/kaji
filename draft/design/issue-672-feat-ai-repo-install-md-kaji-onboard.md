@@ -54,13 +54,29 @@ kaji リポジトリのルートに、導入前の AI が単体で読める英�
 4. **Choose a profile**: `claude` / `codex` の検出結果と `default` / `claude-only` / `codex-only` の対応（adopting-kaji.md の規則を要約しリンク）。利用者に確認する
 5. **Preview and initialize**: `kaji init --dry-run` の結果を利用者に示し、`kaji init --profile <name>` を実行する。ラベル作成は承認後に `--setup-labels` を付ける
 6. **Development procedures (only when needed)**: `kaji doctor` の `agents-md` が WARN、または調査で test / commit の手順を AGENTS.md（なければ CLAUDE.md）から辿れない場合に限り `/kaji-onboard` を推奨する。整備済みなら飛ばす
-7. **Check with `kaji doctor`**: NG があれば `next:` の案内に従い、直してから次へ進む
-8. **Review and commit the shared files**: `git status` と差分を示し、承認後に commit、さらに承認後に push する（adopting-kaji.md「Commit and push the shared files before the first run」へリンク）
-9. **Create the first Issue**: `/kaji-issue-create`（または `kaji issue create`）。作成前に本文を示して承認を得る
-10. **Run the first workflow**: 承認後に `kaji run .kaji/wf/official/dev.yaml <issue-id>`
+7. **Check with `kaji doctor`, then the procedure gate**: NG があれば `next:` の案内に従い、直してから次へ進む。doctor の成功（WARN だけなら終了コード 0、`agents-md` は AGENTS.md の有無しか見ない）は必須手順の解決を意味しないため、続けて「手順ゲート」（下記）を判定する
+8. **Review and commit the changes**: `git status` と差分を示し、承認後に commit、さらに承認後に push する。staging は「共有資材」と「承認された利用者文書の変更」を分けて行う（下記「staging の規則」。adopting-kaji.md「Commit and push the shared files before the first run」へリンク）
+9. **Create the first Issue**: `/kaji-issue-create`（または `kaji issue create`）。作成前に本文を示して承認を得る。作成された Issue 番号を記録し、段階 10 に渡す
+10. **Run the first workflow**: 承認後に `kaji run .kaji/wf/official/dev.yaml <issue-id>`（`<issue-id>` は段階 9 で作成した番号）
 11. **Approval points**: 外部変更の一覧表（GitHub ラベル作成、AGENTS.md 等の文書変更、commit、push、Issue 作成、`kaji run` の開始）
 12. **Non-interactive example**: AI が端末なしで実行する一続きのコマンド例（`kaji init --profile claude-only --setup-labels` など、承認箇所をコメントで示す）
 13. **If something fails**: 非 0 終了では出力の次のコマンドに従い、手順を創作しない。詳細は adopting-kaji.md の「When `kaji init` stops」「Exit codes」へリンク
+
+**手順ゲート（段階 7 の後、段階 8 の前）**: 判定の正本は `project-procedures.md` の規則で、`/kaji-onboard` を使った場合はその終了報告の「必須手順の最終状態」（下記）を、使わなかった場合は段階 2 の調査結果をそのまま使う。
+
+| test / commit の最終状態 | develop / worktree | 進行 |
+|---|---|---|
+| 両方 `resolved`（AGENTS.md から、または AGENTS.md がなく CLAUDE.md から辿れる） | 未定義でもよい | 段階 8 へ進む。CLAUDE.md から解決済みの repo で `agents-md` が WARN でも止まらない（WARN の意味を利用者に伝えるだけ） |
+| どちらかが未解決（`unknown` に回答なし、`conflict` が未選択、提案を辞退、または onboarding 自体を辞退） | 問わない | 段階 8〜10（commit・push・Issue 作成・`kaji run`）に進まず停止する。未解決の区分、調べた出典、再開条件（AGENTS.md に区分の行を足すか `/kaji-onboard` を再実行し、手順ゲートを満たすこと）を利用者に示す。kaji の後続 skill は必須手順が未解決なら `project-procedures.md` の契約で止まるため、ここで先に止める |
+
+`kaji init` が書いた共有資材は作業ツリーに残る（未 commit のまま。再開時に段階 8 から続ける）。新しい CLI の判定ロジックは追加しない。
+
+**staging の規則（段階 8）**:
+
+- 共有資材: `git add .kaji .claude .agents .kaji-artifacts/.gitignore`（`kaji init` が必ず作る経路。adopting-kaji.md と同じ）
+- 承認された利用者文書の変更: `/kaji-onboard` が報告した「変更したファイル」の一覧（例: 新規の `AGENTS.md`、参照行を足した `CLAUDE.md`）のうち、存在し `git status --porcelain` に現れるものだけを個別に追加する。一覧が空（変更なし・全辞退・onboarding 不要）なら何も追加しない
+- `git add -A` や `git add .` で無関係な変更を一括 staging しない。存在しないパスを固定で並べない
+- commit 前に `git diff --cached --stat` を示し、承認を得る
 
 リンクはすべて `https://github.com/apokamo/kaji/blob/main/...` の絶対 URL にする（AI が raw テキストとして読んでも辿れる。README.md と同じ書き方）。
 
@@ -83,6 +99,7 @@ frontmatter `name: kaji-onboard`。skill の契約:
 - **承認と反映**: 提案ごとに承認を得て、承認された変更だけを書く。辞退された区分は書かない（全辞退なら何も変更しない）。commit / push はしない（INSTALL.md の段階 8 で利用者が確認する）
 - **書かないもの**: Makefile・CI・`package.json`・`pyproject.toml` などのビルドや品質ゲートの設定、独自 skill、既存文書の重複となる新規文書（新しい CONTRIBUTING やテスト方針の文書など）、`.kaji/` 配下の共有設定
 - **反映後の確認**: 4 区分を再判定し、`kaji doctor` を実行して結果を報告する
+- **終了報告（INSTALL.md の手順ゲートへの引き渡し）**: 次の 3 点を必ず含める。(1) 必須手順の最終状態: test / commit それぞれ `resolved` / `unresolved` と出典。(2) 変更したファイルの一覧（承認されて書いたものだけ。なければ空と明記）。(3) 未解決があれば「commit・Issue 作成・初回 `kaji run` に進まない」旨と再開条件。任意区分（develop / worktree）の未定義は `not defined` と記すだけで、停止の理由にしない
 - **報告**: 区分ごとの判定・出典・提案と承認結果の表。言語は `_shared/output-language.md` に従う。AGENTS.md に書く行は既存の entry 文書の言語に合わせ、新規作成時は英語とする
 
 #### `kaji doctor` の `agents-md` 案内（変更）
@@ -98,7 +115,7 @@ adopting-kaji.md が「行の文言は人向けで、スクリプトは終了コ
 
 #### 配布 allowlist（変更）
 
-`kaji_harness/distribution/allowlist.toml` の `[skills] include` に `kaji-onboard` を加える（distribution.md「A new onboarding skill: add it to `[skills] include` when it is added」）。`index.json` の `skills` に入るため、`kaji init` は `.claude/skills/kaji-onboard/` と `.agents/skills/kaji-onboard` のリンクを作り、manifest に記録する（既存の仕組みのまま）。skill が `docs/….md` に言及する場合は `[docs]` のいずれかの群に分類する（`check_sources` が強制する）。INSTALL.md は同梱しない。skill から INSTALL.md を参照するときは絶対 URL にする（相対パスは導入先で切れる）。
+`kaji_harness/distribution/allowlist.toml` の `[skills] include` に `kaji-onboard` を加える（distribution.md「A new onboarding skill: add it to `[skills] include` when it is added」）。`index.json` の `skills` に入るため、`kaji init` は `.claude/skills/kaji-onboard/` と `.agents/skills/kaji-onboard` のリンクを作り、manifest に記録する（既存の仕組みのまま）。skill が `docs/….md` に言及する場合は `[docs]` のいずれかの群に分類する（`check_sources` が強制する）。INSTALL.md は同梱しない。skill から INSTALL.md を参照するときは版固定の絶対 URL（`https://github.com/apokamo/kaji/blob/v<version>/INSTALL.md`）にする（相対パスは導入先で切れる。`tests/test_distribution_medium.py::TestResolutionWithoutKajiDocs::test_every_link_and_kaji_docs_path_resolves` は同梱 Markdown 内の `github.com/apokamo/kaji/blob/<ref>/` を `v<version>` と照合し、builder は root の INSTALL.md の URL を書き換えないため、`main` の URL を同梱 skill に書くと既存 gate に抵触する）。参照が不要なら書かない。
 
 #### 文書の同期（変更）
 
@@ -122,11 +139,19 @@ kaji init --dry-run                               # show the plan to the user
 kaji init --profile claude-only --setup-labels    # approval: labels are created on GitHub
 kaji doctor                                       # agents-md WARN -> recommend /kaji-onboard
 # /kaji-onboard: proposals with sources and diffs; approved lines only
-git add .kaji .claude .agents .kaji-artifacts/.gitignore AGENTS.md
+# procedure gate: stop here unless test / commit are resolved (report of /kaji-onboard or the survey)
+git add .kaji .claude .agents .kaji-artifacts/.gitignore   # shared files written by kaji init
+for f in $CHANGED_USER_DOCS; do                    # files /kaji-onboard reported as written (may be empty)
+  [ -n "$(git status --porcelain -- "$f")" ] && git add -- "$f"
+done
+git diff --cached --stat                          # show to the user
 git commit -m "chore: adopt kaji"                 # approval: commit
 git push                                          # approval: push
-kaji run .kaji/wf/official/dev.yaml 1             # approval: starts agents (may incur cost)
+kaji issue create --title "..." --body-file issue.md   # approval: creates an Issue; note its number
+kaji run .kaji/wf/official/dev.yaml <issue-id>    # approval: starts agents (may incur cost)
 ```
+
+`kaji issue create` の引数は実装時に `create_parser()` で確認し、INSTALL.md の Small テストが解析可能性を検査する。
 
 `/kaji-onboard` の報告例（整備済みの repo の再実行）:
 
@@ -145,10 +170,11 @@ No changes.
 |---|---|
 | INSTALL.md の途中で `kaji init` / `kaji doctor` が非 0 | 出力の `next:` や次のコマンドを利用者に示して止まる。手順を創作しない（INSTALL.md「If something fails」） |
 | `kaji init` 未実行の repo で `/kaji-onboard` | 何も書かず、INSTALL.md の init 段階へ案内して終了 |
-| 根拠のない区分（`unknown`） | 利用者に尋ねる。回答がなければその区分は書かない |
-| 根拠の食い違い（`conflict`） | 両方の出典を示して利用者が選ぶ。選ばれなければ書かない |
+| 根拠のない区分（`unknown`） | 利用者に尋ねる。回答がなければその区分は書かない。必須区分なら終了報告で `unresolved` とし、INSTALL.md は手順ゲートで止まる |
+| 根拠の食い違い（`conflict`） | 両方の出典を示して利用者が選ぶ。選ばれなければ書かない。必須区分なら同上 |
 | 提案の提示後に対象ファイルが変わった | 反映せず、調査からやり直す |
-| 利用者がすべて辞退 | 何も変更せず、`kaji doctor` の WARN が残ることを伝えて終了 |
+| 利用者がすべて辞退 | 何も変更せず、`kaji doctor` の WARN が残ることを伝えて終了。必須区分が未解決なら終了報告で `unresolved` とし、INSTALL.md は手順ゲートで止まる（AGENTS.md があり `agents-md` が OK でも同じ） |
+| CLAUDE.md だけから test / commit が解決済み | 変更なしで終了（`agents-md` の WARN は残る）。手順ゲートは通過し、staging する利用者文書はない |
 | 独自 skill が `kaji-onboard` と同名 | 既存の `kaji init` の名前衝突として書き込み前に停止する（#584 の挙動のまま）。INSTALL.md は出力の案内に従うよう指示する |
 | 本変更より前の版で導入済みで `kaji-onboard` がない repo | INSTALL.md は skill を前提にせず、adopting-kaji.md の手順の節（4 区分）を案内する。配布資材の更新は #673 の範囲 |
 
@@ -191,6 +217,8 @@ user ──"follow INSTALL.md"──▶ AI
 
 | 判断 | 方針 | 出典または仮定 | 設計での具体化 |
 |---|---|---|---|
+| 必須手順が未解決のときの進行 | test / commit が未解決なら commit・Issue 作成・初回 run に進まない | 既存契約 `.claude/skills/_shared/project-procedures.md`「When a required procedure is missing」（必須手順が未解決なら止まる）。review-design Finding 1 | INSTALL.md の手順ゲート（段階 7 と 8 の間）と `/kaji-onboard` の終了報告の 3 点。doctor の成功を代用にしない。CLI の判定は追加しない |
+| commit 時の staging | 共有資材と承認された利用者文書の変更を分け、存在し変更されたものだけ追加 | adopting-kaji.md の共有資材の `git add` 例、Issue 本文「重要判断」2（承認された変更だけ反映）。review-design Finding 2 | 「変更したファイル」の一覧を終了報告で渡し、`git status --porcelain` で絞る。`-A` / `.` を使わない |
 | onboarding の起動条件 | 情報不足時のみ `/kaji-onboard` を推奨 | Issue 本文「重要判断」1（2026-12-13 の #584 要件検討での利用者決定） | INSTALL.md 段階 6 の条件を「doctor の agents-md WARN、または test / commit が entry 文書から辿れない」と定め、skill 側も必須区分が resolved なら変更なしで終える |
 | 既存資産の尊重 | 既存の AGENTS.md・CLAUDE.md・README・開発文書を尊重。入口は短く、詳細は既存の参照先 | Issue 本文「重要判断」1・3 | 書き込み先の 3 分岐（AGENTS.md あり / CLAUDE.md のみ / なし）、手順本文を複製せずリンクする、INSTALL.md の詳細は adopting-kaji.md へ委ねる |
 | 変更の反映条件 | 根拠と差分を提示し、承認された変更だけ反映。判断できない手順は創作しない。整備済みなら変更なし | Issue 本文「重要判断」2（同日の利用者指示「推奨案で決定」） | `resolved` / `proposable` / `unknown` / `conflict` の 4 分類、提案ごとの承認、辞退時の無変更、提示後の変更検知でのやり直し |
@@ -218,7 +246,8 @@ user ──"follow INSTALL.md"──▶ AI
 #### Small テスト
 
 - `check_agents_md`: AGENTS.md なしで WARN、`next:` が `kaji-onboard` を案内し、4 区分の名前と adopting-kaji.md を含む。CLAUDE.md のみのときは理由に CLAUDE.md の扱いが残る。AGENTS.md ありで OK（`tests/test_doctor.py` を更新）
-- `/kaji-onboard` の契約（新規 `tests/test_onboard_skill.py`、`tests/test_maintainer_sweep_skill.py` と同じ型）: frontmatter の `name` が `kaji-onboard`。`_shared/project-procedures.md` と `_shared/output-language.md` を参照する。承認前に書かない・辞退時は変更なし・commit / push をしない・必須区分が resolved なら変更なしで終える・`conflict` と `unknown` で利用者に尋ねる・ビルド / CI 設定と独自 skill を変更しない、の各規則が記されている。INSTALL.md を相対パスで参照しない
+- `/kaji-onboard` の契約（新規 `tests/test_onboard_skill.py`、`tests/test_maintainer_sweep_skill.py` と同じ型）: frontmatter の `name` が `kaji-onboard`。`_shared/project-procedures.md` と `_shared/output-language.md` を参照する。承認前に書かない・辞退時は変更なし・commit / push をしない・必須区分が resolved なら変更なしで終える・`conflict` と `unknown` で利用者に尋ねる・ビルド / CI 設定と独自 skill を変更しない、の各規則が記されている。終了報告に「必須手順の最終状態（test / commit の resolved / unresolved）」「変更したファイルの一覧」「未解決時に commit・Issue 作成・初回 run に進まない旨」を含め、任意区分の未定義を停止理由にしない規則が記されている。INSTALL.md を相対パスで参照しない
+- INSTALL.md の手順ゲートと staging（同 `tests/test_install_md.py`）: 段階 8 より前に test / commit の解決を確かめる手順ゲートがあり、未解決時に commit・push・Issue 作成・`kaji run` に進まず再開条件を示すこと、CLAUDE.md から解決済みなら WARN だけでは止まらないことが記されている。非対話例の `git add` が `AGENTS.md` / `CLAUDE.md` を固定で並べず、`-A` / `.` を使わない。共有資材の staging が `.kaji .claude .agents .kaji-artifacts/.gitignore` に限られる
 - INSTALL.md の契約（新規 `tests/test_install_md.py`）: ルートに存在し英語である。コードブロック中の `kaji ...` 行がすべて `create_parser()` で解析できる（存在しない引数を案内しない）。`uv tool install kaji`、`kaji init --dry-run`、`kaji init --profile`、`kaji doctor`、`kaji run .kaji/wf/official/dev.yaml` と `kaji-onboard` を含む。承認箇所の節にラベル・commit・push・Issue・`kaji run` がある。plugin のインストールを指示しない。リンクは絶対 URL
 - allowlist: `kaji-onboard` が `[skills] include` にあり、`check_sources(REPO_ROOT)` が空（既存の `test_check_sources_is_clean` が分類漏れ・壊れた参照を検出する。明示の assert を追加）
 
@@ -232,6 +261,8 @@ user ──"follow INSTALL.md"──▶ AI
 | CLAUDE.md のみ | 手順を書いた CLAUDE.md | CLAUDE.md がバイト単位で不変。`agents-md` が WARN（CLAUDE.md の扱いと `kaji-onboard` を案内） |
 | 整備済み | 4 区分を書いた AGENTS.md と Makefile | AGENTS.md・Makefile が不変、`agents-md` が OK |
 | 独自 skill あり | `.claude/skills/my-skill/SKILL.md` と AGENTS.md | 独自 skill が不変で manifest に入らない。`agents-md` が OK |
+
+staging の正常経路: CLAUDE.md のみの fixture（`/kaji-onboard` が変更なしで終える経路を表す）で、INSTALL.md の共有資材の `git add` コマンドが AGENTS.md なしで成功し、`git diff --cached` に利用者文書が含まれないこと。同 fixture で承認された CLAUDE.md の参照行追加を模した変更を加えたとき、「変更したファイル」の規則（存在し `git status --porcelain` に現れるものだけ追加）で CLAUDE.md が staging され、差分確認の対象になること。AI の判断部分は模擬し、git の挙動だけを実 repo で確かめる。
 
 共通: 導入先に置かれた `kaji-onboard` の相対リンクがすべて導入先で解決する（`TestResolutionWithoutKajiDocs` と同じ検査）。`kaji init` の再実行で共有ファイル・manifest・利用者文書が不変で、ファイルや節が増えない。
 
