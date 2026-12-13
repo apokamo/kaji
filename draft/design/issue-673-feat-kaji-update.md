@@ -116,11 +116,27 @@ kaji doctor                   # manifest の版が実行中の kaji と一致す
 #!/bin/sh
 # usage: sh resolve-edited.sh <path>...   (repo の root で、kaji update --dry-run の後に実行)
 set -eu
-save=$(mktemp -d "${TMPDIR:-/tmp}/kaji-edits.XXXXXX")   # 実行ごとに新しい一意の退避先（repo の外）。作れなければ何も変えずに終わる
+save=$(mktemp -d "${TMPDIR:-/tmp}/kaji-edits.XXXXXX")   # 実行ごとに新しい一意の退避先。作れなければ何も変えずに終わる
+top=$(git rev-parse --show-toplevel)
+case "$(cd "$save" && pwd -P)/" in                      # 実パスで repo の外であることを確かめる
+  "$(cd "$top" && pwd -P)"/*) echo "TMPDIR is inside the repository; set TMPDIR to a directory outside it. nothing was changed" >&2; exit 1 ;;
+esac
 tab=$(printf '\t')
-restore() {   # 退避した編集を作業ツリーに戻す
-  i=0
-  while IFS="$tab" read -r p rev; do i=$((i + 1)); cp "$save/$i.edited" "$p"; done < "$save/index"
+restore() {   # 退避した編集を、安全と確認できるパスにだけ戻す。戻せなかったパスがあれば 1 を返す
+  i=0; left=0
+  while IFS="$tab" read -r p rev sha; do
+    i=$((i + 1))
+    if [ -f "$p" ] && [ ! -L "$p" ] && cmp -s "$p" "$save/$i.edited"; then
+      :                                                  # 編集がそのまま残っている（まだ書き戻していない）
+    elif [ -f "$p" ] && [ ! -L "$p" ] && [ "$(sha256sum < "$p" | cut -d' ' -f1)" = "$sha" ]; then
+      cp "$save/$i.edited" "$p"                          # この手順が書き戻した配布時の内容のまま → 編集に戻す
+    else
+      left=1                                             # 変更・消失・リンク化など: 触れない
+      echo "$p changed after it was reset (or is not a regular file); not touched." >&2
+      echo "  merge by hand: diff -u $p $save/$i.edited" >&2
+    fi
+  done < "$save/index"
+  return "$left"
 }
 # 1. 何も変える前に、全パスについて配布時の版を探し、編集を退避して確認する（失敗したら何も変えずに止める）
 : > "$save/index"
@@ -138,20 +154,20 @@ for p in "$@"; do
   cp "$p" "$save/$i.edited"                        # 編集の全文
   cmp -s "$p" "$save/$i.edited" && [ -s "$save/$i.patch" ] \
     || { echo "could not save the edits of $p; nothing was changed" >&2; exit 1; }
-  printf '%s\t%s\n' "$p" "$rev" >> "$save/index"
+  printf '%s\t%s\t%s\n' "$p" "$rev" "$sha" >> "$save/index"
 done
 echo "edits saved in $save"
 # 2. 作業ツリーだけを配布時の内容に戻す（index は変えない）。失敗したら編集を戻して止める
-while IFS="$tab" read -r p rev; do
-  git show "$rev:$p" > "$p" || { restore; echo "could not restore $p; your edits are back" >&2; exit 1; }
+while IFS="$tab" read -r p rev sha; do
+  git show "$rev:$p" > "$p" || { restore || :; echo "could not reset $p; see the messages above (copies in $save)" >&2; exit 1; }
 done < "$save/index"
 # 3. 更新する（--yes なので辞退はない）。0 以外（衝突の残り・途中失敗・検証失敗）なら編集を戻して止める
 if ! kaji update --yes; then
-  restore; echo "kaji update did not complete; your edits are back in place (copies in $save)" >&2; exit 1
+  restore || :; echo "kaji update did not complete; see the messages above (copies in $save)" >&2; exit 1
 fi
 # 4. 新しい版を stage して index と作業ツリーを一致させてから、編集を 3-way で当て直す
 i=0
-while IFS="$tab" read -r p rev; do
+while IFS="$tab" read -r p rev sha; do
   i=$((i + 1))
   if [ ! -e "$p" ]; then echo "$p was retired by the new version; your edits are in $save/$i.edited" >&2; continue; fi
   git add "$p"
@@ -163,10 +179,11 @@ done < "$save/index"
 
 | 段 | 成功条件 | 失敗・該当なしのとき |
 |---|---|---|
-| 退避先 | `mktemp -d` が repo の外に新しい一意のディレクトリを作る（前回の退避を上書きしない） | 何も変えずに終わる（`set -e`） |
+| 退避先 | `mktemp -d` が新しい一意のディレクトリを作り（前回の退避を上書きしない）、その実パスが repo の実パスの外にある | 作れない・repo 内（`TMPDIR` が repo 内を指す）なら何も変えずに終わる |
 | 1. 版の特定と退避 | 全パスで記録された sha256 と一致する commit が見つかり、差分が空でなく、全文の写しが作業ファイルと一致する | 1 つでも満たさなければ、どのファイルにも触れずに 1 で止める（一致する版が無い場合は手で解消する。この時点では何も退避・変更していない） |
-| 2. 配布時の内容に戻す | 全パスで `git show` の書き込みが成功する | 退避した全文を作業ツリーに戻して止める |
-| 3. 更新 | `kaji update --yes` が 0（適用成功、または既に最新） | 0 以外なら退避した全文を戻して止める。stage と再適用には進まない（`--yes` を使うので辞退による 0 は起きない） |
+| 2. 配布時の内容に戻す | 全パスで `git show` の書き込みが成功する | 復旧（下記）をして止める |
+| 3. 更新 | `kaji update --yes` が 0（適用成功、または既に最新） | 0 以外なら復旧（下記）をして止める。stage と再適用には進まない（`--yes` を使うので辞退による 0 は起きない） |
+| 復旧（`restore`） | パスごとに、(i) 通常ファイルで退避した全文と同じ（まだ書き戻していない）なら何もしない、(ii) 通常ファイルで記録された sha256（この手順が書き戻した配布時の内容）と一致するなら退避した全文を戻す | (i)(ii) のどちらでもない（書き戻した後に利用者や更新が内容を変えた、消えた、リンクになった）パスには触れず、退避先と `diff -u` による手動の統合方法を示す。退避した全文で上書きして新しい変更を消すことはしない |
 | 4. 当て直し | 新しい版を `git add` してから `git apply --3way` | 新しい版で廃止されたパスは当て直さず、退避先を示す。3-way で解消できない箇所は衝突として残し、退避先を示す |
 
 - 復元元は「manifest の最後の変更 commit」ではなく、**記録された sha256 と内容が一致する commit** とする（利用者の編集が同じ commit に入っていると配布時の内容を復元できないため）
@@ -305,13 +322,13 @@ run_update(options, env):
 - manifest: 不在・JSON 破損・スキーマ違反・管理領域外のパス・`.kaji` がリンクのそれぞれで 1、ツリー不変
 - manifest の重複: 同じファイルに旧 sha256 A と B を記録し（現状は B、v2 で廃止）、ほかのパスに通常の更新・追加・削除がある状態で 1。重複したパスと 2 つの値が一覧に出て、ツリー全体（重複したパスを含む）がスナップショット一致。`links` 内の重複、`files` と `links` の重複でも同じ
 - 同梱資材が無い・壊れている: 3、ツリー不変
-- 途中失敗（公開前、操作ごとに期待を分ける）。いずれも 3、manifest は旧のまま、適用済みの一覧と復旧手順を表示し、注入を外して再実行すると 0 で v2 に収束すること:
+- 途中失敗（公開前、操作ごとに期待を分ける）。いずれも 3、manifest は旧のまま、適用済みの一覧と復旧手順を表示すること。I/O 失敗（下の 5 つ）は、注入を外して再実行すると 0 で v2 に収束すること:
   - 追加（一時ファイルの書き込み・fsync・`os.link` の各段階で `OSError`）: 失敗したパスの最終パスが存在せず、一時ファイルも残らない
   - 既存ファイルの置換（`atomic_replace_existing` の書き込み・fsync・`os.replace` で `OSError`）: 失敗したパスは旧の内容と権限のまま、一時ファイルが残らない
   - 削除（`os.unlink` で `OSError`）: 失敗したパスは旧の内容のまま残る
   - リンクの追加・削除（`os.symlink` / `os.unlink` で `OSError`）: 失敗したリンクは操作前の状態（無い / 旧のリンク先）のまま
   - manifest の置換（`atomic_replace_existing` で `OSError`）: `.kaji/manifest.json` は旧の内容のままバイト一致し、一時ファイルが残らない。ほかの資材は v2 に適用済みで、再実行は manifest だけを書いて 0
-  - 書き込み直前の再確認の不一致（計画後に利用者が対象ファイルを編集・削除・作成した）: 検出したパスに触れず、利用者の変更（編集後の内容・削除・作成したファイル）がそのまま残る。再実行では衝突として分類される
+  - 書き込み直前の再確認の不一致（計画後に利用者が対象ファイルを編集・削除・作成した。I/O 失敗ではないので「再実行で 0」の対象外）: 検出したパスに触れず、利用者の変更（編集後の内容・削除・作成したファイル）がそのまま残る。直後の再実行は、旧とも新とも違う編集は `edited`、記録済みパスの削除は `deleted`、新規パスに作ったファイルは `occupied` の衝突として 1 を返し、ツリーは無変更（スナップショット一致）。その変更を手で解消（配布時の内容へ戻す・ファイルを移す）してから再実行すると 0 で v2 に収束する
 - 公開後の後処理失敗: 追加の 1 ファイルで一時ファイルの unlink だけを失敗させる → 0、そのパスは v2 の内容で公開済み、ほかの適用も完了し manifest は v2、標準エラーに公開済みのパス・残った一時ファイルのパス・`rm` の案内が出ること。再実行は "already up to date"（一時ファイルは分類に影響しない）。同じ警告の後に別のパスで公開前の失敗を起こした場合は 3 で、警告と適用済み一覧の両方が出ること
 - 検証失敗: v2 の公式 workflow が既存の設定で通らない形 → 3、manifest は旧のまま。設定を直して再実行すると manifest だけが書かれて 0
 - 再実行: 成功後の再実行で 0、"already up to date"、ツリーと manifest がバイト一致（書き込みなし）
@@ -326,7 +343,7 @@ run_update(options, env):
 - `kaji update --dry-run` が一覧を表示して 0・ツリー不変、`--yes` なしの非対話が 2・ツリー不変、`kaji update --yes` が 0 で同梱資材に一致し manifest が更新されること、再実行で差分なし（`git status --porcelain` が commit 後に空のまま）、`kaji doctor` の manifest 行に版の不一致が出ないこと
 - 管理対象を 1 つ編集した状態で `kaji update --yes` が 1 で、ツリーが不変であること
 - 実際の同梱資材の全パスが管理領域に収まること（管理領域外の検出が起きないこと）
-- 英語ガイドの衝突解消手順（Git での退避・配布時の版の復元・更新・`git add`・`git apply --3way`）を実際の git で実行する: (a) 新しい版が変えていないファイルの編集はそのまま当たること、(b) 新しい版も同じ箇所を変えたファイルでは `git apply --3way` が index 不一致で拒否されず 3-way マージになり、重なる箇所が衝突として示されること、(c) 編集と配布時の内容が同じ commit に入っていて一致する版が無い場合、手順が復元前に止まりファイルが変わらないこと。 (d) 退避先が作れない・書けない（`TMPDIR` を書き込み不可のディレクトリにする）場合、1 で止まり、作業ファイルの編集が変わらず、前回の退避ディレクトリも上書きされないこと（2 回続けて実行し、退避先が別になることも確認）。(e) 更新が 0 以外で終わる場合（引数に含めなかった別の編集済みファイルの衝突が残る）、stage と再適用に進まず、引数のパスの編集が作業ツリーに戻り、index が変わらないこと。手順のコマンドはガイドと同じ文字列をテストから参照する形にし、ずれを防ぐ
+- 英語ガイドの衝突解消手順（Git での退避・配布時の版の復元・更新・`git add`・`git apply --3way`）を実際の git で実行する: (a) 新しい版が変えていないファイルの編集はそのまま当たること、(b) 新しい版も同じ箇所を変えたファイルでは `git apply --3way` が index 不一致で拒否されず 3-way マージになり、重なる箇所が衝突として示されること、(c) 編集と配布時の内容が同じ commit に入っていて一致する版が無い場合、手順が復元前に止まりファイルが変わらないこと。 (d) 退避先が作れない・書けない（`TMPDIR` を書き込み不可のディレクトリにする）場合、1 で止まり、作業ファイルの編集が変わらず、前回の退避ディレクトリも上書きされないこと（2 回続けて実行し、退避先が別になることも確認）。(e) 更新が 0 以外で終わる場合（引数に含めなかった別の編集済みファイルの衝突が残る）、stage と再適用に進まず、引数のパスの編集が作業ツリーに戻り、index が変わらないこと。(f) 書き戻しの後、更新の前に別の編集を同じパスへ加えて更新が 0 以外で終わる場合（`kaji update` を差し替えて再確認の不一致を起こす）、そのパスは上書きされず新しい編集が残り、退避した全文も退避先に残り、両方の場所と手動の統合方法が表示されること。同時に、書き戻したままのほかのパスは編集に戻ること。(g) `TMPDIR` が repo 内を指す場合、何も変えずに止まること。手順のコマンドはガイドと同じ文字列をテストから参照する形にし、ずれを防ぐ
 - 外部サービスへの接続・課金は無い（GitHub API は使わず、ラベルにも触れない）
 
 ### 長時間 acceptance の配置
