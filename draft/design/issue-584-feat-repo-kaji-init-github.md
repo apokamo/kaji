@@ -49,34 +49,48 @@ kaji init [--profile NAME] [--remote NAME] [--setup-labels] [--dry-run]
 
 - 対象 repo: カレントディレクトリの `git rev-parse --show-toplevel`。`.kaji/config.toml` の上方探索（`KajiConfig.discover`）は使わない（入れ子 repo で外側の設定を誤って拾わないため）
 - 対話の可否: 標準入力と標準出力がともに端末なら対話、それ以外は非対話
-- 同梱資材: `kaji_harness.distribution.load_bundle()`（#670）。初回導入（と、その dry-run）のときだけ読む
+- 同梱資材: `kaji_harness.distribution.load_bundle()`（#670）。`.kaji/manifest.json` が無いとき（未導入・starter 由来・部分導入の判別と初回導入）に読む。manifest がある導入済み repo では読まない
 - CLI 検出: プロファイルの各 tier の `agent` について、`AGENT_CAPABILITIES[agent].binary`（`claude` / `codex`）が PATH 上にあるか
-- GitHub: `gh`（`GitHubProvider` 経由）。ラベルの一覧取得と作成にだけ使う
+- GitHub: `gh`（`GitHubProvider` 経由）。ラベルの全件取得（`gh api --paginate`）と作成にだけ使う
 
 ### 出力
 
 **repo の状態の判別**（書き込み前に決める）
 
-共有集合 S = `.kaji/config.toml`、`.kaji/manifest.json`、`.kaji/.gitignore`、`.kaji-artifacts/.gitignore`、同梱資材の全ファイル（index の `files`）、`.agents/skills/<name>` リンク（index の `skills`）。
+共有集合 S = `.kaji/config.toml`、`.kaji/manifest.json`、`.kaji/.gitignore`、`.kaji-artifacts/.gitignore`、同梱資材の全ファイル（index の `files`）、`.agents/skills/<name>` リンク（index の `skills`）。導入済みの判別に使う管理対象は、`.kaji/manifest.json` があればその `files` と `links`、無ければ（starter 由来）同梱資材の `files` と `skills` のリンク。
+
+各パスは次の検査で分類する（`lstat` で調べ、リンクをたどらない）。
+
+| 分類 | 意味 |
+|---|---|
+| 無い | パスも、repo 内の祖先にも衝突が無い |
+| 同梱と同じ内容 | 通常ファイルで、SHA-256 が同梱（または manifest）と一致 |
+| 内容が違う | 通常ファイルだが SHA-256 が違う |
+| 種類が違う | 通常ファイルであるべき所がディレクトリ・リンクなど、またはリンクであるべき所がリンクでない・リンク先が違う |
+| 親が不正 | repo 内のいずれかの祖先（例: `.claude/skills`、`.kaji`、`.agents`）が通常ディレクトリではない（通常ファイル、シンボリックリンク。repo 外を指すリンクを含む） |
 
 | 状態 | 条件 | 動作 |
 |---|---|---|
-| 未導入 | S のどれも存在しない | 共有ファイルを導入し、個人設定を行う（初回） |
-| 導入済み | `.kaji/config.toml` があり、管理対象ファイルがすべて通常ファイルとして存在する。管理対象は `.kaji/manifest.json` があればその `files`、無ければ（starter 由来）同梱資材の `files` | 共有ファイルに一切書かず、個人設定だけを行う |
-| 停止（部分導入・名前衝突） | 上のどちらでもない | 書き込み前に止まり、対象一覧を示して非0 |
+| 未導入 | S の全パスが「無い」（祖先の衝突も無い） | 共有ファイルを導入し、個人設定を行う（初回） |
+| 導入済み | `.kaji/config.toml` が通常ファイルで、管理対象のファイルがすべて「同梱と同じ内容」か「内容が違う」（編集は許す）、管理対象のリンクがすべて期待どおり、どの祖先も「親が不正」でない | 共有ファイルに一切書かず、個人設定だけを行う |
+| 停止（部分導入・名前衝突） | 上のどちらでもない（manifest が無く `config.toml` だけが無い状態、リンクの欠落・リンク先違いを含む） | 書き込み前に止まり、対象一覧を示して非0 |
 
-停止時の一覧は、S の各パスを「無い」「同梱と同じ内容」「同梱と内容が違う」「通常ファイル / 期待するリンクではない」に分けて示す（部分導入と名前衝突を区別できる形）。導入済みで `.agents/skills/` のリンクが欠けている場合は警告だけ出し、作らない（共有ファイルを維持するため）。
+- 停止時の一覧は上の 5 分類で示す（部分導入と名前衝突を区別できる形）。導入済みでのリンクの欠落・リンク先違いも停止にする（Codex から skill が見えず、後の preflight で失敗するため）
+- 停止からの復旧: init は削除しない。初回導入の途中失敗で残ったファイルは未追跡なので、一覧の「同梱と同じ内容」と init が作るファイルを利用者が削除（例: `git status` で確認して取り除く）してから再実行する。この手順を標準エラーに示す
+- manifest が無く同梱資材も読めない（editable install の `BundleUnavailableError`）場合は、未導入か starter かを判別できないため、書き込まずに `EXIT_RUNTIME_ERROR`（3）とし、リリース版の kaji を入れて再実行するよう案内する。manifest がある導入済み repo では同梱資材を読まないので、editable install でも個人設定はできる
 
-**未導入のときに作るファイル**（すべて新規作成。既存なら失敗し、上書きしない）
+**未導入のときに作るファイル**（すべて新規作成。既存なら失敗し、上書きしない。書く順序は表の上から下で、`.kaji/config.toml` を最後に書く）
 
 | パス | 内容 | manifest で追跡 |
 |---|---|---|
 | 同梱資材の全ファイル（`.kaji/wf/official/*.yaml`、`.claude/skills/**`、`.claude/agents/*.md`、`.kaji/docs/**`） | 同梱データをバイト単位でそのまま | する |
 | `.agents/skills/<name>` | `../../.claude/skills/<name>` への相対シンボリックリンク（Codex から skill を参照するため） | する（リンク先を記録） |
-| `.kaji/config.toml` | `[paths]`（`artifacts_dir = ".kaji-artifacts"`、`skill_dir = ".claude/skills"`）、`[provider]` / `[provider.github]`（`repo`・`default_branch`・`git_remote`）、同梱のプロファイル雛形 | しない（設定） |
 | `.kaji/.gitignore` | `config.local.toml` | しない（設定） |
 | `.kaji-artifacts/.gitignore` | `*` と `!.gitignore`（run の成果物と、worktree 内に作られる `.kaji-artifacts/baseline/` を Git から隠す） | しない（設定） |
 | `.kaji/manifest.json` | 下記 | —（manifest 自身） |
+| `.kaji/config.toml` | `[paths]`（`artifacts_dir = ".kaji-artifacts"`、`skill_dir = ".claude/skills"`）、`[provider]` / `[provider.github]`（`repo`・`default_branch`・`git_remote`）、同梱のプロファイル雛形 | しない（設定） |
+
+- `.kaji/config.toml` を最後に、1 ファイルの atomic な新規作成で書く。途中のどこで失敗しても `.kaji/config.toml` は残らないので、再実行は「導入済み」（starter 条件）にならず「停止（部分導入）」と判別される
 
 **`.kaji/manifest.json`**（Git 管理する共有ファイル。Pydantic で検証する永続スキーマ）
 
@@ -95,7 +109,8 @@ kaji init [--profile NAME] [--remote NAME] [--setup-labels] [--dry-run]
 **個人設定**（両方の状態で共通）
 
 - `.kaji/config.local.toml` の `[execution] profile` だけを書く。ファイルの他の行・コメント・他のキーは変えない
-- 書く前に、`git check-ignore` で `.kaji/config.local.toml` が無視されていること、`git ls-files` で追跡されていないことを確かめる。満たさなければ書かずに非0
+- 事前検査（共有ファイルを含む最初の書き込みより前、両方の状態で）: `git ls-files` で `.kaji/config.local.toml` が追跡されていない、`.kaji/config.local.toml` がシンボリックリンクではない（worktree の overlay リンク越しに他の checkout のファイルを書き換えないため）。導入済みでは加えて `git check-ignore` で無視されていることを確かめる。未導入では、作る予定の `.kaji/.gitignore`（`config.local.toml`）がより深い階層の規則として優先されるので、追跡されていなければ無視される見込みとして扱う。満たさなければ何も書かずに `EXIT_INVALID_INPUT`（2）
+- 事後確認（未導入で共有ファイルを書いた後、`config.local.toml` を書く前）: `git check-ignore` で実際に無視されることを確かめる。失敗は init の不具合なので `config.local.toml` を書かずに `EXIT_RUNTIME_ERROR`（3）。`.kaji` 配下以外の S は対象にしない
 - 既に `profile` があり、`--profile` が無い場合は変えない（報告だけ）。`--profile` が既存と違う場合は変更し、変更前後を表示する
 - 既存の `profile` がプロファイルとして未定義の場合は「未設定」と同じに扱う（選択が要る）
 
@@ -108,7 +123,7 @@ kaji init [--profile NAME] [--remote NAME] [--setup-labels] [--dry-run]
 **GitHub ラベル**
 
 - 必要なラベル: 同梱 skill が自動で付けるラベル。`type:*` 8 個（`kaji-issue-create` の対応表: `type:feature` / `type:bug` / `type:refactor` / `type:docs` / `type:test` / `type:chore` / `type:perf` / `type:security`）と、incident の layer 1 が自動で付ける 3 個（`[incident]` の `kind_label` / `initial_status_label` / `transient_label`、既定 `kaji:incident` / `kaji:incident:investigating` / `kaji:incident:cause:transient`）
-- 不足 = 必要なラベルのうち、repo に同名（大文字小文字を区別しない）が無いもの。作成は `gh label create`（`--force` なし）で、既存ラベルの名前・色・説明は変えない。作成時に「既に存在する」と返ったものは作成済みと同じに扱う
+- 不足 = 必要なラベルのうち、repo に同名（大文字小文字を区別しない）が無いもの。既存ラベルは件数の上限なく全件を取得して比べる（`gh api --paginate repos/<owner>/<repo>/labels`。既存の `list_labels()` の 200 件上限は使わない）。全件を取れなければ不足を断定せず「確認できない」と表示し、作成もしない。作成は `gh label create`（`--force` なし）で、既存ラベルの名前・色・説明は変えない。作成時に「既に存在する」と返ったものは作成済みと同じに扱う
 - 尋ねる・作るのは次の場合だけ:
 
 | 状況 | 動作 |
@@ -138,12 +153,12 @@ kaji init [--profile NAME] [--remote NAME] [--setup-labels] [--dry-run]
 | 状況 | 終了コード | 書き込み |
 |---|---|---|
 | 成功（ラベルを辞退・未承認でスキップした場合を含む） | `EXIT_OK`（0） | 予定どおり |
-| 部分導入・名前衝突で停止 | `EXIT_ABORT`（1） | なし |
-| git repo の外、GitHub remote が無い、`--remote` / `--profile` が無効、非対話で remote またはプロファイルを選べない、`config.local.toml` が TOML として壊れている・`[profiles]` を持つ、`config.local.toml` が Git に追跡されている・無視されていない | `EXIT_INVALID_INPUT`（2） | なし |
-| 初回導入で同梱資材が無い（editable install の `BundleUnavailableError`）・壊れている（`BundleIntegrityError`）、ファイル書き込みの I/O 失敗、導入後の検証の失敗 | `EXIT_RUNTIME_ERROR`（3） | 同梱資材の問題は書き込み前に検出するのでなし。I/O 失敗は書けた分の一覧を示す |
+| 部分導入・名前衝突（親が不正・リンクの欠落を含む）で停止 | `EXIT_ABORT`（1） | なし |
+| git repo の外、GitHub remote が無い、`--remote` / `--profile` が無効、非対話で remote またはプロファイルを選べない、`config.local.toml` が TOML として壊れている・`[profiles]` を持つ、`config.local.toml` が Git に追跡されている・シンボリックリンクである・（導入済みで）無視されていない | `EXIT_INVALID_INPUT`（2） | なし（共有ファイルの書き込みより前に検査する） |
+| manifest が無いのに同梱資材が無い（editable install の `BundleUnavailableError`）・壊れている（`BundleIntegrityError`）、ファイル書き込みの I/O 失敗、共有ファイル書き込み後の ignore の事後確認の失敗、導入後の検証の失敗 | `EXIT_RUNTIME_ERROR`（3） | 同梱資材の問題は書き込み前に検出するのでなし。I/O 失敗は書けた分の一覧と復旧手順を示す（`config.toml` は最後なので残らない） |
 | ローカル導入後、承認されたラベル作成が失敗 | `EXIT_RUNTIME_ERROR`（3） | ローカル導入は維持。再試行コマンドを示す |
 
-いずれの非0でも、標準エラーに「何が足りないか」と「次に打つコマンド」（例: `kaji init --profile <候補>`、`kaji init --remote <候補>`、`gh auth login` の後に `kaji init --setup-labels`）を示す。導入済みの repo は同梱資材を読まないので、editable install でも個人設定はできる。
+いずれの非0でも、標準エラーに「何が足りないか」と「次に打つコマンド」（例: `kaji init --profile <候補>`、`kaji init --remote <候補>`、`gh auth login` の後に `kaji init --setup-labels`）を示す。manifest がある導入済みの repo は同梱資材を読まないので、editable install でも個人設定はできる。
 
 ### 使用例
 
@@ -171,11 +186,11 @@ kaji init --setup-labels
 
 - **GitHub 前提**: remote URL のホストが `github.com` のものだけを候補にする（SSH の `git@github.com:o/r(.git)`・`ssh://git@github.com/o/r(.git)`、HTTPS の `https://github.com/o/r(.git)`）。local provider・starter 廃止・品質ゲート生成・文書の自動編集（README / AGENTS.md）は扱わない（Issue スコープ境界）
 - **同梱資材の唯一の読み手**: プロファイル雛形を含む同梱データを読むのは `kaji init` だけ。`kaji validate` / `kaji run` / 再開の層は `kaji_harness.distribution` を import しない（ADR 014 改訂、`kaji_harness/distribution/__init__.py` docstring）。現在は `tests/test_layer_imports.py::TestDistributionIsALeaf` が「distribution を import するモジュールは無い」を固定している。これを「distribution を import してよいのは `kaji_harness.repo_init` だけ」「`kaji_harness.repo_init` を import してよいのは `kaji_harness.commands.init` だけ」の 2 本に置き換え、設定・プロファイル・workflow・preflight・実行・再開の層から雛形に届かない境界を保つ（ADR 014 の「使うのは導入の処理に限る」と同じ範囲）。distribution 自身は葉のまま（import 先は errors・pydantic・標準ライブラリだけ）
-- **既存資産の尊重**: S に含まれないファイルは読み書きしない（無関係なファイルを保持する）。書き込みは新規作成専用（`fsio.atomic_write_new` 相当、既存なら失敗）で、削除はしない
-- **書き込み前にすべて決める**: repo の判別、remote / プロファイルの解決、`config.local.toml` の解析、同梱資材の検証は、最初の書き込みより前に終える
+- **既存資産の尊重**: S に含まれないファイルは読み書きしない（無関係なファイルを保持する）。書き込みは新規作成専用（`fsio.atomic_write_new` 相当、既存なら失敗）で、削除はしない。末端の新規作成だけでは親の衝突（通常ファイルの `.claude/skills`、repo 外を指すリンクの `.kaji` など）を防げないため、全出力先の repo 内の祖先を書き込み前に `lstat` で検査し、ディレクトリの作成時もリンクをたどらない
+- **書き込み前にすべて決める**: repo の判別（祖先とリンクを含む）、remote / プロファイルの解決、`config.local.toml` の解析と追跡・リンクの検査、同梱資材の検証、ラベルの全件取得は、最初の書き込みより前に終える
 - **自動 commit / push はしない**
 - **依存**: `git`（必須）、`gh`（ラベルの確認と作成だけ。無くてもローカル導入はできる）、`claude` / `codex`（検出だけ。起動しない）
-- **ラベル一覧の上限**: 既存の `GitHubProvider.list_labels()` は最大 200 件を取得する。201 件以上ある repo で必要ラベルが一覧から漏れた場合は、作成時の「既に存在する」で吸収する
+- **ラベル一覧の上限**: 既存の `GitHubProvider.list_labels()` は最大 200 件で打ち切るため、不足の判定には使わない。全件取得の新メソッドを使い、201 件以上ある repo でも予定・承認画面・作成対象から既存ラベルを除く。作成時の「既に存在する」（取得と作成の間に他者が作った場合）は作成済みとして扱う
 - **`.kaji-artifacts` の固定パス**: `kaji_harness/scripts/baseline_precheck.py:39` は worktree 内の `.kaji-artifacts/baseline/` に固定で書く。worktree を汚さないため、`artifacts_dir` を `.kaji-artifacts` にそろえ、追跡される `.kaji-artifacts/.gitignore` で中身を隠す
 - **対応環境**: Linux / macOS / WSL2（シンボリックリンクを作るため。`docs/guides/python-starter.md` § 2.1 と同じ）
 
@@ -186,26 +201,28 @@ kaji init --setup-labels
 ```
 cmd_init(args)
   root   = git rev-parse --show-toplevel            # 失敗 → 2
-  state  = classify(root, manifest or bundle)       # 未導入 / 導入済み / 停止
-  if 停止: 一覧を出して 1
+  bundle = manifest が無ければ load_bundle()        # 無い・壊れ → 3（書き込みなし）
+  state  = classify(root, manifest or bundle)       # 祖先・リンクを含む。未導入 / 導入済み / 停止
+  if 停止: 5 分類の一覧と復旧手順を出して 1
+  precheck_local(config.local.toml)                 # 追跡・リンク・（導入済みで）未 ignore → 2
   if 未導入:
-      bundle  = load_bundle()                       # 無い・壊れ → 3
       remote  = resolve_remote(remotes, --remote, 対話可否)   # 曖昧・無効 → 2
       config  = render_config(bundle.profiles_template(), remote, default_branch)
       profiles = parse(config)
   else:
       profiles = KajiConfig._load(root/.kaji/config.toml).profiles 相当
   local  = plan_local_profile(config.local.toml, profiles, --profile, 検出 CLI, 対話可否)  # 選べない・無効 → 2
-  labels = 初回 or --setup-labels のとき missing_labels(gh)        # 失敗は警告
+  labels = 初回 or --setup-labels のとき missing_labels(gh の全件)  # 取れなければ「確認できない」
   if --dry-run: 予定を表示して終了（0 / 停止系の非0）
-  if 未導入: 共有ファイルを書く → manifest を最後に書く
-  check-ignore を確認 → config.local.toml を書く
+  if 未導入: 共有ファイル → リンク → .gitignore 2 つ → manifest → config.toml（最後）
+            → check-ignore の事後確認（失敗 → 3）
+  config.local.toml を書く
   ラベル: 承認（--setup-labels / 対話の Yes）があれば不足分を作る
   導入後の検証（公式 workflow × 全プロファイル）→ 結果と次の操作を表示
 ```
 
 - `default_branch` は `git symbolic-ref refs/remotes/<remote>/HEAD` から取り、無ければ現在のブランチ、それも無ければ `main`
-- manifest を最後に書くことで、途中の I/O 失敗では manifest が残らず、再実行は「停止（部分導入）」と判別して一覧を示す
+- `config.toml` を最後に書くことで、途中の I/O 失敗では `config.toml` が残らず、再実行は（manifest の有無にかかわらず）「停止（部分導入）」と判別して一覧と復旧手順を示す
 - `config.local.toml` の編集はテキストの最小変更（`[execution]` 表があれば `profile` 行を差し替え・追加、無ければ表を末尾に追加）とし、書く前に `tomllib` で読み直して意図した値になることと、他のキーが変わっていないことを確かめる
 - 導入後の検証は `kaji validate` と同じ関数（`apply_profile` + `preflight_workflow`）を使い、別の検証を作らない
 
@@ -223,7 +240,7 @@ cmd_init(args)
 | `repo_init/shared.py` | `config.toml` の生成、共有ファイルとリンクの新規作成 |
 | `repo_init/local_profile.py` | プロファイル候補の算出、`config.local.toml` の最小編集と検証 |
 | `repo_init/labels.py` | 必要ラベルの定義（名前・色・説明）と不足の算出 |
-| `kaji_harness/providers/github.py`（変更） | `create_label(name, color, description)` の追加（`gh label create`、`--force` なし） |
+| `kaji_harness/providers/github.py`（変更） | `create_label(name, color, description)`（`gh label create`、`--force` なし）と、ラベルを件数上限なく全件取得するメソッド（`gh api --paginate`）の追加。既存の `list_labels()` は変えない |
 | `tests/test_layer_imports.py`（変更） | `kaji_harness.repo_init` の層分類（application）を足し、distribution の import 元を `repo_init` だけ、`repo_init` の import 元を `commands.init` だけに固定する |
 
 ## 重要判断 provenance
@@ -232,7 +249,7 @@ cmd_init(args)
 |---|---|---|---|
 | 導入の形 | 1 コマンドの一括導入。共有定義と個人の選択を分離し、再実行は個人設定のみ | Issue 本文「重要判断」1（2026-12-13 の #584 要件検討での利用者決定） | repo の状態（未導入 / 導入済み / 停止）で分岐する 1 コマンド `kaji init` にした |
 | 非対話の選択 | 非対話では `--profile` で明示。ラベル作成は `--setup-labels` 指定時のみ | Issue 本文「重要判断」2（同日の利用者指示「推奨案で決定」） | 非対話で未設定かつ `--profile` なし → 2。`--setup-labels` は対話でも承認として扱う |
-| 衝突時の扱い | 停止し、既存の共有資材を強制置換しない | Issue 本文「重要判断」2、完了条件 3 | 停止を「書き込み前」に限定し、新規作成専用の書き込みにした。一覧を 4 分類で示す |
+| 衝突時の扱い | 停止し、既存の共有資材を強制置換しない | Issue 本文「重要判断」2、完了条件 3 | 停止を「書き込み前」に限定し、新規作成専用の書き込みにした。祖先・リンクも事前に検査し、一覧を 5 分類で示す。`config.toml` を最後に書き、途中失敗を starter と誤認しない |
 | manifest | Git 管理し、配布した資材だけを追跡。設定・利用者文書は追跡しない。再実行で取り直さない | Issue 本文「重要判断」2、完了条件 5 | 初回だけ書く。スキーマを `schema` / `kaji_version` / `files` / `links` にした |
 | manifest の追跡範囲に agent 定義と `.kaji/docs/` を含める | 同梱 index の全ファイル（workflow・skill・agent 定義・skill が読む kaji 文書）とリンクを追跡 | AI 仮定（種別 2）。根拠: 重要判断の「配布した workflow・skill だけ」は「設定・利用者文書は追跡しない」（完了条件 5）との対比で、#670 の index は agent 定義と `.kaji/docs/` を skill の付属物として同じ配布物に含む（`docs/dev/distribution.md` § What ships）。追跡しないと更新（#673）で扱えない。review-design で確認 | `files` は index をそのまま写す |
 | プロファイル雛形の利用 | init だけが同梱雛形を読み、`.kaji/config.toml` に書く | ADR 014 の #670 改訂（初期化専用の雛形）、#612 決定事項 5・8、Issue コメント（#612 による前提の変化） | 初回の `config.toml` に雛形をそのまま入れ、導入後に全プロファイルで検証する |
@@ -261,8 +278,8 @@ cmd_init(args)
 - GitHub 候補の算出: 同じ repo を指す複数 remote の扱い、別の repo を指す複数 remote（曖昧）、`--remote` の一致・不一致
 - プロファイル候補: Claude/Codex の両方・片方・未検出での候補と推奨、未定義の `--profile`、未検出 CLI を使う `--profile` の警告
 - `config.local.toml` の最小編集: ファイルなし、`[execution]` なし、`profile` なし・同値・別値、`[execution] ` の末尾空白、コメントと他キーの保持、編集後の読み直しによる検証
-- repo の状態の判別（偽の同梱データで）: 未導入、導入済み（manifest あり / なしの starter 形）、部分導入、内容違いの衝突、ディレクトリやリンク先違いの衝突、2 つの `.gitignore` の既存
-- 不足ラベル: 大文字小文字を区別しない比較、`[incident]` の設定値からの集合
+- repo の状態の判別（偽の同梱データで）: 未導入、導入済み（manifest あり / なしの starter 形）、部分導入、内容違いの衝突、ディレクトリやリンク先違いの衝突、2 つの `.gitignore` の既存、`config.toml` 以外がすべて揃った状態（途中失敗の形）が停止になること、リンクの欠落・リンク先違い（manifest あり / starter 形）が停止になること、祖先が通常ファイル・repo 外を指すリンクのときの「親が不正」
+- 不足ラベル: 大文字小文字を区別しない比較、`[incident]` の設定値からの集合、全件取得できなかったときに不足を断定しないこと
 - manifest モデル: 往復、未知キーの拒否、パスの正規化検証（`..` など）
 - import の境界（`tests/test_layer_imports.py`）: distribution を import するのは `repo_init` だけ、`repo_init` を import するのは `commands.init` だけ。既存の「`[profiles]` の無い repo の validate・run・再開はエラー」（`tests/test_distribution_medium.py`）が変わらず通ること
 - `config.toml` の生成結果が `KajiConfig` で読め、雛形のプロファイルをすべて持つ
@@ -274,10 +291,14 @@ cmd_init(args)
 - 初回導入: 全ファイル・リンク・manifest のハッシュ、`.kaji/config.local.toml` と `.kaji-artifacts/` が `git check-ignore` で無視されること、公式 workflow が全プロファイルで `kaji validate` を通ること
 - 導入済み（manifest あり、starter 形の manifest なし）: 共有ファイルが前後でバイト一致し、`config.local.toml` だけが変わること
 - 部分導入・衝突: 非0、ツリー全体のスナップショットが前後で一致（無関係なファイルも保持）、一覧の内容
+- 途中失敗からの復旧: 共有ファイルの書き込み中に I/O 失敗を起こし（書き込み関数の差し替え）、`config.toml` が残らず終了コード 3、再実行が停止（1）と一覧・復旧手順を示すこと。manifest まで書けて `config.toml` だけが失敗した形でも同じ
+- manifest なし・同梱資材なし（`load_bundle` が `BundleUnavailableError`）: `config.toml` と公式資材がある repo でも終了コード 3・変更なし。manifest ありなら個人設定ができること
+- リンク: manifest ありと starter 形それぞれで、リンクの欠落・リンク先違いが停止（1）になり、`config.local.toml` もラベルも変わらないこと（provider スタブの作成呼び出しが 0 回）
+- 親の衝突: `.claude/skills` が通常ファイル、`.kaji` が repo 外のディレクトリを指すリンクの各場合に、停止（1）・一覧に「親が不正」・repo 内とリンク先の repo 外ディレクトリの両方が無変更
 - remote の曖昧さ: 非対話で非0・書き込みなし、`--remote` で解決
-- 個人設定: 非対話で `--profile` なしは非0、無効な `--profile` は非0、既存 `profile` は `--profile` なしで維持、他のキーの保持、`config.local.toml` が追跡されている / 無視されていない場合の非0
+- 個人設定: 非対話で `--profile` なしは非0、無効な `--profile` は非0、既存 `profile` は `--profile` なしで維持、他のキーの保持、`config.local.toml` が追跡されている / シンボリックリンク / （導入済みで）無視されていない場合の非0。追跡済みの `config.local.toml` だけがある未導入の repo で終了コード 2・共有ファイルを含めツリーが無変更
 - `--dry-run`: ファイルとラベルに変化が無く、ローカルと GitHub の予定が表示されること
-- ラベル: 対話で辞退してもローカル導入が残る、権限不足（スタブが失敗を返す）でローカル導入が残り終了コード 3 と再試行案内、`--setup-labels` で不足分だけを作り既存ラベルを変えない、導入済みで `--setup-labels` なしならラベルに触れない
+- ラベル: スタブの既存ラベルを 250 件にして必要ラベルを 201 件目以降に置いたとき、dry-run の予定・承認画面・作成対象のいずれにも含まれないこと、全件取得が途中で失敗したとき不足を断定せず作成もしないこと、対話で辞退してもローカル導入が残る、権限不足（スタブが失敗を返す）でローカル導入が残り終了コード 3 と再試行案内、`--setup-labels` で不足分だけを作り既存ラベルを変えない、導入済みで `--setup-labels` なしならラベルに触れない
 - 再実行: 管理対象ファイルを編集した後の再実行で manifest が変わらないこと
 - 同梱資材が無い（editable install 相当）: 初回は終了コード 3、導入済みでは個人設定ができること
 
@@ -285,14 +306,14 @@ cmd_init(args)
 
 `large_local`（ネットワークなし）。`tests/test_distribution_large_local.py` と同じ手順（`uv build --no-build-isolation` と `uv venv` への `--offline` インストール）で wheel を入れた kaji を、サブプロセスとして実行する。
 
-- `outside_project_tmp_path` の新しい git repo（`origin` を GitHub の HTTPS URL にする）で、PATH にスタブの `gh`（呼び出しを記録し、ラベル一覧と作成に応答）・`claude`・`codex` を置き、`kaji init --profile default --setup-labels` が終了コード 0 で終わること、続けて `kaji validate .kaji/wf/official/*.yaml` が全プロファイルで通ること
+- `outside_project_tmp_path` の新しい git repo（`origin` を GitHub の HTTPS URL にする）で、PATH にスタブの `gh`（呼び出しを記録し、`gh api --paginate` のラベル全件取得と `gh label create` に応答）・`claude`・`codex` を置き、`kaji init --profile default --setup-labels` が終了コード 0 で終わること、続けて `kaji validate .kaji/wf/official/*.yaml` が全プロファイルで通ること
 - 同じ repo で `kaji init --profile claude-only` を再実行し、共有ファイルが変わらず `config.local.toml` だけが変わること
 - `kaji init --help` に初回・チーム参加・非対話・再試行・初回 run 前の commit が書かれていること
 - 外部サービスや課金は使わない（`gh` / `claude` / `codex` はすべてスタブ。起動もしない）
 
 ### 長時間 acceptance の配置
 
-なし。根拠: 入れ子の `kaji run`、外部エージェントを含む dogfooding、修正ごとの新環境での受け入れ繰り返しを含まない。最も重い Large テストは wheel の build とインストールで、既存の `test_distribution_large_local.py`（`timeout=600` のサブプロセス）と同じ規模であり、配置先の implement step のタイムアウト（2400 秒）の 25% を超える単一の検証にはならない。リリース後の実環境での初回 run 確認は #672 に分離済み（Issue「分割後の担当」）。
+なし。根拠: 入れ子の `kaji run`、外部エージェントを含む dogfooding、修正ごとの新環境での受け入れ繰り返しを含まない。最も重い Large テストは wheel の build とインストールで、既存の `test_distribution_large_local.py`（`timeout=600` のサブプロセス）と同じ規模であり、配置先の implement step のタイムアウト（公式 `dev.yaml` の 6000 秒）の 25%（1500 秒）を超える単一の検証にはならない。リリース後の実環境での初回 run 確認は #672 に分離済み（Issue「分割後の担当」）。
 
 ## 影響ドキュメント
 
@@ -300,7 +321,7 @@ cmd_init(args)
 |---|---|---|
 | docs/guides/adopting-kaji.md（新規・英語） | あり | 完了条件 6 の英語の導入ガイド。初回・チーム参加・非対話・ラベル再試行・初回 run 前の共有ファイル commit。`.ja.md` は `docs/README.md` の方針で任意のため作らない |
 | docs/README.md | あり | 新しいガイドを索引に追加する |
-| docs/reference/configuration.md | あり | `kaji init` が書く `config.toml` / `config.local.toml` の内容、`.kaji/manifest.json` と 2 つの `.gitignore` の説明 |
+| docs/reference/configuration.md | あり | `kaji init` が書く `config.toml` / `config.local.toml` の内容、`.kaji/manifest.json` と 2 つの `.gitignore` の説明。`[incident]` 節と `[watch]` 節の「kaji does not create labels」を、実行時（run・watch）は作らず `kaji init` が承認時に不足分だけ作る、と区別して書き直す |
 | docs/dev/distribution.md | あり | プロファイル雛形の行（「`kaji init` writes it, #584」）を実際の挙動に合わせ、同梱データの読み手として init と manifest を記載する |
 | docs/ARCHITECTURE.md | あり | モジュール一覧に `kaji_harness/repo_init/` を足す。`distribution/` の段落の「no other module imports it」を「`repo_init/` だけが import し、`repo_init/` は `commands/init.py` だけが import する」に改める |
 | docs/adr/ | なし | 新しい技術選定は無い。同梱雛形を init だけが読むことは ADR 014 の #670 改訂で決定済み |
