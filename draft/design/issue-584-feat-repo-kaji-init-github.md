@@ -90,7 +90,11 @@ kaji init [--profile NAME] [--remote NAME] [--setup-labels] [--dry-run]
 | `.kaji/manifest.json` | 下記 | —（manifest 自身） |
 | `.kaji/config.toml` | `[paths]`（`artifacts_dir = ".kaji-artifacts"`、`skill_dir = ".claude/skills"`）、`[provider]` / `[provider.github]`（`repo`・`default_branch`・`git_remote`）、同梱のプロファイル雛形 | しない（設定） |
 
-- `.kaji/config.toml` を最後に、1 ファイルの atomic な新規作成で書く。途中のどこで失敗しても `.kaji/config.toml` は残らないので、再実行は「導入済み」（starter 条件）にならず「停止（部分導入）」と判別される
+- 全ファイル（同梱資材、2 つの `.gitignore`、`.kaji/manifest.json`、`.kaji/config.toml`）を `fsio.atomic_publish_new` と同じ手順で公開する: 同じディレクトリの一意名の一時ファイル（`.<name>.<random>.tmp`）に完成した内容を書いて fsync し、`os.link(tmp, path)` で公開し、一時ファイルを消す。`os.link` は宛先が既にあれば失敗するので上書きせず、link が成功するまで最終パスは存在しない。link 前の失敗では一時ファイルを消して最終パスを作らない。同梱資材はバイト列なので、同じ手順のバイト列版を `fsio` に足す（既存の `atomic_publish_new` は文字列版のまま）
+- 末端の新規作成に `fsio.atomic_write_new` は使わない（最終パスを先に作ってから書くため、書き込み途中の失敗で未完成の最終パスが残る）
+- `.kaji/config.toml` を最後に公開する。どこで失敗しても（書き込み途中・fsync・link の失敗、容量不足を含む）未完成の `manifest.json` や空の `config.toml` は最終パスに現れず、`config.toml` が無いので、再実行は「導入済み」（starter 条件）にならず「停止（部分導入）」と判別される。manifest まで公開済みで `config.toml` の公開だけが失敗した場合も同じ
+- 一時ファイルの削除だけが失敗した場合（公開は成功）は、そのパスを警告として表示する。一時ファイルは S に含まれず判別に影響しない。プロセスが強制終了された場合に残り得るのも一時ファイルだけで、最終パスは未完成にならない
+- hard link を作れないファイルシステムでは link 前に `OSError` となり、何も公開せず `EXIT_RUNTIME_ERROR`（3）
 
 **`.kaji/manifest.json`**（Git 管理する共有ファイル。Pydantic で検証する永続スキーマ）
 
@@ -186,7 +190,7 @@ kaji init --setup-labels
 
 - **GitHub 前提**: remote URL のホストが `github.com` のものだけを候補にする（SSH の `git@github.com:o/r(.git)`・`ssh://git@github.com/o/r(.git)`、HTTPS の `https://github.com/o/r(.git)`）。local provider・starter 廃止・品質ゲート生成・文書の自動編集（README / AGENTS.md）は扱わない（Issue スコープ境界）
 - **同梱資材の唯一の読み手**: プロファイル雛形を含む同梱データを読むのは `kaji init` だけ。`kaji validate` / `kaji run` / 再開の層は `kaji_harness.distribution` を import しない（ADR 014 改訂、`kaji_harness/distribution/__init__.py` docstring）。現在は `tests/test_layer_imports.py::TestDistributionIsALeaf` が「distribution を import するモジュールは無い」を固定している。これを「distribution を import してよいのは `kaji_harness.repo_init` だけ」「`kaji_harness.repo_init` を import してよいのは `kaji_harness.commands.init` だけ」の 2 本に置き換え、設定・プロファイル・workflow・preflight・実行・再開の層から雛形に届かない境界を保つ（ADR 014 の「使うのは導入の処理に限る」と同じ範囲）。distribution 自身は葉のまま（import 先は errors・pydantic・標準ライブラリだけ）
-- **既存資産の尊重**: S に含まれないファイルは読み書きしない（無関係なファイルを保持する）。書き込みは新規作成専用（`fsio.atomic_write_new` 相当、既存なら失敗）で、削除はしない。末端の新規作成だけでは親の衝突（通常ファイルの `.claude/skills`、repo 外を指すリンクの `.kaji` など）を防げないため、全出力先の repo 内の祖先を書き込み前に `lstat` で検査し、ディレクトリの作成時もリンクをたどらない
+- **既存資産の尊重**: S に含まれないファイルは読み書きしない（無関係なファイルを保持する）。書き込みは上書きしない公開（`fsio.atomic_publish_new` と同じ一時ファイル + `os.link` の手順、既存なら失敗）で、削除はしない。末端の新規作成だけでは親の衝突（通常ファイルの `.claude/skills`、repo 外を指すリンクの `.kaji` など）を防げないため、全出力先の repo 内の祖先を書き込み前に `lstat` で検査し、ディレクトリの作成時もリンクをたどらない
 - **書き込み前にすべて決める**: repo の判別（祖先とリンクを含む）、remote / プロファイルの解決、`config.local.toml` の解析と追跡・リンクの検査、同梱資材の検証、ラベルの全件取得は、最初の書き込みより前に終える
 - **自動 commit / push はしない**
 - **依存**: `git`（必須）、`gh`（ラベルの確認と作成だけ。無くてもローカル導入はできる）、`claude` / `codex`（検出だけ。起動しない）
@@ -291,7 +295,8 @@ cmd_init(args)
 - 初回導入: 全ファイル・リンク・manifest のハッシュ、`.kaji/config.local.toml` と `.kaji-artifacts/` が `git check-ignore` で無視されること、公式 workflow が全プロファイルで `kaji validate` を通ること
 - 導入済み（manifest あり、starter 形の manifest なし）: 共有ファイルが前後でバイト一致し、`config.local.toml` だけが変わること
 - 部分導入・衝突: 非0、ツリー全体のスナップショットが前後で一致（無関係なファイルも保持）、一覧の内容
-- 途中失敗からの復旧: 共有ファイルの書き込み中に I/O 失敗を起こし（書き込み関数の差し替え）、`config.toml` が残らず終了コード 3、再実行が停止（1）と一覧・復旧手順を示すこと。manifest まで書けて `config.toml` だけが失敗した形でも同じ
+- 途中失敗からの復旧（公開手順の一時ファイル書き込み・fsync・`os.link` の各段階に失敗を注入する。書き込みは途中まで書いてから `OSError`（容量不足の模擬）を出す形にする）: 同梱資材の途中、`manifest.json` の書き込み途中、`config.toml` の書き込み途中のそれぞれで、終了コード 3、失敗したファイルの最終パスが存在しないこと（未完成の `manifest.json` や空の `config.toml` が残らない）、一時ファイルが残らないこと、再実行が停止（終了コード 1）と 5 分類の一覧・復旧手順を示すこと。manifest まで公開できて `config.toml` だけが失敗した形でも同じ
+- 一時ファイルの削除だけの失敗: 公開は成功し、警告が出て、再実行の判別（導入済み）に影響しないこと
 - manifest なし・同梱資材なし（`load_bundle` が `BundleUnavailableError`）: `config.toml` と公式資材がある repo でも終了コード 3・変更なし。manifest ありなら個人設定ができること
 - リンク: manifest ありと starter 形それぞれで、リンクの欠落・リンク先違いが停止（1）になり、`config.local.toml` もラベルも変わらないこと（provider スタブの作成呼び出しが 0 回）
 - 親の衝突: `.claude/skills` が通常ファイル、`.kaji` が repo 外のディレクトリを指すリンクの各場合に、停止（1）・一覧に「親が不正」・repo 内とリンク先の repo 外ディレクトリの両方が無変更
@@ -351,7 +356,8 @@ cmd_init(args)
 | starter のラベル手順 | docs/guides/python-starter.md § 1 手順 5、§ 2.3 | 「Use this template」ではラベルが複製されない。`setup_labels.sh` は `--force` で作る（init は既存を変えないため `--force` を使わない） |
 | baseline の固定パス | kaji_harness/scripts/baseline_precheck.py:39-40 | `.kaji-artifacts/baseline/` に固定で書く |
 | tmp の自己 ignore | kaji_harness/runner.py:188 | `tmp/kaji/.gitignore`（内容 `*`）で配下を Git から隠す手法 |
-| 新規作成専用の書き込み | kaji_harness/fsio.py（`atomic_write_new`） | `O_CREAT | O_EXCL` で既存ファイルがあれば `FileExistsError` |
+| 上書きしない公開 | kaji_harness/fsio.py（`atomic_publish_new` L109–150、`atomic_write_new` L57–82） | `atomic_publish_new` は一時ファイルに書いて fsync した後 `os.link` で公開し、link 前の失敗では最終パスを作らない。`atomic_write_new` は最終パスを `O_CREAT | O_EXCL` で先に作るため、書き込み途中の失敗で未完成のファイルが残る（init では使わない） |
+| link(2) | https://man7.org/linux/man-pages/man2/link.2.html | 宛先が既にあれば `EEXIST` で失敗する |
 | テスト規約 | docs/dev/testing-convention.md | S/M/L の定義、`large_local`、`outside_project_tmp_path` の利用 |
 | 既存の Large 手順 | tests/test_distribution_large_local.py | ネットワークなしの wheel build とインストール |
 | gh label create | https://cli.github.com/manual/gh_label_create | `--force` は既存ラベルを更新する。付けなければ既存は変わらない |
