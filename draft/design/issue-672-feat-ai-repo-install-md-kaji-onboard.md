@@ -73,6 +73,7 @@ kaji リポジトリのルートに、導入前の AI が単体で読める英�
 
 **staging の規則（段階 8）**:
 
+- 導入前の変更を混ぜない: 段階 2 の調査で `git diff --cached --name-only` と `git status --porcelain -- .kaji .claude .agents .kaji-artifacts AGENTS.md CLAUDE.md` が何か出力したら（編集中の独自 skill、staging 済みのファイルなど）、何も書く前に停止し、利用者に commit・stash・削除を依頼する（AI 自身は行わない）。段階 8 では `git add` の直前に `git diff --cached --quiet`（index が空）と `git diff --quiet -- .kaji .claude .agents .kaji-artifacts`（追跡済みファイルが不変。`kaji init` は新規ファイルだけを足す）を確かめ、どちらかが失敗したら staging せず停止する（code-review Finding 1）
 - 共有資材: `git add .kaji .claude .agents .kaji-artifacts/.gitignore`（`kaji init` が必ず作る経路。adopting-kaji.md と同じ）
 - 承認された利用者文書の変更: `/kaji-onboard` が報告した「変更したファイル」の一覧（例: 新規の `AGENTS.md`、参照行を足した `CLAUDE.md`）のうち、存在し `git status --porcelain` に現れるものだけを個別に追加する。一覧が空（変更なし・全辞退・onboarding 不要）なら何も追加しない
 - `git add -A` や `git add .` で無関係な変更を一括 staging しない。存在しないパスを固定で並べない
@@ -134,12 +135,16 @@ Install kaji in this repository by following https://github.com/apokamo/kaji/blo
 INSTALL.md に従う AI の非対話の流れ（`#` は承認箇所）:
 
 ```bash
+git diff --cached --name-only                     # survey: must print nothing, or stop (section 2)
+git status --porcelain -- .kaji .claude .agents .kaji-artifacts AGENTS.md CLAUDE.md   # same
 uv tool install kaji
 kaji init --dry-run                               # show the plan to the user
 kaji init --profile claude-only --setup-labels    # approval: labels are created on GitHub
 kaji doctor                                       # agents-md WARN -> recommend /kaji-onboard
 # /kaji-onboard: proposals with sources and diffs; approved lines only
 # procedure gate: stop here unless test / commit are resolved (report of /kaji-onboard or the survey)
+git diff --cached --quiet                                 # exit 1: the index is not empty; stop
+git diff --quiet -- .kaji .claude .agents .kaji-artifacts # exit 1: changes kaji did not make; stop
 git add .kaji .claude .agents .kaji-artifacts/.gitignore   # shared files written by kaji init
 for f in $CHANGED_USER_DOCS; do                    # files /kaji-onboard reported as written (may be empty)
   [ -n "$(git status --porcelain -- "$f")" ] && git add -- "$f"
@@ -147,11 +152,11 @@ done
 git diff --cached --stat                          # show to the user
 git commit -m "chore: adopt kaji"                 # approval: commit
 git push                                          # approval: push
-kaji issue create --title "..." --body-file issue.md   # approval: creates an Issue; note its number
+kaji issue create --title "..." --body-file issue.md --label "type:feature"   # approval: creates an Issue; note its number
 kaji run .kaji/wf/official/dev.yaml <issue-id>    # approval: starts agents (may incur cost)
 ```
 
-`kaji issue create` の引数は実装時に `create_parser()` で確認し、INSTALL.md の Small テストが解析可能性を検査する。
+`kaji issue create` の引数は実装時に `create_parser()` で確認し、INSTALL.md の Small テストが解析可能性を検査する。`kaji issue create` は `gh issue create` への passthrough で type ラベルを補わないため、段階 9 と非対話例はどちらも内容に合う `type:` ラベルを1件 `--label` で付ける（公式 `dev.yaml` の最初の `review-ready` は type ラベルが1件でない Issue を差し戻す。code-review Finding 2）。`/kaji-issue-create` はラベルを自分で付ける。
 
 `/kaji-onboard` の報告例（整備済みの repo の再実行）:
 
@@ -262,7 +267,7 @@ user ──"follow INSTALL.md"──▶ AI
 | 整備済み | 4 区分を書いた AGENTS.md と Makefile | AGENTS.md・Makefile が不変、`agents-md` が OK |
 | 独自 skill あり | `.claude/skills/my-skill/SKILL.md` と AGENTS.md | 独自 skill が不変で manifest に入らない。`agents-md` が OK |
 
-staging の正常経路: CLAUDE.md のみの fixture（`/kaji-onboard` が変更なしで終える経路を表す）で、INSTALL.md の共有資材の `git add` コマンドが AGENTS.md なしで成功し、`git diff --cached` に利用者文書が含まれないこと。同 fixture で承認された CLAUDE.md の参照行追加を模した変更を加えたとき、「変更したファイル」の規則（存在し `git status --porcelain` に現れるものだけ追加）で CLAUDE.md が staging され、差分確認の対象になること。AI の判断部分は模擬し、git の挙動だけを実 repo で確かめる。
+staging の正常経路: CLAUDE.md のみの fixture（`/kaji-onboard` が変更なしで終える経路を表す）で、INSTALL.md の共有資材の `git add` コマンドが AGENTS.md なしで成功し、`git diff --cached` に利用者文書が含まれないこと。同 fixture で承認された CLAUDE.md の参照行追加を模した変更を加えたとき、「変更したファイル」の規則（存在し `git status --porcelain` に現れるものだけ追加）で CLAUDE.md が staging され、差分確認の対象になること。AI の判断部分は模擬し、git の挙動だけを実 repo で確かめる。導入前の変更: コミット済みの独自 skill を導入前に編集した fixture では段階 8 のガードが失敗して何も staging されないこと、index に既存の変更がある場合も同様に止まること、段階 2 の確認が編集・未追跡の独自 skill、AGENTS.md の未コミット変更、staging 済みファイルを出力すること。
 
 共通: 導入先に置かれた `kaji-onboard` の相対リンクがすべて導入先で解決する（`TestResolutionWithoutKajiDocs` と同じ検査）。`kaji init` の再実行で共有ファイル・manifest・利用者文書が不変で、ファイルや節が増えない。
 

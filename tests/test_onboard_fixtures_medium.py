@@ -185,23 +185,50 @@ def test_installed_onboard_skill_links_resolve_in_the_destination(
     assert not (repo / "INSTALL.md").exists()
 
 
+def _install_lines() -> list[str]:
+    return (REPO_ROOT / "INSTALL.md").read_text(encoding="utf-8").splitlines()
+
+
 def _staging_script() -> str:
-    """The staging lines of INSTALL.md section 8 (shared files, then reported documents)."""
-    text = (REPO_ROOT / "INSTALL.md").read_text(encoding="utf-8")
-    lines = text.splitlines()
-    start = lines.index("git add .kaji .claude .agents .kaji-artifacts/.gitignore")
-    end = lines.index("done", start)
+    """The staging block of INSTALL.md section 8: the guard, shared files, reported documents.
+
+    It ends with the ``git diff --cached --stat`` line shown to the developer, before the commit.
+    """
+    lines = _install_lines()
+    start = next(i for i, line in enumerate(lines) if line.startswith("git diff --cached --quiet"))
+    end = next(
+        i for i in range(start, len(lines)) if lines[i].startswith("git diff --cached --stat")
+    )
+    assert "git add .kaji .claude .agents .kaji-artifacts/.gitignore" in lines[start:end]
     return "\n".join(lines[start : end + 1]) + "\n"
 
 
-def _stage(repo: Path, changed_docs: str) -> list[str]:
-    subprocess.run(
-        ["bash", "-c", _staging_script()],
+def _survey_check() -> str:
+    """The uncommitted-changes check of INSTALL.md section 2 (both commands must print nothing)."""
+    lines = _install_lines()
+    start = next(i for i, line in enumerate(lines) if line.startswith("**Uncommitted changes?**"))
+    first = next(i for i in range(start, len(lines)) if lines[i].startswith("```bash")) + 1
+    end = lines.index("```", first)
+    return "\n".join(lines[first:end]) + "\n"
+
+
+def _stage(repo: Path, changed_docs: str) -> tuple[int, list[str]]:
+    """Run the staging block as ``bash -e``: a failing guard line stops it like the stop in INSTALL.md."""
+    done = subprocess.run(
+        ["bash", "-e", "-c", _staging_script()],
         cwd=repo,
         check=False,
+        capture_output=True,
         env={**os.environ, "CHANGED_USER_DOCS": changed_docs},
     )
-    return _git(repo, "diff", "--cached", "--name-only").splitlines()
+    return done.returncode, _git(repo, "diff", "--cached", "--name-only").splitlines()
+
+
+def _survey(repo: Path) -> str:
+    done = subprocess.run(
+        ["bash", "-e", "-c", _survey_check()], cwd=repo, check=True, capture_output=True, text=True
+    )
+    return done.stdout
 
 
 def test_staging_without_onboarding_changes_adds_only_shared_files(
@@ -211,8 +238,9 @@ def test_staging_without_onboarding_changes_adds_only_shared_files(
     assert _init(repo, bundle_data) == 0
     (repo / "notes.txt").write_text("unrelated work\n", encoding="utf-8")
 
-    staged = _stage(repo, "")
+    code, staged = _stage(repo, "")
 
+    assert code == 0
     assert _SKILL in staged
     assert ".kaji-artifacts/.gitignore" in staged
     assert "CLAUDE.md" not in staged
@@ -230,9 +258,67 @@ def test_staging_adds_reported_documents_that_changed(
     claude_md.write_text(_CLAUDE_MD + "\nSee AGENTS.md for the kaji procedures.\n", "utf-8")
     (repo / "notes.txt").write_text("unrelated work\n", encoding="utf-8")
 
-    staged = _stage(repo, "CLAUDE.md AGENTS.md")
+    code, staged = _stage(repo, "CLAUDE.md AGENTS.md")
 
+    assert code == 0
     assert "CLAUDE.md" in staged
     assert "AGENTS.md" not in staged
     assert "notes.txt" not in staged
     assert _SKILL in staged
+
+
+def test_survey_stops_on_changes_that_predate_the_install(
+    outside_project_tmp_path: Path,
+) -> None:
+    files = _FIXTURES["custom-skill"][0]
+    repo = _make_repo(outside_project_tmp_path / "survey", files)
+    assert _survey(repo) == ""
+
+    (repo / ".claude/skills/my-skill/SKILL.md").write_text(
+        _MY_SKILL + "\nwork in progress\n", "utf-8"
+    )
+    assert ".claude/skills/my-skill/SKILL.md" in _survey(repo)
+    _git(repo, "checkout", "--", ".claude/skills/my-skill/SKILL.md")
+
+    (repo / ".claude/skills/draft-skill").mkdir()
+    (repo / ".claude/skills/draft-skill/SKILL.md").write_text(_MY_SKILL, "utf-8")
+    assert ".claude/skills/draft-skill/" in _survey(repo)
+    (repo / ".claude/skills/draft-skill/SKILL.md").unlink()
+
+    (repo / "AGENTS.md").write_text(_AGENTS_MD + "\n- extra\n", "utf-8")
+    assert "AGENTS.md" in _survey(repo)
+    _git(repo, "checkout", "--", "AGENTS.md")
+
+    (repo / "notes.txt").write_text("unrelated work\n", encoding="utf-8")
+    _git(repo, "add", "notes.txt")
+    assert "notes.txt" in _survey(repo)
+
+
+def test_staging_stops_when_a_custom_skill_has_uncommitted_edits(
+    outside_project_tmp_path: Path, bundle_data: Path
+) -> None:
+    files = _FIXTURES["custom-skill"][0]
+    repo = _make_repo(outside_project_tmp_path / "stage-custom", files)
+    my_skill = ".claude/skills/my-skill/SKILL.md"
+    (repo / my_skill).write_text(_MY_SKILL + "\nwork in progress\n", encoding="utf-8")
+    assert _init(repo, bundle_data) == 0
+
+    code, staged = _stage(repo, "")
+
+    assert code != 0
+    assert my_skill not in staged
+    assert staged == []
+
+
+def test_staging_stops_when_the_index_already_has_changes(
+    outside_project_tmp_path: Path, bundle_data: Path
+) -> None:
+    repo = _make_repo(outside_project_tmp_path / "stage-index", {"CLAUDE.md": _CLAUDE_MD})
+    assert _init(repo, bundle_data) == 0
+    (repo / "notes.txt").write_text("unrelated work\n", encoding="utf-8")
+    _git(repo, "add", "notes.txt")
+
+    code, staged = _stage(repo, "")
+
+    assert code != 0
+    assert staged == ["notes.txt"]

@@ -38,6 +38,18 @@ kaji skills read four procedure categories from `AGENTS.md` (or `CLAUDE.md` when
 tests) and `commit` (the gate to pass before every commit) can be read there with an executable
 command. You need this in sections 6 and 7.
 
+**Uncommitted changes?** Section 8 stages whole kaji directories, so changes that were there before
+the install would end up in the install commit. Check before anything is written:
+
+```bash
+git diff --cached --name-only                                           # staged changes
+git status --porcelain -- .kaji .claude .agents .kaji-artifacts AGENTS.md CLAUDE.md
+```
+
+If either command prints anything (for example an edited custom skill in `.claude/skills/`, or a
+file already staged), stop. Show the list to the developer and ask them to commit, stash, or remove
+those changes first; do not do it yourself. Start again from this check when both print nothing.
+
 **Already adopted?** If `.kaji/manifest.json` or `.kaji/config.toml` exists, kaji is already in the
 repository (installed with `kaji init` or created from a kaji starter). Install kaji (section 3),
 choose a profile (section 4), run `kaji init --profile <profile>` (it only writes your personal
@@ -151,10 +163,15 @@ Show `git status` and the diff to the developer. Stage two groups, and nothing e
   empty (no changes, everything declined, or onboarding not needed), add nothing.
 
 Never use `git add -A` or `git add .`, and do not list file names that may not exist.
+Before staging, check again that nothing else is mixed in: the index must be empty, and the files
+already tracked in kaji's directories must be unchanged (`kaji init` only adds new files there). If
+either check exits non-zero, stop and show the developer `git status`; do not stage.
 If nothing is staged (`git diff --cached --stat` prints nothing, for example after joining an
 adopted repository), skip the commit and the push and go on to section 9.
 
 ```bash
+git diff --cached --quiet                                 # exit 1: the index is not empty; stop
+git diff --quiet -- .kaji .claude .agents .kaji-artifacts # exit 1: changes kaji did not make; stop
 git add .kaji .claude .agents .kaji-artifacts/.gitignore
 for f in $CHANGED_USER_DOCS; do                  # files kaji-onboard reported as written (may be empty)
   [ -n "$(git status --porcelain -- "$f")" ] && git add -- "$f"
@@ -170,10 +187,14 @@ Push to the default branch before the first run: workflows create worktrees from
 ## 9. Create the first Issue
 
 Draft the Issue with the developer and show the body before creating it. Use `/kaji-issue-create`
-(installed by `kaji init`), or:
+(installed by `kaji init`; it adds the label itself), or create it with exactly one `type:` label
+that matches the content: `type:feature`, `type:bug`, `type:refactor`, `type:docs`, `type:test`,
+`type:chore`, `type:perf`, or `type:security` (the `labels` check of section 7 confirmed they
+exist). The first step of the workflow (`review-ready`) sends an Issue back when it has no `type:`
+label or more than one.
 
 ```bash
-kaji issue create --title "<title>" --body-file <file>   # approval: creates an Issue on GitHub
+kaji issue create --title "<title>" --body-file <file> --label "type:<type>"   # approval: creates an Issue on GitHub
 ```
 
 Note the number of the new Issue for section 10.
@@ -207,12 +228,16 @@ The whole path as one sequence of commands (an agent without a terminal). The co
 the developer's approval is needed:
 
 ```bash
+git diff --cached --name-only                      # survey: must print nothing, or stop (section 2)
+git status --porcelain -- .kaji .claude .agents .kaji-artifacts AGENTS.md CLAUDE.md   # same
 uv tool install kaji
 kaji init --dry-run                                # show the plan to the developer
 kaji init --profile claude-only --setup-labels     # approval: labels are created on GitHub
 kaji doctor                                        # agents-md WARN -> recommend /kaji-onboard
 # /kaji-onboard: proposals with sources and diffs; approved lines only
 # procedure gate: stop here unless test / commit resolve (end report of /kaji-onboard or the survey)
+git diff --cached --quiet                                 # exit 1: the index is not empty; stop
+git diff --quiet -- .kaji .claude .agents .kaji-artifacts # exit 1: changes kaji did not make; stop
 git add .kaji .claude .agents .kaji-artifacts/.gitignore
 for f in $CHANGED_USER_DOCS; do                    # files kaji-onboard reported as written (may be empty)
   [ -n "$(git status --porcelain -- "$f")" ] && git add -- "$f"
@@ -220,7 +245,7 @@ done
 git diff --cached --stat                           # show to the developer
 git commit -m "chore: adopt kaji"                  # approval: commit
 git push                                           # approval: push
-kaji issue create --title "<title>" --body-file issue.md   # approval: creates an Issue; note its number
+kaji issue create --title "<title>" --body-file issue.md --label "type:feature"   # approval: creates an Issue; note its number
 kaji run .kaji/wf/official/dev.yaml <issue-id>     # approval: starts agents (may cost money)
 ```
 

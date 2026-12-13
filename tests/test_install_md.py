@@ -119,6 +119,56 @@ def test_staging_is_limited_to_shared_files_and_reported_documents() -> None:
     assert "git diff --cached --stat" in _text()
 
 
+_SURVEY_CHECK = (
+    "git diff --cached --name-only",
+    "git status --porcelain -- .kaji .claude .agents .kaji-artifacts AGENTS.md CLAUDE.md",
+)
+_STAGING_GUARD = (
+    "git diff --cached --quiet",
+    "git diff --quiet -- .kaji .claude .agents .kaji-artifacts",
+)
+
+
+def _commands(section: str) -> list[str]:
+    """Commands (comments removed) in the code blocks of one ``##`` section."""
+    lines: list[str] = []
+    for block in _FENCE_RE.findall(section):
+        lines.extend(line.split(" #")[0].strip() for line in block.splitlines())
+    return lines
+
+
+def test_survey_stops_on_uncommitted_changes_before_anything_is_written() -> None:
+    text = _text()
+    survey = _section("Survey")
+    for command in _SURVEY_CHECK:
+        assert command in _commands(survey)
+        assert command in _commands(_section("Non-interactive example"))
+    prose = " ".join(survey.split())
+    assert "If either command prints anything" in prose
+    assert "stop" in prose and "do not do it yourself" in prose
+    assert text.index("**Uncommitted changes?**") < text.index("## 3. Install kaji")
+
+
+@pytest.mark.parametrize("heading", ["Review and commit", "Non-interactive example"])
+def test_staging_guard_runs_before_every_shared_git_add(heading: str) -> None:
+    commands = [c for c in _commands(_section(heading)) if c]
+    add = commands.index(_SHARED_STAGING)
+    for guard in _STAGING_GUARD:
+        assert guard in commands[:add], (heading, guard)
+
+
+def test_every_issue_create_example_sets_one_type_label() -> None:
+    creates = [line for line in _code_lines() if line.startswith("kaji issue create")]
+    assert len(creates) == 2
+    for line in creates:
+        args = shlex.split(_PLACEHOLDER_RE.sub("x", line).split(" #")[0])
+        labels = [args[i + 1] for i, arg in enumerate(args) if arg == "--label"]
+        assert len(labels) == 1 and labels[0].startswith("type:"), line
+    prose = " ".join(_section("Create the first Issue").split())
+    assert "exactly one `type:` label" in prose
+    assert "`review-ready`" in prose
+
+
 def test_adopted_repository_skips_the_empty_commit() -> None:
     text = " ".join(_text().split())
     assert "skip section 8 unless you changed documents with approval" in text
