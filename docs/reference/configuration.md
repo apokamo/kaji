@@ -27,11 +27,62 @@ scoped to the exhaustive key specification only.
 | `.kaji/config.toml` | tracked | Repository default. Holds the repository-standard settings |
 | `.kaji/config.local.toml` | gitignored | Per-user overlay. Overrides tracked values per key in `[execution]` / `[provider]` only (see [Overlay merge rule](#overlay-merge-rule)) |
 
-- The overlay is created by hand when a user needs per-machine values (for example `[execution]` settings).
+- [`kaji init`](../guides/adopting-kaji.md) creates the overlay with `[execution] profile` only (see
+  [Files written by `kaji init`](#files-written-by-kaji-init)). Add other per-machine values (for example other
+  `[execution]` settings) by hand.
 - `git worktree add` only **checks out tracked files**, so the gitignored overlay is **not carried
   over to new worktrees**. See
   [Git Worktree guide](../guides/git-worktree.md#config-overlay-kajiconfiglocaltoml-is-not-carried-over-to-a-new-worktree)
   for details and the workaround.
+
+## Files written by `kaji init`
+
+[`kaji init`](../guides/adopting-kaji.md) (Issue #584) writes these files on the first install in a repository
+that has no kaji files. Every file is newly created (nothing is overwritten), and `.kaji/config.toml` is
+written last. In an already adopted repository it writes only `.kaji/config.local.toml`.
+
+| File | git | Content |
+|------|-----|---------|
+| `.kaji/config.toml` | tracked | A configuration that `kaji validate` accepts as written. `kaji init` decides `[paths]` `artifacts_dir = ".kaji-artifacts"` and `skill_dir = ".claude/skills"`; `[execution]` `default_timeout = 2400` (required by the loader); `[provider]` `type = "github"`; `[provider.github]` `repo` / `default_branch` / `git_remote`; and the bundled profile template (`default`, `claude-only`, `codex-only`; see [`[profiles]`](#profiles)) |
+| `.kaji/config.local.toml` | gitignored | `[execution] profile` only |
+| `.kaji/.gitignore` | tracked | `config.local.toml` |
+| `.kaji-artifacts/.gitignore` | tracked | `*` and `!.gitignore`: hides run artifacts and the `.kaji-artifacts/baseline/` that the baseline check writes inside a worktree, without editing the repository's root `.gitignore` |
+| `.kaji/manifest.json` | tracked | The distributed files and links (below) |
+
+`[provider.github]` comes from the chosen `github.com` remote: `repo` is its `owner/name`, `git_remote` is its
+name, and `default_branch` is read from `refs/remotes/<remote>/HEAD` (else the current branch, else `main`).
+
+`.kaji/config.local.toml`:
+
+- Only `[execution] profile` is written, as a minimal text edit: the `profile` line in `[execution]` is replaced or
+  added, or an `[execution]` table is appended. Other lines, comments, and keys are kept, and the result is re-read
+  to check it.
+- An existing `profile` is kept unless `--profile` is given. A `profile` that `[profiles]` does not define counts as
+  unset.
+- `kaji init` refuses (exit 2, nothing written) when the file is tracked by Git, is a symbolic link, is not valid
+  TOML, defines `[profiles]`, or (in an adopted repository) is not ignored by Git.
+
+`.kaji/manifest.json` records what kaji distributed, so that a later update can tell the official assets from the
+repository's own files:
+
+```json
+{
+  "schema": 1,
+  "kaji_version": "<kaji_version of the bundled data>",
+  "files": [{"path": ".kaji/wf/official/dev.yaml", "sha256": "<64 hex digits>"}],
+  "links": [{"path": ".agents/skills/kaji-issue-design", "target": "../../.claude/skills/kaji-issue-design"}]
+}
+```
+
+- `files` lists every bundled file (official workflows, skills, agent definitions, `.kaji/docs/`) with the path and
+  sha256 of the bundled index. `links` lists the `.agents/skills/<name>` symbolic links and their targets.
+- Configuration (`config.toml`, `config.local.toml`, the two `.gitignore` files) and the repository's own documents
+  (`README.md`, `AGENTS.md`, `docs/`, ...) are not recorded.
+- It is tracked in Git and written only on the first install. Later runs of `kaji init` read it to recognize an
+  adopted repository and never rewrite it, so editing a managed file does not change it. Unknown keys are rejected.
+- A repository created from a kaji starter has no manifest; `kaji init` treats it as adopted when
+  `.kaji/config.toml` and every bundled file are present (local edits allowed) and every `.agents/skills/<name>`
+  link points at its expected target.
 
 ## Discovery rule
 
@@ -270,9 +321,11 @@ start. Only the name is fixed; the mapping is read when each member starts.
 
 kaji's wheel and sdist also ship an **initialization-only** profile template (the `default`,
 `claude-only`, and `codex-only` tables of kaji's own `.kaji/config.toml`, generated at build time;
-[ADR 014](../adr/014-workflow-step-tier-profiles.md) revision, Issue #670). Only the setup of a new
-repository reads it; `kaji validate`, `kaji run`, and resumes never fall back to it, so a repository
-without `[profiles]` still fails as described above. See [distribution.md](../dev/distribution.md).
+[ADR 014](../adr/014-workflow-step-tier-profiles.md) revision, Issue #670). Only `kaji init` reads it,
+copying it into a new repository's `.kaji/config.toml` on the first install (see
+[Files written by `kaji init`](#files-written-by-kaji-init)); `kaji validate`, `kaji run`, and resumes never
+fall back to it, so a repository without `[profiles]` still fails as described above. See
+[distribution.md](../dev/distribution.md).
 
 ### `[execution]` CLI overrides for `kaji run`
 
@@ -317,9 +370,12 @@ model with `extra="forbid"` / `strict=True`):
   `` ` ``, `(`, or `)` (the value is embedded in a Markdown link). File existence is not checked.
 
 The section is **not overlaid**: it is read from tracked `.kaji/config.toml` only, and an
-`[incident]` table in `config.local.toml` is ignored. kaji does not create labels; the configured
-labels must already exist in the repository. There is no compatibility lookup for old names: the
-duplicate search uses `kind_label` only.
+`[incident]` table in `config.local.toml` is ignored. `kaji run` and failure triage never create labels
+at runtime; the configured labels must already exist in the repository. `kaji init` creates the missing
+ones (by these configured names, together with the `type:*` labels) only after approval (an interactive
+Yes or `--setup-labels`), and never changes existing labels; see
+[Adopting kaji](../guides/adopting-kaji.md#github-labels). There is no compatibility lookup for old names:
+the duplicate search uses `kind_label` only.
 
 To keep the pre-`kaji:` label names (the default changed in Issue #434):
 
@@ -351,8 +407,10 @@ non-empty strings.
 
 The section is **not overlaid**: only tracked `.kaji/config.toml` is read. A `[watch]` table in
 `config.local.toml` neither enables nor disables monitoring; it is ignored with a one-line warning.
-kaji does not create labels: when `[watch]` is declared, the six `state:*` contract labels must exist
-on GitHub (sync them from `.github/labels.yml`), otherwise `kaji watch` and `watch_labels` exit 2.
+`kaji watch` never creates labels at runtime, and `kaji init` does not create the `state:*` labels (it
+creates only the missing `type:*` and incident labels): when `[watch]` is declared, the six `state:*`
+contract labels must exist on GitHub (sync them from `.github/labels.yml`), otherwise `kaji watch` and
+`watch_labels` exit 2.
 Poll periods and thresholds are fixed constants, not configuration.
 
 ### `[output]`

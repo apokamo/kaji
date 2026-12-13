@@ -15,7 +15,7 @@ The sources of truth stay where they are; nothing is copied into the repository.
 | Skills | `.claude/skills/<name>/**` | same path |
 | Agent definitions | `.claude/agents/<name>.md` | same path |
 | kaji documents that skills instruct reading | `docs/<path>.md` | `.kaji/docs/<path>.md` |
-| Profile template (initialization only) | `[profiles.<name>.tiers]` of `.kaji/config.toml` | not installed by itself (`kaji init` writes it, #584) |
+| Profile template (initialization only) | `[profiles.<name>.tiers]` of `.kaji/config.toml` | not a file of its own: `kaji init` copies it into the new `.kaji/config.toml` on the first install (#584) |
 
 `kaji_harness/distribution/allowlist.toml` is the one list that decides what ships. The build generates
 `kaji_harness/distribution/data/` (git-ignored) into the build output only: `files/` (the assets; a leading dot
@@ -26,6 +26,15 @@ At run time, `kaji_harness.distribution.load_bundle()` reads the installed data 
 install has no data (`BundleUnavailableError`); there is no fallback to the repository's sources. `kaji validate`,
 `kaji run`, and resumes never import `kaji_harness.distribution`, so the profile template is never used implicitly
 ([ADR 014](../adr/014-workflow-step-tier-profiles.md) revision).
+
+`kaji init` ([Adopting kaji](../guides/adopting-kaji.md)) is the only reader of the bundled data: only
+`kaji_harness/repo_init/` imports `kaji_harness.distribution`, and only `kaji_harness/commands/init.py` imports
+`repo_init/` (fixed by `tests/test_layer_imports.py`). On the first install it writes every bundled file to its
+installed path, creates the `.agents/skills/<name>` links listed in `skills`, and records the files (path and sha256,
+as in `index.json`) and the links in `.kaji/manifest.json`
+([configuration reference](../reference/configuration.md#files-written-by-kaji-init)). In a repository that already
+has `.kaji/manifest.json`, `kaji init` does not read the bundled data, so an editable install can still set a
+personal profile there.
 
 ## Selecting assets (editing the allowlist)
 

@@ -96,6 +96,14 @@ kaji_harness/
     __init__.py   # load_bundle(): reads the installed data/ (index.json + files/ + profiles.toml) and checks hashes
     _builder.py   # allowlist validation, plan_bundle / check_sources / write_bundle (maintainers and setup.py)
     allowlist.toml  # The single list of shipped workflows / skills / agents / docs / profiles
+  repo_init/      # Pure logic and file operations of `kaji init` (Issue #584). The only importer of distribution/; imported only by commands/init.py
+    remotes.py    # Remote URL parsing, GitHub candidates, --remote resolution
+    state.py      # Repository state (not adopted / adopted / stop) and the stop listing in 5 categories
+    manifest.py   # .kaji/manifest.json Pydantic model and read / write
+    shared.py     # config.toml generation; new-only creation of the shared files and .agents/skills links
+    local_profile.py  # Profile candidates; minimal edit and check of config.local.toml
+    labels.py     # Required GitHub labels (name, color, description) and the missing set
+    git.py        # git subprocess helper for repo_init
   verdict.py      # Verdict parser (3-stage fallback) and serialization with a round-trip guarantee (dump_verdict_yaml)
   verdict_publish.py  # Verdict publication contract for agent steps and the body of `kaji verdict publish` (#568)
   adapters.py     # CLI event adapters (Claude/Codex/Antigravity)
@@ -121,6 +129,7 @@ kaji_harness/
     _mappings.py  # label → branch_prefix mapping (private. Exposed through the facade)
     _worktree.py  # main worktree resolution (private. Exposed through the facade)
   commands/       # Implementation of the kaji CLI subcommand dispatcher (split and separated in Issue #283/#286. verdict.py in #568)
+    init.py       # `kaji init`: arguments, prompts, output, exit codes (Issue #584)
   cli_main.py     # Only for the console entry point `kaji` / `python -m` (compatibility shim removed in #284)
   runstate/       # Facts about run liveness, the latest run, the failed step, required artifacts (Issue #540)
   watch/          # Series monitoring `kaji watch` (opt-in `[watch]`. Uses only query from runstate. Issue #543)
@@ -157,10 +166,11 @@ completeness of module classification by [`tests/test_layer_imports.py`](../test
 For the full rules, see [ADR 009](adr/009-module-boundary-private-import.md).
 
 `distribution/` is classified as application but is a leaf: it imports only `errors.py`, pydantic, and the
-standard library (the build hook in `setup.py` imports it in the isolated build environment), and no other module
-imports it. Configuration, profiles, workflow, preflight, run, and recovery therefore cannot read the bundled
-initialization-only profile template (ADR 014 revision). `tests/test_layer_imports.py` fixes both directions.
-Selection procedure: [dev/distribution.md](dev/distribution.md).
+standard library (the build hook in `setup.py` imports it in the isolated build environment). Only `repo_init/`
+(application) imports it, and only `commands/init.py` imports `repo_init/`. Configuration, profiles, workflow,
+preflight, run, and recovery therefore cannot read the bundled initialization-only profile template (ADR 014
+revision); only `kaji init` can. `tests/test_layer_imports.py` fixes these edges and the leaf direction.
+Selection procedure: [dev/distribution.md](dev/distribution.md); adoption: [guides/adopting-kaji.md](guides/adopting-kaji.md).
 
 ### Layered structure of failure recovery (Issue #288)
 
