@@ -129,12 +129,25 @@ for n in $OLD_NAMES review release; do ls -d ".claude/skills/$n" ".agents/skills
 #     （/issue-start、skill: issue-start、skill: "issue-start"、name: issue-start、`issue-start`、skills/issue-start/ など）
 #     kaji-issue-start は直前が - なので検出しない
 git grep -nE "(^|[^A-Za-z0-9_-])($OLD)([^A-Za-z0-9_-]|$)" -- . $EXCLUDES
-# (3) 一般語の旧名（review / release）は構造上の位置だけで検出する
-git grep -nE "(skill|name): *[\"']?(review|release)[\"']? *$|(^|[^A-Za-z0-9_./-])/(review|release)([^A-Za-z0-9_-]|$)|skills/(review|release)/|\`(review|release)\` skill" -- . $EXCLUDES
+# (3) 一般語の旧名（review / release）は、名前として書かれる位置を全て候補に挙げる
+#     YAML・frontmatter の値（引用符・行末コメントの有無を問わない）、slash command、skills/ パス、
+#     バッククォートで囲まれた単独の語（表のセルや文中の `review` を含む）
+git grep -nE "(skill|name): *[\"']?(review|release)[\"']? *(#.*)?$|(^|[^A-Za-z0-9_./-])/(review|release)([^A-Za-z0-9_-]|$)|skills/(review|release)([^A-Za-z0-9_-]|$)|\`(review|release)\`" -- . $EXCLUDES
 ```
 
+(2)(3) のヒットは「候補」であり、次の規則で 1 件ずつ判別する（判別の結果を移行の作業記録に残す）:
+
+| 候補の位置 | 判別 | 扱い |
+|---|---|---|
+| workflow YAML の `id:` の値、`on:` の遷移先、`kaji run --from` / `--before` の引数、`step=<id>` の verdict マーカー | step ID（例: `review-poll`、`pr`、`review`） | 維持する（step ID は変えない） |
+| `skill:` の値、SKILL.md の frontmatter `name:`、slash command、`.claude/skills/` / `.agents/skills/` のパス、skill を指す文中・表中の名前 | 管理対象の旧公式 skill 名 | 新名へ置換する |
+| 利用者独自 skill のディレクトリ（適用指針 1 で独自と判定したもの）の中、またはそれを指す参照 | 利用者独自 skill | 触らない |
+| `## [Unreleased]` などの見出しや一般語としての用法（例: 「release ノート」） | skill 名ではない | 触らない |
+
+一般語の候補が多い場合も、(3) の式で全件を挙げてから表の規則で除外する。式の段階で除外しない（見逃しを防ぐため）。
+
 - `OLD_NAMES` は改名表の旧名（一般語 2 件を除く）の空白区切り、`OLD` は同じものを `|` でつないだもの。`EXCLUDES` は `':!CHANGELOG.md' ':!draft/' ':!docs/adr/' ':!docs/rfc/'`。CHANGELOG と docs には変数を展開した完全なコマンドを書く。
-- 検出例をテストで固定する（テスト戦略 Medium）: 上の 6 形と frontmatter の旧名、YAML の引用符付きの値を含む fixture で全件を検出し、`kaji-issue-start`・`kaji-review` などの新名と、`reviews`・`/releases` のような別語は検出しないこと。
+- 検出例をテストで固定する（テスト戦略 Medium）。検出すべき例: `/issue-start`、`skill: issue-start`、`skill: "issue-start"`、`skill: 'review'`、`skill: "review" # comment`、`name: release`、`` `issue-start` ``、`.claude/skills/review/SKILL.md`、`.agents/skills/release`、文中の「Use `review` or `release`.」、表のセル `| `release` |`、`/review`。検出しない例: `kaji-issue-start`、`kaji-review`、`reviews`、`/releases`、`review-design`（step ID の一部としての語）。さらに、検出された候補のうち `id: review-poll`・`PASS: review-poll`・`--from review-poll` が判別表で step ID として維持に分類されることもテストする。
 
 過去の記録（`CHANGELOG.md` の既存項目、`draft/design/` の過去設計書、ADR・RFC の本文）は履歴なので書き換えない。
 
@@ -145,17 +158,28 @@ git grep -nE "(skill|name): *[\"']?(review|release)[\"']? *$|(^|[^A-Za-z0-9_./-]
 ```text
 resolve(category, worktree):
   entry = worktree/AGENTS.md if exists else worktree/CLAUDE.md if exists else None
-  if entry is None: return Missing(category, searched=[AGENTS.md, CLAUDE.md])
-  read entry; if it states `category` directly: return it
-  follow only the links whose text/heading matches `category` (testing, quality gate, commit, worktree, style ...)
-    link target file or heading does not exist -> remember broken_link
-  read the linked section
-    section has no body -> remember empty_section
-  required category (test / commit):
-    satisfied only if an executable command (inline code or code block) for that category is found
-    text without a command (e.g. "Conventional Commits" only) -> remember no_command
-  optional category: satisfied if any text is found
-  return Found(text, commands) or Missing(category, reason, searched=[entry, followed links])
+  if entry is None:
+      return Missing(category, reason=no_entry, searched=[AGENTS.md, CLAUDE.md])
+
+  # 1. collect candidate texts: the direct statement AND the linked sections (both, never return early)
+  candidates = []
+  if entry states `category` directly: candidates += [direct text]
+  for each link whose text/heading matches `category` (testing, quality gate, commit, worktree, style ...):
+      target file or heading does not exist -> problems += [broken_link]; continue
+      section has no body                   -> problems += [empty_section]; continue
+      candidates += [linked section text]
+  if candidates is empty and problems is empty:
+      return Missing(category, reason=no_entry, searched=[entry])
+
+  # 2. one content check applied to every candidate, wherever it came from
+  if category is required (test / commit):
+      commands = executable commands (inline code or code block) for the category found in candidates
+      if commands: return Found(candidates, commands)
+      reason = first of problems if candidates is empty else no_command
+               # e.g. "commit: Conventional Commits" only -> no_command
+      return Missing(category, reason, searched=[entry, followed links])
+  else (optional):
+      return Found(candidates) if candidates else Missing(category, reason=first of problems, searched=...)
 
 on Missing:
   required category (test / commit) -> stop BEFORE running tests / committing; ABORT,
@@ -266,7 +290,7 @@ precheck(worktree):
   - 配布対象の skill と `_shared`（`project-procedures.md` 自身の例示部分を除く）に、開発手順の直書きトークン（`.venv`、`source .venv/bin/activate`、`make check`、`make fmt`、`ruff`、`mypy`、`kaji_harness/`、`tests/`・`pyproject.toml` の直接指定、`docs/reference/python/`、`docs/dev/testing-convention.md`、`docs/dev/development_workflow.md`、`docs/guides/git-commit-flow.md`、`docs/guides/git-worktree.md`）が残っていない。
   - 品質ゲートを走らせる skill（implement・fix-code・verify-code・review-code・final-check・small-change・pr-fix・pr-verify・review）が `_shared/project-procedures.md` を参照し、不足時に ABORT する記述を持つ。
   - fixture（`tests/fixtures/consumer-repos/python/` と `typescript/`）: テスト用の判定 helper が `project-procedures.md` と同じ規則（AGENTS.md → CLAUDE.md、区分に合うリンクだけをたどる、必須区分は実行コマンドで充足を判定）で探索し、両 fixture で 4 区分が充足し、`test` / `commit` のコマンド（例: `pnpm test`、`pnpm lint && pnpm typecheck && pnpm test`）を取り出せる。
-  - 部分欠落 fixture: (a) AGENTS.md も CLAUDE.md も無い → `no_entry`、(b) `commit: Conventional Commits` だけ → `no_command`、(c) `test` の見出しだけで本文が空 → `empty_section`、(d) `commit` のリンク先ファイルか見出しが無い → `broken_link`。それぞれ期待どおりの区分と理由で不足と判定される。
+  - 部分欠落 fixture（直接記述とリンク先に同じ内容判定を通すことを確かめる）: (a) AGENTS.md も CLAUDE.md も無い → `no_entry`、(b) AGENTS.md はあるが `commit` の記述もリンクも無い → `no_entry`、(c) AGENTS.md に直接 `commit: Conventional Commits` だけ → `no_command`（直接記述でも即座に充足としない）、(d) `test` の見出しだけで本文が空のリンク先 → `empty_section`、(e) `commit` のリンク先ファイルか見出しが無い → `broken_link`、(f) 直接記述は規約だけでリンク先にゲートのコマンドがある → 充足し、リンク先のコマンドを返す。(a)〜(e) はそれぞれ期待どおりの区分と理由で不足と判定される。
   - 品質ゲートを走らせる skill の本文が、不足時に「テスト・コミットの前に」停止して ABORT し、不足理由・探索先・追記例を示す指示を持つ（静的検査。AI の実行時の振る舞いそのものは Large で一部を確認する）。
 - **baseline の適用判定**（`baseline_precheck` を tmp の repo に対して実行。provider はテスト用の偽物に差し替える既存の方式を使う）:
   - TypeScript fixture（pytest の設定なし）→ `not_applicable`（`no_pytest_config`）、verdict PASS、`baseline.json` と証跡コメントに「既知失敗の許容なし」が残る。pytest は起動しない。
