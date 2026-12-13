@@ -52,6 +52,7 @@ __all__ = [
     "plan_shared",
     "render_config",
     "skill_link",
+    "toml_string",
     "write_shared",
 ]
 
@@ -71,6 +72,18 @@ def skill_link(name: str) -> ExpectedLink:
     return ExpectedLink(path=f"{SKILL_LINK_DIR}/{name}", target=f"../../{SKILL_DIR}/{name}")
 
 
+def toml_string(value: str) -> str:
+    """TOML の basic string（``"..."``）として ``value`` を書く。
+
+    ``json.dumps`` の既定（``ensure_ascii=True``）は BMP 外の文字（``main🚀`` の絵文字など）を
+    UTF-16 サロゲートの ``\\uXXXX`` 2 つにするが、TOML の ``\\uXXXX`` は Unicode スカラー値しか
+    受け付けない。そこで非 ASCII はそのまま書き、``json.dumps`` がエスケープしない U+007F（DEL）
+    だけを足してエスケープする（TOML の basic string はタブ以外の制御文字を生で書けない）。
+    ``"``・``\\``・U+0000–U+001F は ``json.dumps`` が TOML でも有効な形でエスケープする。
+    """
+    return json.dumps(value, ensure_ascii=False).replace("\x7f", "\\u007f")
+
+
 def render_config(
     *, profiles_template: str, repo: str, default_branch: str, git_remote: str
 ) -> str:
@@ -80,8 +93,8 @@ def render_config(
         "# Personal settings (your profile) go to .kaji/config.local.toml, which is not tracked.\n"
         "\n"
         "[paths]\n"
-        f"artifacts_dir = {json.dumps(ARTIFACTS_DIR)}\n"
-        f"skill_dir = {json.dumps(SKILL_DIR)}\n"
+        f"artifacts_dir = {toml_string(ARTIFACTS_DIR)}\n"
+        f"skill_dir = {toml_string(SKILL_DIR)}\n"
         "\n"
         "[execution]\n"
         f"default_timeout = {DEFAULT_TIMEOUT_SECONDS}\n"
@@ -90,9 +103,9 @@ def render_config(
         'type = "github"\n'
         "\n"
         "[provider.github]\n"
-        f"repo = {json.dumps(repo)}\n"
-        f"default_branch = {json.dumps(default_branch)}\n"
-        f"git_remote = {json.dumps(git_remote)}\n"
+        f"repo = {toml_string(repo)}\n"
+        f"default_branch = {toml_string(default_branch)}\n"
+        f"git_remote = {toml_string(git_remote)}\n"
         "\n"
         f"{profiles_template}"
     )

@@ -13,6 +13,7 @@ import os
 import shutil
 import stat
 import subprocess
+import tomllib
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
@@ -729,6 +730,15 @@ class TestRemoteAndProfile:
         assert _snapshot(sibling) == before
         assert (spaced / ".kaji" / "config.toml").is_file()
         assert 'repo = "acme/widget"' in (spaced / ".kaji" / "config.toml").read_text()
+
+    def test_non_bmp_default_branch_writes_readable_config(
+        self, repo: Path, bundle_data: Path
+    ) -> None:
+        _git(repo, "symbolic-ref", "HEAD", "refs/heads/main🚀")
+        assert run_init(InitOptions(profile="default"), _env(repo, bundle_data)) == 0
+        data = tomllib.loads((repo / ".kaji" / "config.toml").read_text(encoding="utf-8"))
+        assert data["provider"]["github"]["default_branch"] == "main🚀"
+        assert run_init(InitOptions(profile="default"), _env(repo, bundle_data)) == 0
 
     def test_no_github_remote(self, outside_project_tmp_path: Path, bundle_data: Path) -> None:
         repo = _make_repo(

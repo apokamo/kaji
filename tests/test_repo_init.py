@@ -28,6 +28,7 @@ from kaji_harness.repo_init.labels import TYPE_LABELS, create_missing
 from kaji_harness.repo_init.local_profile import parse_local_config
 from kaji_harness.repo_init.manifest import parse_manifest
 from kaji_harness.repo_init.remotes import RemoteResolutionError
+from kaji_harness.repo_init.shared import toml_string
 
 pytestmark = pytest.mark.small
 
@@ -337,3 +338,34 @@ class TestRenderConfig:
             "github": {"repo": "acme/widget", "default_branch": "trunk", "git_remote": "upstream"},
         }
         assert set(parse_profiles(data["profiles"])) == {"default", "claude-only", "codex-only"}
+
+    def test_non_bmp_git_names_stay_readable_toml(self) -> None:
+        # json.dumps would write "main\ud83d\ude80" (UTF-16 surrogates), which TOML rejects.
+        text = render_config(
+            profiles_template=_TEMPLATE,
+            repo="acme/widget",
+            default_branch="main🚀",
+            git_remote="上流🚀",
+        )
+        assert "\\ud83d" not in text
+        assert tomllib.loads(text)["provider"]["github"] == {
+            "repo": "acme/widget",
+            "default_branch": "main🚀",
+            "git_remote": "上流🚀",
+        }
+
+    @pytest.mark.parametrize(
+        "value",
+        [
+            "main🚀",
+            "\U0010ffff",
+            "機能/日本語",
+            'a"b\\c',
+            "tab\there",
+            "nl\nx",
+            "nul\x00",
+            "del\x7f",
+        ],
+    )
+    def test_toml_string_round_trips(self, value: str) -> None:
+        assert tomllib.loads(f"v = {toml_string(value)}\n") == {"v": value}
