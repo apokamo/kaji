@@ -35,7 +35,7 @@ flowchart TB
     d3 --> d4["/kaji-issue-verify-design"]
     d4 -->|unresolved| d3
     d4 -->|resolved| d2a
-    d2a -->|Yes| b["baseline-precheck (deterministic)"]
+    d2a -->|Yes| b["kaji-baseline-precheck (deterministic)"]
     b -->|PASS| d5["/kaji-issue-implement"]
     b -->|ABORT| abort
     d5 --> d6["/kaji-issue-review-code"]
@@ -62,7 +62,7 @@ flowchart TB
 | Start | `/kaji-issue-start` | Create the worktree, add Worktree / Branch to the NOTE block in the Issue body |
 | Design | `/kaji-issue-design` | Write the design document (`draft/design/issue-XXX-*.md`), sort out affected documents, sort out the test policy, **design self-check** before hand-off (review-design rubric as the single source of truth) |
 | Design review | `/kaji-issue-review-design` | Check primary sources, design consistency, and impact assessment |
-| Baseline | `kaji-baseline-precheck` | Without starting an agent, structure the pre-change pytest run and judge clean / known_failures / blocked / invalid |
+| Baseline | `kaji-baseline-precheck` | Without starting an agent, structure the pre-change pytest run and judge clean / known_failures / not_applicable / blocked / invalid |
 | Implementation | `/kaji-issue-implement` | Implement, update docs, run the quality gate (`make check`), **pre-handoff review** before hand-off (Claude Code: `kaji-code-reviewer` subagent / agents without support: main-session self-check) |
 | Code review | `/kaji-issue-review-code` | Check design consistency, test evidence, and missed docs updates |
 | Final check | `/kaji-i-dev-final-check` | Final quality gate before the PR (`make check`), docs consistency, attaching the design document right under the NOTE, updating the Issue body |

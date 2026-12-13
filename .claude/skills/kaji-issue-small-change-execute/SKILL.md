@@ -19,7 +19,7 @@ Write human-readable output in the output language: follow [_shared/output-langu
 | Implementation in standard dev (`dev.yaml`, any profile) | ❌ `/kaji-issue-implement` |
 | docs-only (`type:docs`) | ❌ docs workflow |
 
-**Position in the workflow**: start → baseline → **change** → review-change → (**fix-change** → verify-change) → pr → close
+**Position in the workflow**: start → prepare → baseline → **change** → review-change → (**fix-change** → verify-change) → pr → close
 
 ## Input
 

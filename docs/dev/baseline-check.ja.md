@@ -16,15 +16,16 @@ review-design / verify-design --PASS--> baseline --PASS--> implement
                                       `--ABORT--> end
 ```
 
-custom の `dev-small`（設計工程を持たない試験導入 workflow）は `start` の PASS 後に同じ
-`baseline` step を実行し、PASS の場合だけ `change` へ進む。
+設計工程のない custom の `dev-small` では、`start` の後に `prepare` が利用先の worktree 準備手順（任意）を実行する。
+コマンドが失敗した場合や作業ツリーに変更がある場合は、`prepare` が ABORT を返し、baseline を実行せずに終了する。
 
 ```text
-start --PASS--> baseline --PASS--> change
-                          `--ABORT--> end
+start --PASS--> prepare --PASS--> baseline --PASS--> change
+  |               |                 |
+  +--ABORT--> end +--ABORT--> end   +--ABORT--> end
 ```
 
-baseline step は全 pytest を一度実行し、固定 path
+baseline step は計測対象の場合に全 pytest を一度実行し、判定結果を固定 path
 `[worktree]/.kaji-artifacts/baseline/baseline.json` へ atomic write する。
 「未実行」は artifact 不在、「実行済み clean」は `status: clean` であり、コメント有無では
 判定しない。

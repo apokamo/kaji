@@ -6,7 +6,7 @@ exec_script: kaji_harness.scripts.baseline_precheck
 
 # Baseline Precheck
 
-After the design review PASS and before the implementation starts, measures the pytest baseline once without starting an agent.
+After design approval (or after `prepare` in `dev-small`), this step measures the pytest baseline when applicable without starting an agent.
 
 ## Input
 
@@ -20,7 +20,7 @@ After the design review PASS and before the implementation starts, measures the 
 ## Output
 
 The source of truth for the structured artifact is
-`[worktree]/.kaji-artifacts/baseline/baseline.json`. `clean` / `known_failures` return
+`[worktree]/.kaji-artifacts/baseline/baseline.json`. `clean`, `known_failures`, and `not_applicable` (no known-failure allowance) return
 PASS, and `blocked` / `invalid` return ABORT. When the base ref cannot be resolved, no artifact is created and it
 returns ABORT with `baseline_base_ref_unresolvable`. For the detailed policy, see
 [`docs/dev/baseline-check.md`](../../../docs/dev/baseline-check.md).

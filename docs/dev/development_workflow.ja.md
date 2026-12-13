@@ -35,7 +35,7 @@ flowchart TB
     d3 --> d4["/kaji-issue-verify-design"]
     d4 -->|未解消| d3
     d4 -->|解消| d2a
-    d2a -->|Yes| b["baseline-precheck (deterministic)"]
+    d2a -->|Yes| b["kaji-baseline-precheck (deterministic)"]
     b -->|PASS| d5["/kaji-issue-implement"]
     b -->|ABORT| abort
     d5 --> d6["/kaji-issue-review-code"]
@@ -62,7 +62,7 @@ flowchart TB
 | 着手 | `/kaji-issue-start` | worktree 作成、Issue 本文 NOTE ブロックに Worktree / Branch を追記 |
 | 設計 | `/kaji-issue-design` | 設計書作成（`draft/design/issue-XXX-*.md`）、影響ドキュメント整理、テスト方針整理、ハンドオフ前 **design self-check**（review-design rubric 単一情報源） |
 | 設計レビュー | `/kaji-issue-review-design` | 一次情報・設計整合性・影響評価の確認 |
-| Baseline | `kaji-baseline-precheck` | agent を起動せず変更前 pytest を構造化し、clean / known_failures / blocked / invalid を判定 |
+| Baseline | `kaji-baseline-precheck` | agent を起動せず変更前 pytest を構造化し、clean / known_failures / not_applicable / blocked / invalid を判定 |
 | 実装 | `/kaji-issue-implement` | 実装、docs 更新、品質ゲート（`make check`）実行、ハンドオフ前 **pre-handoff review**（Claude Code: `kaji-code-reviewer` subagent / 非対応 agent: main-session self-check） |
 | コードレビュー | `/kaji-issue-review-code` | 設計整合、テスト証跡、docs 更新漏れの確認 |
 | 最終チェック | `/kaji-i-dev-final-check` | PR 前の最終品質ゲート（`make check`）、docs 整合、設計書 NOTE 直下添付、Issue 本文更新 |

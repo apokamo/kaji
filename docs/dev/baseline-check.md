@@ -16,15 +16,16 @@ review-design / verify-design --PASS--> baseline --PASS--> implement
                                       `--ABORT--> end
 ```
 
-The custom `dev-small` (a workflow on trial that has no design phase) runs the same
-`baseline` step after `start` returns PASS, and proceeds to `change` only on PASS.
+In custom `dev-small`, `prepare` runs the repository’s optional worktree setup after `start`.
+If a command fails or the worktree is dirty, `prepare` returns ABORT before the baseline runs.
 
 ```text
-start --PASS--> baseline --PASS--> change
-                          `--ABORT--> end
+start --PASS--> prepare --PASS--> baseline --PASS--> change
+  |               |                 |
+  +--ABORT--> end +--ABORT--> end   +--ABORT--> end
 ```
 
-The baseline step runs the whole pytest suite once and writes atomically to the fixed path
+The baseline step runs the whole pytest suite once when applicable and writes the result atomically to
 `[worktree]/.kaji-artifacts/baseline/baseline.json`.
 "Not run" means the artifact is absent, and "run and clean" means `status: clean`; the decision is not
 based on whether a comment exists.
