@@ -245,6 +245,7 @@ cmd_init(args)
 | `repo_init/local_profile.py` | プロファイル候補の算出、`config.local.toml` の最小編集と検証 |
 | `repo_init/labels.py` | 必要ラベルの定義（名前・色・説明）と不足の算出 |
 | `kaji_harness/providers/github.py`（変更） | `create_label(name, color, description)`（`gh label create`、`--force` なし）と、ラベルを件数上限なく全件取得するメソッド（`gh api --paginate`）の追加。既存の `list_labels()` は変えない |
+| `kaji_harness/fsio.py`（変更） | `atomic_publish_new` と同じ手順のバイト列版を追加（同梱資材の公開用）。既存関数は変えない |
 | `tests/test_layer_imports.py`（変更） | `kaji_harness.repo_init` の層分類（application）を足し、distribution の import 元を `repo_init` だけ、`repo_init` の import 元を `commands.init` だけに固定する |
 
 ## 重要判断 provenance
