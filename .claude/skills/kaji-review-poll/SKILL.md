@@ -148,7 +148,7 @@ Once a `PASS` candidate is obtained, confirm it in the following order. If any s
 4. Validate the evidence and atomically write it to `dirname(KAJI_VERDICT_PATH)/review-poll-evidence.json`
 5. Only after that, output the `PASS` verdict to stdout (if `verdict.yaml` is PASS, the same attempt always has evidence)
 
-No evidence is written for anything other than `PASS`. The evidence is JSON validated by the model in `kaji_harness/review_poll_evidence.py`,
+No evidence is written for anything other than `PASS`. The evidence is JSON validated by the model in `kaji_harness.review_poll_evidence`,
 with `schema_version` / `kind` / `result` / `provider` / `repository` / `pull_request` (number, URL) /
 `reviewed_head` (40-character SHA, commit time) / `approval` / `checks` / `fetched_at` / `decided_at`.
 
@@ -168,7 +168,7 @@ and merges with `--match-head-commit`.
 
 ## Operating parameters
 
-Constants in `kaji_harness/scripts/codex_review_poll.py`:
+Constants in `kaji_harness.scripts.codex_review_poll`:
 
 | Name | Value | Purpose |
 |------|-----|------|

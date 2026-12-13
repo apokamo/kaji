@@ -69,6 +69,19 @@ skill として注入されることを実機で確認）と codex-cli 0.163.0�
 `git worktree add` した worktree の root にある skill がサブディレクトリの cwd から注入され、repo root より上の
 skill は注入されないことを実機で確認。#489）。最低 version は強制しない。
 
+## 命名と開発手順の解決
+
+- kaji の実行可能な skill は全て `kaji-<name>` という名前にする（Issue #669）。接頭辞は一度だけ付け
+  （`kaji-run-verify` はそのまま）、vendored の `show-and-grill` と内部資料 `_shared` は改名しない。
+  旧名の alias は無い。workflow の step ID には接頭辞を付けない。
+- skill に特定 repo の開発手順（環境の有効化、テストのコマンド、コミット前のゲート、コミット規約、
+  worktree の準備、コーディング規約）を直書きしない。利用先 repo の `AGENTS.md`（無ければ
+  `CLAUDE.md`）から
+  [`.claude/skills/_shared/project-procedures.md`](../../.claude/skills/_shared/project-procedures.md)
+  の規則で `develop` / `test` / `commit` / `worktree` の手順を解決し、テストやコミットを行う step は
+  必須の手順が無ければ `ABORT` で止める。配布対象の skill に kaji 専用の手順が残っていないことは
+  `tests/test_project_procedures.py` が検査する。kaji 本体の手順は `AGENTS.md` の Development procedures 節にある。
+
 ## 段階的開示と遅延読込
 
 `SKILL.md` は、その step の責務、必須不変条件、実行順、どの資料をいつ読むかに絞る。常時不要な長い手順・出力雛形は skill 配下へ分離し、利用直前に明示的に Read する。

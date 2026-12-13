@@ -35,7 +35,7 @@ $ARGUMENTS = <issue_id>
 | `issue_id` | str | Normalized Issue ID (GitHub number) |
 | `issue_ref` | str | Human-readable Issue reference (`#<issue_id>` on GitHub) |
 | `provider_type` | str | `github` (currently the only provider). Used for the Step 0 guard |
-| `git_remote` | str | git remote name (resolved from the `provider.<type>.git_remote` config; the fallback when unspecified is defined in `kaji_harness/config.py`). Used as the `git push` argument in Step 4 |
+| `git_remote` | str | git remote name (resolved from the `provider.<type>.git_remote` config; the fallback when unspecified is defined in `kaji_harness.config`). Used as the `git push` argument in Step 4 |
 
 ### Resolution rules
 
@@ -44,15 +44,13 @@ Otherwise use the first argument of `$ARGUMENTS` as `issue_id`.
 
 Via the harness, `issue_ref` is injected into the prompt automatically (formatted per provider in `prompt.py`). In a manual run, derive `#<issue_id>` from `issue_id`.
 
-Via the harness, `pr_id` / `pr_ref` are injected into the prompt automatically (`_resolve_pr_context_safe` in `runner.py` looks up the PR from the branch through `GitHubProvider.resolve_pr_context()` and expands them). In a manual run, and when auto-resolve fails (branch not pushed / PR not created), get them in Step 1 from `kaji pr list --head` as a fallback. Build `pr_ref` in the form `gh:<pr_id>` (following `PRContext` in `kaji_harness/providers/models.py`).
+Via the harness, `pr_id` / `pr_ref` are injected into the prompt automatically (`_resolve_pr_context_safe` in `runner.py` looks up the PR from the branch through `GitHubProvider.resolve_pr_context()` and expands them). In a manual run, and when auto-resolve fails (branch not pushed / PR not created), get them in Step 1 from `kaji pr list --head` as a fallback. Build `pr_ref` in the form `gh:<pr_id>` (following `PRContext` in `kaji_harness.providers.models`).
 
 ## Load prerequisite knowledge
 
-Depending on what is being changed, read the following documents with the Read tool before starting work.
-
-1. **Testing convention**: `docs/dev/testing-convention.md`
-2. **Coding convention**: `docs/reference/python/python-style.md` (type hints, docstrings, etc.)
-3. **Error handling**: `docs/reference/python/error-handling.md`
+Depending on what is being changed, resolve the `develop` and `test` procedures of the repository with
+[_shared/project-procedures.md](../_shared/project-procedures.md) before starting work, and read only the
+linked sections (coding conventions such as type hints, docstrings, and error handling; test conventions).
 
 ## Common rules
 
@@ -87,7 +85,7 @@ if it is not `github`, **do not proceed to the following steps; output an ABORT 
      ---VERDICT---
      status: ABORT
      reason: |
-       pr-fix could not resolve provider_type.
+       kaji-pr-fix could not resolve provider_type.
      evidence: |
        provider_type was not injected and `kaji config provider-type` failed
        (likely missing `[provider]` section in .kaji/config.toml).
@@ -204,9 +202,9 @@ For each row of the Remaining items, **one at a time**, decide `Agree` or `Rebut
 
 2. **Quality check (required before committing)**:
 
-   ```bash
-   cd [worktree_dir] && source .venv/bin/activate && make check
-   ```
+   Run the `commit` procedure resolved with [_shared/project-procedures.md](../_shared/project-procedures.md)
+   in `[worktree_dir]`.
+   If a required procedure (`test` / `commit`) is missing, stop before running the tests or committing and return `ABORT` with the missing-procedure report of [_shared/project-procedures.md](../_shared/project-procedures.md).
 
    **Do not commit until everything passes**.
 
@@ -265,7 +263,7 @@ kaji pr comment [pr_id] --body-file - <<'EOF'
 
 ### Quality check
 
-- `make check`: PASS
+- `commit` gate (resolved commands): PASS
 
 ### Next step
 
@@ -302,7 +300,7 @@ status: PASS
 reason: |
   Fixes complete
 evidence: |
-  Put every row of the Remaining items in the Disposition table, make check passed
+  Put every row of the Remaining items in the Disposition table, the commit gate passed
 suggestion: |
 ---END_VERDICT---
 ```

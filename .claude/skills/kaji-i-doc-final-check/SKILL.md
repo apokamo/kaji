@@ -69,7 +69,7 @@ Count only comments whose body line 1 is a `BACK`-family marker with `step=final
 
 ```bash
 # rebuttal: final-check-back-count
-# Match the whole body line 1 with the CLI marker grammar (kaji_harness/providers/markers.py) (a line with trailing characters is not a marker).
+# Match the whole body line 1 with the CLI marker grammar (kaji_harness.providers.markers) (a line with trailing characters is not a marker).
 # A line with duplicated metadata keys is not a marker either, the same as the CLI parse_kaji_verdict_marker.
 # Check the exit status of the fetch (kaji issue view) and of jq separately. If either fails, PRIOR stays empty (ABORT below)
 PRIOR=""
@@ -120,8 +120,11 @@ fi
 
 ## Step 3 details: link consistency
 
+If the `develop` procedure resolved with [_shared/project-procedures.md](../_shared/project-procedures.md) describes
+how to activate the development environment, do that first.
+
 ```bash
-cd [worktree_dir] && source .venv/bin/activate && make verify-docs
+cd [worktree_dir] && make verify-docs
 ```
 
 Exit 0 is required. The targets of `verify-docs` include the root `AGENTS.md`.

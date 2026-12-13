@@ -58,15 +58,15 @@ For a feat, the interface is the contract itself. Always fill in the following.
 ### 7. Test strategy
 
 A feat verifies "both the contract (interface) and the value (use cases)".
-Follow the size definitions in [docs/dev/testing-convention.md](../../../../docs/dev/testing-convention.md) and
-consider the following:
+Follow the size definitions in the repository's `test` conventions (resolve the `test` procedure with
+[project-procedures.md](../project-procedures.md)) and consider the following:
 
 - **Small**: validation, mapping, pure functions
 - **Medium**: file I/O / subprocess / internal service integration
 - **Large**: real API connectivity and E2E flows (such as cases that actually start the CLI)
 
 > **Deciding to omit**: a size may be skipped only when all four conditions under "reasons that allow omission /
-> reasons that do not" in [docs/dev/testing-convention.md](../../../../docs/dev/testing-convention.md) are met. For a
+> reasons that do not" in the repository's `test` conventions are met. For a
 > feat that changes runtime code, do not decide up front that "Small is enough".
 
 ### 8. Affected documents
@@ -74,7 +74,7 @@ consider the following:
 A feat tends to create new user-facing documents. Always assess the following:
 
 - `docs/cli-guides/` — additions to the CLI specification
-- `docs/reference/python/` — when it affects coding conventions
+- The coding-convention documents (reached from the `develop` procedure) — when it affects coding conventions
 - `docs/dev/` — impact on the development workflow and test conventions
 - `docs/adr/` — required if there is a technology choice (such as adopting a new library)
 - `AGENTS.md` — updates to project conventions or required reading

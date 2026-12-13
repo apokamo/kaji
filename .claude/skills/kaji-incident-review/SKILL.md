@@ -84,7 +84,8 @@ verification**.
 
 ### Step 3: Start the reviewer (capability-based fallback)
 
-Start the reviewer with the same branching as `docs/dev/development_workflow.md` § Pre-Handoff Review.
+Start the reviewer with the same capability-based branching as the Pre-Handoff Review of `kaji-issue-implement`
+([references/pre-handoff-review.md](../kaji-issue-implement/references/pre-handoff-review.md)).
 
 - **Route A (subagent)**: start `subagent_type: "kaji-incident-reviewer"` with the Agent tool.
   In the prompt, pass "the target issue number, a summary of the body/comments, the full investigation artifact, the

@@ -61,7 +61,7 @@ Through the harness, `issue_ref` is injected into the prompt automatically (form
    - **Selection**: look only at the single latest candidate (do not search for the latest RETRY; this avoids picking
      an old RETRY that comes before a later PASS or an invalid marker)
    - **Validation**: validate the whole first line of the latest candidate with the same grammar as `_VERDICT_MARKER_RE`
-     in `kaji_harness/providers/markers.py`, and also treat duplicate meta keys as invalid, the same as
+     in `kaji_harness.providers.markers`, and also treat duplicate meta keys as invalid, the same as
      `parse_kaji_verdict_marker`. If it is invalid, it is `malformed`; do not go back to an older valid marker (fail-closed)
 
    Do the fetch, selection, validation, and body extraction within the result of a single `kaji issue view` (calling the

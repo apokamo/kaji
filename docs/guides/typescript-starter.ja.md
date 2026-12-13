@@ -30,6 +30,10 @@ Antigravity は `resume` 契約を満たせないため、いずれも変更前�
 80% coverage、build、workflow、docs、supply-chain、actionlint を確認します。
 `make setup` 後は network を使わず tracked file を変更しません。
 
+kaji の skill はコマンドを `make check` の直書きではなく、`AGENTS.md` の
+Development procedures の `test` / `commit` 行から取ります（#669 以降。
+`.claude/skills/_shared/project-procedures.md` 参照）。gate を変えたらこの行も合わせて変えます。
+
 TypeScript 7 native port は typed lint が必要とする compiler API を提供せず、
 typescript-eslint 8.65.0 の対応範囲は TypeScript 6.1 未満です。このため 6.0.3 を
 固定します。`@typescript/typescript6` の併用は compiler identity と更新経路を

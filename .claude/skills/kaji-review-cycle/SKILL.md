@@ -94,7 +94,7 @@ fi
 
 # Step 2: start kaji run
 #   Let stdout pass through as is, and capture only stderr with tee so that
-#   the ^Workflow aborted: signal (kaji_harness/cli_main.py:395-401) can be grepped later.
+#   the ^Workflow aborted: signal (kaji_harness.cli_main) can be grepped later.
 STDERR_LOG=$(mktemp)
 trap 'rm -f "$STDERR_LOG"' EXIT
 
@@ -172,7 +172,7 @@ fi
 ### What the exit codes mean (primary sources)
 
 Follow [workflow-authoring.md § Exit codes](../../../docs/dev/workflow-authoring.md#exit-codes) and the constant
-definitions in `kaji_harness/cli_main.py:50-56`:
+definitions (`EXIT_*`) in `kaji_harness.cli_main`:
 
 | exit code | Meaning | This skill's verdict |
 |-----------|---------|----------------------|

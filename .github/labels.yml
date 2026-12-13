@@ -104,7 +104,7 @@ labels:
 
   - name: "starter-fix"
     color: "bac2de"
-    description: "managed starter 固有修正を要求する kaji Issue（update-starter の調査対象、Issue #490）"
+    description: "managed starter 固有修正を要求する kaji Issue（kaji-update-starter の調査対象、Issue #490）"
 
   # ============================================================
   # incident (8) — 障害検知・集約層（第1層・Issue #304）の 2 軸ラベル

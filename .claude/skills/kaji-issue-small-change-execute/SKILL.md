@@ -56,9 +56,10 @@ From here on, `[worktree_dir]` is the injected value or the resolved absolute pa
 | Normal | `git status --porcelain` / `git log --oneline [git_remote]/[default_branch]..HEAD` | Always |
 | Normal | The latest one review-side `RETRY` report | `fix-change` |
 | Normal | The latest one `RETRY` report of this step | RETRY re-entry of `change` |
-| Conditional | `docs/reference/python/*.md` | When writing Python code |
-| Conditional | [testing-convention.md § Test size definitions](../../../docs/dev/testing-convention.md#test-size-definitions) / [§ Test strategy principles](../../../docs/dev/testing-convention.md#test-strategy-principles) | When adding or changing tests |
-| Exception | `docs/dev/baseline-check.md` | `--evaluate` is not `clean`, or the artifact is inconsistent |
+| Conditional | The sections linked from the `develop` procedure, resolved with [_shared/project-procedures.md](../_shared/project-procedures.md) | When writing code |
+| Conditional | The sections linked from the `test` procedure, resolved with [_shared/project-procedures.md](../_shared/project-procedures.md) (test size definitions and test strategy conventions) | When adding or changing tests |
+| Conditional | The `test` / `commit` procedures, resolved with [_shared/project-procedures.md](../_shared/project-procedures.md) | Before Step 7 |
+| Exception | `docs/dev/baseline-check.md` | `--evaluate` is not `clean` / `not_applicable`, or the artifact is inconsistent |
 | Exception | Human comments referenced by the Issue body | The body references them, or identifying the decisions is uncertain |
 | Exception | [workflow_completion_criteria.md § Items to check additionally per type](../../../docs/dev/workflow_completion_criteria.md#items-to-check-additionally-per-type) | For a bug, when using a real log instead of the pre-fix Red |
 | Exception | The relevant section of `docs/dev/documentation_update_criteria.md` | When unsure about the docs impact |
@@ -117,14 +118,14 @@ Show the Issue decisions you based it on.
 Repeat `--scope` for each path to change, and always pass `--worktree`.
 
 ```bash
-cd [worktree_dir] && source .venv/bin/activate && \
+cd [worktree_dir] && \
   python -m kaji_harness.scripts.baseline_precheck --worktree [worktree_dir] \
     --evaluate --scope <path1> --scope <path2>
 ```
 
 - `verdict` is `missing_baseline` / `stale_baseline`, or `baseline_status` is `blocked` / `invalid` → ABORT
 - `stop: true` in `known_failures`, or a known failure semantically related to the change target even with `stop: false` → ABORT
-- `clean`, or unrelated `known_failures` → continue. `baseline_status` decides the Step 7 gate
+- `clean`, `not_applicable` (like `clean`, with no known-failure allowance), or unrelated `known_failures` → continue. `baseline_status` decides the Step 7 gate
 
 ### Step 5: Implement
 
@@ -132,7 +133,7 @@ cd [worktree_dir] && source .venv/bin/activate && \
 - feature: add tests for the new behavior
 - refactor: confirm with the existing tests that behavior does not change. If an improvement metric with no decided measurement method is needed, ABORT as out of scope
 - Other types: same as feature
-- Mark tests with `small` / `medium` / `large`. Finish docs updates in this phase
+- Mark tests `small` / `medium` / `large` the way the repository's `test` conventions say. Finish docs updates in this phase
 
 ### Step 6: Implementer's diff review
 
@@ -143,17 +144,14 @@ Do not write an auto-close hazard pattern (closing keyword + Issue number) in th
 
 Do not commit until it succeeds. If you edit after verification, verify again.
 
-- baseline `clean`: `source .venv/bin/activate && make check`
-- baseline `known_failures`: all of the following PASS, and `--compare` gives `verdict: ok` and `regressions: []`. Do not treat an empty array or the exit code alone as success
+Run the `commit` procedure resolved with [_shared/project-procedures.md](../_shared/project-procedures.md) in `[worktree_dir]` (`cd [worktree_dir] && <resolved gate command>`).
+If a required procedure (`test` / `commit`) is missing, stop before running the tests or committing and return `ABORT` with the missing-procedure report of [_shared/project-procedures.md](../_shared/project-procedures.md).
+A failing gate command is a failed verification, never a success.
 
-  ```bash
-  cd [worktree_dir] && source .venv/bin/activate && \
-    ruff check kaji_harness/ tests/ experiments/ && \
-    ruff format --check kaji_harness/ tests/ experiments/ && \
-    mypy kaji_harness/ && \
-    python -m kaji_harness.scripts.baseline_precheck --worktree [worktree_dir] --compare
-  ```
-
+- baseline `clean` / `not_applicable`: every resolved gate command PASSes as is (`not_applicable` gives no known-failure allowance)
+- baseline `known_failures`: every resolved gate command other than the plain test run PASSes as is, and the comparison procedure the repository documents
+  ([_shared/project-procedures.md § Baseline artifact](../_shared/project-procedures.md#baseline-artifact)) replaces the plain test run and reports no regressions.
+  Do not treat an empty array or the exit code alone as success. If no comparison procedure is documented, ABORT as a missing required procedure (`no_entry`)
 - Additional verification depending on the change (`make verify-docs` if docs changed, `make validate-workflows` if workflow YAML changed, etc.)
 
 ### Step 8: Commit
@@ -240,7 +238,7 @@ Items of the body:
   | Finding 2: (summary) | Rebuttal | Condition N | Evidence: … Alternative: … Remaining risk: … |
   ```
 - The target commit (full SHA) and a summary of the changed files
-- Verification: commands, exit status, pytest totals, and the key points of the `--evaluate` / `--compare` JSON. On success, do not paste the full logs; on failure, quote the relevant parts
+- Verification: the resolved commands and their sources, exit status, test totals, and the key points of the `--evaluate` JSON and of the comparison output. On success, do not paste the full logs; on failure, quote the relevant parts
 - Docs updates and unresolved matters
 - Handover state: the HEAD full SHA at the time of the report and the working tree (clean, or the cause for each dirty path)
 - On ABORT: the reason for stopping (the matching condition and its basis; for a mismatch between the Completion criteria and dev-small, a quote of the item and the phase it assumes),
@@ -265,7 +263,7 @@ status: PASS
 reason: |
   Implemented as planned, passed the required verification, and committed
 evidence: |
-  HEAD <full SHA>, make check exit 0 (pytest N passed), working tree clean
+  HEAD <full SHA>, resolved commit gate exit 0 (N tests passed), working tree clean
 suggestion: |
 ---END_VERDICT---
 ```
@@ -274,6 +272,6 @@ suggestion: |
 |------|--------|-----------|
 | change | PASS | Implementation, required verification, commit, and report are complete, and the working tree is clean |
 | change | RETRY | Implementation, verification, or reporting failures that a new session can resolve remain (dirty paths are reported with their causes) |
-| change | ABORT | Out of scope (including a mismatch between the Completion criteria and dev-small), invalid type label, baseline prerequisite violation or stop, a dirty tree or HEAD mismatch that does not meet the inheriting conditions, provider failure |
+| change | ABORT | Out of scope (including a mismatch between the Completion criteria and dev-small), invalid type label, baseline prerequisite violation or stop, a missing required procedure (`test` / `commit`), a dirty tree or HEAD mismatch that does not meet the inheriting conditions, provider failure |
 | fix-change | PASS | Every row of the Remaining items is in the Disposition table (Agree rows fixed, Rebuttal rows following § 2 and § 3), required verification and report are complete (committed if there was a diff), and the working tree is clean |
-| fix-change | ABORT | Out of scope, a verification failure that cannot be resolved, the input RETRY report cannot be identified, a dirty tree or HEAD mismatch that does not meet the inheriting conditions, uncommitted changes outside the scope or of unknown intent, provider failure |
+| fix-change | ABORT | Out of scope, a verification failure that cannot be resolved, a missing required procedure (`test` / `commit`), the input RETRY report cannot be identified, a dirty tree or HEAD mismatch that does not meet the inheriting conditions, uncommitted changes outside the scope or of unknown intent, provider failure |

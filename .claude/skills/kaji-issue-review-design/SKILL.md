@@ -59,12 +59,10 @@ Via the harness, `issue_ref` is injected into the prompt automatically (formatte
 
 Read the following documents with the Read tool before starting work.
 
-1. **Testing convention**: `docs/dev/testing-convention.md`
-2. **Coding conventions**: `docs/reference/python/python-style.md`
-   - As needed, also load `docs/reference/python/naming-conventions.md` /
-     `type-hints.md` / `docstring-style.md` / `error-handling.md` /
-     `logging.md`
-3. **Development workflow**: `docs/dev/development_workflow.md`
+1. **Development procedures**: resolve the `test` procedure (test size definitions and strategy) and the `develop`
+   procedure (coding conventions) with [_shared/project-procedures.md](../_shared/project-procedures.md), and read only
+   the linked sections. This step runs no tests: when a category is missing, write `<category>: not defined` in the
+   report and continue
 
 ## Common rules
 
@@ -277,14 +275,14 @@ Review based on the following general principles.
 
 4. **Testability (Testability)**:
    - Are **"the viewpoints to verify"** put into words, rather than a list of test cases?
-   - **Test strategy check per change type (per `docs/dev/testing-convention.md`)**:
+   - **Test strategy check per change type (per the repository's `test` conventions)**:
      - [ ] Is the change type (runtime code change / docs-only / metadata-only / packaging-only) stated?
      - [ ] For a runtime code change, are the Small / Medium / Large verification viewpoints defined?
      - [ ] When no permanent tests are added, is the reason given along the 4 conditions in the "docs-only / metadata-only / packaging-only changes" section?
      - [ ] Is the evidence for skipping (existing test names, external guarantees, what was checked) listed?
      - [ ] When running verification with side effects such as `uv pip install -e .`, is the isolation approach stated?
      - [ ] Is there a "Placement of long-running acceptance" subsection? If something applies (a nested full workflow, dogfooding that includes an external agent, acceptance repeated in a fresh environment, verification whose estimated duration for one run exceeds 25% of the timeout of the step it is placed in), is there either (a) a numeric basis that the whole attempt of the step it is placed in fits within the timeout (implementation, verification, upper limit on acceptance runs × estimated duration, reporting time, and reserve time R summing to ≤ timeout), or (b) separation into an independent acceptance step / a different workflow (the destination and where it is evidenced)? A design where something applies but neither is present is Changes Requested (`RETRY`). When nothing applies, is there a basis for "None"?
-   - **Changes that require new tests in principle** (see the "Changes that alter runtime behavior" section of `testing-convention.md`): adding domain logic, adding conditional branches, changing data conversion specifications, changing API contracts, preventing recurrence of past incidents. If a change of these kinds omits tests, it is Changes Requested
+   - **Changes that require new tests in principle** (see the "Changes that alter runtime behavior" section of the `test` conventions, or its equivalent): adding domain logic, adding conditional branches, changing data conversion specifications, changing API contracts, preventing recurrence of past incidents. If a change of these kinds omits tests, it is Changes Requested
    - **Illegitimate reasons for omission** (if it falls under the "Reasons that must not be used for omission" section, it is Changes Requested):
      - "It takes too long to run", "Large tests are verified in staging", etc. → it can be shortened with a sample period, etc. / make it reproducible in CI
      - Environment gaps such as "there is no API key" or "the DB is not running" → these are fixable problems, not reasons to skip

@@ -54,11 +54,9 @@ Via the harness, `issue_ref` is injected into the prompt automatically (formatte
 
 ## Loading background knowledge
 
-Read the following documents with the Read tool before starting work.
-
-1. **Development workflow**: `docs/dev/development_workflow.md`
-2. **Testing convention**: `docs/dev/testing-convention.md`
-3. **Python style**: `docs/reference/python/python-style.md` (load other `docs/reference/python/*.md` as needed)
+Before starting work, resolve the `develop` and `test` procedures of the repository with
+[_shared/project-procedures.md](../_shared/project-procedures.md) and read only the linked sections
+(coding conventions, test conventions).
 
 ## Common rules
 
@@ -78,7 +76,7 @@ Read the following documents with the Read tool before starting work.
 
 ```bash
 # rebuttal: fix-input
-# Match the whole of body line 1 against the CLI's marker grammar (kaji_harness/providers/markers.py) (a line followed by more characters is not a marker).
+# Match the whole of body line 1 against the CLI's marker grammar (kaji_harness.providers.markers) (a line followed by more characters is not a marker).
 # A line with a duplicated metadata key is not a marker either, the same as the CLI's parse_kaji_verdict_marker.
 # Check the exit status of the fetch (kaji issue view) and of jq separately. If either fails, INPUT stays empty (ABORT below)
 INPUT=""
@@ -129,27 +127,25 @@ Decide `Agree` or `Rebuttal` **one at a time** for each row of the Remaining ite
 
 2. **Quality check (required before committing)**:
 
-   Run the following, and **do not commit until all criteria are met**. If something fails, fix the cause and run it again.
-   Equivalent to AGENTS.md's pre-commit contract (`make check`). If the artifact is `known_failures`,
-   replace pytest with the deterministic `--compare` and run it separately.
+   Run the `commit` procedure resolved with [_shared/project-procedures.md](../_shared/project-procedures.md)
+   in `[worktree_dir]`, and **do not commit until all criteria are met**. If something fails, fix the cause and run it again.
+   If a required procedure (`test` / `commit`) is missing, stop before running the tests or committing and return `ABORT` with the missing-procedure report of [_shared/project-procedures.md](../_shared/project-procedures.md).
 
-   #### 3.1 Lint / format / type check (exit 0 required)
+   #### 3.1 Run the resolved `commit` gate (exit 0 required)
 
-   ```bash
-   cd [worktree_dir] && source .venv/bin/activate && ruff check kaji_harness/ tests/ experiments/ && ruff format --check kaji_harness/ tests/ experiments/ && mypy kaji_harness/
-   ```
+   When the baseline artifact (`[worktree_dir]/.kaji-artifacts/baseline/baseline.json`) is `clean` or
+   `not_applicable`, run every resolved gate command as is (`not_applicable` gives no known-failure allowance).
+   Every command must exit 0.
 
-   > `ruff format --check` is a non-destructive gate (equivalent to `make check`). If it FAILs on formatting
-   > differences, format with `make fmt` (or `ruff format kaji_harness/ tests/`),
-   > include the resulting diff in the commit, and check again.
+   > If a non-destructive format check of the gate FAILs on formatting differences, format with the formatter
+   > that the repository's procedures name, include the resulting diff in the commit, and check again.
 
    #### 3.2 Run the tests
 
-   ```bash
-   cd [worktree_dir] && source .venv/bin/activate && python -m kaji_harness.scripts.baseline_precheck --worktree [worktree_dir] --compare
-   ```
-
-   The pass/fail decision is the same as `kaji-issue-implement` Step 7b: `verdict: ok` and 0 regressions are required.
+   Only when the artifact is `known_failures`, run the non-test part of the gate as is, and replace the plain
+   test run with the comparison procedure that the repository documents
+   ([_shared/project-procedures.md § Baseline artifact](../_shared/project-procedures.md#baseline-artifact)).
+   The comparison must report 0 regressions (a stale or missing baseline is a failure, not a pass).
    The source of truth for the artifact / stale decisions is [docs/dev/baseline-check.md](../../../docs/dev/baseline-check.md).
 
 ### Step 4: Commit
@@ -187,7 +183,7 @@ Thank you for the review. We considered and handled the findings as follows.
 ## Quality check results
 
 ```
-(paste the output of ruff check + ruff format --check + mypy + pytest as is)
+(paste the output of the resolved gate commands as is, with the commands and their sources)
 ```
 
 ## Next step

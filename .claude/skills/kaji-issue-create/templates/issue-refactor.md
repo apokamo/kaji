@@ -41,7 +41,7 @@ Set quantitative or qualitative targets that map one to one to the current probl
 - [ ] All existing tests PASS (proof that behavior does not change)
 - [ ] Safety-net tests are added as needed
 - [ ] The public interface does not change (if it does, the design document approves it)
-- [ ] `make check` passes
+- [ ] The pre-commit quality gate (the `commit` procedure of the repository's AGENTS.md / CLAUDE.md) passes
 
 ### Post-workflow checks
 
@@ -49,7 +49,7 @@ Set quantitative or qualitative targets that map one to one to the current probl
 
 ## Explicit target scope
 
-- Target files / directories: (e.g. `kaji_harness/step_executor.py` and related modules)
+- Target files / directories: (e.g. `src/<package>/<module>` and related modules)
 - Public interface: unchanged / changed (if changed, the impact)
 - No mixing: do not mix in features / bug fixes (if they mix, use a separate Issue)
 - No mixing with docs-only updates: state it also when docs changes come with it

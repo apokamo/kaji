@@ -47,7 +47,8 @@ Through the harness, `issue_ref` is injected into the prompt automatically (form
 
 ## Background to load
 
-1. [docs/dev/development_workflow.md](../../../docs/dev/development_workflow.md)
+1. The `develop` / `test` procedures of the repository, resolved with
+   [_shared/project-procedures.md](../_shared/project-procedures.md) (read only the linked sections)
 2. [docs/dev/workflow_completion_criteria.md](../../../docs/dev/workflow_completion_criteria.md)
 3. [docs/dev/documentation_update_criteria.md](../../../docs/dev/documentation_update_criteria.md)
 4. [docs/dev/shared_skill_rules.md](../../../docs/dev/shared_skill_rules.md)
@@ -79,7 +80,7 @@ Count only comments whose body line 1 is a `BACK`-family marker with `step=final
 
 ```bash
 # rebuttal: final-check-back-count
-# Match the whole body line 1 with the CLI marker grammar (kaji_harness/providers/markers.py) (a line with trailing characters is not a marker).
+# Match the whole body line 1 with the CLI marker grammar (kaji_harness.providers.markers) (a line with trailing characters is not a marker).
 # A line with duplicated metadata keys is not a marker either, the same as the CLI parse_kaji_verdict_marker.
 # Check the exit status of the fetch (kaji issue view) and of jq separately. If either fails, PRIOR stays empty (ABORT below)
 PRIOR=""
@@ -184,20 +185,17 @@ decided by `final-check.on` in the workflow YAML, and the list of valid statuses
 
 ## Step 4 details: run the quality gate
 
-kaji is a single Python stack. When the baseline artifact is `clean`, run this one command.
+Run the `commit` procedure (the pre-commit gate) resolved with
+[_shared/project-procedures.md](../_shared/project-procedures.md) in `[worktree_dir]`, and quote the resolved
+commands and their sources in the evidence.
+If a required procedure (`test` / `commit`) is missing, stop before running the tests or committing and return `ABORT` with the missing-procedure report of [_shared/project-procedures.md](../_shared/project-procedures.md).
 
-```bash
-cd [worktree_dir] && source .venv/bin/activate && make check
-```
+When the baseline artifact is `clean` or `not_applicable`, run every resolved gate command as is
+(`not_applicable` gives no known-failure allowance).
 
-`make check` runs ruff / format / mypy / pytest together (the same as the pre-commit contract in AGENTS.md).
-
-Only when the artifact is `known_failures`, split the same targets into these 2 commands.
-
-```bash
-cd [worktree_dir] && source .venv/bin/activate && ruff check kaji_harness/ tests/ experiments/ && ruff format --check kaji_harness/ tests/ experiments/ && mypy kaji_harness/
-cd [worktree_dir] && source .venv/bin/activate && python -m kaji_harness.scripts.baseline_precheck --worktree [worktree_dir] --compare
-```
+Only when the artifact is `known_failures`, run the non-test part of the gate as is, and replace the plain
+test run with the comparison procedure that the repository documents
+([_shared/project-procedures.md § Baseline artifact](../_shared/project-procedures.md#baseline-artifact)).
 
 When a specific marker or a change-type-specific check is needed, run it in addition, following the design document's "Test strategy":
 
@@ -205,11 +203,11 @@ When a specific marker or a change-type-specific check is needed, run it in addi
 |-------------|------------------|
 | docs-only | `make verify-docs` |
 | metadata-only / packaging-only | `make verify-packaging` |
-| Normal | None (`make check` is enough) |
+| Normal | None (the `commit` gate is enough) |
 
 > **Handling baseline failures**: when `[worktree]/.kaji-artifacts/baseline/baseline.json` is
-> `known_failures`, use the split gate above.
-> Allow only `verdict: ok` with 0 regressions. The source of truth for details is
+> `known_failures`, use the comparison above.
+> Allow only 0 regressions (a stale or missing baseline is not a pass). The source of truth for details is
 > [docs/dev/baseline-check.md](../../../docs/dev/baseline-check.md).
 
 ## Step 6 details: decide on design document promotion
@@ -376,7 +374,7 @@ kaji issue comment [issue_id] --commit \
 
 | Gate | Result | Notes |
 |------|--------|-------|
-| `make check` | PASS / FAIL | ruff / format / mypy / pytest together |
+| `commit` gate (resolved commands) | PASS / FAIL | the resolved commands and their sources |
 | Change-type-specific check | PASS / FAIL / N/A | e.g. `make verify-docs` / `make verify-packaging` |
 
 ### Docs consistency

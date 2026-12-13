@@ -43,7 +43,7 @@ If mixing cannot be avoided, state the reason in this section.
 - [ ] Design document written (`draft/design/issue-<issue_id>-<slug>.md`)
 - [ ] Tests written (cover S/M/L following the test strategy in the design document)
 - [ ] Affected documents updated (see the "Affected documents" section of the design document)
-- [ ] `make check` passes
+- [ ] The pre-commit quality gate (the `commit` procedure of the repository's AGENTS.md / CLAUDE.md) passes
 
 ### Post-workflow checks
 

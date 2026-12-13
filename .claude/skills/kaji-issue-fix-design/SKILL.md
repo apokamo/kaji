@@ -55,12 +55,10 @@ Through the harness, `issue_ref` is injected into the prompt automatically (form
 
 Read the following documents with the Read tool before starting the work.
 
-1. **Testing convention**: `docs/dev/testing-convention.md`
-2. **Coding conventions**: `docs/reference/python/python-style.md`
-   - Load `docs/reference/python/naming-conventions.md` /
-     `type-hints.md` / `docstring-style.md` / `error-handling.md` /
-     `logging.md` as needed
-3. **Development workflow**: `docs/dev/development_workflow.md`
+1. **Development procedures**: resolve the `test` procedure (test size definitions and strategy) and the `develop`
+   procedure (coding conventions) with [_shared/project-procedures.md](../_shared/project-procedures.md), and read only
+   the linked sections. This step runs no tests: when a category is missing, write `<category>: not defined` in the
+   report and continue
 
 ## Common rules
 
@@ -80,7 +78,7 @@ Read the following documents with the Read tool before starting the work.
 
 ```bash
 # rebuttal: fix-input
-# Match the whole body line 1 with the CLI marker grammar (kaji_harness/providers/markers.py) (a line with trailing characters is not a marker).
+# Match the whole body line 1 with the CLI marker grammar (kaji_harness.providers.markers) (a line with trailing characters is not a marker).
 # A line with duplicated metadata keys is not a marker either, the same as the CLI parse_kaji_verdict_marker.
 # Check the exit status of the fetch (kaji issue view) and of jq separately. If either fails, INPUT stays empty (ABORT below)
 INPUT=""

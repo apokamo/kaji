@@ -10,8 +10,9 @@ Do not duplicate the details, exceptions, or thresholds of rules here; read the 
 - Treat the approved design document as the contract, and do not break the Red → Green → Refactor order.
 - Read the design document only once from its resolved exact path, and do not fetch it twice through shell output.
 - For files already read, do a partial Read of the target section; do not re-Read the whole file unconditionally.
-- Before writing Python code, load the `docs/reference/python/*.md` required by AGENTS.md.
-- Before committing, satisfy the contract of ruff check, ruff format check, mypy, and the full pytest, and keep the results as evidence.
+- Resolve the `develop` / `test` / `commit` procedures from the repository's AGENTS.md with `.claude/skills/_shared/project-procedures.md`; if `test` or `commit` is missing, stop with `ABORT` before running tests or committing.
+- Before writing code, load the conventions the `develop` procedure links to (for kaji: `docs/reference/python/*.md`).
+- Before committing, pass every command of the resolved `commit` gate (for kaji: `make check`), and keep the results as evidence.
 - Do not skip the Baseline Check and the Pre-Handoff Review. Defer reading their detailed procedures until the corresponding Step.
 - Do not mix in changes outside the Issue scope, and validate external input with Pydantic.
 
@@ -22,11 +23,12 @@ Do not duplicate the details, exceptions, or thresholds of rules here; read the 
 | worktree resolution | `.claude/skills/_shared/worktree-resolve.md` | Step 1 |
 | baseline artifact, stop criteria, regression comparison | `docs/dev/baseline-check.md` | Step 2.5 |
 | TDD per type | `.claude/skills/_shared/implement-by-type/{feat,bug,refactor}.md` | After the type is fixed |
-| S/M/L, permanent tests, change-specific verification | `docs/dev/testing-convention.md` § Test size definitions / § Test strategy principles | Before starting tests |
-| Python style, naming, types, docstrings, exceptions, logging | `docs/reference/python/*.md` | Before starting Python code |
+| Development procedures (`develop` / `test` / `commit` / `worktree`) | `.claude/skills/_shared/project-procedures.md` → the repository's AGENTS.md | Step 2.7 |
+| S/M/L, permanent tests, change-specific verification | the test conventions the `test` procedure links to (for kaji: `docs/dev/testing-convention.md` § Test size definitions / § Test strategy principles) | Before starting tests |
+| Style, naming, types, docstrings, exceptions, logging | the conventions the `develop` procedure links to (for kaji: `docs/reference/python/*.md`) | Before starting code |
 | Whether docs need updating | `docs/dev/documentation_update_criteria.md` § Cases that often require an update / § Cases where docs-only should stop | When judging docs impact |
 | Staged evidence for completion criteria | `docs/dev/workflow_completion_criteria.md` § Evidence duties of each step | Step 7.5 |
-| workflow transitions and per-type differences | `docs/dev/development_workflow.md` § Flow / § Differences by type | Only when a transition decision is needed |
+| workflow transitions and per-type differences | `docs/dev/workflow_guide.md` | Only when a transition decision is needed |
 | Unrelated problems | `.claude/skills/_shared/report-unrelated-issues.md` | When found |
 | Review before handoff | `.claude/skills/kaji-issue-implement/references/pre-handoff-review.md` | Step 8.5, after commit |
 | Implementation completion report | `.claude/skills/kaji-issue-implement/templates/implement-report.md` | Right before Step 9 |

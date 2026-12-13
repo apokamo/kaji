@@ -141,7 +141,7 @@ issue" in the suggestion).
 | Step | Content | Main input |
 |------|---------|------------|
 | ① Is it transient? | Assess the transient possibility from the recurrence count N, whether auto-resume recovered by itself, and the interval between occurrences | Occurrence markers, `occurrences.jsonl` |
-| ② Check the identity signature | Read the identity marker / fingerprint block and check that the signature matches the actual failure (including detecting over-consolidation) | Issue body, the normalization spec in `kaji_harness/recovery/signature.py` |
+| ② Check the identity signature | Read the identity marker / fingerprint block and check that the signature matches the actual failure (including detecting over-consolidation) | Issue body, the normalization spec in `kaji_harness.recovery.signature` |
 | ③ Version timeline | Lay out the CLI / dependency version changes around the failing runs and their correlation with when the failure occurred | `run.log`, CHANGELOG, `git log` |
 | ④ Match against known upstream bugs | Search the upstream issue tracker and release notes independently with `WebSearch` / `WebFetch` | Upstream repository (e.g. anthropics/claude-code) |
 | ⑤ Reproduction experiment | Try a minimal reproduction in a disposable environment (a temporary worktree from `git worktree add --detach` plus an isolated venv, or a scratch dir). Always record the result (succeeded / failed / reason it could not be done) | Run artifacts, reproduction commands |

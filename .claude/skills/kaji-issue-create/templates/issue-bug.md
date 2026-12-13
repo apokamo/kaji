@@ -39,7 +39,7 @@ Write the body in the output language: follow [_shared/output-language.md](../..
 - [ ] At least one reproduction test is added, and it FAILs before the fix and PASSes after the fix (**real-log substitute**: if the body or a linked page has a real-world failure log that directly shows the OB, getting a pre-implementation FAIL log may be skipped, and confirming that the regression test PASSes after the fix is enough)
 - [ ] The design document records the investigation of other breakage with the same root cause
 - [ ] All tests of the affected modules are green (no regression)
-- [ ] `make check` passes
+- [ ] The pre-commit quality gate (the `commit` procedure of the repository's AGENTS.md / CLAUDE.md) passes
 - [ ] (If needed) related documents updated
 
 ### Post-workflow checks

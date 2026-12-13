@@ -60,7 +60,7 @@ From here on, `[worktree_dir]` is the injected value or the resolved absolute pa
 | Normal | Your own verification output (on success: exit status, totals, JSON) | Always |
 | Exception | `docs/dev/baseline-check.md` | `known_failures` / baseline mismatch |
 | Exception | The full related log of a failed verification | When a verification fails |
-| Exception | `docs/dev/testing-convention.md` / the relevant sections of `docs/reference/python/*.md` | When you need to judge whether tests are adequate or whether conventions are broken |
+| Exception | The sections linked from the `test` / `develop` procedures, resolved with [_shared/project-procedures.md](../_shared/project-procedures.md) | When you need to judge whether tests are adequate or whether conventions are broken |
 | Exception | [shared_skill_rules.md § Avoiding auto close keywords](../../../docs/dev/shared_skill_rules.md#auto-close-keyword-avoidance) | When you are unsure how to judge a hazard pattern |
 | Exception | [workflow_completion_criteria.md § When the body has no checkboxes](../../../docs/dev/workflow_completion_criteria.md#when-the-body-has-no-checkboxes) | When the completion criteria are not in checkbox form |
 | Normal | [_shared/rebuttal.md](../_shared/rebuttal.md) (the source of truth for the Disposition table, judging Rebuttals, result categories, and how regressions caused by a fix are handled) | verify-change |
@@ -125,18 +125,19 @@ If the working tree was dirty in Step 2, the results would not correspond to HEA
 1. Scope evaluation: pass each path of `git diff --name-only [git_remote]/[default_branch]...HEAD` to `--scope`, one flag per path. Always pass `--worktree`.
 
    ```bash
-   cd [worktree_dir] && source .venv/bin/activate && \
+   cd [worktree_dir] && \
      python -m kaji_harness.scripts.baseline_precheck --worktree [worktree_dir] \
        --evaluate --scope <path1> --scope <path2>
    ```
 
    `missing_baseline` / `stale_baseline` / `blocked` / `invalid`, or `known_failures` with `stop: true` or a semantic relation → ABORT.
-2. gate:
-   - `clean`: `source .venv/bin/activate && make check`
-   - `known_failures`: all of `ruff check kaji_harness/ tests/ experiments/` / `ruff format --check kaji_harness/ tests/ experiments/` /
-     `mypy kaji_harness/` PASS, and
-     `python -m kaji_harness.scripts.baseline_precheck --worktree [worktree_dir] --compare` returns `verdict: ok` and `regressions: []`.
-     Do not treat an empty array or an exit code alone as success
+   `clean` / `not_applicable` (no known-failure allowance) / unrelated `known_failures` → continue.
+2. gate: run the `commit` procedure resolved with [_shared/project-procedures.md](../_shared/project-procedures.md) in `[worktree_dir]` (`cd [worktree_dir] && <resolved gate command>`).
+   If a required procedure (`test` / `commit`) is missing, stop before running the tests or committing and return `ABORT` with the missing-procedure report of [_shared/project-procedures.md](../_shared/project-procedures.md).
+   - `clean` / `not_applicable`: every resolved gate command PASSes as is
+   - `known_failures`: every resolved gate command other than the plain test run PASSes as is, and the comparison procedure the repository documents
+     ([_shared/project-procedures.md § Baseline artifact](../_shared/project-procedures.md#baseline-artifact)) replaces the plain test run and reports no regressions.
+     Do not treat an empty array or an exit code alone as success. If no comparison procedure is documented, ABORT as a missing required procedure (`no_entry`)
 3. Extra verification for the change (`make verify-docs` when docs change, `make validate-workflows` when workflow YAML changes, etc.).
 
 On failure, quote the related log and return RETRY. After verification, check `git status --porcelain` again; if a tracked file changed, write the changed paths
@@ -224,7 +225,7 @@ Items in the body:
 - Findings (`Finding N`: file:line, basis, expected fix) or observations. For verify-change, the result category of each Disposition table row, and regressions caused by a fix (`Regression N`)
 - On RETRY: Remaining items (`| ID | Summary | Basis | Origin |`. Rows that are not closed, and regressions and new findings included in the verdict)
 - Observations outside the verdict for verify-change (findings unrelated to both the previous findings and the fixes. Not included in the verdict)
-- Your own verification: commands, exit status, totals, the key points of the `--evaluate` / `--compare` JSON, or "not run" and why
+- Your own verification: the resolved commands and their sources, exit status, totals, the key points of the `--evaluate` JSON and of the comparison output, or "not run" and why
 - The result of checking the completion criteria and of updating the body, the PR prerequisites
 - **Fully reviewed range**: the SHA up to which the full review of `[default_branch]...<SHA>` finished. If it has not finished, "not completed" with the range not reviewed and why
 - Handoff state: the full HEAD SHA at report time and the working tree (clean, or the cause for each dirty path)
@@ -248,7 +249,7 @@ status: PASS
 reason: |
   The full review found nothing, my own verification on HEAD succeeded, and the completion criteria were checked
 evidence: |
-  HEAD <full SHA>, make check exit 0 (pytest N passed), N completion criteria items updated to [x]
+  HEAD <full SHA>, resolved commit gate exit 0 (N tests passed), N completion criteria items updated to [x]
 suggestion: |
 ---END_VERDICT---
 ```
@@ -257,4 +258,4 @@ suggestion: |
 |--------|------|
 | PASS | The full review of `[git_remote]/[default_branch]...HEAD` has finished, no findings, the working tree is clean, your own verification on HEAD succeeded, every completion criteria item was checked and the body updated, and the PR prerequisites are met |
 | RETRY | A blocking finding that needs a specific fix (including uncommitted changes, SHA mismatch, verification failure, a tracked file changed by verification, and unmet completion criteria that can be met on the lightweight route) |
-| ABORT | Not applicable, completion criteria that cannot be met on the lightweight route (takes priority over RETRY whether or not there are blocking findings), missing input report, baseline stop criteria, invalid type label, failure to update the Issue body or post the comment |
+| ABORT | Not applicable, completion criteria that cannot be met on the lightweight route (takes priority over RETRY whether or not there are blocking findings), missing input report, baseline stop criteria, a missing required procedure (`test` / `commit`), invalid type label, failure to update the Issue body or post the comment |

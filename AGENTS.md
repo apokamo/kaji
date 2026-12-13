@@ -13,15 +13,33 @@ belong in README.md / llms.txt, not in this file.
 - Code changes (`kaji_harness/` / `tests/` / `Makefile` / `pyproject.toml` and so on) go through a
   feature branch (worktree) → `--no-ff` merge. Committing directly to main is forbidden
   (exceptions: docs / minor settings → docs/guides/git-commit-flow.md)
-- Before a commit that includes code changes, always pass `source .venv/bin/activate && make check`
-  (may be skipped for commits that contain only markdown / design documents)
+- Follow the [Development procedures](#development-procedures) below for conventions, tests, the
+  pre-commit gate, and worktrees
 - Conventional Commits (feat/fix/docs/test/refactor/chore). Merge only with `--no-ff` (no squash)
 - Do not hardcode secrets. Validate external input with Pydantic
-- Before writing code, load the conventions in docs/reference/python/
-  (the source of truth for conventions is docs + the ruff/mypy settings. `make check` is the backstop)
 - Serena is an optional symbol-navigation tool for Codex only. Before a symbol read/edit, check that
   the active root matches the current worktree **by absolute path** (comparing basenames is not enough).
   Do not use it with Claude agents / Antigravity. Source of truth: docs/guides/git-worktree.md
+
+## Development procedures
+
+The kaji skills find these four categories through `.claude/skills/_shared/project-procedures.md`;
+people follow the same lines.
+
+- develop: before writing code, read [docs/reference/python/python-style.md](docs/reference/python/python-style.md)
+  and the conventions it links (the source of truth is docs + the ruff/mypy settings; the commit gate
+  is the backstop). Activate the environment with `source .venv/bin/activate`.
+  Serena (Codex only): check the active root against the current worktree by absolute path before a
+  symbol read/edit ([docs/guides/git-worktree.md](docs/guides/git-worktree.md)).
+- test: `source .venv/bin/activate && pytest` (by size: `pytest -m small` / `pytest -m medium` /
+  `pytest -m large`). Size definitions and strategy: [docs/dev/testing-convention.md](docs/dev/testing-convention.md)
+- commit: before a commit that includes code changes, pass `source .venv/bin/activate && make check`
+  (may be skipped for commits that contain only markdown / design documents). When the baseline
+  artifact is `known_failures`, replace its pytest with the comparison in
+  [docs/dev/baseline-check.md#before-commit-and-in-later-reviews](docs/dev/baseline-check.md#before-commit-and-in-later-reviews).
+  Conventional Commits and `--no-ff` merges: [docs/guides/git-commit-flow.md](docs/guides/git-commit-flow.md)
+- worktree: [docs/guides/git-worktree.md](docs/guides/git-worktree.md) (the `kaji issue start` helper
+  links `.venv` and the config overlay; Serena checks above)
 
 ## Routing (kind of work → entry point)
 

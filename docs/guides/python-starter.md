@@ -284,6 +284,12 @@ record which change types require which gates in
 `docs/dev/change-types-and-gates.md`. `make verify-docs` (doc link checker,
 `AGENTS.md` included) is available from the start as an optional gate.
 
+The kaji skills do not run `make check` by name: they read the `test` and
+`commit` lines of the Development procedures in `AGENTS.md` (since
+#669; see `.claude/skills/_shared/project-procedures.md`). When you change the
+gate, change those lines too. A step that runs tests or commits stops with
+`ABORT` when either line gives no command.
+
 ## 5. Optional: Codex auto-review (`review-poll`)
 
 By default, the GitHub workflows review PRs with the bundled `kaji-review` skill —

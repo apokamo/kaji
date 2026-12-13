@@ -46,15 +46,13 @@ $ARGUMENTS = <issue_id>
 
 If the context variable `issue_id` exists, use it. Otherwise use the first argument of `$ARGUMENTS` as
 `issue_id`. `pr_id` is looked up from `kaji pr list --search` in Step 1
-(same convention as pr-verify).
+(same convention as kaji-pr-verify).
 
 ## Load prerequisite knowledge
 
-Read the following documents with the Read tool before starting work.
-
-1. **Development workflow**: `docs/dev/development_workflow.md`
-2. **Testing convention**: `docs/dev/testing-convention.md`
-3. **Python style**: `docs/reference/python/python-style.md`
+Before starting work, resolve the `develop` and `test` procedures of the repository with
+[_shared/project-procedures.md](../_shared/project-procedures.md) and read only the linked sections
+(coding conventions, test conventions).
 
 ## Common rules
 
@@ -72,7 +70,7 @@ Sources that **must be read** to issue the initial review decision (Approve / Ch
 | Step 3c | `kaji pr review-comments [pr_id]` — existing inline findings (avoid duplicate findings) | **Required** |
 | Step 3d | `kaji pr reviews [pr_id]` — history of past Approve / Changes Requested | Optional |
 | Step 3e | `kaji pr view [pr_id] --comments` — history of non-inline discussion | Optional |
-| Step 4  | `make check` — quality gate (Changes Requested is inevitable on failure) | **Required** |
+| Step 4  | `commit` gate (resolved commands) — quality gate (Changes Requested is inevitable on failure) | **Required** |
 
 **A review decision without Step 3a / 3b / 3c / 4 is not allowed**. Step 3d / 3e are supporting information,
 not the main input of the review.
@@ -98,7 +96,7 @@ This skill is for forge providers only. First resolve `provider_type`; if it is 
 
 ### Step 1: Resolve the PR
 
-Resolve the related PR from the Issue number and fix `pr_id` / `pr_ref` (same shape as `pr-verify` Step 1).
+Resolve the related PR from the Issue number and fix `pr_id` / `pr_ref` (same shape as `kaji-pr-verify` Step 1).
 
 ```bash
 PR_JSON=$(kaji pr list --search "[issue_id]" --json number,title,headRefName --jq '.[0]')
@@ -121,7 +119,7 @@ If no PR is found on either path, output an ABORT verdict and end
 ### Step 2: Resolve the worktree path
 
 Follow the procedure in [_shared/worktree-resolve.md](../_shared/worktree-resolve.md) to get the absolute worktree path.
-Run the following `git diff` / `make check` in `[worktree_dir]`.
+Run the following `git diff` / `commit` gate in `[worktree_dir]`.
 
 ### Step 3: Collect the review input
 
@@ -171,11 +169,11 @@ any policy already settled in the discussion.
 
 ### Step 4: Quality check
 
-```bash
-cd [worktree_dir] && source .venv/bin/activate && make check
-```
+Run the `commit` procedure (the pre-commit gate) resolved with
+[_shared/project-procedures.md](../_shared/project-procedures.md) in `[worktree_dir]`.
+If a required procedure (`test` / `commit`) is missing, stop before running the tests or committing and return `ABORT` with the missing-procedure report of [_shared/project-procedures.md](../_shared/project-procedures.md).
 
-If `make check` fails, the result is, as a rule, **Changes Requested**. Include the failure in the review
+If the gate fails, the result is, as a rule, **Changes Requested**. Include the failure in the review
 body.
 
 ### Step 5: Evaluate the review aspects
@@ -215,7 +213,7 @@ kaji pr review [pr_id] --approve --body-file - <<'EOF'
 | `kaji pr view [pr_id]` | ✅ PR purpose / scope checked |
 | `git diff [git_remote]/[default_branch]...HEAD` | ✅ Full diff checked |
 | `kaji pr review-comments [pr_id]` | ✅ No existing inline findings / no duplicates |
-| `make check` | ✅ PASS |
+| `commit` gate (resolved commands) | ✅ PASS |
 
 ### Aspect evaluation
 
@@ -251,7 +249,7 @@ kaji pr review [pr_id] --request-changes --body-file - <<'EOF'
 | `kaji pr view [pr_id]` | ✅ |
 | `git diff [git_remote]/[default_branch]...HEAD` | ✅ |
 | `kaji pr review-comments [pr_id]` | ✅ |
-| `make check` | ✅ / ❌ |
+| `commit` gate (resolved commands) | ✅ / ❌ |
 
 ### Aspect evaluation
 
@@ -322,7 +320,7 @@ status: PASS
 reason: |
   Posted the initial review of the PR as Approve
 evidence: |
-  All aspects ✅, make check PASS, kaji pr review --approve posted
+  All aspects ✅, commit gate PASS, kaji pr review --approve posted
 suggestion: |
   Proceed to merge with /kaji-issue-close [issue_id]
 ---END_VERDICT---

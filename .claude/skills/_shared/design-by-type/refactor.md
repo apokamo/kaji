@@ -41,7 +41,7 @@ phase and compared with the state after the change:
 - Lines of code / cyclomatic complexity
 - Test coverage (the modules being changed)
 - Benchmark results (for performance refactoring)
-- Number of warnings from static analysis tools (ruff / mypy)
+- Number of warnings from static analysis tools (the linters / type checkers of the `commit` gate)
 
 State the measurement commands in the design document so that anyone who runs them gets the same values.
 
@@ -66,7 +66,8 @@ State the measurement commands in the design document so that anyone who runs th
 ### 7. Test strategy (guaranteeing no behavior change)
 
 **refactor-specific rule**: assess in advance whether existing tests can guarantee that behavior has not changed.
-For details, see [docs/dev/testing-convention.md](../../../../docs/dev/testing-convention.md).
+For details, see the repository's `test` conventions (resolve the `test` procedure with
+[project-procedures.md](../project-procedures.md)).
 
 - **Assess the coverage of existing tests**:
   - Measure the test coverage of the modules being changed
@@ -80,7 +81,7 @@ For details, see [docs/dev/testing-convention.md](../../../../docs/dev/testing-c
 
 - `docs/adr/`: create an ADR if there are decisions about internal structure
 - `docs/dev/`: if it affects the development workflow or test conventions
-- `docs/reference/python/`: if it affects coding conventions
+- The coding-convention documents (reached from the `develop` procedure): if it affects coding conventions
 - External documents: no update needed if the interface is unchanged; required if it changes
 
 ### 9. References

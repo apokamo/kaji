@@ -99,7 +99,7 @@ fi
 # Step 3: print the verdict block (exit code → verdict reduction contract: 0 → PASS / non-zero → ABORT)
 if [ "$EXIT" -eq 0 ]; then
     echo
-    echo "incident-cycle finished (workflow PASS). Read the final proposal comment; a person decides the disposition: label transition, close, bug-issue drafting, or consolidation."
+    echo "kaji-incident-cycle finished (workflow PASS). Read the final proposal comment; a person decides the disposition: label transition, close, bug-issue drafting, or consolidation."
     emit_verdict PASS \
         "incident workflow completed successfully (exit 0)." \
         "kaji run .kaji/wf/official/incident.yaml $ISSUE_ID exited with code 0." \

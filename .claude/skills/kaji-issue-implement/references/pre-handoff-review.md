@@ -22,13 +22,13 @@ The main session runs the following flow. **Trying whether the Agent tool can be
 
 1. The main session **fetches the following in advance** (the subagent has no Bash, so they are injected into the prompt as text):
    - The full text of `git diff [git_remote]/[default_branch]...HEAD`
-   - The latest `pytest` output (if Step 7 was run with `make check`, the pytest part of that output; if it was split into 7a / 7b, the output of 7b)
-   - The latest `ruff check` / `ruff format --check` / `mypy` output (if Step 7 was run with `make check`, the relevant part of that output; if it was split into 7a / 7b, the output of 7a)
+   - The latest test output of the resolved `test` / `commit` procedure (if Step 7 ran the full resolved gate, the test part of that output; if it was split into 7a / 7b, the output of the 7b comparison)
+   - The latest output of the other resolved `commit` gate commands, such as lint / format / type check (if Step 7 ran the full resolved gate, the relevant part of that output; if it was split into 7a / 7b, the output of 7a). Quote the resolved commands and their sources ([_shared/project-procedures.md](../../_shared/project-procedures.md))
 
    The output of Step 7 is already kept on either path; do not re-run the same commands to get evidence.
    - The full text of `[worktree_dir]/.kaji-artifacts/baseline/baseline.json`. If it is `status: known_failures`,
-     also get the Step 7b `--compare` output. If it is `status: clean`, take the pytest output of `make check`
-     as the final result, and do not re-run `--compare` only to get evidence
+     also get the output of the Step 7b comparison procedure. If it is `status: clean` or `status: not_applicable`, take the test output of the full resolved gate
+     as the final result, and do not re-run the comparison only to get evidence
    - The target commit hash
    - The output language: resolve it with [_shared/output-language.md](../../_shared/output-language.md) § 1
      (the context variable `output_language`; otherwise `kaji config output-language 2>/dev/null || echo en`)
@@ -54,18 +54,18 @@ The main session runs the following flow. **Trying whether the Agent tool can be
    ## Test Output
 
    ```
-   (pytest output. On the `make check` path, the pytest part of that output)
+   (test output of the resolved `test` / `commit` procedure. On the full-gate path, the test part of that output)
    ```
 
    ## Quality Check
 
    ```
-   (output of ruff check / ruff format --check / mypy. On the `make check` path, the relevant part of that output)
+   (the resolved `commit` gate commands with their sources, and their output other than the tests. On the full-gate path, the relevant part of that output)
    ```
 
    ## Baseline Failures
 
-   (baseline.json. With known_failures, also attach the `--compare` JSON. A missing artifact means the handoff is not possible)
+   (baseline.json. With known_failures, also attach the output of the comparison procedure. A missing artifact means the handoff is not possible)
    ````
 
 3. Post the Markdown output returned by the subagent as a dedicated Issue comment in Step 8.5.5 (the main session is responsible for posting).
@@ -89,7 +89,7 @@ The verdict returned by the subagent / self-check is a **pre-handoff self-assess
 | verdict | Handling |
 |---------|----------|
 | `Yes` | Handoff possible. Go to Step 9 (implementation completion report) (the implementation commit is already fixed in Step 8) |
-| `With fixes` | The main session applies the findings → re-run the quality check of Step 7 (`make check` with a clean baseline, 7a / 7b with baseline failures) → stage the fixes with `git add` → update the implementation commit with `git commit --amend --no-edit` → re-run this Step 8.5 (loop) |
+| `With fixes` | The main session applies the findings → re-run the quality check of Step 7 (the full resolved `commit` gate with a `clean` / `not_applicable` baseline, 7a / 7b with baseline failures) → stage the fixes with `git add` → update the implementation commit with `git commit --amend --no-edit` → re-run this Step 8.5 (loop) |
 | `No` | Major fixes needed. The main session fixes → re-run the quality check of Step 7 (same as above) → stage the fixes with `git add` → update the implementation commit with `git commit --amend --no-edit` → re-run this Step 8.5 |
 | No verdict line is output / cannot be parsed | When the subagent, cut off by `maxTurns` or similar, returned neither the `Pre-Handoff Review Verdict` section nor any of `Yes` / `No` / `With fixes`. Fall back **only once** to Route B (self-check) and re-run. State the route as `self-check (subagent unparseable, fallback)`. If it still cannot be parsed after the fallback, copy the full main session output into the Issue comment, treat the verdict field as `No` (fixes required), and go to the next loop. **To avoid endless restarts, do not fall back to the subagent route again** |
 

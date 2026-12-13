@@ -270,6 +270,11 @@ skills は同梱コピーであり kaji 本体とは同期されない: kaji を
 `docs/dev/change-types-and-gates.md` に記録する。`make verify-docs`
 （doc link checker、`AGENTS.md` も対象）は最初から任意 gate として使える。
 
+kaji の skill は `make check` を名前で実行しない。`AGENTS.md` の Development
+procedures の `test` / `commit` 行を読む（#669 以降。
+`.claude/skills/_shared/project-procedures.md` 参照）。gate を変えたらこの行も
+変える。どちらかの行にコマンドが無いと、テストやコミットを行う step は `ABORT` で止まる。
+
 ## 5. オプション: Codex auto-review（`review-poll`）
 
 既定では、GitHub 系 workflow は同梱の `kaji-review` skill で PR をレビューする —

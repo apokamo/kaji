@@ -53,13 +53,11 @@ Read the following documents with the Read tool before starting work.
 
 ### Common (always load)
 
-1. **Development workflow**: `docs/dev/development_workflow.md`
+1. **Development procedures**: resolve the `develop` procedure (coding conventions) and the `test` procedure
+   (test size definitions and strategy) with [_shared/project-procedures.md](../_shared/project-procedures.md),
+   and read only the linked sections. This step runs no tests: when a category is missing, write
+   `<category>: not defined` in the report and continue
 2. **Critical decision checklist**: `.claude/skills/_shared/critical-decision-checklist.md`
-3. **Testing convention**: `docs/dev/testing-convention.md`
-4. **Coding conventions**: `docs/reference/python/python-style.md`
-   - As needed, also load `docs/reference/python/naming-conventions.md` /
-     `type-hints.md` / `docstring-style.md` / `error-handling.md` /
-     `logging.md`
 
 ## Preconditions
 
@@ -180,8 +178,8 @@ ls [worktree_dir]/draft/design/issue-[issue_id]-*.md 2>/dev/null
 # 2. Whether post-design commits (implementation or skill/doc changes) exist
 #    The fix/[issue_id] branch has 2 or more commits since it branched off
 #    [git_remote]/[default_branch] (the first is the design document commit; besides it,
-#    implementation / skill / doc change commits exist). Fixing the pathspec to the Python
-#    implementation scope (kaji_harness/ tests/ Makefile pyproject.toml) would miss
+#    implementation / skill / doc change commits exist). Fixing the pathspec to the code, tests and
+#    build settings of the repository (see the `develop` / `commit` procedures) would miss
 #    instruction-only (.claude/skills/ changes) / docs-only Issues, so count commits
 #    across the whole repository and exclude draft/design/.
 TOTAL=$(git -C [worktree_dir] log --oneline [git_remote]/[default_branch]..HEAD | wc -l)
@@ -193,7 +191,7 @@ NON_DESIGN=$(git -C [worktree_dir] log --oneline [git_remote]/[default_branch]..
 #    `kaji issue comment --verdict-step <step> --verdict-status <STATUS>` when they post
 #    a verdict comment, and the CLI embeds the deterministic HTML marker
 #    `<!-- kaji-verdict: step=<step> status=<STATUS> -->` on line 1 of the body
-#    (the source of truth for the contract is the CLI code = kaji_harness/providers/markers.py.
+#    (the source of truth for the contract is the CLI code = kaji_harness.providers.markers.
 #    ADR 008 decision 3: cross-skill contracts live in the CLI/harness layer, not in SKILL.md prose).
 #
 #    The consumer refers **only to this marker**. The old verdict-heading gate
@@ -211,7 +209,7 @@ NON_DESIGN=$(git -C [worktree_dir] log --oneline [git_remote]/[default_branch]..
 #        (the `(BACK|BACK_DESIGN)` alternation)
 #
 #    (a) Strict line-1 marker match: match the whole first line of the body (split on newlines)
-#        against the CLI marker grammar (`_VERDICT_MARKER_RE` in kaji_harness/providers/markers.py,
+#        against the CLI marker grammar (`_VERDICT_MARKER_RE` in kaji_harness.providers.markers,
 #        including metadata tokens) anchored with `^...-->$`. Do not detect a marker quoted on
 #        line 2 or later, nor a line where explanatory text follows the marker on line 1 (e.g.
 #        `<!-- kaji-verdict: step=design status=PASS --> is an example.`).
@@ -240,7 +238,7 @@ Decision for observation 3 (implements (a)–(f) above):
 
 ```bash
 # rebuttal: design-back-count
-# Match the whole line 1 of the body against the CLI marker grammar (kaji_harness/providers/markers.py); a line with trailing text is not a marker.
+# Match the whole line 1 of the body against the CLI marker grammar (kaji_harness.providers.markers); a line with trailing text is not a marker.
 # A line with duplicated metadata keys is not a marker either, the same as the CLI's parse_kaji_verdict_marker.
 # Check the exit status of the fetch (kaji issue view) and of jq separately. If either fails, BACK_COUNT stays empty (ABORT below)
 BACK_COUNT=""
@@ -351,7 +349,7 @@ Run this only when Step 1.6 decided it is a restart via BACK. Returning with `PA
 
 ```bash
 # rebuttal: design-back-select
-# Match the whole line 1 of the body against the CLI marker grammar (kaji_harness/providers/markers.py); a line with trailing text is not a marker.
+# Match the whole line 1 of the body against the CLI marker grammar (kaji_harness.providers.markers); a line with trailing text is not a marker.
 # A line with duplicated metadata keys is not a marker either, the same as the CLI's parse_kaji_verdict_marker.
 # Check the exit status of the fetch (kaji issue view) and of jq separately. If either fails, LAST_BACK stays empty (ABORT below)
 LAST_BACK=""
@@ -534,7 +532,8 @@ Issue: [issue_ref]
 > For runtime code changes, define the Small / Medium / Large viewpoints.
 > For docs-only / metadata-only / packaging-only changes, state the change-specific verification
 > and the reason for not adding permanent tests.
-> See the [testing convention](../../../docs/dev/testing-convention.md) for details.
+> For details, see the repository's `test` conventions (resolve the `test` procedure with `_shared/project-procedures.md`;
+> for kaji: § Test strategy principles).
 
 ### Change type
 - (Runtime code change / docs-only / metadata-only / packaging-only)
@@ -543,15 +542,15 @@ Issue: [issue_ref]
 
 #### Small tests
 - (List what is verified: unit logic, validation, mapping, etc.)
-- (If not needed: the reason, and the basis for meeting the 4 conditions in `docs/dev/testing-convention.md`)
+- (If not needed: the reason, and the basis for meeting the 4 conditions of the test conventions resolved with the `test` procedure)
 
 #### Medium tests
 - (List what is verified: DB integration, internal service integration, etc.)
-- (If not needed: the reason, and the basis for meeting the 4 conditions in `docs/dev/testing-convention.md`)
+- (If not needed: the reason, and the basis for meeting the 4 conditions of the test conventions resolved with the `test` procedure)
 
 #### Large tests
 - (List what is verified: real API connectivity, E2E data flow, etc.)
-- (If not needed: the reason, and the basis for meeting the 4 conditions in `docs/dev/testing-convention.md`)
+- (If not needed: the reason, and the basis for meeting the 4 conditions of the test conventions resolved with the `test` procedure)
 
 ### For docs-only / metadata-only / packaging-only changes
 
@@ -559,7 +558,7 @@ Issue: [issue_ref]
 - (e.g. `make verify-docs`, `uv pip install -e .` in an isolated environment, checking `importlib.metadata`)
 
 #### Why no permanent tests are added
-- (Write it along the 4 conditions in `docs/dev/testing-convention.md`)
+- (Write it along the 4 conditions of the test conventions resolved with the `test` procedure)
 
 ### Placement of long-running acceptance
 
@@ -573,7 +572,7 @@ fresh environment for each fix, and any other verification whose estimated durat
 If something applies, one of the following is required:
 
 - **(a) Bounded basis**: show with numbers that the **whole attempt** of the step it is placed in fits within the timeout.
-  Estimate for implementation and fixing failures + estimate for verification other than acceptance (pytest / `make check` / Pre-Handoff Review, etc.)
+  Estimate for implementation and fixing failures + estimate for verification other than acceptance (tests / the `commit` gate / Pre-Handoff Review, etc.)
   + upper limit on the number of acceptance runs × estimated duration of one run (based on measurements from past runs, etc.) + time for reporting, commit,
   and saving the verdict + reserve time R ≤ the timeout of the step it is placed in. Include the upper limit on fail → fix → rerun cycles.
   R = `min(max(300 seconds, 0.1 × T), 0.25 × T)` (T = the timeout in seconds of the step it is placed in)
@@ -673,7 +672,7 @@ Compare the design document in progress against the `/kaji-issue-review-design` 
    - 1. Abstraction and separation of responsibilities (What & Why / Constraints)
    - 2. Interface design (Usage Sample / Idiomatic / Naming)
    - 3. Reliability and edge cases (Source of Truth / Error Handling / divergence from primary sources)
-   - 4. Testability (verification viewpoints per test size / mapping to the 4 conditions in `docs/dev/testing-convention.md` / ruling out illegitimate reasons for omission)
+   - 4. Testability (verification viewpoints per test size / mapping to the 4 conditions of the test conventions resolved with the `test` procedure / ruling out illegitimate reasons for omission)
    - 5. Affected documents
 4. **Key decisions and provenance**
    - Whether it follows the 3 kinds and the reversibility criterion of `_shared/critical-decision-checklist.md`

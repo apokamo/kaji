@@ -38,6 +38,11 @@ audit, all S/M/L tests with 80% V8 coverage, a clean TypeScript build, kaji
 workflow validation, docs links, supply-chain checks, and actionlint. After
 `make setup`, it uses no network and does not modify tracked files.
 
+The kaji skills take the commands from the `test` and `commit` lines of the
+Development procedures in `AGENTS.md` (since #669; see
+`.claude/skills/_shared/project-procedures.md`), not from a hardcoded
+`make check`. Keep those lines in step with the gate.
+
 ## Tool compatibility
 
 The starter pins TypeScript 6.0.3 because typescript-eslint 8.65.0 supports

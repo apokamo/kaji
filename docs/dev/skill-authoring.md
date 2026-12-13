@@ -69,6 +69,20 @@ injected as a skill by `codex exec` / `codex exec resume`) and codex-cli 0.163.0
 repo root, an intermediate directory, and the root of a worktree made with `git worktree add` are injected from a cwd in a subdirectory,
 and that skills above the repo root are not injected. #489). No minimum version is enforced.
 
+## Naming and project procedures
+
+- Every executable kaji skill is named `kaji-<name>` (Issue #669). The prefix is added once
+  (`kaji-run-verify` keeps its name); the vendored `show-and-grill` and the internal `_shared`
+  are not renamed. There are no aliases for old names. Workflow step IDs do not carry the prefix.
+- A skill does not hardcode the development procedures of one repository (environment
+  activation, test commands, the pre-commit gate, commit rules, worktree preparation, coding
+  conventions). It resolves the `develop` / `test` / `commit` / `worktree` procedures from the
+  repository's `AGENTS.md` (or `CLAUDE.md`) with
+  [`.claude/skills/_shared/project-procedures.md`](../../.claude/skills/_shared/project-procedures.md),
+  and a step that runs tests or commits stops with `ABORT` when a required procedure is missing.
+  `tests/test_project_procedures.py` checks the distributed skills for leftover kaji-specific
+  procedures. kaji's own procedures are in the Development procedures section of `AGENTS.md`.
+
 ## Progressive disclosure and lazy loading
 
 `SKILL.md` is limited to the step's responsibility, required invariants, execution order, and which material to read when. Long procedures and output templates that are not always needed are split out under the skill and explicitly Read right before use.

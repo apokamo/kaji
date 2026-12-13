@@ -616,7 +616,7 @@ The suggestion is "check again with `kaji run <workflow> [issue_id] --from revie
 #### 2.5.3 Fully verify the evidence (`MODE=verify` only)
 
 Verify the invariants I1–I9 (source of truth: the "review-poll approval evidence" section of `docs/ARCHITECTURE.md`;
-the producer is `kaji_harness/review_poll_evidence.py`) with a single jq program.
+the producer is `kaji_harness.review_poll_evidence`) with a single jq program.
 Only `schema_version: 2` and `3` (evidence approved with `codex-review-state:v1`, Issue #473 / #557) are accepted;
 any other version violates I1 (Issue #478). The producer writes only v3; v2 is accepted to close the evidence of
 attempts made before the upgrade. v3 has `checks.security_null_checks`, and only when security_review is `completed` on the head

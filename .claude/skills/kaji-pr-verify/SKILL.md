@@ -54,15 +54,13 @@ Otherwise use the first argument of `$ARGUMENTS` as `issue_id`.
 
 Via the harness, `issue_ref` is injected into the prompt automatically (formatted per provider in `prompt.py`). In a manual run, derive `#<issue_id>` from `issue_id`.
 
-Via the harness, `pr_id` / `pr_ref` are injected into the prompt automatically (`_resolve_pr_context_safe` in `runner.py` looks up the PR from the branch through `GitHubProvider.resolve_pr_context()` and expands them). In a manual run, and when auto-resolve fails (branch not pushed / PR not created), get them in Step 1 from `kaji pr list --head` as a fallback. Build `pr_ref` in the form `gh:<pr_id>` (following `PRContext` in `kaji_harness/providers/models.py`).
+Via the harness, `pr_id` / `pr_ref` are injected into the prompt automatically (`_resolve_pr_context_safe` in `runner.py` looks up the PR from the branch through `GitHubProvider.resolve_pr_context()` and expands them). In a manual run, and when auto-resolve fails (branch not pushed / PR not created), get them in Step 1 from `kaji pr list --head` as a fallback. Build `pr_ref` in the form `gh:<pr_id>` (following `PRContext` in `kaji_harness.providers.models`).
 
 ## Load prerequisite knowledge
 
-Depending on what is being changed, read the following documents with the Read tool before starting work.
-
-1. **Testing convention**: `docs/dev/testing-convention.md`
-2. **Coding convention**: `docs/reference/python/python-style.md` (type hints, docstrings, etc.)
-3. **Error handling**: `docs/reference/python/error-handling.md`
+Depending on what is being changed, resolve the `develop` and `test` procedures of the repository with
+[_shared/project-procedures.md](../_shared/project-procedures.md) before starting work, and read only the
+linked sections (coding conventions such as type hints, docstrings, and error handling; test conventions).
 
 ## Difference between verify and a new review
 
@@ -106,7 +104,7 @@ if it is not `github`, **do not proceed to the following steps; output an ABORT 
      ---VERDICT---
      status: ABORT
      reason: |
-       pr-verify could not resolve provider_type.
+       kaji-pr-verify could not resolve provider_type.
      evidence: |
        provider_type was not injected and `kaji config provider-type` failed
        (likely missing `[provider]` section in .kaji/config.toml).
@@ -182,9 +180,9 @@ Discoveries related neither to the previous findings nor to the fix are **not pa
 
 ### Step 3: Quality check
 
-```bash
-cd [worktree_dir] && source .venv/bin/activate && make check
-```
+Run the `commit` procedure (the pre-commit gate) resolved with
+[_shared/project-procedures.md](../_shared/project-procedures.md) in `[worktree_dir]`.
+If a required procedure (`test` / `commit`) is missing, stop before running the tests or committing and return `ABORT` with the missing-procedure report of [_shared/project-procedures.md](../_shared/project-procedures.md).
 
 ### Step 3.5: Resolve confirmed threads
 
@@ -296,7 +294,7 @@ kaji pr review [pr_id] --approve --body-file - <<'EOF'
 
 ### Quality check
 
-- `make check`: PASS
+- `commit` gate (resolved commands): PASS
 EOF
 ```
 
@@ -335,7 +333,7 @@ kaji pr review [pr_id] --request-changes --body-file - <<'EOF'
 
 ### Quality check
 
-- `make check`: PASS / FAIL
+- `commit` gate (resolved commands): PASS / FAIL
 EOF
 ```
 
@@ -376,7 +374,7 @@ status: PASS
 reason: |
   The fixes were made properly
 evidence: |
-  Confirmed the fixes for all findings, make check passed
+  Confirmed the fixes for all findings, the commit gate passed
 suggestion: |
 ---END_VERDICT---
 ```

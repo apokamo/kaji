@@ -478,3 +478,42 @@ def test_no_old_slash_commands_in_harness_literals() -> None:
             if rx.search(value):
                 hits.append(f"{path.relative_to(PROJECT_ROOT)}:{lineno}: {value[:80]!r}")
     assert hits == [], "old slash commands remain in kaji_harness:\n" + "\n".join(hits)
+
+
+def _unreleased_section() -> str:
+    text = (PROJECT_ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    start = text.index("## [Unreleased]")
+    end = text.index("\n## [", start + 1)
+    return text[start:end]
+
+
+@pytest.mark.medium
+class TestChangelogBreaking:
+    """The BREAKING entry carries the three elements of ADR 008 decision 2 (Issue #669)."""
+
+    def test_breaking_entry_exists(self) -> None:
+        section = _unreleased_section()
+        assert "### BREAKING CHANGE" in section
+        assert "(#669)" in section
+
+    def test_contract_impact_and_application_are_written(self) -> None:
+        section = _unreleased_section()
+        for needle in (
+            "What breaks",
+            "How to tell if you are affected",
+            "What to do",
+            "Customised official skills",
+            "Runs started with the old names",
+            "not_applicable",
+            "no_command",
+        ):
+            assert needle in section, needle
+
+    def test_impact_commands_match_the_tested_expressions(self) -> None:
+        """The published commands are the same expressions that the Small tests pin."""
+        section = _unreleased_section()
+        assert f'git grep -nE "{SPECIFIC_OLD_NAME_PATTERN}"' in section
+        assert "for n in " + " ".join(OLD_SKILL_NAMES) + " review release; do" in section
+        # The Python pattern already escapes the double quote for the shell; escape the backticks.
+        shell_generic = GENERIC_OLD_NAME_PATTERN.replace("`", "\\`")
+        assert f'git grep -nE "{shell_generic}"' in section

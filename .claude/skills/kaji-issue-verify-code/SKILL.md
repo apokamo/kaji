@@ -62,11 +62,9 @@ Via the harness, `issue_ref` is injected into the prompt automatically (formatte
 
 ## Loading background knowledge
 
-Read the following documents with the Read tool before starting work.
-
-1. **Development workflow**: `docs/dev/development_workflow.md`
-2. **Testing convention**: `docs/dev/testing-convention.md`
-3. **Python style**: `docs/reference/python/python-style.md` (load other `docs/reference/python/*.md` as needed)
+Before starting work, resolve the `develop` and `test` procedures of the repository with
+[_shared/project-procedures.md](../_shared/project-procedures.md) and read only the linked sections
+(coding conventions, test conventions).
 
 ## Difference between verify and review
 
@@ -99,8 +97,14 @@ Read the following documents with the Read tool before starting work.
 
 3. **Check the baseline artifact**:
    Check the artifact at the fixed path following [docs/dev/baseline-check.md](../../../docs/dev/baseline-check.md).
-   For the regression decision use `python -m kaji_harness.scripts.baseline_precheck --worktree [worktree_dir] --compare`;
-   `verdict: ok` and 0 regressions are required. Do not search Issue comments as the source of truth.
+   For the regression decision, resolve the `test` and `commit` procedures with
+   [_shared/project-procedures.md](../_shared/project-procedures.md) and run them from `[worktree_dir]`.
+   If a required procedure (`test` / `commit`) is missing, stop before running the tests or committing and return `ABORT` with the missing-procedure report of [_shared/project-procedures.md](../_shared/project-procedures.md).
+   If the artifact is `known_failures`, follow the comparison procedure that the repository documents
+   ([_shared/project-procedures.md § Baseline artifact](../_shared/project-procedures.md#baseline-artifact));
+   0 regressions are required. If it is `clean` or `not_applicable`, run the full tests of the resolved `test`
+   procedure as is; all of them must pass (`not_applicable` gives no known-failure allowance).
+   Do not search Issue comments as the source of truth.
 
 4. **Check the fix diff**: use the versions line of the Disposition table (pre-fix SHA → post-fix SHA) as the base (not the single preceding commit).
    ```bash

@@ -191,7 +191,7 @@ is not a re-review (normal review). Match only the verdict marker on the first l
 
 ```bash
 # rebuttal: review-ready-rereview
-# Match the whole first line of the body with the CLI marker grammar (kaji_harness/providers/markers.py) (a line followed by more characters is not a marker).
+# Match the whole first line of the body with the CLI marker grammar (kaji_harness.providers.markers) (a line followed by more characters is not a marker).
 # A line with duplicate metadata keys is not a marker either, the same as the CLI's parse_kaji_verdict_marker.
 # Check the exit status of the fetch (kaji issue view) and of jq separately. If either fails, REREVIEW stays empty (ABORT below)
 REREVIEW=""

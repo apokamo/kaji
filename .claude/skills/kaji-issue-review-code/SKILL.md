@@ -57,11 +57,9 @@ Via the harness, `issue_ref` is injected into the prompt automatically (formatte
 
 ## Loading background knowledge
 
-Read the following documents with the Read tool before starting work.
-
-1. **Development workflow**: `docs/dev/development_workflow.md`
-2. **Testing convention**: `docs/dev/testing-convention.md`
-3. **Python style**: `docs/reference/python/python-style.md` (load other `docs/reference/python/*.md` as needed)
+Before starting work, resolve the `develop` and `test` procedures of the repository with
+[_shared/project-procedures.md](../_shared/project-procedures.md) and read only the linked sections
+(coding conventions, test conventions).
 
 ## Common rules
 
@@ -121,21 +119,22 @@ The purpose is to verify the test results independently, without relying only on
    validate `[worktree_dir]/.kaji-artifacts/baseline/baseline.json` with Pydantic and confirm
    that `measured_commit` is an ancestor of HEAD. Do not refer to comments.
 
-2. **Lint / format / type check (exit 0 required)**:
-   ```bash
-   cd [worktree_dir] && source .venv/bin/activate && ruff check kaji_harness/ tests/ && ruff format --check kaji_harness/ tests/ && mypy kaji_harness/
-   ```
+2. **Run the `commit` gate (exit 0 required)**:
+   Run the `commit` procedure resolved with [_shared/project-procedures.md](../_shared/project-procedures.md)
+   in `[worktree_dir]`. If a required procedure (`test` / `commit`) is missing, stop before running the tests or committing and return `ABORT` with the missing-procedure report of [_shared/project-procedures.md](../_shared/project-procedures.md).
+   When the artifact is `clean` or `not_applicable`, run every resolved gate command as is
+   (`not_applicable` gives no known-failure allowance).
 
 3. **Test run and regression comparison**:
-   ```bash
-   cd [worktree_dir] && source .venv/bin/activate && python -m kaji_harness.scripts.baseline_precheck --worktree [worktree_dir] --compare
-   ```
-   `--compare` runs the full pytest and compares the 3-tuples with the artifact.
+   Only when the artifact is `known_failures`, run the non-test part of the gate as is, and replace the plain
+   test run with the comparison procedure that the repository documents
+   ([_shared/project-procedures.md § Baseline artifact](../_shared/project-procedures.md#baseline-artifact)).
+   The comparison runs the full tests and compares the results with the artifact.
 
 4. **Pass/fail decision**:
-   - ruff check / ruff format / mypy: exit 0 required
-   - `--compare`: `verdict: ok` and `regressions: []` required
-   - `regression` / `stale_baseline` / `missing_baseline`: **Changes Requested**
+   - Resolved gate commands (other than the test run replaced by the comparison): exit 0 required
+   - Comparison (`known_failures` only): 0 regressions required
+   - A failing gate command, a regression, or a stale / missing baseline: **Changes Requested**
 
 5. Record the total number of tests and passed/failed/errors/skipped (include them in the comment of Step 3).
 
@@ -194,7 +193,7 @@ Review strictly from the following aspects.
 3. **Code quality**:
    - Are the type hints specific? (no overuse of `Any`)
    - Are the names appropriate and descriptive?
-   - Does it comply with the coding conventions of `docs/reference/python/*`? (the source of truth for the conventions is docs + ruff/mypy settings)
+   - Does it comply with the coding conventions of the resolved `develop` procedure? (the source of truth for the conventions is the repository's docs + its lint / type-check settings)
 
 4. **Tests**:
    - Are the tests for the added features sufficient?
@@ -202,7 +201,7 @@ Review strictly from the following aspects.
    - **Verification check by change type (required)**:
      - [ ] For a runtime code change, are the Small / Medium / Large tests defined in the design document implemented and PASSED?
      - [ ] For a docs-only / metadata-only / packaging-only change, has the change-specific verification defined in the design document been done?
-     - [ ] Does the reason for not adding permanent tests not contradict `docs/dev/testing-convention.md`?
+     - [ ] Does the reason for not adding permanent tests not contradict the test conventions of the resolved `test` procedure?
      - [ ] Is the pytest output (and the baseline comparison result) included in the Issue comments?
    - If tests / verification were not done: **Changes Requested** unless approved in the design review
    - If there is no pytest output: **Changes Requested**
@@ -236,7 +235,7 @@ kaji issue comment [issue_id] --commit \
 
 | Item | Result |
 |------|--------|
-| ruff check / ruff format --check / mypy | PASS / FAIL |
+| `commit` gate (resolved commands) | PASS / FAIL |
 | pytest total / passed / failed / errors / skipped | XX / XX / XX / XX / XX |
 | Matching baseline failures | YY (Issue: ___ ) |
 | New FAILED/ERROR (regression) | 0 |

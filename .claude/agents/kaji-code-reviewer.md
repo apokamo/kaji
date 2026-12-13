@@ -41,11 +41,16 @@ The main session passes the following as sections in the prompt:
 - **Design document path**: `<worktree_dir>/draft/design/issue-<id>-*.md`
   - Read it with the `Read` tool
 - **`## Diff`**: the full output of `git diff <git_remote>/<default_branch>...HEAD` (the main session resolves `[git_remote]/[default_branch]`, gets it in advance, and pastes it. Same diff range as `kaji-issue-implement/references/pre-handoff-review.md`)
-- **`## Test Output`**: the latest `pytest` output. If Step 7 ran with `make check`, the pytest part of that output; if it was split into 7a / 7b because of baseline failures, the output of Step 7b pasted as is
-- **`## Quality Check`**: the latest `ruff check` / `ruff format --check` / `mypy` output. If Step 7 ran with `make check`, the matching part of that output; if it was split into 7a / 7b, the output of Step 7a pasted as is
-- **`## Baseline Failures`**: `baseline.json` is always required. With `status: known_failures`, the
-  `--compare` JSON of Step 7b is also required. With `status: clean`, `--compare` is not run again and
-  the pytest output of `make check` is treated as the final result
+- **`## Test Output`**: the latest output of the test commands, resolved from the repository's `test` / `commit`
+  procedures (`.claude/skills/_shared/project-procedures.md`). If Step 7 ran the whole `commit` gate, the test part of
+  that output; if it was split into 7a / 7b because of baseline failures, the output of the comparison procedure of Step 7b pasted as is
+- **`## Quality Check`**: the latest output of the non-test commands of the resolved `commit` gate (linters, format
+  check, type check, and so on), with the resolved commands and their sources. If Step 7 ran the whole gate, the matching
+  part of that output; if it was split into 7a / 7b, the output of Step 7a pasted as is
+- **`## Baseline Failures`**: `baseline.json` is always required. With `status: known_failures`, the output of the
+  comparison procedure of Step 7b is also required. With `status: clean` or `status: not_applicable`, the comparison is
+  not run and the test output of the full `commit` gate is treated as the final result (`not_applicable` gives no
+  known-failure allowance)
 - **Target commit hash**: given at the start of the prompt or in a header
 - **Output language**: the `- Output language: <tag>` line in the header (a BCP 47 style tag such as `en`, `ja`, `pt-BR`).
   The main session resolves it with [`_shared/output-language.md`](../skills/_shared/output-language.md) § 1 before it starts you.
@@ -71,7 +76,7 @@ No other tools (`Bash` / `Edit` / `Write` / `WebFetch` / `WebSearch` / mcp_* and
 
 - Do the Small / Medium / Large categories of the design document's "Test strategy" exist under `tests/`, and did they PASS?
 - For test sizes the design document judged "not needed", were tests added on the implementer's own judgment (or, conversely, were required ones omitted)?
-- Did the pytest result in `## Test Output` PASS? If there are known failures, is `--compare` `verdict: ok` with 0 regressions?
+- Did the test result in `## Test Output` PASS? If there are known failures, does the comparison procedure report 0 regressions (a stale or missing baseline is not a pass)?
 - For docs-only / metadata-only / packaging-only changes, was the change-specific verification described in the design document carried out?
 
 ### 3. Scope mixing

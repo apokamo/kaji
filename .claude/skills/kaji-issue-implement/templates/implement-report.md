@@ -25,7 +25,7 @@ Implemented with TDD based on the design.
 ### Test results
 
 ```
-(paste the pytest output kept in Step 7 as is. On the `make check` path, the pytest part of that output)
+(paste the test output of the resolved `test` / `commit` procedure kept in Step 7 as is. On the full-gate path, the test part of that output)
 ```
 
 | Item | Result |
@@ -42,7 +42,7 @@ Implemented with TDD based on the design.
 ### Quality check results
 
 ```
-(paste the ruff check / ruff format --check / mypy output kept in Step 7 as is. On the `make check` path, the relevant part of that output)
+(paste the resolved `commit` gate commands with their sources, and their output kept in Step 7 as is. On the full-gate path, the part other than the tests)
 ```
 
 ### Changed files
@@ -81,7 +81,7 @@ status: <STATUS>
 reason: |
   (reason for the decision)
 evidence: |
-  (concrete evidence: pytest, ruff/format/mypy, Pre-Handoff Review)
+  (concrete evidence: resolved `test` / `commit` gate output, Pre-Handoff Review)
 suggestion: |
   (next action on BACK/ABORT. If not needed, leave the part after `suggestion: |` empty)
 ---END_VERDICT---

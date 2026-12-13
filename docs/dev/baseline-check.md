@@ -37,7 +37,7 @@ list of failures. The regression comparison key of a failure is
 `(nodeid, kind, error_type)`. `kind` is `FAILED` for a call failure, and `ERROR` for a setup / teardown / collection
 error.
 
-status takes only the following 4 values.
+status takes only the following 5 values.
 
 | Condition | status | verdict |
 |------|--------|---------|
@@ -45,9 +45,27 @@ status takes only the following 4 values.
 | exit 1, 1 to 10 failures | `known_failures` | PASS |
 | exit 1, 11 or more failures | `blocked` (`mass_failures`) | ABORT |
 | Inconsistent or missing report, or an exit other than 0/1 | `invalid` | ABORT |
+| Not measured: no pytest configuration declared, or pytest cannot be imported (see below) | `not_applicable` | PASS |
 
 The exit code is fail-closed: 2 to 6, unknown values, and negative values caused by signals all become `invalid` with
 `unexpected_exit_code:<code>`.
+
+### `not_applicable` (repositories that are not measured, Issue #669)
+
+The baseline is measured only when the repository declares a pytest configuration
+(`[tool.pytest.ini_options]` in `pyproject.toml`, a `pytest.ini`, `[tool:pytest]` in `setup.cfg`, or
+`[pytest]` in `tox.ini`) and the measuring interpreter (`[worktree]/.venv/bin/python`) can import
+pytest and the baseline plugin. Otherwise the step does not start pytest and writes a
+`not_applicable` artifact with `stop_reason` `no_pytest_config` or `pytest_unavailable`,
+`pytest_exit_code: null`, no failures, and a `note` saying that there is no known-failure allowance.
+The verdict is PASS and the evidence comment records the same note.
+
+`not_applicable` never turns a failure into a success: the baseline only creates an allowance for
+known failures, and without it every later step runs every gate of the repository's `commit`
+procedure as is. A declared configuration that collects nothing (exit 5) stays `invalid` → ABORT.
+A config file that cannot be parsed counts as declared, so the measurement runs and fails closed.
+The decision uses only the repository's declaration and the interpreter; there is no config key.
+kaji itself declares pytest and can import it, so it is always measured.
 
 ## Obtaining the pytest report
 
@@ -84,7 +102,10 @@ Counts and path overlap are the responsibility of the deterministic entrypoint; 
 
 ## Before commit and in later reviews
 
-When the artifact is `clean`, use `make check` as usual. For `known_failures`, run the
+This is the comparison procedure of the kaji repository; AGENTS.md reaches it from the `commit`
+category of its Development procedures, and the skills find it through
+`.claude/skills/_shared/project-procedures.md` (Issue #669). When the artifact is `clean` (or
+`not_applicable`), use `make check` as usual. For `known_failures`, run the
 non-pytest gates on all targets, and then replace pytest with the following comparison.
 
 ```bash

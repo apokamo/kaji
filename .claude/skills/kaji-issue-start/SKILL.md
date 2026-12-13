@@ -9,7 +9,7 @@ exec_script: kaji_harness.scripts.issue_start
 Sets up the worktree for starting work on an Issue and adds metadata to the Issue body.
 
 This skill is a deterministic skill that does not start an LLM agent. One Python entry process,
-`kaji_harness.scripts.issue_start` (the processing itself is in `kaji_harness/issue_start.py`), runs everything from
+`kaji_harness.scripts.issue_start` (the processing itself is in `kaji_harness.issue_start`), runs everything from
 getting the context to creating the worktree, symlinks, the Issue NOTE, the report comment, and the verdict output
 (Issue #569. A fix for #560, where shell variables were lost between several Bash calls, and #551, where hand-written verdicts broke the format).
 
@@ -80,7 +80,8 @@ On success it runs in the following order (keeping the current side effects and 
 2. `git worktree add --no-track -b <branch_name> <worktree_dir> <git_remote>/<default_branch>`.
    The base is the remote default branch right after the fetch. The local `<default_branch>` is not used as the base and is not updated.
    Because of `--no-track`, no upstream is set (`git push -u` in `/kaji-i-pr` sets it)
-3. Symlink `<worktree_dir>/.venv` → `<main checkout>/.venv` (so `make check` can run right away)
+3. Create the environment links that the kaji helper creates (a link from `<worktree_dir>` to the development
+   environment of the main checkout, so that the `commit` gate can run right away)
 4. Only if main has `.kaji/config.local.toml` (a gitignored overlay),
    symlink `<worktree_dir>/.kaji/config.local.toml` → the overlay in main
 5. Re-check with `git worktree list --porcelain` that `<worktree_dir>` is registered with `<branch_name>`
@@ -94,6 +95,15 @@ On success it runs in the following order (keeping the current side effects and 
    `---VERDICT---` block on stdout (through the normalization, validation, and serialization of #568)
 
 It never runs `git pull` / `reset` / `checkout` / `clean` / `branch -D` / `worktree remove`.
+
+## Repository-specific worktree preparation (the `worktree` procedure)
+
+The entry runs no repository-specific preparation. After the worktree is created (on a manual run, after
+`kaji issue start` succeeds), resolve the `worktree` procedure with
+[_shared/project-procedures.md](../_shared/project-procedures.md) in `<worktree_dir>`:
+
+- Defined: run the preparation it describes (for example installing dependencies) in `<worktree_dir>`
+- Missing: report `worktree: not defined` (no extra preparation is needed)
 
 ## Re-running (resuming after partial success)
 

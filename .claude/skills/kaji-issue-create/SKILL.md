@@ -72,7 +72,7 @@ Before drafting the body, check that the following is available. If something is
 
 **Hints for strengthening**:
 - For a motivation that stops at "I want to ...", add one sentence on **which part of the current state is the problem**
-- Replace subjective words such as "improve" or "optimize" with measurable conditions (e.g. "runs within X seconds", "Y is shown", "`make check` passes")
+- Replace subjective words such as "improve" or "optimize" with measurable conditions (e.g. "runs within X seconds", "Y is shown", "the pre-commit gate passes")
 - Do not state guesses ("apparently", "should be") as facts. Do not put anything you cannot confirm into the Issue; confirm the facts first
 
 ### Step 3: Write the Issue body (Read and apply the template for the type)

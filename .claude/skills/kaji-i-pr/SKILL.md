@@ -21,7 +21,7 @@ Write human-readable output in the output language: follow [_shared/output-langu
 
 ## What this skill does not do
 
-- Running the quality checks (`make check`) → responsibility of `kaji-i-dev-final-check` / `kaji-i-doc-final-check` / `kaji-issue-small-change-review` (dev-small)
+- Running the quality checks (the `commit` gate) → responsibility of `kaji-i-dev-final-check` / `kaji-i-doc-final-check` / `kaji-issue-small-change-review` (dev-small)
 - Archiving the design document → responsibility of `kaji-i-dev-final-check` (dev-small has no design document)
 - Collecting evidence → responsibility of `kaji-i-dev-final-check` / `kaji-i-doc-final-check` / `kaji-issue-small-change-review` (dev-small)
 - Merging the PR and deleting the branch → responsibility of `kaji-issue-close`
@@ -38,7 +38,7 @@ Write human-readable output in the output language: follow [_shared/output-langu
 | `issue_ref` | str | Human-readable Issue reference (`#<issue_id>` on GitHub) |
 | `step_id` | str | Current step ID |
 | `provider_type` | str | `github` (currently the only provider). Used for the guard in Step 0 |
-| `git_remote` | str | git remote name (resolved from the `provider.<type>.git_remote` config. The fallback when unset is defined in `kaji_harness/config.py`). Used as the argument of `git push -u` in Step 4 |
+| `git_remote` | str | git remote name (resolved from the `provider.<type>.git_remote` config. The fallback when unset is defined in `kaji_harness.config`). Used as the argument of `git push -u` in Step 4 |
 
 ### Manual run (slash command)
 
@@ -59,7 +59,7 @@ Via the harness, `issue_ref` is injected into the prompt automatically (formatte
 
 1. [docs/dev/workflow_overview.md](../../../docs/dev/workflow_overview.md)
 2. [docs/dev/shared_skill_rules.md](../../../docs/dev/shared_skill_rules.md)
-3. `docs/guides/git-commit-flow.md` (kaji's Conventional Commits practice and the `--no-ff` merge rule)
+3. The `commit` procedure resolved with [_shared/project-procedures.md](../_shared/project-procedures.md) (the repository's commit message and merge rules; read only the linked sections)
 
 ## Prerequisites
 
@@ -238,7 +238,7 @@ fi
 > stays in force**. `Closes` + `#` + number may be written only in this one line of the
 > PR description.
 
-> **Merge rule**: kaji's merge rule is `--no-ff` only (squash merge prohibited). Merging itself is the responsibility of `/kaji-issue-close`, but the PR title and commits must follow Conventional Commits (see `docs/guides/git-commit-flow.md`).
+> **Merge rule**: kaji's merge rule is `--no-ff` only (squash merge prohibited). Merging itself is the responsibility of `/kaji-issue-close`, but the PR title and commits must follow Conventional Commits (see the commit message rules of the `commit` procedure).
 
 ### Step 5: Add the PR number to the Issue body
 

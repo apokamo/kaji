@@ -37,7 +37,7 @@ failure 一覧を持つ。failure の regression 比較キーは
 `(nodeid, kind, error_type)`。`kind` は call failure が `FAILED`、setup / teardown / collection
 error が `ERROR` となる。
 
-status は次の 4 値だけを取る。
+status は次の 5 値だけを取る。
 
 | 条件 | status | verdict |
 |------|--------|---------|
@@ -45,9 +45,25 @@ status は次の 4 値だけを取る。
 | exit 1、failure 1〜10 | `known_failures` | PASS |
 | exit 1、failure 11 以上 | `blocked` (`mass_failures`) | ABORT |
 | report 不整合・欠損、または exit 0/1 以外 | `invalid` | ABORT |
+| 計測しない: pytest の設定の宣言が無い、または pytest を import できない（下記） | `not_applicable` | PASS |
 
 exit code は fail-closed とし、2〜6、未知値、signal 由来の負値をすべて
 `unexpected_exit_code:<code>` の `invalid` にする。
+
+### `not_applicable`（計測しない repo、Issue #669）
+
+baseline を計測するのは、repo が pytest の設定（`pyproject.toml` の `[tool.pytest.ini_options]`、
+`pytest.ini`、`setup.cfg` の `[tool:pytest]`、`tox.ini` の `[pytest]`）を宣言し、計測に使う
+interpreter（`[worktree]/.venv/bin/python`）が pytest と baseline plugin を import できる場合だけ。
+それ以外では pytest を起動せず、`stop_reason` が `no_pytest_config` か `pytest_unavailable`、
+`pytest_exit_code: null`、failure なし、既知失敗の許容が無いことを示す `note` を持つ
+`not_applicable` の artifact を書く。verdict は PASS で、証跡コメントにも同じ note を残す。
+
+`not_applicable` で失敗が成功扱いになることはない。baseline は既知失敗の許容を作るだけの仕組みで、
+許容が無ければ後続の step は repo の `commit` 手順のゲートを素のまま全件通す。設定を宣言しているのに
+テストを収集しない場合（exit 5）は従来どおり `invalid` → ABORT。読めない設定ファイルは宣言ありとして
+扱い、計測して fail-closed にする。判定は repo の宣言と interpreter だけで決め、config key は無い。
+kaji 本体は pytest を宣言し import できるので、常に計測する。
 
 ## pytest report の取得
 
@@ -84,7 +100,9 @@ failure nodeid の file path が scope と完全一致、または scope directo
 
 ## コミット前と後段 review
 
-artifact が `clean` の場合は通常どおり `make check` を使う。`known_failures` の場合は
+これは kaji 本体の比較手順で、AGENTS.md の Development procedures の `commit` 区分から辿れ、
+skill は `.claude/skills/_shared/project-procedures.md` 経由で見つける（Issue #669）。
+artifact が `clean`（または `not_applicable`）の場合は通常どおり `make check` を使う。`known_failures` の場合は
 非 pytest gate を全対象へ実行した上で、pytest を次の比較へ置換する。
 
 ```bash

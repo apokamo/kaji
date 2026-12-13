@@ -88,7 +88,7 @@ So that progress is not lost to a deadline even while work moves forward normall
    `R = min(max(300 seconds, 0.1 × T), 0.25 × T)` (T = `step_timeout_seconds`). R is always at most 25% of T, so
    working time remains even with a short timeout. Examples: T=120 → R=30 seconds, T=300 → R=75 seconds, T=1800 → R=300 seconds,
    T=3600 → R=360 seconds, T=6000 → R=600 seconds.
-4. **Check points**: (i) before starting a long-running task such as the full pytest / `make check` / a nested workflow / calling an external agent,
+4. **Check points**: (i) before starting a long-running task such as the full test run / the `commit` gate (Step 7) / a nested workflow / calling an external agent,
    (ii) each boundary of Steps 3–8.5. Compute the remaining time (`attempt_deadline_utc` − current time) with `date -u +%Y-%m-%dT%H:%M:%SZ`,
    and if "estimated duration + R > remaining time", do not start a new long-running task; move to the checkpoint of item 7.
    For the estimate, prefer measurements from the same session / Issue comments; otherwise estimate conservatively. If the remaining time is
@@ -111,8 +111,8 @@ So that progress is not lost to a deadline even while work moves forward normall
    - If ABORT is not a candidate either, do not checkpoint and keep working (do not output a status that does not exist)
 7. **Checkpoint procedure** (keep verdict-last. Make S match in four places: the marker, the block at the end of the comment, stdout,
    and `verdict_path`):
-   - Commit changes that pass `make check` as usual. Do not commit WIP that does not pass; leave it in the worktree
-     (do not break AGENTS.md's "`make check` is required before committing code changes").
+   - Commit changes that pass the `commit` gate of Step 7 as usual. Do not commit WIP that does not pass; leave it in the worktree
+     (do not break the repository's rule that the `commit` gate passes before every commit).
    - Post the checkpoint comment with `kaji issue comment [issue_id] --commit --verdict-step implement --verdict-status S`.
      Start the body with the heading `## Pre-deadline checkpoint (implement)`, and write the completed work (commit SHAs),
      a summary of the uncommitted diff, the verification that was running and its result, the remaining work and how the next attempt
@@ -144,6 +144,7 @@ and check `[worktree_dir]/.kaji-artifacts/baseline/baseline.json`. Do not search
 - If the artifact is missing, fails Pydantic validation, or `measured_commit` is not an ancestor of HEAD, stop and
   advise re-running the baseline step
 - `clean`: continue
+- `not_applicable`: continue like `clean`, with no known-failure allowance (Step 7 runs the full `commit` gate as is)
 - `known_failures`: pass the paths of "Change scope" in the design document to `--evaluate --scope <path>`.
   Stop if `stop: true`, or if it affects the semantically same feature
 - `blocked` / `invalid`: stop, as a broken precondition that must never reach implement
@@ -169,11 +170,11 @@ The type-specific guide makes Steps 3–5 concrete; the text of this skill is th
 
 Following the quickref's "situation → source of truth" table, first locate the needed sections and Read them partially.
 
-- Before implementing tests: [§ Test size definitions](../../../docs/dev/testing-convention.md#test-size-definitions) and [§ Test strategy principles](../../../docs/dev/testing-convention.md#test-strategy-principles) in `docs/dev/testing-convention.md`, and the sections that apply to the design
-- **Before writing Python code**: following the AGENTS.md contract, load all of `docs/reference/python/*.md`. Do not re-Read files whose identical content you have already read
+- Before implementing tests: resolve the `test` procedure with [_shared/project-procedures.md](../_shared/project-procedures.md) and read only the linked sections (the repository's test size definitions and test strategy conventions), and the sections that apply to the design
+- **Before writing code**: resolve the `develop` procedure with [_shared/project-procedures.md](../_shared/project-procedures.md) and read the linked conventions (only the linked sections) before you write code. If it is not defined, write `develop: not defined` in the report and continue. Do not re-Read files whose identical content you have already read
 - When deciding on docs updates: the relevant section of `docs/dev/documentation_update_criteria.md`
 - When checking the Completion criteria: the relevant section of `docs/dev/workflow_completion_criteria.md`
-- Only when the whole workflow or the return destination is unclear: the relevant section of `docs/dev/development_workflow.md`
+- Only when the whole workflow or the return destination is unclear: the relevant section of `docs/dev/workflow_guide.md`
 
 ### Step 2.8: Re-entry from a final-check send-back
 
@@ -183,7 +184,7 @@ When re-entering from `kaji-i-dev-final-check`'s `BACK_IMPLEMENT`, answer the se
 
 ```bash
 # rebuttal: implement-reentry
-# Match the whole of body line 1 against the CLI's marker grammar (kaji_harness/providers/markers.py) (a line followed by more characters is not a marker).
+# Match the whole of body line 1 against the CLI's marker grammar (kaji_harness.providers.markers) (a line followed by more characters is not a marker).
 # A line with a duplicated metadata key is not a marker either, the same as the CLI's parse_kaji_verdict_marker.
 # Check the exit status of the fetch (kaji issue view) and of jq separately. If either fails, REENTRY stays empty (ABORT below)
 REENTRY=""
@@ -233,23 +234,20 @@ Follow "Test strategy" in the design document and the type-specific guide.
 
 - For runtime code changes, write the designed tests first and confirm that they fail as expected.
 - For docs-only / metadata-only / packaging-only changes, do not mechanically add permanent tests when the designed change-specific verification is enough.
-- Decide the test size by resource constraints, and add the `small` / `medium` / `large` marker.
+- Decide the test size by resource constraints, and mark it `small` / `medium` / `large` the way the repository's `test` conventions say.
 - Omitting tests the design requires, adding tests on your own that the design marked unnecessary, and skipping because of environment problems are forbidden.
 
-```bash
-cd [worktree_dir] && source .venv/bin/activate && pytest
-```
+Run the `test` procedure resolved with [_shared/project-procedures.md](../_shared/project-procedures.md) in `[worktree_dir]` (`cd [worktree_dir] && <resolved test command>`).
+If a required procedure (`test` / `commit`) is missing, stop before running the tests or committing and return `ABORT` with the missing-procedure report of [_shared/project-procedures.md](../_shared/project-procedures.md).
 
 ### Step 4: Implement the feature (Green)
 
 Follow the interface of the design document and make the tests pass with a minimal implementation.
 
-```bash
-cd [worktree_dir] && source .venv/bin/activate && pytest
-```
+Run the resolved `test` procedure again (same command as Step 3).
 
-If the baseline is `known_failures`, keep fixing at the Green check too until the `regressions` of `--compare`
-is finally empty.
+If the baseline is `known_failures`, keep fixing at the Green check too until the comparison procedure of Step 7b
+finally reports no regressions.
 
 ### Step 5: Refactor
 
@@ -261,30 +259,30 @@ Update the documents marked as needing an update in "Affected documents" of the 
 
 ### Step 7: Quality check (required before committing)
 
-Pass AGENTS.md's pre-commit contract, and keep the output so that it can be used both in Step 8.5 (input of the Pre-Handoff Review) and in Step 9 (evidence).
+Pass the repository's pre-commit gate, and keep the output so that it can be used both in Step 8.5 (input of the Pre-Handoff Review) and in Step 9 (evidence).
 
-If the baseline artifact is `clean`, run `source .venv/bin/activate && make check` and record exit 0 and the full output. 7a / 7b below are its breakdown; do not run the same commands twice. The pytest output and the ruff / format / mypy output that Step 8.5 / Step 9 require are cut out of this `make check` output (do not re-run to get evidence).
+Run the `commit` procedure resolved with [_shared/project-procedures.md](../_shared/project-procedures.md) in `[worktree_dir]` (`cd [worktree_dir] && <resolved gate command>`), and quote the resolved commands and their sources in the evidence.
+If a required procedure (`test` / `commit`) is missing, stop before running the tests or committing and return `ABORT` with the missing-procedure report of [_shared/project-procedures.md](../_shared/project-procedures.md).
+A failing gate command is a failed gate, never a success.
 
-Only when the artifact is `known_failures`, split into 7a / 7b. Even in this exception, do not omit any target of `make check` (ruff / format of `kaji_harness/ tests/ experiments/`, mypy of `kaji_harness/`, the full pytest).
+If the baseline artifact is `clean` or `not_applicable`, run every resolved gate command as is and record exit 0 and the full output (`not_applicable` gives no known-failure allowance). 7a / 7b below are its breakdown; do not run the same commands twice. The test output and the output of the other gate commands that Step 8.5 / Step 9 require are cut out of this output (do not re-run to get evidence).
 
-#### 7a. Lint / format / type check (exit 0 required)
+Only when the artifact is `known_failures`, split into 7a / 7b. Even in this exception, do not omit any command or target of the resolved gate.
 
-```bash
-cd [worktree_dir] && source .venv/bin/activate && ruff check kaji_harness/ tests/ experiments/ && ruff format --check kaji_harness/ tests/ experiments/ && mypy kaji_harness/
-```
+#### 7a. Non-test gate commands (exit 0 required)
 
-All items are required. `ruff format --check` is a non-destructive gate; to fix, use `make fmt` and run it again.
+Run every resolved gate command other than the plain test run, as is, on the same targets.
 
-#### 7b. pytest regression comparison
+All items are required. If a command only checks (for example a format check), fix with the command the repository documents and run it again.
 
-```bash
-cd [worktree_dir] && source .venv/bin/activate && python -m kaji_harness.scripts.baseline_precheck --worktree [worktree_dir] --compare
-```
+#### 7b. Test regression comparison
 
-`--compare` runs pytest and compares mechanically with the artifact's 3-tuples.
-`verdict: ok` and `regressions: []` are required. `stale_baseline` / `missing_baseline` mean the comparison is impossible: stop.
+Replace the plain test run with the comparison procedure the repository documents, reached from the `commit` procedure
+(see [_shared/project-procedures.md § Baseline artifact](../_shared/project-procedures.md#baseline-artifact)). If no comparison procedure is documented, stop with `ABORT` as a missing required procedure (`no_entry`).
 
-7a / 7b above are the `make check` contract of ruff / format / mypy / pytest, run separately on the same targets, only when there are baseline failures. If any of them does not meet the criteria, do not commit.
+The comparison must report no regressions; do not treat an empty result or the exit code alone as success. A result saying that the comparison is impossible (for example a missing or stale baseline) means: stop.
+
+7a / 7b above are the resolved gate, run separately on the same targets, only when there are baseline failures. If any of them does not meet the criteria, do not commit.
 
 ### Step 7.5: Staged check of the Completion criteria
 
@@ -306,7 +304,7 @@ This self-assessment returns only `Yes` / `No` / `With fixes` and does not issue
 
 ### Step 9: Implementation completion report
 
-After the Pre-Handoff Review is complete, Read [templates/implement-report.md](templates/implement-report.md) for the first time at this point. Fill in the kept pytest / ruff / format / mypy output, the changed files, the Pre-Handoff Review, and the Completion criteria, and post it.
+After the Pre-Handoff Review is complete, Read [templates/implement-report.md](templates/implement-report.md) for the first time at this point. Fill in the kept output of the resolved `test` / `commit` gate commands, the changed files, the Pre-Handoff Review, and the Completion criteria, and post it.
 If the send-back was `open` in Step 2.8, also include the Disposition table (all rows).
 
 **Always** add `--verdict-step implement --verdict-status <STATUS>` to the implementation completion report. Do not add them to the Baseline / Pre-Handoff evidence comments.
@@ -325,7 +323,7 @@ status: PASS
 reason: |
   Implementation, tests, and quality checks all pass
 evidence: |
-  All pytest tests pass, no ruff/format/mypy errors, Pre-Handoff Review complete
+  All tests pass, the resolved `commit` gate commands exit 0, Pre-Handoff Review complete
 suggestion: |
 ---END_VERDICT---
 ```
@@ -335,4 +333,4 @@ suggestion: |
 | PASS | Implementation, tests, and quality checks all pass |
 | RETRY | Test failures and the like, or a pre-deadline checkpoint (Step 1.5. Only when `RETRY` is a status candidate and there is progress) |
 | BACK | Problem in the design |
-| ABORT | Serious precondition violation such as an invalid type label or `type:docs` |
+| ABORT | Serious precondition violation such as an invalid type label, `type:docs`, or a missing required procedure (`test` / `commit`) |

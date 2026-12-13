@@ -45,7 +45,7 @@ Via the harness, `issue_ref` is injected into the prompt automatically (formatte
 
 ## Background reading
 
-1. [docs/dev/development_workflow.md](../../../docs/dev/development_workflow.md)
+1. The `develop` procedure resolved with [_shared/project-procedures.md](../_shared/project-procedures.md) (read only the linked sections)
 2. [docs/dev/docs_maintenance_workflow.md](../../../docs/dev/docs_maintenance_workflow.md)
 3. [docs/dev/documentation_update_criteria.md](../../../docs/dev/documentation_update_criteria.md)
 4. [docs/dev/shared_skill_rules.md](../../../docs/dev/shared_skill_rules.md)
@@ -88,7 +88,7 @@ Use this path in the following steps.
 
 ```bash
 # rebuttal: doc-update-reentry
-# Match the whole first line of the body against the CLI marker grammar (kaji_harness/providers/markers.py) (a line with trailing characters is not a marker).
+# Match the whole first line of the body against the CLI marker grammar (kaji_harness.providers.markers) (a line with trailing characters is not a marker).
 # A line with duplicated metadata keys is not a marker either, the same as the CLI's parse_kaji_verdict_marker.
 # Check the exit status of the fetch (kaji issue view) and of jq separately. If either fails, REENTRY stays empty (ABORT below)
 REENTRY=""
@@ -134,7 +134,7 @@ check at least the following.
 
 - The content of `docs/` does not contradict the current code
 - It does not contradict the commands, prohibitions, and operating rules in `AGENTS.md`
-- `docs/dev/development_workflow.md` matches the workflow/skill structure
+- The repository's development-workflow documents match the workflow/skill structure
 - Links, referenced paths, and command examples are not broken
 
 ### Step 4: Update the docs
@@ -143,10 +143,12 @@ Update only the documents that need it.
 
 ### Step 5: Full link check
 
-Run the following first to see the state of all existing docs.
+Run the following first to see the state of all existing docs (if the `develop` procedure resolved with
+[_shared/project-procedures.md](../_shared/project-procedures.md) describes how to activate the development
+environment, do that first).
 
 ```bash
-cd [worktree_dir] && source .venv/bin/activate && make verify-docs
+cd [worktree_dir] && make verify-docs
 ```
 
 - Do not force a fix in this Issue for existing errors unrelated to this change
