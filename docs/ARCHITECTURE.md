@@ -92,6 +92,10 @@ kaji_harness/
   models.py       # Data classes: Workflow, Step, CycleDefinition, Verdict, CLIResult
   workflow.py     # YAML parser & validator
   profiles.py     # Profile selection, tier resolution, resolved table and profile.json (ADR 014)
+  distribution/   # Bundled official assets in the wheel / sdist (Issue #670). A leaf: imports only errors.py and pydantic
+    __init__.py   # load_bundle(): reads the installed data/ (index.json + files/ + profiles.toml) and checks hashes
+    _builder.py   # allowlist validation, plan_bundle / check_sources / write_bundle (maintainers and setup.py)
+    allowlist.toml  # The single list of shipped workflows / skills / agents / docs / profiles
   verdict.py      # Verdict parser (3-stage fallback) and serialization with a round-trip guarantee (dump_verdict_yaml)
   verdict_publish.py  # Verdict publication contract for agent steps and the body of `kaji verdict publish` (#568)
   adapters.py     # CLI event adapters (Claude/Codex/Antigravity)
@@ -151,6 +155,12 @@ minimum necessary symbols in `__all__` of the `__init__.py` facade. The private 
 in `make check` by [`tests/test_private_imports.py`](../tests/test_private_imports.py), and the runtime layer direction and the
 completeness of module classification by [`tests/test_layer_imports.py`](../tests/test_layer_imports.py).
 For the full rules, see [ADR 009](adr/009-module-boundary-private-import.md).
+
+`distribution/` is classified as application but is a leaf: it imports only `errors.py`, pydantic, and the
+standard library (the build hook in `setup.py` imports it in the isolated build environment), and no other module
+imports it. Configuration, profiles, workflow, preflight, run, and recovery therefore cannot read the bundled
+initialization-only profile template (ADR 014 revision). `tests/test_layer_imports.py` fixes both directions.
+Selection procedure: [dev/distribution.md](dev/distribution.md).
 
 ### Layered structure of failure recovery (Issue #288)
 
@@ -748,7 +758,11 @@ HarnessError
 ├── StepTimeoutError           # timeout
 ├── SkillNotFoundError         # no skill file
 ├── PathTraversalError         # path traversal defense
-└── CycleLimitExhausted        # cycle limit reached
+├── CycleLimitExhausted        # cycle limit reached
+└── DistributionError          # bundled official assets (Issue #670)
+    ├── AllowlistError         # allowlist.toml cannot be read or validated
+    ├── BundleUnavailableError # no bundled data (editable install)
+    └── BundleIntegrityError   # index.json invalid or hashes do not match
 ```
 
 ---

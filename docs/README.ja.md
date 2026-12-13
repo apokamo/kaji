@@ -34,6 +34,7 @@ kaji のドキュメント一覧。[Diataxis フレームワーク](https://diat
 | [GitHub ラベル運用](dev/labels.md) | `.github/labels.yml` 管理・追加削除手順・bot 所有ラベルとの境界 |
 | [ワークフロー作成](dev/workflow-authoring.md) | .kaji/wf/official/**/*.yaml・.kaji/wf/custom/**/*.yaml の step / cycle / verdict 遷移の書き方 |
 | [スキル作成](dev/skill-authoring.md) | `.claude/skills/` 配下スキルファイルの構造と verdict 規約 |
+| [公式資材の配布](dev/distribution.ja.md) | wheel / sdist に同梱する workflow・skill・文書・プロファイル雛形の選び方と確認方法 |
 
 ## Tutorials（ガイド）
 

@@ -50,6 +50,25 @@ kaji 自身の標準 tier は `create-strong`・`create-standard`・`check-stron
   （CHANGELOG の Migration）。直接形の YAML は今までどおり動くが、`agent` だけなどの部分指定はエラーになる。
 - 機能の導入前に保存された session を resume する step は止まるので、生成元の step から `--from` でやり直す。
 
+## 改訂（2026-12-13、Issue #670）: 初期化専用のプロファイル雛形
+
+決定 2 の「kaji 本体は tier 名の一覧・既定の対応表・モデル名を持たない」に、次の例外を 1 つだけ足す。
+
+- kaji の配布物（wheel / sdist）は、導入先 repository の初期化だけに使うプロファイル雛形を配布データとして持つ。
+  雛形はビルド時に kaji 自身の `.kaji/config.toml` から `default`・`claude-only`・`codex-only` の
+  `[profiles.<name>.tiers]` の表だけを取り出して作る（`kaji_harness/distribution/allowlist.toml` の `[profiles]`）。
+  `[provider]`・`[watch]`・`config.local.toml` は含めない。
+- 雛形を読むのは配布データの読み出し口（`kaji_harness.distribution.load_bundle()`）だけで、使うのは導入の処理
+  （#584 の `kaji init`）に限る。`kaji validate`・`kaji run`・再開（`kaji recover`・`kaji watch retry`・
+  series の再開）は雛形を暗黙に参照しない。導入先の `.kaji/config.toml` に `[profiles]` が無ければ、
+  配布データがあっても今までどおりエラーにする。
+- この境界は回帰テストで固定する: 設定・プロファイル・workflow・実行・再開の層は `kaji_harness.distribution` を
+  import しない（`tests/test_layer_imports.py`）。配布データがある環境でも `[profiles]` の無い repository の
+  validate・run の開始・再開のプロファイル解決はエラーになる（`tests/test_distribution_medium.py`）。
+
+既定の対応表を本体に持たせない理由（代替案の表の 3 行目）は変わらない。雛形は導入時に一度だけ写す出発点で、
+写した後のモデル名は導入先の運用判断になる。手順は [docs/dev/distribution.md](../dev/distribution.md)。
+
 ## 代替案
 
 | 代替案 | 採らなかった理由 |
@@ -58,3 +77,4 @@ kaji 自身の標準 tier は `create-strong`・`create-standard`・`check-stron
 | YAML の anchor（`x-models`）でモデルをまとめる | anchor はファイルをまたげず、開発者ごとの選択も表せない |
 | kaji 本体に既定の tier 対応表を持たせる | モデル名は repository ごとの運用判断。本体に持つと全 repository の既定が暗黙に変わる |
 | `config.local.toml` の `[profiles]` を警告して無視する | 無視すると「選んだ名前が無い」という別の場所のエラーになり原因が分かりにくい |
+| （改訂）実行時に配布物の雛形へフォールバックする | 導入先の設定に無いモデル名で黙って動き、kaji の版を上げるだけで担当が変わる。初期化専用に限る |

@@ -82,6 +82,15 @@ skill は注入されないことを実機で確認。#489）。最低 version �
   必須の手順が無ければ `ABORT` で止める。配布対象の skill に kaji 専用の手順が残っていないことは
   `tests/test_project_procedures.py` が検査する。kaji 本体の手順は `AGENTS.md` の Development procedures 節にある。
 
+## skill を kaji の配布物に入れる
+
+`.claude/skills/` の skill は、kaji の wheel と sdist に同梱する公式資材の正本である（Issue #670）。skill の
+ディレクトリを足す・改名する・消すときは、`kaji_harness/distribution/allowlist.toml` で分類する: `[skills] include`（配る）か、
+`[skills.exclude]` のどれか 1 つの区分（starter、herdr、release、maintainer、custom）。配る skill が `docs/….md` の
+パスに触れる・リンクするときは、そのパスを `[docs]` で分類する（skill が読み込みを指示するなら `bundle`、それ以外は
+`reference`・`destination`・`placeholder`）。未分類の skill や文書、参照切れ、禁止 skill の混入は `make check` で止まる。
+手順: [distribution.ja.md](distribution.ja.md)。
+
 ## 段階的開示と遅延読込
 
 `SKILL.md` は、その step の責務、必須不変条件、実行順、どの資料をいつ読むかに絞る。常時不要な長い手順・出力雛形は skill 配下へ分離し、利用直前に明示的に Read する。

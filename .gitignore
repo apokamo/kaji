@@ -20,6 +20,9 @@ wheels/
 .installed.cfg
 *.egg
 
+# Distribution data generated into the build output only (Issue #670)
+kaji_harness/distribution/data/
+
 # Virtual environments
 .venv
 .venv/

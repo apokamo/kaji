@@ -123,6 +123,20 @@ dry-run では tag push / GitHub Release 作成を行わないため、PyPI publ
 - rollback 手順（dry-run のみ。本番経路では使わない）
 - 本番実行への進み方（dry-run 結果に問題がなければ手で push、または rollback してから `/kaji-release` 再実行）
 
+## リリース前の同梱資材の確認
+
+wheel と sdist には、`kaji_harness/distribution/allowlist.toml` で選んだ公式 workflow・skill・agent 定義・kaji 文書と、
+初期化専用のプロファイル雛形が入る（Issue #670）。リリースの commit の前に次を実行する。
+
+```bash
+make verify-packaging
+```
+
+一時ディレクトリで sdist、ソースツリーからの wheel、sdist からの wheel をビルドし、それぞれを別の一時 venv に入れて、
+3 つとも `plan_bundle(<repo root>)` と同じ資材を返すことを `scripts/verify_bundle.py` で確かめる。PyPI の publish
+workflow も `uv build --no-sources` の後に同じスクリプトを `dist/` に対して実行するので、不一致なら publish が止まる。
+詳細: [distribution.ja.md](../../dev/distribution.ja.md)。
+
 ## 緊急時の手動フォールバック
 
 `/kaji-release` skill が使えない（claude harness が起動しない等）場合の手動手順。**通常運用では使わない**。

@@ -72,6 +72,13 @@ kaji validate .kaji/wf/custom/dev/dev-opus.yaml
 
 `name:` must match the filename stem (on the official side, this invariant is pinned by pytest).
 
+### Shipping official workflows
+
+Every `.kaji/wf/official/*.yaml` must be listed in `[workflows] include` of
+`kaji_harness/distribution/allowlist.toml` (Issue #670); the build ships it in the wheel and sdist together with
+the skills its `skill:` steps use. An official workflow that is not listed, or a `skill:` that is not shipped, stops
+`make check`. Procedure: [distribution.md](distribution.md).
+
 ### Responsibility boundary of quality assurance
 
 | Target | pytest (inventory / contract / structural and routing invariants) | `make validate-workflows` (L1/L2/L3) |

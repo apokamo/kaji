@@ -101,6 +101,22 @@ tracking Issue は `open` も `syncing` も残っていないとき（全行 `do
 自動選択・自動統合せず `ABORT` する。人間がどちらを使うか `selected_issue_id` で明示指定して
 から再実行する。
 
+### starter の公式資材を対象 release と照合する
+
+対象 release の kaji の wheel と sdist には公式資材が入っている（Issue #670）。starter の写しは、repository の checkout ではなく
+公開されたパッケージと照合できる。一時 venv に対象の版を入れ、同梱ファイルとハッシュの一覧を出す。
+
+```bash
+uv venv /tmp/kaji-target && uv pip install --python /tmp/kaji-target/bin/python "kaji==X.Y.Z"
+/tmp/kaji-target/bin/python -I -c "
+from kaji_harness.distribution import load_bundle
+for f in load_bundle().files(): print(f.sha256, f.path)"
+```
+
+starter の `.kaji/wf/official/`・`.claude/skills/`・`.claude/agents/` をその一覧と照合する（`sha256sum`）。kaji 文書は
+`.kaji/docs/` に入る。starter が意図して持つ差分（starter 自身の品質ゲートなど）は starter 側のもので、同梱物の問題ではない。
+kaji が配るものの正本は allowlist だけで、starter に 2 つ目の一覧を持たない。手順: [distribution.ja.md](../../dev/distribution.ja.md)。
+
 ## Starter-fix Issue
 
 kaji 側に元の変更がない starter 固有の修正（例: starter repository だけにある CI 設定の修正）は、

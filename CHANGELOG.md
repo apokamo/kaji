@@ -83,6 +83,28 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
     and resume restrictions now match `kaji-issue-start` / `kaji-i-pr` /
     `kaji-issue-close`).
 
+### Added
+
+- **The wheel and sdist ship the official workflows, skills, and an
+  initialization-only profile template** (#670). The build selects
+  `.kaji/wf/official/*.yaml`, the official dev / docs / incident skills, the
+  filing, requirements-interview and PR-review skills, `_shared`, the review
+  agent definitions, and the kaji documents those skills instruct reading
+  (installed under `.kaji/docs/`) with one allowlist,
+  `kaji_harness/distribution/allowlist.toml`. Starter maintenance, Herdr,
+  release, maintainer-only and custom skills are not shipped. The profile
+  template holds only the `default`, `claude-only` and `codex-only` tier tables
+  of kaji's own `.kaji/config.toml`. The internal API
+  `kaji_harness.distribution.load_bundle()` reads the installed copy (the
+  entry point for the upcoming `kaji init`, #584); an editable install has no
+  bundle. `kaji validate`, `kaji run` and resumes never read the template, so a
+  repository without `[profiles]` still fails (ADR 014 revision).
+  `make check` stops on an unclassified skill, workflow or document, a broken
+  reference, or a forbidden skill; `make verify-packaging` and the PyPI publish
+  workflow check that the sdist and the wheels ship identical assets. The build
+  now also requires `pydantic>=2` (`[build-system] requires`). See
+  `docs/dev/distribution.md`.
+
 ## [0.30.0] - 2026-12-13
 
 ### Added

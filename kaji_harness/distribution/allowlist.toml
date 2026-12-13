@@ -1,0 +1,159 @@
+# Distribution allowlist (Issue #670).
+#
+# The single list that selects which official assets go into the kaji wheel / sdist.
+# Sources of truth stay where they are (.kaji/wf/official/, .claude/skills/, .claude/agents/, docs/);
+# the build copies the selected files into kaji_harness/distribution/data/ of the build output only.
+# Procedure and checks: docs/dev/distribution.md
+schema = 1
+
+[workflows]
+# Every .kaji/wf/official/*.yaml must be listed here.
+include = [
+    ".kaji/wf/official/dev.yaml",
+    ".kaji/wf/official/docs.yaml",
+    ".kaji/wf/official/incident.yaml",
+]
+
+[skills]
+# Every directory directly under .claude/skills/ must be in include or in exactly one exclude group.
+include = [
+    "_shared",
+    # official dev
+    "kaji-issue-review-ready",
+    "kaji-issue-fix-ready",
+    "kaji-issue-start",
+    "kaji-baseline-precheck",
+    "kaji-issue-design",
+    "kaji-issue-review-design",
+    "kaji-issue-fix-design",
+    "kaji-issue-verify-design",
+    "kaji-issue-implement",
+    "kaji-issue-review-code",
+    "kaji-issue-fix-code",
+    "kaji-issue-verify-code",
+    "kaji-i-dev-final-check",
+    "kaji-i-pr",
+    "kaji-review",
+    "kaji-pr-fix",
+    "kaji-pr-verify",
+    "kaji-issue-close",
+    # official docs
+    "kaji-i-doc-update",
+    "kaji-i-doc-review",
+    "kaji-i-doc-fix",
+    "kaji-i-doc-verify",
+    "kaji-i-doc-final-check",
+    # official incident
+    "kaji-incident-investigate",
+    "kaji-incident-review",
+    "kaji-incident-fix",
+    "kaji-incident-verify",
+    "kaji-incident-report",
+    "kaji-incident-cycle",
+    # filing, requirements interview, PR review
+    "kaji-issue-create",
+    "kaji-grill-me",
+    "show-and-grill",
+    "kaji-review-cycle",
+]
+
+[skills.exclude]
+starter = ["kaji-update-starter", "kaji-review-starter-update", "kaji-release-starter"]
+herdr = ["kaji-herdr-kaji-launch"]
+release = ["kaji-release"]
+maintainer = [
+    "kaji-maintainer-sweep",
+    "kaji-run-verify",
+    "kaji-run-watched",
+    "kaji-watch-triage",
+    "kaji-series-create",
+    "kaji-review-poll",
+]
+custom = [
+    "kaji-issue-small-change-execute",
+    "kaji-issue-small-change-review",
+    "kaji-worktree-prepare",
+]
+
+[agents]
+# Every .claude/agents/*.md must be in include or exclude.
+include = [
+    ".claude/agents/kaji-code-reviewer.md",
+    ".claude/agents/kaji-incident-reviewer.md",
+]
+exclude = []
+
+[docs]
+# Every docs/*.md path that a bundled file mentions (Markdown link or body path) must be in exactly one group.
+# bundle: kaji documents a bundled skill / document instructs to read. Installed at .kaji/docs/<path below docs/>.
+bundle = [
+    "docs/dev/implement-quickref.md",
+    "docs/dev/baseline-check.md",
+    "docs/dev/shared_skill_rules.md",
+    "docs/dev/workflow_completion_criteria.md",
+    "docs/dev/documentation_update_criteria.md",
+    "docs/dev/workflow-authoring.md",
+    "docs/dev/docs_maintenance_workflow.md",
+    "docs/dev/workflow_overview.md",
+    "docs/dev/skill-authoring.md",
+]
+# reference: explanatory references, kaji's own development documents, and the Japanese editions.
+# Rewritten to the version-pinned GitHub URL (https://github.com/apokamo/kaji/blob/v<version>/...).
+reference = [
+    "docs/ARCHITECTURE.md",
+    "docs/adr/005-artifact-primary-verdict.md",
+    "docs/adr/008-no-backward-compat-layer.md",
+    "docs/adr/013-verdict-comment-publication.md",
+    "docs/cli-guides/failure-recovery.md",
+    "docs/cli-guides/github-mode.md",
+    "docs/cli-guides/interactive-terminal-runner.md",
+    "docs/cli-guides/watch.md",
+    "docs/dev/development_workflow.md",
+    "docs/dev/distribution.md",
+    "docs/dev/incident-labels.md",
+    "docs/dev/testing-convention.md",
+    "docs/dev/workflow_guide.md",
+    "docs/operations/release/admin-setup.md",
+    "docs/operations/release/runbook.md",
+    "docs/reference/configuration.md",
+    "docs/rfc/github-labels-standardization.md",
+    "docs/dev/baseline-check.ja.md",
+    "docs/dev/docs_maintenance_workflow.ja.md",
+    "docs/dev/documentation_update_criteria.ja.md",
+    "docs/dev/implement-quickref.ja.md",
+    "docs/dev/shared_skill_rules.ja.md",
+    "docs/dev/skill-authoring.ja.md",
+    "docs/dev/workflow-authoring.ja.md",
+    "docs/dev/workflow_completion_criteria.ja.md",
+    "docs/dev/workflow_overview.ja.md",
+]
+# destination: documents of the destination repository itself. Left as they are.
+destination = [
+    "AGENTS.md",
+    "docs/README.md",
+    "docs/adr/README.md",
+]
+# placeholder: format examples. Left as they are, no existence check.
+placeholder = [
+    "docs/adr/NNNN-title.md",
+    "docs/adr/0012-xxx.md",
+    "docs/dev/xxx.md",
+    "docs/xxx/yyy.md",
+    "docs/plan.md",
+]
+
+[profiles]
+# Initialization-only profile template, generated from these tables of the source.
+source = ".kaji/config.toml"
+include = ["default", "claude-only", "codex-only"]
+
+[forbidden]
+# Never bundled (exact skill name, path prefix).
+skills = [
+    "kaji-update-starter",
+    "kaji-review-starter-update",
+    "kaji-release-starter",
+    "kaji-herdr-kaji-launch",
+    "kaji-release",
+]
+paths = [".kaji/config.local.toml", ".kaji/wf/custom/", ".kaji/series/", ".env"]
