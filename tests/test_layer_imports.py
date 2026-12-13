@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -31,6 +32,7 @@ MODULE_LAYERS: dict[str, str] = {
     "kaji_harness.baseline": "application",
     "kaji_harness.cli": "application",
     "kaji_harness.config": "application",
+    "kaji_harness.distribution": "application",
     "kaji_harness.console_log": "application",
     "kaji_harness.interactive_terminal": "application",
     "kaji_harness.interactive_terminal_common": "application",
@@ -334,3 +336,66 @@ class TestRealTreeLayerDirection:
             module_name = module_name_for_path(path, PACKAGE_ROOT)
             violations.extend(classify_layer_source(path.read_text(), module_name, modules))
         assert violations == []
+
+
+def _all_edges() -> list[ImportEdge]:
+    modules = discover_modules(PACKAGE_ROOT)
+    edges: list[ImportEdge] = []
+    for path in sorted(PACKAGE_ROOT.rglob("*.py")):
+        module_name = module_name_for_path(path, PACKAGE_ROOT)
+        edges.extend(iter_runtime_imports(path.read_text(), module_name, modules))
+    return edges
+
+
+def _top_level(target: str) -> str:
+    return target.split(".", 1)[0]
+
+
+_DISTRIBUTION = "kaji_harness.distribution"
+_DISTRIBUTION_THIRD_PARTY = {"pydantic"}
+
+
+@pytest.mark.small
+class TestDistributionIsALeaf:
+    """Issue #670 / ADR 014: the bundled template is for initialization only.
+
+    Configuration, profiles, workflow, preflight, run, recovery, and the CLI never import
+    ``kaji_harness.distribution``, so validate / run / resume cannot read the bundled profile
+    template implicitly. The distribution package itself depends only on ``kaji_harness.errors``,
+    pydantic, and the standard library (the build hook imports it in the isolated build env).
+    """
+
+    def test_no_module_outside_distribution_imports_it(self) -> None:
+        importers = {
+            edge.source
+            for edge in _all_edges()
+            if (edge.target == _DISTRIBUTION or edge.target.startswith(f"{_DISTRIBUTION}."))
+            and not (edge.source == _DISTRIBUTION or edge.source.startswith(f"{_DISTRIBUTION}."))
+        }
+        assert importers == set()
+
+    def test_distribution_imports_only_errors_pydantic_and_stdlib(self) -> None:
+        allowed_internal = {"kaji_harness.errors", _DISTRIBUTION}
+        bad = {
+            edge.target
+            for edge in _all_edges()
+            if edge.source == _DISTRIBUTION or edge.source.startswith(f"{_DISTRIBUTION}.")
+            if not (
+                edge.target in allowed_internal
+                or edge.target.startswith(f"{_DISTRIBUTION}.")
+                or _top_level(edge.target) in _DISTRIBUTION_THIRD_PARTY
+                or _top_level(edge.target) in sys.stdlib_module_names
+                or edge.target == "__future__"
+            )
+        }
+        assert bad == set()
+
+    def test_errors_imports_only_stdlib(self) -> None:
+        bad = {
+            edge.target
+            for edge in _all_edges()
+            if edge.source == "kaji_harness.errors" and edge.runtime
+            if _top_level(edge.target) not in sys.stdlib_module_names
+            and edge.target != "__future__"
+        }
+        assert bad == set()

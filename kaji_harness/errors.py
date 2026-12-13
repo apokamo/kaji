@@ -527,3 +527,43 @@ class ContinuationProfileError(HarnessError):
         self.series_id = series_id
         self.reason = reason
         super().__init__(f"cannot read the member profiles of series {series_id}: {reason}")
+
+
+# --- 配布資材（Issue #670）---
+class DistributionError(HarnessError):
+    """配布資材（公式 workflow・skill・プロファイル雛形）の選定・生成・読み込みの失敗。"""
+
+
+class AllowlistError(DistributionError):
+    """配布 allowlist（``kaji_harness/distribution/allowlist.toml``）が読めない・検証に通らない。
+
+    Attributes:
+        path: allowlist のパス。
+        cause: 元の例外（TOML の構文エラーや Pydantic の ``ValidationError``）。
+    """
+
+    def __init__(self, path: Path, reason: str, cause: Exception | None = None) -> None:
+        self.path = path
+        self.reason = reason
+        self.cause = cause
+        super().__init__(f"invalid distribution allowlist {path}: {reason}")
+
+
+class BundleUnavailableError(DistributionError):
+    """インストール済みの kaji に配布データが無い（editable install など）。"""
+
+    def __init__(self, location: str) -> None:
+        self.location = location
+        super().__init__(
+            f"bundled workflow assets not found at {location}. "
+            "Install kaji from a wheel or sdist (for example `uv tool install kaji`); "
+            "an editable install does not contain them."
+        )
+
+
+class BundleIntegrityError(DistributionError):
+    """配布データの ``index.json`` が検証に通らない、またはデータの実体とハッシュが合わない。"""
+
+    def __init__(self, reason: str) -> None:
+        self.reason = reason
+        super().__init__(f"bundled workflow assets are corrupted: {reason}")

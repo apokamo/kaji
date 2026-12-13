@@ -21,4 +21,9 @@ print(f\"  Name: {meta['Name']}\")
 print(f\"  Version: {meta['Version']}\")
 "
 
+echo "==> Checking bundled assets (sdist, wheel from tree, wheel from sdist) ..."
+# Builds in a temporary directory, installs each artifact into its own temporary venv, and compares
+# load_bundle() (called with python -I from outside the repository) against plan_bundle(<repo root>).
+"$TMPDIR_PKG/venv/bin/python" scripts/verify_bundle.py --build --work-dir "$TMPDIR_PKG/bundle"
+
 echo "==> verify-packaging: OK"

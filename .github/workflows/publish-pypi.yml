@@ -27,6 +27,13 @@ jobs:
       - name: Build distributions
         run: uv build --no-sources
 
+      - name: Verify bundled assets
+        # The sdist and the wheel (built from the sdist) must ship the same official assets as
+        # plan_bundle(<repo root>). Procedure: docs/dev/distribution.md
+        run: |
+          uv run --no-project --with pydantic python scripts/verify_bundle.py \
+            --artifact dist/*.tar.gz --artifact dist/*.whl
+
       - name: Check package metadata
         run: uvx twine check --strict dist/*
 
