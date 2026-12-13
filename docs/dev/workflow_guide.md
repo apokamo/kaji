@@ -296,7 +296,7 @@ proposals). It is **started by hand with a human gate**; there is no automatic s
 - **Starting**: `/incident-cycle <incident_issue_id>` (slash wrapper) or
   `kaji run .kaji/wf/official/incident.yaml <incident_issue_id>`. `requires_provider: github`.
 - **workflow**: `.kaji/wf/official/incident.yaml`. The step layout is investigate (investigation and proposal role, opus) →
-  review (execution-based reviewer role; codex gpt-6.1-sol, a model different from the proposal role. Because Codex
+  review (execution-based reviewer role; Codex, using a different model from the proposal role. Because Codex
   cannot start subagents, it runs on route B of `incident-review` (main-session self-review)) → cycle `incident-review`
   (`loop: [fix, verify]` / `max_iterations: 3` / `on_exhaust: ABORT`) → report (final proposal).
 - **The investigation conclusion and the review verdict are separate axes** (#303 decision D): the investigation
@@ -556,8 +556,8 @@ a starting point, with no obligation to follow them. However, § When changing a
 2. **Non-routine Claude steps use opus**: Opus 5.5 is officially positioned as "For long-running agentic coding and knowledge work".
    In kaji, a failure in implement leads directly to rounds of review → fix → verify, so the judgment is based not on
    the price per token but on the cost per completed item ("Compare on cost per completed task, not per token").
-3. **Codex checks use `gpt-6.1-sol`; routine steps (pr / close) use a lightweight model / medium**
-   (`codex / gpt-6-luna` or `claude / sonnet`). start is an exec_script step that does not start an agent
+3. **The `default` profile uses `gpt-6.3-astra` for `check-strong` and `gpt-6.1-sol` for `check-standard`. Routine steps (pr / close) use medium**
+   (`codex / gpt-6.1-terra` or `claude / sonnet`). start is an exec_script step that does not start an agent
    (`issue-start` → `kaji_harness.scripts.issue_start`; Issue #569) and has no model.
 4. **Set an explicit timeout for long steps**: with `default_timeout` (2400 seconds) in `.kaji/config.toml`, some runs of
    opus / high implement do not fit (measured average 21.8 minutes, maximum 46.4 minutes). implement uses 6000 seconds (so that
@@ -571,19 +571,19 @@ Each agent step declares a tier; the values below are what the `default` profile
 
 | step | tier | `default` | `thorough` (reference) |
 |------|------|-----------|------------------------|
-| review-ready | `check-strong` | codex / gpt-6.1-sol / high | codex / gpt-6-astra / high |
+| review-ready | `check-strong` | codex / gpt-6.3-astra / medium | codex / gpt-6-astra / high |
 | fix-ready | `create-strong` | claude / opus / high | claude / opus / xhigh |
 | design | `create-strong` | claude / opus / high | claude / opus / xhigh |
-| review-design | `check-strong` | codex / gpt-6.1-sol / high | codex / gpt-6-astra / high |
+| review-design | `check-strong` | codex / gpt-6.3-astra / medium | codex / gpt-6-astra / high |
 | fix-design | `create-standard` | claude / opus / medium | claude / opus / xhigh |
 | verify-design | `check-standard` | codex / gpt-6.1-sol / medium | codex / gpt-6-astra / medium |
 | implement | `create-strong` | claude / opus / high (6000s) | claude / opus / xhigh (6000s) |
-| review-code | `check-strong` | codex / gpt-6.1-sol / high | codex / gpt-6-astra / high |
+| review-code | `check-strong` | codex / gpt-6.3-astra / medium | codex / gpt-6-astra / high |
 | fix-code | `create-strong` | claude / opus / high (3600s) | claude / opus / xhigh (3600s) |
-| verify-code | `check-strong` | codex / gpt-6.1-sol / high | codex / gpt-6-astra / high |
+| verify-code | `check-strong` | codex / gpt-6.3-astra / medium | codex / gpt-6-astra / high |
 | final-check | `check-standard` | codex / gpt-6.1-sol / medium | codex / gpt-6-astra / medium |
-| pr / close | `routine` | codex / gpt-6-luna / medium | codex / gpt-6-luna / medium |
-| review | `check-strong` | codex / gpt-6.1-sol / high | codex / gpt-6-astra / high |
+| pr / close | `routine` | codex / gpt-6.1-terra / medium | codex / gpt-6.1-terra / medium |
+| review | `check-strong` | codex / gpt-6.3-astra / medium | codex / gpt-6-astra / high |
 | pr-fix | `create-strong` | claude / opus / high | claude / opus / xhigh |
 | pr-verify | `check-standard` | codex / gpt-6.1-sol / medium | codex / gpt-6-astra / medium |
 
