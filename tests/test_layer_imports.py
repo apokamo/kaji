@@ -33,6 +33,7 @@ MODULE_LAYERS: dict[str, str] = {
     "kaji_harness.cli": "application",
     "kaji_harness.config": "application",
     "kaji_harness.distribution": "application",
+    "kaji_harness.doctor": "application",
     "kaji_harness.console_log": "application",
     "kaji_harness.interactive_terminal": "application",
     "kaji_harness.interactive_terminal_common": "application",
@@ -358,6 +359,8 @@ _DISTRIBUTION_THIRD_PARTY = {"pydantic"}
 
 _REPO_INIT = "kaji_harness.repo_init"
 _INIT_COMMAND = "kaji_harness.commands.init"
+_DOCTOR = "kaji_harness.doctor"
+_REPO_INIT_SHARED = "kaji_harness.repo_init.shared"
 
 
 def _within(module: str, package: str) -> bool:
@@ -369,8 +372,10 @@ class TestDistributionIsALeaf:
     """Issue #670 / #584 / ADR 014: the bundled template is for initialization only.
 
     Only ``kaji_harness.repo_init`` (the logic of ``kaji init``) imports
-    ``kaji_harness.distribution``, and only ``kaji_harness.commands.init`` imports
-    ``kaji_harness.repo_init``. Configuration, profiles, workflow, preflight, run, and recovery
+    ``kaji_harness.distribution``, and only ``kaji_harness.commands.init`` and
+    ``kaji_harness.doctor`` (Issue #671, the pure parts: labels, manifest, remotes) import
+    ``kaji_harness.repo_init``. ``kaji_harness.doctor`` never imports the distribution package or
+    ``kaji_harness.repo_init.shared`` directly. Configuration, profiles, workflow, preflight, run, and recovery
     therefore cannot read the bundled profile template. The distribution package itself depends
     only on ``kaji_harness.errors``, pydantic, and the standard library (the build hook imports it
     in the isolated build env).
@@ -385,13 +390,25 @@ class TestDistributionIsALeaf:
         assert importers
         assert {source for source in importers if not _within(source, _REPO_INIT)} == set()
 
-    def test_only_init_command_imports_repo_init(self) -> None:
+    def test_only_init_command_and_doctor_import_repo_init(self) -> None:
         importers = {
             edge.source
             for edge in _all_edges()
             if _within(edge.target, _REPO_INIT) and not _within(edge.source, _REPO_INIT)
         }
-        assert importers == {_INIT_COMMAND}
+        assert _INIT_COMMAND in importers
+        assert {source for source in importers if not _within(source, _DOCTOR)} == {_INIT_COMMAND}
+
+    def test_doctor_does_not_import_distribution_or_repo_init_shared(self) -> None:
+        bad = {
+            edge.target
+            for edge in _all_edges()
+            if _within(edge.source, _DOCTOR)
+            if _within(edge.target, _DISTRIBUTION)
+            or _within(edge.target, _REPO_INIT_SHARED)
+            or edge.target == _REPO_INIT
+        }
+        assert bad == set()
 
     def test_distribution_imports_only_errors_pydantic_and_stdlib(self) -> None:
         allowed_internal = {"kaji_harness.errors", _DISTRIBUTION}

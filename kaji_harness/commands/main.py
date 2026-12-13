@@ -9,6 +9,7 @@ from .config import (
     cmd_config_output_language,
     cmd_config_provider_type,
 )
+from .doctor import cmd_doctor
 from .exit_codes import EXIT_ABORT
 from .init import cmd_init
 from .issue import _handle_issue
@@ -31,6 +32,8 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "init":
         return cmd_init(args)
+    if args.command == "doctor":
+        return cmd_doctor(args)
     if args.command == "recover":
         return cmd_recover(args)
     if args.command == "run":

@@ -23,7 +23,10 @@ kaji の wheel と sdist に同梱する公式 workflow・skill・agent 定義�
 実行時は `kaji_harness.distribution.load_bundle()` がインストール済みのデータを読み、全ハッシュを照合する。editable install には
 データが無い（`BundleUnavailableError`）。repository の正本へのフォールバックはしない。`kaji validate`・`kaji run`・再開は
 `kaji_harness.distribution` を import しないので、プロファイル雛形が暗黙に使われることはない
-（[ADR 014](../adr/014-workflow-step-tier-profiles.md) の改訂）。
+（[ADR 014](../adr/014-workflow-step-tier-profiles.md) の改訂）。`kaji_harness/repo_init/` を import するのは
+`kaji_harness/commands/init.py` と `kaji_harness/doctor/` だけで、`kaji doctor`（#671）は純粋な部品（必要ラベル・manifest の
+モデル・remote URL の解析）だけを使い、`kaji_harness.distribution` も `repo_init.shared` も import せず、同梱データを読まない
+（repository の `.kaji/manifest.json` とだけ比べる。`tests/test_layer_imports.py` で固定）。
 
 ## 資材を選ぶ（allowlist の編集）
 

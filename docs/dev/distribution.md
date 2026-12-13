@@ -28,8 +28,10 @@ install has no data (`BundleUnavailableError`); there is no fallback to the repo
 ([ADR 014](../adr/014-workflow-step-tier-profiles.md) revision).
 
 `kaji init` ([Adopting kaji](../guides/adopting-kaji.md)) is the only reader of the bundled data: only
-`kaji_harness/repo_init/` imports `kaji_harness.distribution`, and only `kaji_harness/commands/init.py` imports
-`repo_init/` (fixed by `tests/test_layer_imports.py`). On the first install it writes every bundled file to its
+`kaji_harness/repo_init/` imports `kaji_harness.distribution`, and only `kaji_harness/commands/init.py` and
+`kaji_harness/doctor/` import `repo_init/` (fixed by `tests/test_layer_imports.py`). `kaji doctor` uses only the pure
+parts (required labels, the manifest model, remote URL parsing), imports neither `kaji_harness.distribution` nor
+`repo_init.shared`, and never reads the bundled data; it compares a repository with its own `.kaji/manifest.json`. On the first install it writes every bundled file to its
 installed path, creates the `.agents/skills/<name>` links listed in `skills`, and records the files (path and sha256,
 as in `index.json`) and the links in `.kaji/manifest.json`
 ([configuration reference](../reference/configuration.md#files-written-by-kaji-init)). In a repository that already

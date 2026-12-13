@@ -92,6 +92,52 @@ git push
 
 `git add .kaji` does not pick up `.kaji/config.local.toml`; `.kaji/.gitignore` ignores it.
 
+## Check the setup with `kaji doctor` before the first run
+
+`kaji doctor` diagnoses the repository in one pass and shows what is missing and how to fix it. It is
+diagnosis only: it writes no files, changes nothing on GitHub, does not refresh `gh` credentials, and starts no
+agent, so AI agents and CI can call it as well.
+
+```bash
+kaji doctor && kaji run .kaji/wf/official/dev.yaml 123
+```
+
+```text
+kaji doctor: /path/to/repo
+[OK]   git          Git repository at /path/to/repo
+[NG]   gh-auth      gh is not logged in to github.com
+       next: gh auth login
+[NG]   labels       cannot check: prerequisite gh-auth is NG
+       next: fix gh-auth, then run kaji doctor again
+[WARN] agents-md    AGENTS.md not found
+       next: add AGENTS.md with develop / test / commit / worktree procedures (see docs/guides/adopting-kaji.md)
+...
+Summary: 7 OK, 1 WARN, 3 NG
+```
+
+Each line starts with `OK`, `WARN`, or `NG`. The exit status is 1 when any item is `NG` and 0 otherwise
+(warnings only). The wording of the lines is for people; scripts rely on the exit status and the leading status
+word. An item whose prerequisite is `NG` is shown as `NG` too ("cannot check"), and every independent item still
+runs. A network failure or a timeout (30 seconds per `gh` call, 10 seconds per `git` call) is `NG`, never success.
+
+| Item | Checks | Typical fix |
+|---|---|---|
+| `git` | `git` is on `PATH` and the current directory is inside a repository | install Git, `cd` into the repository |
+| `config` | `.kaji/config.toml` and `.kaji/config.local.toml` load as `kaji run` loads them; the overlay is not tracked and is ignored (a worktree link to the main overlay is fine; a broken link is `WARN`) | `kaji init`, or fix the reported file (`kaji validate .kaji/wf/official/dev.yaml` shows the details) |
+| `remote` | the `git_remote` remote points to GitHub and matches `provider.github.repo` (`WARN` when `.kaji/config.local.toml` overrides the shared repo) | set `[provider.github] repo` |
+| `gh` | `gh` 2.50.0 or newer (an unknown version string is `WARN`) | install or upgrade `gh` |
+| `gh-auth` | the stored token can be read without a refresh and can read the repository | `gh auth login`; for an expired token run `gh auth refresh` yourself |
+| `labels` | the 8 `type:*` labels and the 3 `[incident]` labels exist in the repository kaji uses | `kaji init --setup-labels` |
+| `workflows` | every `.kaji/wf/official/*.yaml` passes the `kaji validate` checks for every profile (skills, Codex links, tiers) | `kaji validate <workflow>` |
+| `manifest` | the files and links recorded in `.kaji/manifest.json` are in place; edited files and another kaji version are `WARN`; no manifest (starter) is `OK` | restore from Git |
+| `agents` | the agent CLIs of the selected profile are on `PATH` (other profiles are not required; steps run by an `exec_script` skill do not need their agent) | install the CLI or `kaji init --profile <name>` |
+| `uncommitted` | the shared files are committed (`WARN` otherwise) | `git add` and commit, then push |
+| `agents-md` | `AGENTS.md` exists at the repository root (`WARN` otherwise) | add `AGENTS.md` with the develop / test / commit / worktree procedures |
+
+`kaji doctor` never prints secrets: tokens, remote URLs (only `owner/repo`), `gh` output, and the messages of
+configuration or validation errors are not shown. Only paths, error class names, TOML line and column, and
+profile names appear; run the suggested command (for example `kaji validate`) on your own terminal for details.
+
 ## Joining a team
 
 In a repository that already uses kaji (adopted with `kaji init`, or created from a kaji starter), clone it and run
@@ -210,5 +256,6 @@ Every non-zero exit prints what is missing and the next command to run. An adopt
   `.kaji/manifest.json`
 - [Distribution of official assets](../dev/distribution.md): what the kaji package ships
 - [GitHub Mode CLI Guide](../cli-guides/github-mode.md): `gh` requirements and authentication
+- [Python Starter Guide](python-starter.md): `uv run kaji doctor` in a repository made from the starter
 - [Git Worktree guide](git-worktree.md#config-overlay-kajiconfiglocaltoml-is-not-carried-over-to-a-new-worktree):
   the personal overlay in new worktrees

@@ -68,7 +68,18 @@ codex は [§ 2.4](#24-agent-cli-と-model) を参照）。
    GitHub ラベル（`type:*`）は「Use this template」では**複製されず**、
    workflow の Issue 処理はこのラベルに依存する。
 
-6. 最初の workflow を実行する:
+6. 初回 run の前に導入状態を診断する（読み取りだけで、何も変えない）:
+
+   ```bash
+   uv run kaji doctor
+   ```
+
+   項目ごとに `OK` / `WARN` / `NG` と理由・次の操作を表示する（`repo = "<owner>/<repo>"`
+   のプレースホルダー、ラベル不足、`gh` の未ログイン、未 commit の共有ファイルなど）。
+   `NG` があれば非0、警告だけなら 0 で終わる。starter 由来の repo には
+   `.kaji/manifest.json` が無いが、それだけでは失敗にならない。`NG` をすべて直してから進む。
+
+7. 最初の workflow を実行する:
 
    ```bash
    uv run kaji issue create --title "..." --body-file issue.md --label type:feature
@@ -340,6 +351,9 @@ kaji 本体の規約ではない）: 公開面は英語メイン + 日本語版�
 starter template 側の追随は starter リポジトリで扱い、本ガイドの対象外。
 
 ## 7. トラブルシュート
+
+まず `uv run kaji doctor` を実行する。下表の多く（プレースホルダーの `repo`、ラベル不足、`gh` の認証、
+agent CLI の未導入、未 commit の共有ファイル）を、何も変えずに次の操作つきで一覧にする。
 
 | 症状 | 原因 | 対処 |
 |------|------|------|
