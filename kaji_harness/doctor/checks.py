@@ -796,7 +796,8 @@ def check_agents_md(ctx: DoctorContext) -> CheckResult:
     return _warn(
         "agents-md",
         f"AGENTS.md not found{fallback}",
-        f"add AGENTS.md with develop / test / commit / worktree procedures (see {ADOPTING_GUIDE})",
+        "run the kaji-onboard skill (/kaji-onboard) to propose develop / test / commit / worktree "
+        f"procedures from your existing files (see {ADOPTING_GUIDE})",
     )
 
 

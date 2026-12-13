@@ -40,7 +40,7 @@ Documents are managed as "base name = English (source of truth), `.ja.md` = opti
 
 | Document | Summary |
 |-------------|------|
-| [Adopting kaji](guides/adopting-kaji.md) | Add kaji to an existing GitHub repository with `kaji init`: first-time install, joining a team, non-interactive use, labels; check the setup before the first run with `kaji doctor` (English source) |
+| [Adopting kaji](guides/adopting-kaji.md) | Add kaji to an existing GitHub repository with `kaji init`: first-time install, joining a team, non-interactive use, labels; check the setup before the first run with `kaji doctor`; adopt with an AI agent through [INSTALL.md](../INSTALL.md) and `/kaji-onboard` (English source) |
 | [Python Starter Guide](guides/python-starter.md) | Create, set up, and customize a repository from the kaji-starter-python template (English source, [日本語](guides/python-starter.ja.md)) |
 | [TypeScript Starter Guide](guides/typescript-starter.md) | Create, set up, and customize a Node.js/TypeScript repository from kaji-starter-typescript (English source, [日本語](guides/typescript-starter.ja.md)) |
 | [Git Worktree Guide](guides/git-worktree.md) | Bare Repository + Worktree pattern and Serena code intelligence operations (source of truth) ([日本語](guides/git-worktree.ja.md)) |

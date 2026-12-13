@@ -142,6 +142,10 @@ usage limit・repo の中のダイアログ・分類 1・2 の質問・環境が
 承認なしで書き込む起動の仕方はない。実際に動かす必要のある確認は人の作業として表に出し、次の見回りで保守者の
 証跡のコメントを読む。
 
+### 既存 repo への導入（`/kaji-onboard`、`INSTALL.md`。Issue #672）
+
+kaji 自身の開発ではなく、kaji を導入する repo 向け。開発者は AI エージェントにルートの [INSTALL.md](../../INSTALL.md) に従うよう依頼する。読み取りだけの調査、`uv tool install kaji`、`kaji init`、`kaji doctor`、手順ゲート、commit と push、最初の Issue、最初の `kaji run` を、外部変更のたびに開発者の承認を得て進める。repo の `test` / `commit` の手順が `AGENTS.md`（または `CLAUDE.md`）から読めない場合に限り、AI は同梱の `/kaji-onboard` を推奨する。この skill は workflow の外で手で起動し、[project-procedures.md](../../.claude/skills/_shared/project-procedures.md) の 4 区分を判定して、出典と差分付きで最小限の `AGENTS.md` の行を提案し、承認された変更だけを書き、commit はしない。`test` か `commit` が未解決のままなら、INSTALL.md は commit・Issue 作成・最初の run の前で止まる。詳細: [adopting-kaji.md § Adopting kaji with an AI agent](../guides/adopting-kaji.md#adopting-kaji-with-an-ai-agent)
+
 ## provider × workflow の対応表
 
 各 builtin workflow が要求する provider type。`kaji run` 起動時に

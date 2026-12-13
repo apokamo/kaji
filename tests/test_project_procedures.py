@@ -57,6 +57,10 @@ KAJI_PROCEDURE_TOKENS = (
     "make validate-workflows",
     "scripts/check_doc_links.py",
 )
+#: (skill, token) pairs that are not kaji's own procedures. ``kaji-onboard`` (Issue #672) names
+#: ``pyproject.toml`` as one of the build files it reads in any repository, next to Makefile and
+#: ``package.json``; it never tells the destination to run kaji's commands.
+SURVEY_TOKENS_ALLOWED = frozenset({("kaji-onboard", "pyproject.toml")})
 #: Skills that run or judge the pre-commit quality gate.
 GATE_SKILLS = (
     "kaji-issue-implement",
@@ -220,6 +224,8 @@ def test_distributed_skills_do_not_hardcode_kaji_procedures() -> None:
     for path in _distributed_docs():
         for i, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
             for token in KAJI_PROCEDURE_TOKENS:
+                if (path.relative_to(SKILLS_DIR).parts[0], token) in SURVEY_TOKENS_ALLOWED:
+                    continue
                 if token in line:
                     hits.append(f"{path.relative_to(ROOT)}:{i}: [{token}] {line.strip()[:100]}")
     assert hits == [], "kaji-specific procedures remain:\n" + "\n".join(hits)

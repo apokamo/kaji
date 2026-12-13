@@ -32,6 +32,9 @@ in the `kaji_harness` package.
 - [README](README.md): public overview, quick start, workflow example, and
   feature summary.
 - [Japanese README](README.ja.md): Japanese overview of the same public content.
+- [INSTALL.md](INSTALL.md): self-contained steps for an AI agent that installs
+  kaji in an existing repository (survey, install, `kaji init`, `kaji doctor`,
+  procedure gate, commit, first Issue, first `kaji run`) with the approval points.
 - [Documentation index](docs/README.md): map of how-to, reference, operations,
   and concept docs.
 - [Changelog](CHANGELOG.md): release history and current behavior changes.
@@ -73,12 +76,21 @@ in the `kaji_harness` package.
 
 ## CLI and Setup
 
-Install kaji for use in another repository:
+Install kaji in another repository (an AI agent can follow INSTALL.md for the
+whole path, including the approval points):
 
 ```bash
-uv tool install git+https://github.com/apokamo/kaji.git
-kaji --help
+uv tool install kaji
+kaji init --dry-run
+kaji init --profile <default|claude-only|codex-only>
+kaji doctor
 ```
+
+`kaji init` installs the official workflows, skills, and `.kaji/config.toml`;
+`kaji doctor` diagnoses the setup without side effects. When the repository does
+not document its develop / test / commit / worktree procedures in `AGENTS.md`,
+the bundled `/kaji-onboard` skill proposes the lines from existing files and
+writes only approved changes. Details: docs/guides/adopting-kaji.md.
 
 Run a workflow in a configured target repository:
 
@@ -97,9 +109,7 @@ section "File layout". This repository currently includes
 GitHub-backed workflows, plus custom workflows such as
 `.kaji/wf/custom/dev/dev-small.yaml`. Steps declare a `tier`; profiles in
 `.kaji/config.toml` (`[profiles]`) map tiers to agent / model / effort, selected
-with `kaji run --profile` or `[execution] profile` in `.kaji/config.local.toml`. Template distribution
-and first-time setup details are tracked in:
-https://github.com/apokamo/kaji/issues/242
+with `kaji run --profile` or `[execution] profile` in `.kaji/config.local.toml`.
 
 The `dev.yaml` workflow assumes that a GitHub issue exists, required skills are
 available, selected agent CLIs are installed, and `/kaji-issue-create` has already

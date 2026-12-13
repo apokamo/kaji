@@ -52,6 +52,14 @@ runが止まった場合は、`--from <step>` で指定したstepから再実行
 
 ## Quick start
 
+最短の経路は、対象リポジトリのルートで AI エージェント（Claude Code、Codex など）に次のように依頼することです。
+
+```text
+Install kaji in this repository by following https://github.com/apokamo/kaji/blob/main/INSTALL.md
+```
+
+[INSTALL.md](https://github.com/apokamo/kaji/blob/main/INSTALL.md)（英語）は、読み取りだけの調査から `uv tool install kaji`、`kaji init`、`kaji doctor`、最初の Issue を経て最初の `kaji run` までを AI に案内し、外部への変更の前には必ず利用者の承認を求めます。既存の `AGENTS.md`、`CLAUDE.md`、独自 skill は保持し、開発手順が文書にない場合に限り、同梱の `/kaji-onboard` skill が手順の行を提案します。以下は同じ流れを手で行う手順です。
+
 ### 前提
 
 - Python 3.11以上
