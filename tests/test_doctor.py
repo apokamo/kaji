@@ -238,7 +238,8 @@ class TestGhVersion:
 _TOKEN_HELP_NEW = ("auth", "token", "--help")
 _TOKEN_NEW = ("auth", "token", "--hostname", "github.com", "--no-refresh")
 _TOKEN_OLD = ("auth", "token", "--hostname", "github.com")
-_API_REPO = ("api", "--method", "GET", "repos/acme/widget")
+_API_REPO = ("api", "--method", "GET", "--hostname", "github.com", "repos/acme/widget")
+_CREDENTIAL_REPO = f"https://x-access-token:{SECRET}@github.com/acme/widget.git"
 
 
 class TestGhAuth:
@@ -300,6 +301,51 @@ class TestGhAuth:
         assert result.status is Status.NG
         assert gh.calls == []
 
+    def test_credential_url_repo_is_not_shown_or_sent(self) -> None:
+        gh = FakeRunner()
+        result = doctor_checks.check_gh_auth(_ctx(gh=gh, config=_config(_CREDENTIAL_REPO)))
+        assert result.status is Status.NG
+        assert gh.calls == []
+        assert SECRET not in "\n".join(format_report([result], Path("/repo")))
+
+    @pytest.mark.parametrize(
+        "help_answer",
+        [proc.ProcResult(returncode=1), proc.ProcResult(returncode=1, stdout="--no-refresh")],
+    )
+    def test_failed_token_help_stops_before_reading_the_token(
+        self, help_answer: proc.ProcResult
+    ) -> None:
+        gh = FakeRunner({_TOKEN_HELP_NEW: help_answer, _TOKEN_OLD: _ok("tok"), _API_REPO: _ok()})
+        ctx = _ctx(gh=gh, config=_config())
+        result = doctor_checks.check_gh_auth(ctx)
+        assert result.status is Status.NG
+        assert gh.calls == [(_TOKEN_HELP_NEW, None)]
+        assert ctx.gh_token is None
+
+    def test_api_host_is_pinned_even_with_another_gh_host(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("GH_HOST", "enterprise.example.test")
+        calls: list[list[str]] = []
+
+        def fake_run(
+            argv: Sequence[str], *, cwd: Path | None, timeout: float, env: dict[str, str] | None
+        ) -> proc.ProcResult:
+            calls.append(list(argv))
+            if "--help" in argv:
+                return _ok("--no-refresh")
+            return _ok("tok" if argv[1] == "auth" else "[]")
+
+        monkeypatch.setattr(proc, "_run", fake_run)
+        ctx = _ctx(config=_config())
+        ctx.gh = proc.run_gh
+        assert doctor_checks.check_gh_auth(ctx).status is Status.OK
+        doctor_checks.check_labels(ctx)
+        api_calls = [argv for argv in calls if argv[1] == "api"]
+        assert len(api_calls) == 2
+        for argv in api_calls:
+            assert argv[argv.index("--hostname") + 1] == "github.com"
+
 
 # ---- remote ---------------------------------------------------------------------------------
 
@@ -330,6 +376,29 @@ class TestRemote:
         result = doctor_checks.check_remote(_ctx(git=_remote_git(url), config=_config()))
         assert result.status is Status.NG
         assert SECRET not in result.reason + " ".join(result.next_steps)
+
+    def test_credential_url_in_repo_setting_is_not_shown(self) -> None:
+        result = doctor_checks.check_remote(
+            _ctx(
+                git=_remote_git("https://github.com/acme/widget.git"),
+                config=_config(_CREDENTIAL_REPO),
+            )
+        )
+        assert result.status is Status.NG
+        assert 'repo = "acme/widget"' in result.next_steps[0]
+        assert SECRET not in "\n".join(format_report([result], Path("/repo")))
+
+    def test_credential_url_as_shared_repo_is_not_shown(self) -> None:
+        result = doctor_checks.check_remote(
+            _ctx(
+                git=_remote_git("https://github.com/acme/widget.git"),
+                config=_config(),
+                shared_repo=_CREDENTIAL_REPO,
+            )
+        )
+        assert result.status is Status.WARN
+        assert "(not owner/repo)" in result.reason
+        assert SECRET not in "\n".join(format_report([result], Path("/repo")))
 
     def test_credentials_in_github_url_are_not_shown(self) -> None:
         url = f"https://x-access-token:{SECRET}@github.com/acme/widget.git"
@@ -371,7 +440,16 @@ _ALL_LABELS = [
 
 
 def _labels_api(repo: str) -> tuple[str, ...]:
-    return ("api", "--method", "GET", "--paginate", "--slurp", f"repos/{repo}/labels?per_page=100")
+    return (
+        "api",
+        "--method",
+        "GET",
+        "--hostname",
+        "github.com",
+        "--paginate",
+        "--slurp",
+        f"repos/{repo}/labels?per_page=100",
+    )
 
 
 def _pages(names: list[str]) -> str:
@@ -421,6 +499,15 @@ class TestLabels:
         assert "[provider.github]" in result.next_steps[0]
         assert "type:bug" in result.next_steps[1]
         assert [args for args, _ in gh.calls] == [_labels_api("acme/fork")]
+
+    def test_credential_url_as_shared_repo_is_not_shown(self) -> None:
+        gh = FakeRunner({_labels_api("acme/fork"): _ok(_pages(["type:feature"]))})
+        result = doctor_checks.check_labels(
+            _ctx(gh=gh, config=_config("acme/fork"), shared_repo=_CREDENTIAL_REPO)
+        )
+        assert result.status is Status.NG
+        assert "(not owner/repo)" in result.reason
+        assert SECRET not in "\n".join(format_report([result], Path("/repo")))
 
 
 # ---- agents ---------------------------------------------------------------------------------

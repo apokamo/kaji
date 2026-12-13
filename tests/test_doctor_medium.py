@@ -79,6 +79,7 @@ fi
 if [ "$1" = api ]; then
   [ -n "$GH_TOKEN" ] || { echo "FORBIDDEN api without GH_TOKEN" >> "$GH_STUB_LOG"; fail; }
   [ "$2 $3" = "--method GET" ] || { echo "FORBIDDEN non-GET api" >> "$GH_STUB_LOG"; fail; }
+  [ "$4 $5" = "--hostname github.com" ] || { echo "FORBIDDEN api without --hostname" >> "$GH_STUB_LOG"; fail; }
   case "$*" in
     *labels*) mode="${GH_STUB_LABELS:-all}" ;;
     *) mode="${GH_STUB_API:-ok}" ;;
@@ -279,6 +280,18 @@ class TestScenarios:
         assert "develop / test / commit / worktree" in _block(out, "agents-md")
         assert "git add" in _block(out, "uncommitted")
 
+    def test_untracked_shared_files_warn_when_git_hides_untracked(
+        self, repo: Path, env: Env, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        _git(repo, "config", "status.showUntrackedFiles", "no")
+        new_skill = repo / ".claude" / "skills" / "new-skill" / "SKILL.md"
+        new_skill.parent.mkdir()
+        new_skill.write_text("---\nname: new-skill\n---\n", encoding="utf-8")
+        code, statuses, out = _doctor(repo, capsys)
+        assert statuses["uncommitted"] == "WARN", out
+        assert ".claude/skills/new-skill/SKILL.md" in _block(out, "uncommitted")
+        assert code == 0
+
     def test_manifest_version_drift_is_warn(
         self, repo: Path, env: Env, capsys: pytest.CaptureFixture[str]
     ) -> None:
@@ -456,14 +469,32 @@ class TestNoSideEffects:
             "--version",
             "auth token --help",
             "auth token --hostname github.com --no-refresh",
-            f"api --method GET repos/{_REPO_A}",
-            f"api --method GET --paginate --slurp repos/{_REPO_A}/labels?per_page=100",
+            f"api --method GET --hostname github.com repos/{_REPO_A}",
+            "api --method GET --hostname github.com --paginate --slurp "
+            f"repos/{_REPO_A}/labels?per_page=100",
         ]
         for line in calls:
             if line.startswith("api "):
                 assert "|token=yes|nu=1|pd=1" in line
             else:
                 assert "|token=no|" in line
+
+    def test_api_host_ignores_another_gh_host(
+        self,
+        repo: Path,
+        env: Env,
+        capsys: pytest.CaptureFixture[str],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.setenv("GH_HOST", "enterprise.example.test")
+        code, statuses, out = _doctor(repo, capsys)
+        assert code == 0, out
+        assert statuses["gh-auth"] == "OK"
+        assert statuses["labels"] == "OK"
+        api_calls = [line for line in env.calls() if line.startswith("api ")]
+        assert len(api_calls) == 2
+        assert all(line.startswith("api --method GET --hostname github.com ") for line in api_calls)
+        assert _forbidden(env) == []
 
     def test_gh_250_without_no_refresh(
         self, repo: Path, env: Env, capsys: pytest.CaptureFixture[str]
@@ -624,6 +655,60 @@ class TestSecretsInSettings:
         assert code == 1
         assert statuses["manifest"] == "NG"
         assert "ManifestError" in _block(out, "manifest")
+
+    def test_manifest_version_that_is_not_a_version_is_not_shown(
+        self, repo: Path, env: Env, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        manifest = repo / MANIFEST_PATH
+        data = json.loads(manifest.read_text(encoding="utf-8"))
+        data["kaji_version"] = SECRET
+        manifest.write_text(json.dumps(data), encoding="utf-8")
+        _code, statuses, out = _doctor(repo, capsys)
+        assert statuses["manifest"] == "WARN"
+        assert "another kaji version" in _block(out, "manifest")
+
+    @pytest.mark.parametrize(
+        ("file", "shared"),
+        [
+            ("config.local.toml", False),
+            ("config.toml", True),
+        ],
+    )
+    def test_credential_url_in_repo_setting_is_not_shown(
+        self,
+        repo: Path,
+        env: Env,
+        capsys: pytest.CaptureFixture[str],
+        file: str,
+        shared: bool,
+    ) -> None:
+        credential = f"https://x-access-token:{SECRET}@github.com/{_REPO_A}.git"
+        config = repo / ".kaji" / "config.toml"
+        overlay = repo / ".kaji" / "config.local.toml"
+        if shared:
+            config.write_text(
+                config.read_text(encoding="utf-8").replace(f'"{_REPO_A}"', f'"{credential}"'),
+                encoding="utf-8",
+            )
+            overlay.write_text(
+                overlay.read_text(encoding="utf-8") + f'\n[provider.github]\nrepo = "{_REPO_A}"\n',
+                encoding="utf-8",
+            )
+        else:
+            overlay.write_text(
+                overlay.read_text(encoding="utf-8")
+                + f'\n[provider.github]\nrepo = "{credential}"\n',
+                encoding="utf-8",
+            )
+        code, statuses, out = _doctor(repo, capsys)
+        if shared:
+            assert statuses["remote"] == "WARN", out
+            assert "(not owner/repo)" in _block(out, "remote")
+        else:
+            assert code == 1
+            assert statuses["remote"] == "NG", out
+            assert statuses["gh-auth"] == "NG"
+            assert "is not owner/repo" in _block(out, "remote")
 
     def test_missing_manifest_file_is_ng(
         self, repo: Path, env: Env, capsys: pytest.CaptureFixture[str]

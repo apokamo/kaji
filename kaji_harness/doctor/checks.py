@@ -45,6 +45,8 @@ GITHUB_HOST = "github.com"
 ADOPTING_GUIDE = "docs/guides/adopting-kaji.md"
 
 _REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+#: 表示してよい kaji の版（PEP 440 の公開版の形だけ。ローカル版 ``+...`` など任意の文字列は表示しない）。
+_VERSION_RE = re.compile(r"^\d+(?:\.\d+)*(?:(?:a|b|rc)\d+)?(?:\.post\d+)?(?:\.dev\d+)?$")
 _MAX_LISTED = 5
 
 
@@ -76,6 +78,18 @@ def _ng(check_id: str, reason: str, *next_steps: str) -> CheckResult:
 
 def _same_repo(left: str | None, right: str | None) -> bool:
     return left is not None and right is not None and left.casefold() == right.casefold()
+
+
+def _valid_repo(repo: str | None) -> bool:
+    """``owner/repo`` の形か。形が違う値（資格情報入りの URL など）は表示も送信もしない。"""
+    return repo is not None and _REPO_RE.match(repo) is not None
+
+
+def _shared_repo_text(shared_repo: str | None) -> str:
+    """共有 repo の表示。未設定・``owner/repo`` でない値は値そのものを出さない。"""
+    if shared_repo is None:
+        return "(not set)"
+    return shared_repo if _valid_repo(shared_repo) else "(not owner/repo)"
 
 
 # ---- git -----------------------------------------------------------------------------------
@@ -196,6 +210,15 @@ def _effective_repo(config: KajiConfig) -> str | None:
 
 
 _SET_REPO = 'set [provider.github] repo = "<owner>/<repo>" in .kaji/config.toml'
+_REPO_NOT_OWNER_REPO = "provider.github.repo is not owner/repo"
+
+
+def _remote_repo(ctx: DoctorContext, root: Path, remote: str) -> str | None:
+    """remote が GitHub を指していれば ``owner/repo``（読めなければ ``None``）。"""
+    result = ctx.git(["remote", "get-url", remote], cwd=root)
+    if not result.ok:
+        return None
+    return parse_github_remote_url(result.stdout.strip())
 
 
 def check_remote(ctx: DoctorContext) -> CheckResult:
@@ -206,6 +229,10 @@ def check_remote(ctx: DoctorContext) -> CheckResult:
     if repo is None or config.provider is None:
         return _ng("remote", "provider.github.repo is not set", _SET_REPO)
     remote = config.provider.github.git_remote
+    if not _valid_repo(repo):
+        remote_repo = _remote_repo(ctx, root, remote)
+        fix = f'set [provider.github] repo = "{remote_repo}" in .kaji/config.toml'
+        return _ng("remote", _REPO_NOT_OWNER_REPO, fix if remote_repo else _SET_REPO)
     result = ctx.git(["remote", "get-url", remote], cwd=root)
     if not result.ran:
         return _ng("remote", f"could not read git remote {remote} (git timed out)")
@@ -230,7 +257,7 @@ def check_remote(ctx: DoctorContext) -> CheckResult:
             f'set [provider.github] repo = "{remote_repo}" in .kaji/config.toml',
         )
     if not _same_repo(repo, ctx.shared_repo):
-        shared = ctx.shared_repo or "(not set)"
+        shared = _shared_repo_text(ctx.shared_repo)
         return _warn(
             "remote",
             f"the effective repo {repo} (from {LOCAL_CONFIG_PATH}) differs from the shared repo "
@@ -286,10 +313,8 @@ def _checkable_repo(check_id: str, config: KajiConfig) -> tuple[str | None, Chec
     repo = _effective_repo(config)
     if repo is None:
         return None, _ng(check_id, "cannot check: provider.github.repo is not set", _SET_REPO)
-    if not _REPO_RE.match(repo):
-        return None, _ng(
-            check_id, f"cannot check: provider.github.repo ({repo}) is not owner/repo", _SET_REPO
-        )
+    if not _valid_repo(repo):
+        return None, _ng(check_id, f"cannot check: {_REPO_NOT_OWNER_REPO}", _SET_REPO)
     return repo, None
 
 
@@ -306,6 +331,15 @@ def check_gh_auth(ctx: DoctorContext) -> CheckResult:
     help_result = ctx.gh(["auth", "token", "--help"], cwd=root)
     if not help_result.ran:
         return _ng("gh-auth", "could not run gh auth token --help (timed out or failed to start)")
+    if not help_result.ok:
+        # フラグを調べられなかっただけで「--no-refresh の無い旧版」とは断定できない。
+        # 更新し得る呼び出しを避けるため、トークンの読み出しにも API にも進まない。
+        return _ng(
+            "gh-auth",
+            f"gh auth token --help exited with {help_result.returncode}; "
+            "cannot tell whether reading the token avoids a refresh",
+            "check gh auth token --help yourself (kaji doctor does not read the token without it)",
+        )
     token_args = ["auth", "token", "--hostname", GITHUB_HOST]
     if "--no-refresh" in help_result.stdout:
         token_args.append("--no-refresh")
@@ -315,7 +349,11 @@ def check_gh_auth(ctx: DoctorContext) -> CheckResult:
         return _ng("gh-auth", "reading the gh token timed out", "gh auth login")
     if not token_result.ok or not token:
         return _ng("gh-auth", f"gh is not logged in to {GITHUB_HOST}", "gh auth login")
-    api = ctx.gh(["api", "--method", "GET", f"repos/{repo}"], cwd=root, token=token)
+    api = ctx.gh(
+        ["api", "--method", "GET", "--hostname", GITHUB_HOST, f"repos/{repo}"],
+        cwd=root,
+        token=token,
+    )
     if not api.ok:
         what = "timed out" if api.timed_out else "failed"
         return _ng(
@@ -361,7 +399,16 @@ def check_labels(ctx: DoctorContext) -> CheckResult:
     if problem is not None or repo is None:
         return problem or _ng("labels", "cannot check")
     result = ctx.gh(
-        ["api", "--method", "GET", "--paginate", "--slurp", f"repos/{repo}/labels?per_page=100"],
+        [
+            "api",
+            "--method",
+            "GET",
+            "--hostname",
+            GITHUB_HOST,
+            "--paginate",
+            "--slurp",
+            f"repos/{repo}/labels?per_page=100",
+        ],
         cwd=root,
         token=ctx.gh_token,
     )
@@ -384,7 +431,7 @@ def check_labels(ctx: DoctorContext) -> CheckResult:
     reason = f"{len(missing)} required labels are missing in {repo}: {', '.join(missing)}"
     if _same_repo(repo, ctx.shared_repo):
         return _ng("labels", reason, "kaji init --setup-labels")
-    shared = ctx.shared_repo or "(not set)"
+    shared = _shared_repo_text(ctx.shared_repo)
     return _ng(
         "labels",
         f"{reason} (effective repo {repo} from {LOCAL_CONFIG_PATH}; shared repo {shared})",
@@ -543,9 +590,12 @@ def check_manifest(ctx: DoctorContext) -> CheckResult:
         notes.append(f"{len(edited)} files differ from the record: {_listed(edited)}")
         next_steps.append("keep intended edits; otherwise git checkout -- <path>")
     if manifest.kaji_version != ctx.running_version:
+        recorded = manifest.kaji_version
+        recorded_text = (
+            f"kaji {recorded}" if _VERSION_RE.match(recorded) else "another kaji version"
+        )
         notes.append(
-            f"the manifest records kaji {manifest.kaji_version} but kaji "
-            f"{ctx.running_version} is running"
+            f"the manifest records {recorded_text} but kaji {ctx.running_version} is running"
         )
         next_steps.append(f"see {ADOPTING_GUIDE} for distributed files from another version")
     if notes:
@@ -672,8 +722,18 @@ def check_uncommitted(ctx: DoctorContext) -> CheckResult:
     """共有ファイルに未追跡・未 commit の変更が無いか。"""
     root = ctx.require_root()
     paths = shared_paths(ctx)
+    # 利用者の ``status.showUntrackedFiles`` に左右されず、未追跡のファイルを 1 件ずつ列挙させる。
     result = ctx.git(
-        ["--no-optional-locks", "status", "--porcelain=v1", "-z", "--", *paths], cwd=root
+        [
+            "--no-optional-locks",
+            "status",
+            "--porcelain=v1",
+            "--untracked-files=all",
+            "-z",
+            "--",
+            *paths,
+        ],
+        cwd=root,
     )
     if not result.ok:
         return _ng("uncommitted", "could not run git status (failed or timed out)")

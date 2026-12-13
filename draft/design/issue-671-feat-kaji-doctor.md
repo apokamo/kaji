@@ -43,7 +43,7 @@ kaji doctor
 | 引数 | なし（`--help` のみ） |
 | 対象 repo | カレントディレクトリの `git rev-parse --show-toplevel`（`kaji init` と同じ。`KajiConfig.discover` の上方探索は使わない） |
 | 読むファイル | `.kaji/config.toml`、`.kaji/config.local.toml`（`KajiConfig` の overlay として）、`.kaji/manifest.json`（あれば）、`.kaji/wf/official/*.yaml`、`[paths] skill_dir` 配下の skill、`.agents/skills/` のリンク、`AGENTS.md` の有無 |
-| 外部コマンド（読み取りだけ） | `git`（`rev-parse` / `remote` / `remote get-url` / `ls-files` / `check-ignore` / `--no-optional-locks status --porcelain`）、`gh`（`--version`、`auth token --help`（`--no-refresh` の有無を調べるだけ）、`auth token --hostname github.com [--no-refresh]`（保存済みトークンの読み出し。表示しない）、以後は読み出したトークンを環境変数 `GH_TOKEN` で渡して `api --method GET repos/<owner>/<repo>`（認証と repo への到達の確認）と `api --method GET --paginate --slurp repos/<owner>/<repo>/labels?per_page=100`）。`gh auth status` は使わない（下記「認証確認で資格情報を変えない」）。すべて doctor 自身の時間制限つき呼び出し口から起動する（下記「時間制限」）。agent CLI は `shutil.which` で PATH を調べるだけで起動しない |
+| 外部コマンド（読み取りだけ） | `git`（`rev-parse` / `remote` / `remote get-url` / `ls-files` / `check-ignore` / `--no-optional-locks status --porcelain --untracked-files=all`。利用者の `status.showUntrackedFiles` に左右されない）、`gh`（`--version`、`auth token --help`（`--no-refresh` の有無を調べるだけ）、`auth token --hostname github.com [--no-refresh]`（保存済みトークンの読み出し。表示しない）、以後は読み出したトークンを環境変数 `GH_TOKEN` で渡して `api --method GET --hostname github.com repos/<owner>/<repo>`（認証と repo への到達の確認）と `api --method GET --hostname github.com --paginate --slurp repos/<owner>/<repo>/labels?per_page=100`。API のホストはトークンを読み出したホストに固定し、利用者の `GH_HOST` を使わない）。`gh auth status` は使わない（下記「認証確認で資格情報を変えない」）。すべて doctor 自身の時間制限つき呼び出し口から起動する（下記「時間制限」）。agent CLI は `shutil.which` で PATH を調べるだけで起動しない |
 
 ### 出力
 
@@ -121,7 +121,7 @@ doctor の表示（標準出力・標準エラーとも）は、次の「表示�
 - `gh auth status` は使わない。公式マニュアルのとおり、更新可能なトークンが期限切れ・期限間近だと既定で更新するため（資格情報の変更 = 書き込み）
 - 保存済みの資格情報のまま `gh api` を呼ぶ方式も取らない。現行の gh（v2.107.0、trunk）の `api` は `RefreshingConfig` を HTTP クライアントに渡し、認証ヘッダーの付与で `ActiveTokenWithRefresh` を呼ぶので、GET でも期限間近の更新可能な資格情報を更新・永続化し得る
 - 方式（2 段階）:
-  1. **更新なしでトークンを読み出す**: `gh auth token --help` の出力に `--no-refresh` があれば `gh auth token --hostname github.com --no-refresh`、無ければ `gh auth token --hostname github.com`。`--no-refresh` が無い gh（最低版 2.50.0 を含む）は、`auth token` にも `api` にも更新処理を持たない（v2.50.0 の `pkg/cmd/auth/token/token.go` と `pkg/cmd/api/api.go` に refresh の処理が無い。現行版では更新処理と `--no-refresh` が同じ変更で `auth token` に入っている）。版番号ではなくフラグの有無で判定するので、最低版でも現行版でも同じ呼び出し口で動く
+  1. **更新なしでトークンを読み出す**: `gh auth token --help` の出力に `--no-refresh` があれば `gh auth token --hostname github.com --no-refresh`、無ければ `gh auth token --hostname github.com`。`--no-refresh` が無い gh（最低版 2.50.0 を含む）は、`auth token` にも `api` にも更新処理を持たない（v2.50.0 の `pkg/cmd/auth/token/token.go` と `pkg/cmd/api/api.go` に refresh の処理が無い。現行版では更新処理と `--no-refresh` が同じ変更で `auth token` に入っている）。版番号ではなくフラグの有無で判定するので、最低版でも現行版でも同じ呼び出し口で動く。`auth token --help` が非0で終わったときはフラグの有無を判定できないので `gh-auth` を NG とし、`auth token` にも `api` にも進まない
   2. **環境変数のトークンで API を呼ぶ**: 読み出したトークンを子プロセスの環境変数 `GH_TOKEN` にだけ渡し（doctor の環境・ファイルには書かない）、`GH_NO_UPDATE_NOTIFIER=1` と `GH_PROMPT_DISABLED=1` を付けて `gh api --method GET ...` を呼ぶ。gh は環境変数のトークンを最優先で使い（`ActiveToken` は `TokenFromEnvOrConfig` を先に見る）、環境変数のトークンは更新用の情報を持たないので `ActiveTokenWithRefresh` は更新を行わない（`RefreshStatusInapplicable`）。版の更新確認の状態ファイルも書かせない
 - 利用者が自分で `GH_TOKEN` / `GITHUB_TOKEN` を設定している場合も、`auth token` がその値を返すので同じ経路になる（doctor は環境変数を直接読まない）
 - トークンはメモリ上と子プロセスの環境変数にだけ置き、表示・ログ・例外の文言に入れない
@@ -247,11 +247,11 @@ cmd_doctor(args)
 - 必要ラベルの不足判定: 全件ある・一部不足・全件取得失敗（NG、不足を断定しない）
 - manifest 比較: 一致、内容違い（WARN）、ファイル・リンクの欠落（NG）、`kaji_version` 違い（WARN）、manifest なし（OK）、壊れた manifest（NG）
 - 選択中の agent の算出: `claude-only` で `codex` を要求しない、`default` で両方、未定義の `profile` で NG
-- 秘密値（偽の秘密値 `SECRET-xyz` を各経路に入れ、標準出力・標準エラーの両方に現れないこと）: `config.toml` の `agent_runner` / `interactive_terminal_backend` / `provider.type` の不正値、`[watch] notify_command`、overlay の TOML 破損行、壊れた manifest の値、スタブ `gh` の標準エラー・標準出力（失敗時）、資格情報入りの remote URL、メッセージに秘密値を持つ想定外の例外、skill frontmatter の不正な `exec_script: SECRET-xyz`、YAML として壊れた frontmatter に含めた秘密値（preflight のエラー文）、スタブ `gh auth token` が返すトークン。表示されるのはパス・クラス名・`loc`・行列・プロファイル名・件数だけであること
+- 秘密値（偽の秘密値 `SECRET-xyz` を各経路に入れ、標準出力・標準エラーの両方に現れないこと）: `config.toml` の `agent_runner` / `interactive_terminal_backend` / `provider.type` の不正値、`[watch] notify_command`、overlay の TOML 破損行、壊れた manifest の値、スタブ `gh` の標準エラー・標準出力（失敗時）、資格情報入りの remote URL、資格情報入りの URL を書いた `provider.github.repo`（実効設定と `config.toml` の共有 repo の両方）、manifest の `kaji_version`（版の形でない任意の文字列）、メッセージに秘密値を持つ想定外の例外、skill frontmatter の不正な `exec_script: SECRET-xyz`、YAML として壊れた frontmatter に含めた秘密値（preflight のエラー文）、スタブ `gh auth token` が返すトークン。表示されるのはパス・クラス名・`loc`・行列・プロファイル名・件数だけであること
 - 時間制限: 呼び出し口が時間切れ・起動失敗を「確認できない」に変換すること。`GitHubProvider` と `repo_init.git` が doctor から呼ばれないこと（import しないことを含む）
 - 対象 repo: 共有 = 実効のとき init を案内、共有 A ≠ 実効 B のとき `remote` が WARN、`labels` の次の操作に `kaji init --setup-labels` を単独の修復として出さず、overlay の整合と B の不足ラベル名を示すこと
 - `config.local.toml` の分類: 無い / 通常ファイル / 読めるリンク（OK）、リンク先が存在しない壊れたリンク（WARN）、追跡・未 ignore（WARN）、TOML 破損（NG）、リンク先は存在するが開けない（権限エラーの模擬。NG）
-- 認証の呼び出し口: `auth token --help` に `--no-refresh` があれば付け、無ければ付けないこと。API 呼び出しの環境変数に `GH_TOKEN`（読み出した値）・`GH_NO_UPDATE_NOTIFIER=1`・`GH_PROMPT_DISABLED=1` があり、親プロセスの環境変数は変えないこと。`auth token` が非0なら `gh-auth` が NG で次の操作が `gh auth login`、API が非0なら次の操作に `gh auth refresh` / `gh auth login` を示すこと
+- 認証の呼び出し口: `auth token --help` に `--no-refresh` があれば付け、無ければ付けないこと。API 呼び出しの環境変数に `GH_TOKEN`（読み出した値）・`GH_NO_UPDATE_NOTIFIER=1`・`GH_PROMPT_DISABLED=1` があり、親プロセスの環境変数は変えないこと。`auth token --help` が非0なら `gh-auth` が NG で `auth token` / `api` を呼ばないこと。`api` の引数に `--hostname github.com` があり、利用者の `GH_HOST` が別ホストでも変わらないこと。`auth token` が非0なら `gh-auth` が NG で次の操作が `gh auth login`、API が非0なら次の操作に `gh auth refresh` / `gh auth login` を示すこと
 - import 境界（`tests/test_layer_imports.py`）: `repo_init` の import 元が `commands.init` と `doctor` だけ、`doctor` が distribution と `repo_init.shared` を import しない、distribution の import 元は `repo_init` だけのまま
 
 #### Medium テスト
@@ -260,6 +260,7 @@ cmd_doctor(args)
 
 - **正常**: init 相当の導入を commit 済み、ラベル全件あり、認証済み、選択 CLI あり → すべて OK、終了値 0
 - **警告のみ**: AGENTS.md なし・共有ファイル未 commit・manifest の記録と内容違い → WARN だけ、終了値 0、AGENTS.md の案内が出ること
+- 未追跡の共有ファイル: `git config status.showUntrackedFiles no` を設定した実 repo でも、新しい共有ファイル（`.kaji/config.toml`、skill ディレクトリ配下）が `uncommitted` の WARN になること
 - **複数 NG**: `gh` 未認証（スタブが非0）・ラベル取得失敗（通信失敗の模擬）・`config.toml` 破損を同時に起こし、各項目が NG と次の操作を示し、独立した項目（`git`・`agents-md`・`uncommitted`・`gh`）は実行されて表示されること、終了値 1
 - **starter**: manifest なし・同梱資材を読まない（`load_bundle` を呼ぶと失敗するよう差し替えても結果が変わらない）・公式 workflow と skill とリンクあり → `manifest` は OK、全体の判定は他の項目どおり。プレースホルダーの `repo` では `remote` が NG
 - **片方の CLI だけ**: `claude-only` を選び `claude` だけを PATH に置く → `agents` OK。`default` を選ぶと `codex` 不足で NG
