@@ -157,14 +157,14 @@ python -c "from pathlib import Path; from kaji_harness.distribution._builder imp
 | 状況 | 振る舞い |
 |---|---|
 | editable install など、配布データが無い環境で `load_bundle()` | `BundleUnavailableError`（配布データが無いこと、wheel / sdist からの導入が要ることを示す）。正本へ暗黙にフォールバックしない |
-| `index.json` とデータの sha256 が不一致、`schema` が未知 | `BundleIntegrityError` |
+| `index.json` とデータの sha256 が不一致、`schema` が未知、`path` が正規化済みの repo 相対パスでない（`..`・`.`・空の要素） | `BundleIntegrityError` |
 | allowlist が TOML として読めない、未知のキー、`schema` 不一致、名前の形式違反 | `AllowlistError`（ビルドも失敗） |
 | allowlist の項目が正本に無い | `check_sources` が `missing_source` を返す（ビルドも失敗） |
 | `.claude/skills/` 直下・`.claude/agents/` のファイルが include / exclude のどちらにも無い、または両方にある | `unclassified` / `ambiguous` |
 | `.kaji/wf/official/*.yaml` が `[workflows] include` に無い | `unclassified` |
 | include した workflow の `skill:` が include に無い | `broken_reference` |
 | include したファイルの Markdown 相対リンク、または `.claude/skills/<name>`・`.claude/agents/<name>.md` のパス参照が、配布物の外を指す・存在しない | `broken_reference` |
-| 同梱資材に現れる `docs/….md` パスが `[docs]` のどの区分にも無い、`bundle` の文書が実在しない、`bundle` の文書がさらに参照する `docs/` パスが未分類（推移的な依存） | `unclassified_doc` / `broken_reference` |
+| 同梱資材に現れる `docs/….md` パスが `[docs]` のどの区分にも無い、`bundle`・`reference` の文書が正本に実在しない（`destination`・`placeholder` は導入先で用意される文書なので実在を要求しない）、`bundle` の文書がさらに参照する `docs/` パスが未分類（推移的な依存） | `unclassified_doc` / `broken_reference` |
 | `[forbidden]` の skill・パスが include に入る | `forbidden` |
 | プロファイル雛形が `[profiles]` 以外の表を持つ、指定外のプロファイルを持つ、指定したプロファイルが元に無い | `template_contamination` |
 

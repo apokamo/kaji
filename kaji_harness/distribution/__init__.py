@@ -13,9 +13,9 @@ from dataclasses import dataclass
 from importlib import resources
 from importlib.resources.abc import Traversable
 from pathlib import PurePosixPath
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationError
 
 from kaji_harness.errors import BundleIntegrityError, BundleUnavailableError
 
@@ -25,12 +25,30 @@ INDEX_FILENAME = "index.json"
 PROFILES_FILENAME = "profiles.toml"
 
 
+def _check_install_path(value: str) -> str:
+    """正規化済みの repo 相対パスであること（``..``・``.``・空の要素を拒む）。
+
+    導入先パスは格納パス（``data/files/`` 配下）と導入先 repo の両方へ解決されるため、
+    どちらの範囲からも出られない形だけを受け付ける。
+    """
+    if any(part in ("", ".", "..") for part in value.split("/")):
+        raise ValueError(f"not a normalized repository-relative path: {value!r}")
+    return value
+
+
+InstallPath = Annotated[
+    str,
+    Field(pattern=r"^\.[A-Za-z0-9_-]+/[A-Za-z0-9_.\-/]+$"),
+    AfterValidator(_check_install_path),
+]
+
+
 class BundleIndexEntry(BaseModel):
     """``index.json`` の 1 ファイル分。"""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    path: str = Field(pattern=r"^\.[A-Za-z0-9_-]+/[A-Za-z0-9_.\-/]+$")
+    path: InstallPath
     sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
 
 

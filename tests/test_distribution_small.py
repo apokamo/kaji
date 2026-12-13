@@ -2,14 +2,12 @@
 
 from __future__ import annotations
 
-import hashlib
-import json
 from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
 
-from kaji_harness.distribution import BundleIndex, load_bundle_from, storage_path_for
+from kaji_harness.distribution import BundleIndex, BundleIndexEntry, storage_path_for
 from kaji_harness.distribution._builder import (
     DocsClassification,
     _classify_names,
@@ -27,8 +25,6 @@ from kaji_harness.distribution._builder import (
 )
 from kaji_harness.errors import (
     AllowlistError,
-    BundleIntegrityError,
-    BundleUnavailableError,
     DistributionError,
     HarnessError,
 )
@@ -278,63 +274,31 @@ class TestWorkflowSkillExtraction:
 
 @pytest.mark.small
 class TestBundleIndex:
-    def _data(self, tmp_path: Path, content: bytes = b"body\n") -> Path:
-        data = tmp_path / "data"
-        target = data / storage_path_for(".claude/skills/a/SKILL.md")
-        target.parent.mkdir(parents=True)
-        target.write_bytes(b"body\n")
-        (data / "profiles.toml").write_text("# t\n", encoding="utf-8")
-        index = {
-            "schema": 1,
-            "kaji_version": "1.2.3",
-            "skills": ["a"],
-            "files": [
-                {
-                    "path": ".claude/skills/a/SKILL.md",
-                    "sha256": hashlib.sha256(content).hexdigest(),
-                }
-            ],
-        }
-        (data / "index.json").write_text(json.dumps(index), encoding="utf-8")
-        return data
-
-    def test_valid_index_loads(self, tmp_path: Path) -> None:
-        bundle = load_bundle_from(self._data(tmp_path))
-        assert bundle.kaji_version == "1.2.3"
-        assert [f.read_bytes() for f in bundle.files()] == [b"body\n"]
-
-    def test_sha_mismatch_raises(self, tmp_path: Path) -> None:
-        with pytest.raises(BundleIntegrityError):
-            load_bundle_from(self._data(tmp_path, content=b"other\n"))
-
-    @pytest.mark.parametrize(("key", "value"), [("schema", 2), ("extra", 1)])
-    def test_unknown_schema_or_key_raises(self, tmp_path: Path, key: str, value: int) -> None:
-        data = self._data(tmp_path)
-        index = json.loads((data / "index.json").read_text(encoding="utf-8"))
-        index[key] = value
-        (data / "index.json").write_text(json.dumps(index), encoding="utf-8")
-        with pytest.raises(BundleIntegrityError):
-            load_bundle_from(data)
-
-    def test_unlisted_file_raises(self, tmp_path: Path) -> None:
-        data = self._data(tmp_path)
-        (data / "files" / "claude" / "stray.md").write_text("x", encoding="utf-8")
-        with pytest.raises(BundleIntegrityError):
-            load_bundle_from(data)
-
-    def test_pycache_from_byte_compile_is_ignored(self, tmp_path: Path) -> None:
-        data = self._data(tmp_path)
-        cache = data / "files" / "claude" / "__pycache__"
-        cache.mkdir()
-        (cache / "x.cpython-312.pyc").write_bytes(b"\0")
-        assert load_bundle_from(data).skills == ("a",)
-
-    def test_missing_data_is_unavailable(self, tmp_path: Path) -> None:
-        with pytest.raises(BundleUnavailableError):
-            load_bundle_from(tmp_path / "nope")
-
     def test_index_model_forbids_extra(self) -> None:
         with pytest.raises(ValidationError):
             BundleIndex.model_validate(
                 {"schema": 1, "kaji_version": "1", "skills": [], "files": [], "x": 1}
             )
+
+    @pytest.mark.parametrize(
+        "path",
+        [
+            ".kaji/../../../victim.md",
+            ".claude/skills/../../../x.md",
+            ".kaji/./docs/a.md",
+            ".kaji//docs/a.md",
+            ".kaji/docs/",
+            ".kaji/docs/..",
+            "/.kaji/docs/a.md",
+            "kaji/docs/a.md",
+        ],
+    )
+    def test_entry_rejects_non_normalized_path(self, path: str) -> None:
+        with pytest.raises(ValidationError):
+            BundleIndexEntry.model_validate({"path": path, "sha256": "0" * 64})
+
+    @pytest.mark.parametrize(
+        "path", [".kaji/docs/dev/a.md", ".claude/skills/a/SKILL.md", ".kaji/wf/official/dev.yaml"]
+    )
+    def test_entry_accepts_normalized_path(self, path: str) -> None:
+        assert BundleIndexEntry.model_validate({"path": path, "sha256": "0" * 64}).path == path

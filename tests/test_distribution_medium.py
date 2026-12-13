@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import re
 import subprocess
 from pathlib import Path
@@ -11,7 +13,7 @@ import pytest
 from kaji_harness import distribution
 from kaji_harness.commands.main import main
 from kaji_harness.config import KajiConfig
-from kaji_harness.distribution import load_bundle, load_bundle_from
+from kaji_harness.distribution import load_bundle, load_bundle_from, storage_path_for
 from kaji_harness.distribution._builder import (
     BundlePlan,
     check_sources,
@@ -23,7 +25,12 @@ from kaji_harness.distribution._builder import (
     split_anchor,
     write_bundle,
 )
-from kaji_harness.errors import BundleUnavailableError, WorkflowValidationError
+from kaji_harness.errors import (
+    BundleIntegrityError,
+    BundleUnavailableError,
+    DistributionError,
+    WorkflowValidationError,
+)
 from kaji_harness.profiles import apply_profile, select_profile
 from kaji_harness.workflow import load_workflow
 
@@ -163,6 +170,87 @@ class TestWriteAndLoad:
             load_bundle()
 
 
+@pytest.mark.medium
+class TestBundleIndex:
+    def _data(self, tmp_path: Path, content: bytes = b"body\n") -> Path:
+        data = tmp_path / "data"
+        target = data / storage_path_for(".claude/skills/a/SKILL.md")
+        target.parent.mkdir(parents=True)
+        target.write_bytes(b"body\n")
+        (data / "profiles.toml").write_text("# t\n", encoding="utf-8")
+        index = {
+            "schema": 1,
+            "kaji_version": "1.2.3",
+            "skills": ["a"],
+            "files": [
+                {
+                    "path": ".claude/skills/a/SKILL.md",
+                    "sha256": hashlib.sha256(content).hexdigest(),
+                }
+            ],
+        }
+        (data / "index.json").write_text(json.dumps(index), encoding="utf-8")
+        return data
+
+    def test_valid_index_loads(self, tmp_path: Path) -> None:
+        bundle = load_bundle_from(self._data(tmp_path))
+        assert bundle.kaji_version == "1.2.3"
+        assert [f.read_bytes() for f in bundle.files()] == [b"body\n"]
+
+    def test_sha_mismatch_raises(self, tmp_path: Path) -> None:
+        with pytest.raises(BundleIntegrityError):
+            load_bundle_from(self._data(tmp_path, content=b"other\n"))
+
+    @pytest.mark.parametrize(("key", "value"), [("schema", 2), ("extra", 1)])
+    def test_unknown_schema_or_key_raises(self, tmp_path: Path, key: str, value: int) -> None:
+        data = self._data(tmp_path)
+        index = json.loads((data / "index.json").read_text(encoding="utf-8"))
+        index[key] = value
+        (data / "index.json").write_text(json.dumps(index), encoding="utf-8")
+        with pytest.raises(BundleIntegrityError):
+            load_bundle_from(data)
+
+    def test_unlisted_file_raises(self, tmp_path: Path) -> None:
+        data = self._data(tmp_path)
+        (data / "files" / "claude" / "stray.md").write_text("x", encoding="utf-8")
+        with pytest.raises(BundleIntegrityError):
+            load_bundle_from(data)
+
+    def test_pycache_from_byte_compile_is_ignored(self, tmp_path: Path) -> None:
+        data = self._data(tmp_path)
+        cache = data / "files" / "claude" / "__pycache__"
+        cache.mkdir()
+        (cache / "x.cpython-312.pyc").write_bytes(b"\0")
+        assert load_bundle_from(data).skills == ("a",)
+
+    def test_missing_data_is_unavailable(self, tmp_path: Path) -> None:
+        with pytest.raises(BundleUnavailableError):
+            load_bundle_from(tmp_path / "nope")
+
+    def test_escaping_index_path_is_rejected_before_reading(self, tmp_path: Path) -> None:
+        # Issue #670 review Finding 1: an index entry must not resolve outside data/files
+        # (nor outside the destination repository).
+        victim = tmp_path / "victim.md"
+        victim.write_bytes(b"outside files root\n")
+        data = tmp_path / "data"
+        (data / "files" / "kaji").mkdir(parents=True)
+        (data / "profiles.toml").write_text("# t\n", encoding="utf-8")
+        index = {
+            "schema": 1,
+            "kaji_version": "1.2.3",
+            "skills": [],
+            "files": [
+                {
+                    "path": ".kaji/../../../victim.md",
+                    "sha256": hashlib.sha256(victim.read_bytes()).hexdigest(),
+                }
+            ],
+        }
+        (data / "index.json").write_text(json.dumps(index), encoding="utf-8")
+        with pytest.raises(BundleIntegrityError, match="invalid index.json"):
+            load_bundle_from(data)
+
+
 # --------------------------------------------------------------------------------------------
 # Each problem kind against a small tmp source tree
 # --------------------------------------------------------------------------------------------
@@ -279,6 +367,34 @@ class TestProblemDetection:
     def test_template_contamination(self, tmp_path: Path) -> None:
         allowlist = _MINI_ALLOWLIST.replace('include = ["default"]', 'include = ["default", "x"]')
         assert _kinds(_mini_repo(tmp_path, allowlist)) == {("template_contamination", "x")}
+
+    @pytest.mark.parametrize(
+        "text",
+        ["See `docs/ARCHITECTURE.md`.\n", "Arch: [a](../ARCHITECTURE.md).\n"],
+        ids=["body-path", "markdown-link"],
+    )
+    def test_missing_reference_document_stops_the_build(self, tmp_path: Path, text: str) -> None:
+        # Issue #670 review Finding 2: a reference document must exist in the sources,
+        # whether it is named as a body path or as a Markdown link.
+        root = _mini_repo(tmp_path)
+        (root / "docs/dev/rules.md").write_text(text, encoding="utf-8")
+        assert _kinds(root) == set()
+        (root / "docs/ARCHITECTURE.md").unlink()
+        assert _kinds(root) == {("broken_reference", "docs/ARCHITECTURE.md")}
+        with pytest.raises(DistributionError, match="reference document not found"):
+            write_bundle(plan_bundle(root), tmp_path / "data")
+        assert not (tmp_path / "data").exists()
+
+    @pytest.mark.parametrize("group", ["destination", "placeholder"])
+    def test_destination_and_placeholder_need_not_exist(self, tmp_path: Path, group: str) -> None:
+        allowlist = _MINI_ALLOWLIST.replace(f"{group} = []", f'{group} = ["docs/local.md"]')
+        root = _mini_repo(tmp_path, allowlist)
+        (root / "docs/dev/rules.md").write_text(
+            "Arch: [a](../ARCHITECTURE.md). Local: `docs/local.md`, [l](../local.md).\n",
+            encoding="utf-8",
+        )
+        assert not (root / "docs/local.md").exists()
+        assert _kinds(root) == set()
 
 
 # --------------------------------------------------------------------------------------------

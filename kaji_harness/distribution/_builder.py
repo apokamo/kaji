@@ -596,6 +596,13 @@ def plan_bundle(repo_root: Path) -> BundlePlan:
             sources.append(doc)
         else:
             problems.append(BundleProblem("broken_reference", doc, "bundle document not found"))
+    # reference は版固定 URL に変換するので、その URL の先（正本）が実在することを確かめる。
+    # destination / placeholder は導入先で用意される文書なので実在を要求しない。
+    problems += [
+        BundleProblem("broken_reference", doc, "reference document not found")
+        for doc in allow.docs.reference
+        if not (repo_root / doc).is_file()
+    ]
     for path in sources:
         if any(path.startswith(prefix) for prefix in allow.forbidden.paths):
             problems.append(BundleProblem("forbidden", path, "forbidden path is included"))
