@@ -232,6 +232,9 @@ run_update(options, env):
 | 対話での辞退 | 何も書かず 0 | AI 仮定（種別 2）。根拠: `kaji init` のラベル確認の辞退（既定 No）が 0（`commands/init.py` `_apply_labels`）。利用者の意図した中止で異常ではない。review-design で確認 | 確認の既定は No。EOF も辞退 |
 | 適用後の検証と manifest の関係 | 検証が通ってから manifest を書く。失敗は 3 で manifest は旧のまま | AI 仮定（種別 2）。根拠: 完了条件 3「途中失敗で完了扱いせず」。設定移行は対象外なので、新しい workflow が既存の設定で通らない場合は利用者が直して再実行する。review-design で確認 | 方針の擬似コード |
 | 管理領域の限定 | 4 つのディレクトリと `.agents/skills/<name>` だけ | AI 仮定（種別 2）。根拠: `docs/dev/distribution.md` § What ships の配布先。Git 管理の manifest が手編集されても利用者のファイルを消さないため。review-design で確認 | `check_manifest_scope` と同梱側の検査 |
+| manifest のパス重複 | 分類の前に破損として exit 1、全件無変更 | 完了条件 2「manifest 不在や破損…では変更せず非0」の具体化。同じパスに異なる旧 sha256 があると「未編集」を一意に判定できず、記録順で編集か削除かが決まるため | `check_manifest_entries`、Small・Medium の重複検証 |
+| 公開後の一時ファイル削除失敗 | 適用済みとして続行し、警告と `rm` の案内を出す | AI 仮定（種別 2）。根拠: `kaji init` の `write_shared` と同じ扱いで、公開自体は有効（`fsio.PublishOutcome`）。verify-design・review-code で確認 | 副作用 1、Medium の後処理失敗の検証 |
+| 衝突解消の Git 手順 | 記録された sha256 と一致する版から復元し、更新後に `git add` してから `git apply --3way` | AI 仮定（種別 2）。根拠: git apply の `--index` 条件。手順はガイドの文書で、後から安く直せる。Large で実際の git により確認 | 使用例の手順と Large の検証 |
 | 空になったディレクトリの削除 | 管理領域の root の手前まで空なら消す | AI 仮定（種別 2）。根拠: 廃止 skill のディレクトリを残さない。空でなければ（利用者のファイルがあれば）残す。review-design で確認 | 副作用 3 |
 | manifest スキーマ | `schema: 1` のまま | 既存契約（`repo_init/manifest.py`、`docs/reference/configuration.md`）。永続スキーマの変更は一方向ドアになり得るため変えない | 値だけを書き換える |
 | 導入後検証の共通化 | init の `_validate_installed` を共通モジュールへ移す | AI 仮定（種別 2）。内部の関数配置で公開契約は変えない。review-code で確認 | 変更範囲の表 |
