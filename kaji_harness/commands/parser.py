@@ -51,6 +51,7 @@ def create_parser() -> argparse.ArgumentParser:
     _register_starter(subparsers)
     _register_verdict(subparsers)
     _register_init(subparsers)
+    _register_doctor(subparsers)
     return parser
 
 
@@ -127,6 +128,45 @@ def _register_init(
         "--dry-run",
         action="store_true",
         help="Show the local and GitHub changes only; write, create, and ask nothing",
+    )
+
+
+_DOCTOR_DESCRIPTION = """\
+Diagnose whether this repository is ready for kaji, without changing anything.
+
+Checks Git, the GitHub remote, gh (2.50.0 or newer) and its authentication, the
+required GitHub labels, the official workflows and skills (every profile), the
+configuration, the agent CLIs of your selected profile, uncommitted shared files,
+and AGENTS.md. Each item shows OK, WARN, or NG with the reason and what to do next.
+
+Diagnosis only: kaji doctor writes no files, changes nothing on GitHub, does not
+refresh gh credentials, and starts no agent. Run it before the first kaji run.
+"""
+
+_DOCTOR_EPILOG = """\
+exit status:
+  0  no NG (warnings are allowed)
+  1  one or more NG items (including outside a repository, broken settings,
+     and network failures, which are never treated as success)
+
+examples:
+  kaji doctor && kaji run .kaji/wf/official/dev.yaml 123
+  uv run kaji doctor                   in a repository made from the starter
+
+guide: docs/guides/adopting-kaji.md
+"""
+
+
+def _register_doctor(
+    subparsers: argparse._SubParsersAction[argparse.ArgumentParser],
+) -> None:
+    """Register ``kaji doctor`` (Issue #671)."""
+    subparsers.add_parser(
+        "doctor",
+        help="Diagnose the kaji setup of this repository (read-only)",
+        description=_DOCTOR_DESCRIPTION,
+        epilog=_DOCTOR_EPILOG,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
 
 

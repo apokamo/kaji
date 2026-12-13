@@ -18,7 +18,7 @@ import pytest
 
 from kaji_harness.console_log import ROOT_LOGGER_NAME
 from kaji_harness.providers import Issue, IssueContext, Label
-from kaji_harness.providers.github import _MIN_GH_VERSION, GitHubProvider
+from kaji_harness.providers.github import MIN_GH_VERSION, GitHubProvider
 
 
 class KajiRootLoggingState(NamedTuple):
@@ -265,7 +265,7 @@ def _stub_gh_version(request: pytest.FixtureRequest) -> Iterator[None]:
     if request.node.get_closest_marker("gh_version_probe"):
         yield
         return
-    with patch.object(GitHubProvider, "_detect_gh_version", return_value=_MIN_GH_VERSION):
+    with patch.object(GitHubProvider, "_detect_gh_version", return_value=MIN_GH_VERSION):
         yield
 
 

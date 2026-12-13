@@ -96,7 +96,7 @@ kaji_harness/
     __init__.py   # load_bundle(): reads the installed data/ (index.json + files/ + profiles.toml) and checks hashes
     _builder.py   # allowlist validation, plan_bundle / check_sources / write_bundle (maintainers and setup.py)
     allowlist.toml  # The single list of shipped workflows / skills / agents / docs / profiles
-  repo_init/      # Pure logic and file operations of `kaji init` (Issue #584). The only importer of distribution/; imported only by commands/init.py
+  repo_init/      # Pure logic and file operations of `kaji init` (Issue #584). The only importer of distribution/; imported only by commands/init.py and doctor/ (labels, manifest, remotes only)
     remotes.py    # Remote URL parsing, GitHub candidates, --remote resolution
     state.py      # Repository state (not adopted / adopted / stop) and the stop listing in 5 categories
     manifest.py   # .kaji/manifest.json Pydantic model and read / write
@@ -104,6 +104,12 @@ kaji_harness/
     local_profile.py  # Profile candidates; minimal edit and check of config.local.toml
     labels.py     # Required GitHub labels (name, color, description) and the missing set
     git.py        # git subprocess helper for repo_init
+  doctor/         # Read-only diagnosis of `kaji doctor` (Issue #671). Never imports distribution/ or repo_init.shared
+    checks.py     # The 11 checks (git, config, remote, gh, gh-auth, labels, workflows, manifest, agents, uncommitted, agents-md)
+    runner.py     # Ordered execution with dependencies, exception → NG (class name only), DoctorContext
+    proc.py       # Time-limited gh / git calls (gh 30 s, git 10 s); stderr is never returned
+    redact.py     # Displayable parts of exceptions only (path, class name, TOML line/column, pydantic loc)
+    model.py      # CheckResult and the OK / WARN / NG status
   verdict.py      # Verdict parser (3-stage fallback) and serialization with a round-trip guarantee (dump_verdict_yaml)
   verdict_publish.py  # Verdict publication contract for agent steps and the body of `kaji verdict publish` (#568)
   adapters.py     # CLI event adapters (Claude/Codex/Antigravity)
@@ -130,6 +136,7 @@ kaji_harness/
     _worktree.py  # main worktree resolution (private. Exposed through the facade)
   commands/       # Implementation of the kaji CLI subcommand dispatcher (split and separated in Issue #283/#286. verdict.py in #568)
     init.py       # `kaji init`: arguments, prompts, output, exit codes (Issue #584)
+    doctor.py     # `kaji doctor`: report and exit code (Issue #671)
   cli_main.py     # Only for the console entry point `kaji` / `python -m` (compatibility shim removed in #284)
   runstate/       # Facts about run liveness, the latest run, the failed step, required artifacts (Issue #540)
   watch/          # Series monitoring `kaji watch` (opt-in `[watch]`. Uses only query from runstate. Issue #543)
@@ -167,9 +174,10 @@ For the full rules, see [ADR 009](adr/009-module-boundary-private-import.md).
 
 `distribution/` is classified as application but is a leaf: it imports only `errors.py`, pydantic, and the
 standard library (the build hook in `setup.py` imports it in the isolated build environment). Only `repo_init/`
-(application) imports it, and only `commands/init.py` imports `repo_init/`. Configuration, profiles, workflow,
-preflight, run, and recovery therefore cannot read the bundled initialization-only profile template (ADR 014
-revision); only `kaji init` can. `tests/test_layer_imports.py` fixes these edges and the leaf direction.
+(application) imports it, and only `commands/init.py` and `doctor/` import `repo_init/` (`doctor/` uses only the
+pure `labels` / `manifest` / `remotes` parts and imports neither `distribution/` nor `repo_init.shared`).
+Configuration, profiles, workflow, preflight, run, recovery, and `kaji doctor` therefore cannot read the bundled
+initialization-only profile template (ADR 014 revision); only `kaji init` can. `tests/test_layer_imports.py` fixes these edges and the leaf direction.
 Selection procedure: [dev/distribution.md](dev/distribution.md); adoption: [guides/adopting-kaji.md](guides/adopting-kaji.md).
 
 ### Layered structure of failure recovery (Issue #288)

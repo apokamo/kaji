@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from kaji_harness.providers.github import _MIN_GH_VERSION, GitHubProvider
+from kaji_harness.providers.github import MIN_GH_VERSION, GitHubProvider
 
 pytestmark = [
     pytest.mark.large,
@@ -49,6 +49,6 @@ class TestRealGhVersion:
     def test_ensure_version_does_not_raise_when_supported(self, provider: GitHubProvider) -> None:
         detected = provider._detect_gh_version()
         assert detected is not None
-        if detected < _MIN_GH_VERSION:
-            pytest.skip(f"local gh {detected} is older than required {_MIN_GH_VERSION}")
+        if detected < MIN_GH_VERSION:
+            pytest.skip(f"local gh {detected} is older than required {MIN_GH_VERSION}")
         provider._ensure_gh_version()

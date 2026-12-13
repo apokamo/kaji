@@ -2,8 +2,9 @@
 
 純粋なロジックとファイル操作だけを持つ。引数処理・対話・表示・終了コードは
 ``kaji_harness.commands.init`` が持つ。同梱資材（``kaji_harness.distribution``）を import してよいのは
-この package だけで、この package を import してよいのは ``kaji_harness.commands.init`` だけ
-（``tests/test_layer_imports.py`` で固定）。
+この package だけで、この package を import してよいのは ``kaji_harness.commands.init`` と
+``kaji_harness.doctor``（Issue #671。外部呼び出しも同梱資材も持たない ``labels`` / ``manifest`` /
+``remotes`` だけを使い、``shared`` と ``git`` は使わない）だけ（``tests/test_layer_imports.py`` で固定）。
 """
 
 from __future__ import annotations

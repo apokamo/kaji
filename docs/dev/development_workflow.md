@@ -163,7 +163,7 @@ this stops forge features from being started by mistake.
 ## Managing the minimum GitHub CLI version (Issue #372)
 
 `GitHubProvider` (`kaji_harness/providers/github.py`) holds the minimum `gh` version kaji requires
-in the `_MIN_GH_VERSION` constant as the single source of truth. `_run_gh()` checks `gh --version` before
+in the `MIN_GH_VERSION` constant as the single source of truth. `_run_gh()` checks `gh --version` before
 the first business `gh` run, and if it is lower, stops before any mutation with a `GitHubProviderError`
 containing the detected version, the required version, the reason, and the official installation instructions URL (if the output of `gh --version` cannot be parsed, it fails open).
 
@@ -171,7 +171,7 @@ When adopting a new `gh --json` field or flag, do the following at the same time
 
 1. In the cli/cli release notes / compare (`https://github.com/cli/cli/compare/vX...vY`),
    confirm the version that added the feature
-2. If it is newer than the existing minimum, update `_MIN_GH_VERSION`
+2. If it is newer than the existing minimum, update `MIN_GH_VERSION`
 3. Update the prerequisites in `README.md` / `README.ja.md` and the
    required tools tables in [github-mode.md](../cli-guides/github-mode.md#11-required-tools) /
    [github-mode.ja.md](../cli-guides/github-mode.ja.md) (its section 1.1)

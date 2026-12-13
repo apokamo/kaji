@@ -44,11 +44,11 @@ _KAJI_REVIEW_MARKER_SUFFIX = " -->"
 
 _REVIEW_STATES_VALID = {"APPROVED", "CHANGES_REQUESTED", "COMMENTED"}
 
-# Issue #372: kaji が要求する gh の最低 version。`view_issue()` の
+# Issue #372: kaji が要求する gh の最低 version（Issue #671: kaji doctor と共有するため公開名）。`view_issue()` の
 # `--json stateReason` は gh v2.50.0 で `IssueFields` に追加された field で
 # あり、それ未満は `Unknown JSON field: "stateReason"` で exit 1 になる。
-_MIN_GH_VERSION: Final[tuple[int, int, int]] = (2, 50, 0)
-_GH_VERSION_RE: Final = re.compile(r"^gh version (\d+)\.(\d+)\.(\d+)")
+MIN_GH_VERSION: Final[tuple[int, int, int]] = (2, 50, 0)
+GH_VERSION_RE: Final = re.compile(r"^gh version (\d+)\.(\d+)\.(\d+)")
 _GH_INSTALL_URL: Final = "https://github.com/cli/cli#installation"
 
 
@@ -133,20 +133,20 @@ class GitHubProvider:
         if proc.returncode != 0:
             return None
         first_line = proc.stdout.strip().splitlines()[0] if proc.stdout.strip() else ""
-        match = _GH_VERSION_RE.match(first_line)
+        match = GH_VERSION_RE.match(first_line)
         if match is None:
             return None
         major, minor, patch = (int(group) for group in match.groups())
         return (major, minor, patch)
 
     def _ensure_gh_version(self) -> None:
-        """``gh`` version が ``_MIN_GH_VERSION`` 未満なら actionable な例外を送出する。
+        """``gh`` version が ``MIN_GH_VERSION`` 未満なら actionable な例外を送出する。
 
         probe 結果はインスタンス内で memo 化し、以降の呼び出しは ``gh --version``
         を再実行しない。
 
         Raises:
-            GitHubProviderError: 検出した version が ``_MIN_GH_VERSION`` 未満の場合。
+            GitHubProviderError: 検出した version が ``MIN_GH_VERSION`` 未満の場合。
         """
         if not self._gh_version_probed:
             self._gh_version = self._detect_gh_version()
@@ -154,9 +154,9 @@ class GitHubProvider:
         version = self._gh_version
         if version is None:
             return  # fail-open: 独自ビルド等を無条件に弾かない
-        if version < _MIN_GH_VERSION:
+        if version < MIN_GH_VERSION:
             detected = ".".join(str(part) for part in version)
-            required = ".".join(str(part) for part in _MIN_GH_VERSION)
+            required = ".".join(str(part) for part in MIN_GH_VERSION)
             raise GitHubProviderError(
                 f"gh {detected} is too old for provider.type='github' "
                 f"(kaji requires gh >= {required}). kaji requests the `stateReason` "

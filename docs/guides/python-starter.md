@@ -72,7 +72,20 @@ and at least one agent CLI (the default configuration uses
    GitHub labels (`type:*`) are **not** copied by "Use this template", and
    the workflow's issue handling depends on them.
 
-6. Run your first workflow:
+6. Diagnose the setup before the first run (read-only; it changes nothing):
+
+   ```bash
+   uv run kaji doctor
+   ```
+
+   Each item shows `OK`, `WARN`, or `NG` with the reason and the next step
+   (for example the `repo = "<owner>/<repo>"` placeholder, missing labels,
+   `gh` not logged in, or uncommitted shared files). It exits non-zero when an
+   item is `NG` and 0 when there are only warnings. A starter repository has no
+   `.kaji/manifest.json`; that alone is not a failure. Fix every `NG` item
+   before continuing.
+
+7. Run your first workflow:
 
    ```bash
    uv run kaji issue create --title "..." --body-file issue.md --label type:feature
@@ -360,6 +373,10 @@ re-aligning the starter template is tracked in the starter repository, not
 here.
 
 ## 7. Troubleshooting
+
+Run `uv run kaji doctor` first: it lists most of the problems below (placeholder
+`repo`, missing labels, `gh` authentication, missing agent CLIs, uncommitted
+shared files) with the next step, without changing anything.
 
 | Symptom | Cause | Fix |
 |---------|-------|-----|
