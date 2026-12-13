@@ -14,6 +14,7 @@ from __future__ import annotations
 import contextlib
 import os
 import secrets
+import stat
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -85,12 +86,12 @@ def atomic_write_new(path: Path, content: str) -> None:
 _TEMP_NAME_ATTEMPTS = 100
 
 
-def _create_unique_temp(path: Path) -> tuple[int, str]:
+def _create_unique_temp(path: Path, mode: int = 0o644) -> tuple[int, str]:
     """``path`` と同じディレクトリに一意名の一時ファイルを新規作成し、fd と名前を返す。
 
-    ``O_CREAT | O_EXCL`` と mode ``0o644`` で作るため、権限には呼び出し元の umask が
-    そのまま適用される（``atomic_write`` / ``atomic_write_new`` と同じ）。作成後に
-    ``fchmod`` で権限を設定し直すと umask が効かず、``umask 077`` の利用者の内容を
+    ``O_CREAT | O_EXCL`` と ``mode``（既定 ``0o644``）で作るため、権限には呼び出し元の umask が
+    そのまま適用される（``atomic_write`` / ``atomic_write_new`` と同じ）。新規ファイルの公開では、
+    作成後に ``fchmod`` で権限を設定し直すと umask が効かず、``umask 077`` の利用者の内容を
     他ユーザーへ読める状態で公開してしまうため行わない（Issue #568 MF1）。
     ``O_EXCL`` はシンボリックリンクを含む既存エントリで失敗するので、名前の衝突時だけ
     別の名前で作り直す。
@@ -98,7 +99,7 @@ def _create_unique_temp(path: Path) -> tuple[int, str]:
     for _ in range(_TEMP_NAME_ATTEMPTS):
         tmp_name = str(path.parent / f".{path.name}.{secrets.token_hex(8)}.tmp")
         try:
-            fd = os.open(tmp_name, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
+            fd = os.open(tmp_name, os.O_CREAT | os.O_EXCL | os.O_WRONLY, mode)
         except FileExistsError:
             continue
         return fd, tmp_name
@@ -106,8 +107,10 @@ def _create_unique_temp(path: Path) -> tuple[int, str]:
     raise OSError(f"could not create a unique temporary file next to {path}")
 
 
-def atomic_publish_new(path: Path, content: str) -> PublishOutcome:
-    """完成した内容を、上書きせず 1 回の操作で ``path`` に公開する。
+def atomic_publish_new_bytes(path: Path, data: bytes) -> PublishOutcome:
+    """完成したバイト列を、上書きせず 1 回の操作で ``path`` に公開する（Issue #584）。
+
+    ``atomic_publish_new`` のバイト列版。同梱資材のようにバイト単位でそのまま置く内容に使う。
 
     同じディレクトリに一意名の一時ファイル（``.<name>.<random>.tmp``、権限は umask に従う）を
     作り、write → fsync → ``os.link(tmp, path)`` → 一時ファイルの unlink の順に行う。``os.link`` は宛先が
@@ -120,7 +123,7 @@ def atomic_publish_new(path: Path, content: str) -> PublishOutcome:
 
     Args:
         path: 公開先。親ディレクトリは存在している必要がある。
-        content: UTF-8 で書き込む完成済みの内容。
+        data: 書き込む完成済みのバイト列。
 
     Returns:
         公開結果。
@@ -133,7 +136,7 @@ def atomic_publish_new(path: Path, content: str) -> PublishOutcome:
     fd, tmp_name = _create_unique_temp(path)
     try:
         try:
-            _write_all(fd, content.encode("utf-8"))
+            _write_all(fd, data)
             os.fsync(fd)
         finally:
             os.close(fd)
@@ -148,3 +151,63 @@ def atomic_publish_new(path: Path, content: str) -> PublishOutcome:
     except OSError as exc:
         return PublishOutcome(path=path, cleanup_error=exc)
     return PublishOutcome(path=path)
+
+
+def atomic_replace_existing(path: Path, data: bytes) -> PublishOutcome:
+    """既存の通常ファイル ``path`` を、権限を変えずに 1 回の操作で置き換える（Issue #584）。
+
+    固定名の一時ファイル（``atomic_write`` の ``<name>.tmp``）は使わない。同じディレクトリに
+    一意名の一時ファイルを ``O_EXCL`` と mode ``0o600`` で新規作成する（既存のファイルやリンクを
+    開かず、書き込み中も所有者以外は読めない）。write → fsync の後、置き換える前に一時ファイルの
+    権限を ``path`` の現在の権限ビットに合わせ、``os.replace`` で置き換える。権限は元のファイルと
+    同じになり、広がらない。``os.replace`` は ``path`` がリンクでもリンク先に書かない。
+
+    Args:
+        path: 置き換える既存の通常ファイル。
+        data: 書き込む完成済みのバイト列（改行の変換はしない）。
+
+    Returns:
+        置き換えの結果。``cleanup_error`` は常に ``None``（置き換え後に消す一時ファイルは無い）。
+
+    Raises:
+        FileNotFoundError: ``path`` が無い。
+        OSError: ``path`` が通常ファイルでない、または一時ファイルの作成・書き込み・fsync・
+            権限の設定・置き換えに失敗した（失敗時は一時ファイルを消し、``path`` は元のまま）。
+    """
+    st = os.lstat(path)
+    if not stat.S_ISREG(st.st_mode):
+        raise OSError(f"not a regular file: {path}")
+    fd, tmp_name = _create_unique_temp(path, 0o600)
+    try:
+        try:
+            _write_all(fd, data)
+            os.fsync(fd)
+            os.fchmod(fd, stat.S_IMODE(st.st_mode))
+        finally:
+            os.close(fd)
+        os.replace(tmp_name, path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.unlink(tmp_name)
+        raise
+    return PublishOutcome(path=path)
+
+
+def atomic_publish_new(path: Path, content: str) -> PublishOutcome:
+    """完成した内容を、上書きせず 1 回の操作で ``path`` に公開する。
+
+    UTF-8 に符号化して ``atomic_publish_new_bytes`` と同じ手順で公開する（同じディレクトリの
+    一意名の一時ファイルに write → fsync → ``os.link`` → 一時ファイルの unlink）。
+
+    Args:
+        path: 公開先。親ディレクトリは存在している必要がある。
+        content: UTF-8 で書き込む完成済みの内容。
+
+    Returns:
+        公開結果。
+
+    Raises:
+        FileExistsError: ``path`` が既に存在する。
+        OSError: link 前の一時ファイル作成・書き込み・fsync・link に失敗した。
+    """
+    return atomic_publish_new_bytes(path, content.encode("utf-8"))

@@ -10,6 +10,7 @@ from .config import (
     cmd_config_provider_type,
 )
 from .exit_codes import EXIT_ABORT
+from .init import cmd_init
 from .issue import _handle_issue
 from .parser import create_parser
 from .pr import _handle_pr
@@ -28,6 +29,8 @@ def main(argv: list[str] | None = None) -> int:
     parser = create_parser()
     args = parser.parse_args(argv)
 
+    if args.command == "init":
+        return cmd_init(args)
     if args.command == "recover":
         return cmd_recover(args)
     if args.command == "run":

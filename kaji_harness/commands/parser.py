@@ -50,7 +50,84 @@ def create_parser() -> argparse.ArgumentParser:
     _register_config(subparsers)
     _register_starter(subparsers)
     _register_verdict(subparsers)
+    _register_init(subparsers)
     return parser
+
+
+_INIT_DESCRIPTION = """\
+Adopt kaji in an existing GitHub repository.
+
+First time in a repository: installs the bundled official workflows, skills, and
+agent definitions, the .agents/skills links for Codex, .kaji/config.toml (GitHub
+repository guessed from the git remote, bundled profiles), .kaji/manifest.json,
+and two .gitignore files. It also saves your profile in the untracked
+.kaji/config.local.toml and offers to create the missing GitHub labels.
+
+Joining a team (a repository where kaji is already adopted, also from the
+starter): the shared files are kept as they are; only your profile is set.
+
+kaji init never overwrites or deletes files. If kaji is partly installed or a
+file is in the way, it lists the paths and stops before writing anything.
+"""
+
+_INIT_EPILOG = """\
+examples:
+  kaji init --dry-run                  show the local and GitHub changes only
+  kaji init                            first time, interactive
+  kaji init --profile claude-only --setup-labels
+                                       non-interactive (for example an AI agent)
+  kaji init --profile codex-only       after cloning an adopted repository
+  gh auth login && kaji init --setup-labels
+                                       retry the missing labels later
+
+non-interactive use: without a terminal, pass --profile (and --remote when
+several remotes point to different repositories); labels are created only with
+--setup-labels. When a choice cannot be made, kaji init exits non-zero and
+prints the command to run next.
+
+before the first run, commit and push the shared files (kaji never commits or
+pushes):
+  git add .kaji .claude .agents .kaji-artifacts/.gitignore
+  git commit -m "chore: adopt kaji" && git push
+
+guide: docs/guides/adopting-kaji.md
+"""
+
+
+def _register_init(
+    subparsers: argparse._SubParsersAction[argparse.ArgumentParser],
+) -> None:
+    """Register ``kaji init`` (Issue #584)."""
+    p = subparsers.add_parser(
+        "init",
+        help="Adopt kaji in an existing GitHub repository",
+        description=_INIT_DESCRIPTION,
+        epilog=_INIT_EPILOG,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    p.add_argument(
+        "--profile",
+        default=None,
+        metavar="NAME",
+        help="Your profile (required without a terminal when none is set yet)",
+    )
+    p.add_argument(
+        "--remote",
+        default=None,
+        metavar="NAME",
+        help="git remote that decides provider.github.repo and git_remote "
+        "(required without a terminal when remotes point to different repositories)",
+    )
+    p.add_argument(
+        "--setup-labels",
+        action="store_true",
+        help="Create the missing GitHub labels (approval; also retries later)",
+    )
+    p.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Show the local and GitHub changes only; write, create, and ask nothing",
+    )
 
 
 def _register_verdict(
