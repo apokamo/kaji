@@ -63,6 +63,12 @@ CLI と同じ版の資材を Python API で取り出せるようにする。
      [agents]              # .claude/agents/*.md も include か exclude のどちらかに載せる
      include = [".claude/agents/kaji-code-reviewer.md", ".claude/agents/kaji-incident-reviewer.md"]
 
+     [docs]                # 同梱資材が参照する docs/… パスは、次のどれか 1 つに必ず分類する
+     bundle = ["docs/dev/implement-quickref.md", "docs/dev/baseline-check.md", ...]   # 配布物に入れる kaji 文書（必須の読み込み先）
+     reference = ["docs/ARCHITECTURE.md", ...]   # 説明のための参照。版を固定した URL に置き換える
+     destination = ["docs/README.md", ...]       # 導入先 repo 自身の文書を指す（そのまま残す）
+     placeholder = ["docs/xxx/yyy.md", "docs/adr/NNNN-title.md", ...]   # 書式例（実在を求めない）
+
      [profiles]            # 初期化専用のプロファイル雛形
      source = ".kaji/config.toml"
      include = ["default", "claude-only", "codex-only"]
@@ -93,21 +99,28 @@ CLI と同じ版の資材を Python API で取り出せるようにする。
      （`.kaji/wf/official/dev.yaml`、`.claude/skills/kaji-issue-design/SKILL.md` など）。ただし先頭のドットディレクトリは
      パッケージデータでの扱いを避けるため、格納時だけ別名にする（例: `files/kaji/wf/official/dev.yaml`）。
      対応は `index.json` が持ち、利用者は導入先パスだけを見る。
+   - `files/kaji/docs/<docs 以下のパス>`（導入先 `.kaji/docs/<docs 以下のパス>`）: `[docs] bundle` の kaji 文書。
+     導入先の `docs/` には置かない（既存資産を上書きしない）。
    - `profiles.toml`: プロファイル雛形。`[profiles.<name>.tiers]` の表だけを含み、`[provider]`・`[execution]`・
      `[paths]`・`[watch]` などは含まない。冒頭に「初期化専用・kaji の実行時は読まない」旨のコメントを置く。
    - `index.json`: `{"schema": 1, "kaji_version": "...", "skills": [...], "files": [{"path": "<導入先パス>", "sha256": "..."}]}`。
      `skills` は Codex 用の `.agents/skills/<name>` を張る対象の一覧（張るのは #584 の init）。
 2. **内部 Python API**（新規）: `kaji_harness.distribution`
-   - `load_bundle() -> Bundle`: インストール済みの配布データを読む。標準ライブラリだけで動く（pydantic / yaml を import しない）。
+   - `load_bundle() -> Bundle`: インストール済みの配布データを読む。`index.json` は Pydantic モデル `BundleIndex`
+     （`extra="forbid"`、`schema: Literal[1]`）で `model_validate_json()` により検証する。
    - `Bundle.kaji_version: str`、`Bundle.skills: tuple[str, ...]`
    - `Bundle.files() -> tuple[BundledFile, ...]`（`path: PurePosixPath`、`sha256: str`、`read_bytes() -> bytes`）
    - `Bundle.profiles_template() -> str`
    - 読み込み時に `index.json` の sha256 とデータの実体を照合する。
-3. **保守用の検査関数**（新規・標準ライブラリのみ）: `kaji_harness.distribution._builder`
+3. **保守用の検査関数**（新規）: `kaji_harness.distribution._builder`。allowlist は Pydantic モデル `DistributionAllowlist`
+   （`extra="forbid"`、`schema: Literal[1]`、名前とパスの形式の検証）で、`tomllib.loads()` の結果を `model_validate()` に渡して検証する
    - `plan_bundle(repo_root: Path) -> BundlePlan`: allowlist と正本から、配る全ファイルとハッシュ、プロファイル雛形を決める。
    - `check_sources(repo_root: Path) -> list[BundleProblem]`: 下記「エラー」の検査をすべて行い、問題の一覧を返す。
    - `write_bundle(plan: BundlePlan, out_dir: Path) -> None`: ビルド出力先に配布データを書く。
-4. **ビルドフック**（新規）: `setup.py` の `cmdclass` で `build_py` と `sdist` を拡張する。
+   - `BundlePlan` / `BundleProblem` は検証済みデータを受ける内部構造なので `@dataclass(frozen=True)`。
+4. **ビルドフック**（新規）: `setup.py` の `cmdclass` で `build_py` と `sdist` を拡張する。`[build-system] requires` に
+   `pydantic>=2` を足し、`setup.py` はソースツリーを `sys.path` の先頭に置いて `kaji_harness.distribution._builder` を import する
+   （`kaji_harness/__init__.py` は docstring だけで、`_builder` が辿る `kaji_harness.errors` も標準ライブラリだけを import する）。
    - repo の正本がある場所からのビルドでは `plan_bundle` → `check_sources` → `write_bundle` をビルド出力
      （`build_lib` と sdist の release tree）にだけ書く。ソースツリーの `kaji_harness/distribution/data/` には書かない。
    - 正本が無い場所（sdist を展開した場所）からの wheel ビルドでは、sdist に入っている配布データをそのまま使い、
@@ -136,15 +149,22 @@ python -c "from pathlib import Path; from kaji_harness.distribution._builder imp
 
 ### エラー
 
+例外はすべて `kaji_harness/errors.py` の `HarnessError` 階層に置く: `DistributionError(HarnessError)` を基底とし、
+`AllowlistError`（allowlist の読み込み・検証の失敗。Pydantic の `ValidationError` を包む）、`BundleUnavailableError`、
+`BundleIntegrityError`（`index.json` の検証失敗も包む）をその下に置く。`check_sources` の検査結果は例外ではなく
+`BundleProblem` の一覧で返し、ビルドフックはそれが空でなければ `DistributionError` を送出する。
+
 | 状況 | 振る舞い |
 |---|---|
 | editable install など、配布データが無い環境で `load_bundle()` | `BundleUnavailableError`（配布データが無いこと、wheel / sdist からの導入が要ることを示す）。正本へ暗黙にフォールバックしない |
 | `index.json` とデータの sha256 が不一致、`schema` が未知 | `BundleIntegrityError` |
+| allowlist が TOML として読めない、未知のキー、`schema` 不一致、名前の形式違反 | `AllowlistError`（ビルドも失敗） |
 | allowlist の項目が正本に無い | `check_sources` が `missing_source` を返す（ビルドも失敗） |
 | `.claude/skills/` 直下・`.claude/agents/` のファイルが include / exclude のどちらにも無い、または両方にある | `unclassified` / `ambiguous` |
 | `.kaji/wf/official/*.yaml` が `[workflows] include` に無い | `unclassified` |
 | include した workflow の `skill:` が include に無い | `broken_reference` |
 | include したファイルの Markdown 相対リンク、または `.claude/skills/<name>`・`.claude/agents/<name>.md` のパス参照が、配布物の外を指す・存在しない | `broken_reference` |
+| 同梱資材に現れる `docs/….md` パスが `[docs]` のどの区分にも無い、`bundle` の文書が実在しない、`bundle` の文書がさらに参照する `docs/` パスが未分類（推移的な依存） | `unclassified_doc` / `broken_reference` |
 | `[forbidden]` の skill・パスが include に入る | `forbidden` |
 | プロファイル雛形が `[profiles]` 以外の表を持つ、指定外のプロファイルを持つ、指定したプロファイルが元に無い | `template_contamination` |
 
@@ -154,12 +174,16 @@ python -c "from pathlib import Path; from kaji_harness.distribution._builder imp
   starter・plugin も同じ正本から必要分を選ぶ。資材のコピーは commit しない。
 - **ADR 014 決定 2 との関係**（人間決定）: モデル名入りの雛形は初期化専用。`kaji validate`・`kaji run`・再開
   （`kaji recover`・`kaji watch retry`・series の再開）は雛形を暗黙に参照せず、tier の対応が無ければ今までどおりエラー。
-- **依存方向**: `kaji_harness.distribution` は他の kaji モジュールを import しない葉のモジュール。逆に、設定・プロファイル・
+- **依存方向**: `kaji_harness.distribution` が import してよい kaji モジュールは `kaji_harness.errors` だけ。外部依存は
+  pydantic（kaji の既存の実行時依存）と標準ライブラリ。逆に、設定・プロファイル・
   workflow・実行・再開の層（`config`, `profiles`, `workflow`, `preflight`, `runner`, `recovery`, `cli_main` の validate / run）
   は `kaji_harness.distribution` を import しない。
-- **ビルド環境**: ビルドフックと `_builder` は標準ライブラリ（`tomllib`, `json`, `hashlib`, `pathlib`）だけで動く。
-  隔離ビルド環境に kaji の依存（pydantic, pyyaml）は入っていないため。`setup.py` は `kaji_harness` パッケージを import せず、
-  `_builder.py` をファイルパスで読み込む。
+- **ビルド環境**: 隔離ビルド環境に入るのは `[build-system] requires`（setuptools, wheel, 追加する pydantic）だけ。
+  `_builder` は pyyaml を使わない（workflow YAML の `skill:` 参照は検査用で、ビルド時の検査では行単位で抽出し、
+  実 repo に対する Medium テストでは既存の workflow ローダーで読んだ結果と突き合わせる）。
+- **信頼境界**: allowlist（保守者が書く TOML）と `index.json`（ビルドで書き、実行時に読み戻す成果物）は Pydantic で検証する
+  外部入力・永続成果物。検証後の `BundlePlan` などは dataclass。正本のファイル内容（skill の Markdown など）は配るバイト列で、
+  検証対象は参照の解決だけ。
 - **Python**: `requires-python >= 3.11`（`tomllib` を使える）。
 - **Codex 用ディレクトリ**: `.agents/skills/` の symlink は配らない（symlink を配布物に入れない）。`index.json` の `skills` を
   元に導入側が張る。Codex の preflight は `.agents/skills/<skill>/SKILL.md` を探す（`kaji_harness/preflight.py`）。
@@ -192,15 +216,33 @@ python -c "from pathlib import Path; from kaji_harness.distribution._builder imp
 本文で除外 skill の名前に触れているだけの箇所（例: `kaji-issue-close/templates/follow-up-issue.md` が `kaji-maintainer-sweep` に言及する。
 実測で `kaji-release`・`kaji-maintainer-sweep`・dev-small 系の 3 skill への言及が数ファイルにある）は参照切れにしない。任意機能の案内であり、無くても公式 workflow は動くため。
 
-### 3. 配布物の外を指す既存リンクの扱い
+### 3. 同梱資材が参照する kaji 文書（`docs/`）の扱い
 
-実測で、同梱候補の skill から `docs/`（kaji repo の文書）への相対リンクが約 70 か所ある（`docs/dev/shared_skill_rules.md` 25、
-`docs/dev/workflow_completion_criteria.md` 18、`docs/dev/documentation_update_criteria.md` 8、`docs/dev/baseline-check.md` 7 など）。
-導入先の repo にはこれらの文書が無いので、相対リンクのままでは参照切れになる。
+同梱候補の skill・agent 定義には `docs/…` への参照が多い（実測: Markdown リンクと本文のパスを合わせて `shared_skill_rules.md` 52、
+`workflow_completion_criteria.md` 26、`documentation_update_criteria.md` 17、`baseline-check.md` 13、`workflow-authoring.md` 9 など）。
+このうち `kaji-issue-implement/SKILL.md:44` の「At the start, Read only implement-quickref.md」や 140–141 行の baseline 規約のように、
+skill が読み込みを指示する文書は手順の一部で、導入先で解決できなければ公式 workflow が成り立たない。また `implement-quickref.md`
+自身も別の docs を指す。導入先には kaji の `docs/` が無く、`main` の URL では CLI と版がずれる。そこで次のようにする。
 
-本 Issue で、これらを kaji repo の文書への絶対 URL（`https://github.com/apokamo/kaji/blob/main/docs/...`）に書き換える。
-正本の skill を直すので二重編集にならない。kaji repo 内でも URL 中のパスで同じ文書を辿れる。
-検査は「配布物の外を指す相対リンク」を `broken_reference` にし、再発を止める。
+1. **区分**: 同梱資材に現れる `docs/….md` パス（Markdown リンクと本文のパスの両方）を allowlist の `[docs]` で 1 つに分類する。
+   - `bundle`: skill・agent が読み込みを指示する kaji 文書と、その文書がさらに読み込みを指示する文書（推移的に閉じる）。
+     配布物に入れ、導入先では `.kaji/docs/<docs 以下のパス>` に置く。
+   - `reference`: 説明のためだけの参照（ADR、ARCHITECTURE など）。版を固定した URL
+     `https://github.com/apokamo/kaji/blob/v<kaji の版>/docs/…` に置き換える。リリースのタグ名（`v0.9.1` など）と同じ形。
+   - `destination`: 導入先 repo 自身の文書を指すもの（docs 系 skill が更新する `docs/README.md` など）。書き換えない。
+   - `placeholder`: 書式例（`docs/xxx/yyy.md`、`docs/adr/NNNN-title.md` など）。書き換えない。
+   区分は保守者の判断で、`bundle` に入れるかの基準は「skill が Read・読み込み・source of truth として参照を指示しているか」。
+   初期の `bundle` は `implement-quickref.md`・`baseline-check.md`・`shared_skill_rules.md`・`workflow_completion_criteria.md`・
+   `documentation_update_criteria.md`・`workflow-authoring.md` と、それらから推移的に指示される文書。最終的な一覧は実装時に
+   上記の基準で全参照を分類して決め、未分類が残ればビルドと `make check` が止まる。
+2. **書き換え**: 正本は書き換えない（kaji repo では従来どおり `docs/` を辿る）。ビルド時に `plan_bundle` が、同梱する Markdown の
+   `bundle` 文書への参照（相対リンクと本文のパス）を導入先の `.kaji/docs/…` への参照に、`reference` 文書への参照を版固定 URL に
+   決定的に変換する。変換規則は `docs/` で始まるパス文字列と、相対リンクの解決先が `docs/` 下になるものだけを対象にする。
+   同梱する `bundle` 文書自身にも同じ変換をかける。
+3. **正本との差分の意味**: 変換を受けないファイルは正本とバイト一致、変換を受けるファイルは「正本 + 決定的な変換」の結果と一致する
+   ことを検査する（`plan_bundle` が唯一の生成元）。
+
+この方式で二重編集は生じない（文書の正本は `docs/` のまま）。導入先の既存 `docs/` は上書きしない。
 
 ### 4. プロファイル雛形
 
@@ -228,7 +270,7 @@ python -c "from pathlib import Path; from kaji_harness.distribution._builder imp
 
 - 新規: `kaji_harness/distribution/__init__.py`, `_builder.py`, `allowlist.toml`, `setup.py`, `docs/dev/distribution.md`（と `.ja.md`）
 - 変更: `pyproject.toml`（package-data）, `.gitignore`（`kaji_harness/distribution/data/`）, `scripts/verify-packaging.sh`,
-  `.github/workflows/publish-pypi.yml`, 同梱 skill のうち `docs/` への相対リンクを持つファイル, ADR 014, 下記「影響ドキュメント」
+  `.github/workflows/publish-pypi.yml`, `[build-system] requires`, `kaji_harness/errors.py`（`DistributionError` 系）, ADR 014, 下記「影響ドキュメント」
 - テスト: `tests/test_distribution_*.py`, `tests/test_layer_imports.py`（拡張）
 
 ## 重要判断 provenance
@@ -243,7 +285,8 @@ python -c "from pathlib import Path; from kaji_harness.distribution._builder imp
 | `.claude/agents/` のレビュー用 agent 定義を含める | `kaji-code-reviewer.md`・`kaji-incident-reviewer.md` を同梱 | AI の仮定。根拠: `kaji-issue-implement/references/pre-handoff-review.md` と `kaji-incident-review/SKILL.md` が参照する「依存一式」。正本は `.claude/agents/` で、コピーは持たない | review-design で正本の範囲の解釈として確認 |
 | watch / series / maintainer-sweep 系を除外 | 初期の include に入れない | AI の仮定。根拠: 重要判断 2 の同梱列挙に無く、`[watch]` を宣言した repo 向けの任意機能。allowlist に足すだけで後から入れられる | review-design で確認 |
 | `kaji-review-poll` を除外 | 除外 | AI の仮定。根拠: dev.yaml の review-poll は `exec: [kaji, pr, review-poll]` で skill を使わず、同梱候補からの参照も 0 | review-design で確認 |
-| `docs/` への相対リンクを絶対 URL に書き換える | `https://github.com/apokamo/kaji/blob/main/docs/...` | AI の仮定。根拠: 導入先に kaji の `docs/` は無く、相対リンクは参照切れになる。導入先の `docs/` に kaji の文書を配ると「既存資産を尊重」に反する。URL は `main` を指すため版と完全には一致しないが、リンク先は規約の説明で、手順の実行には不要 | review-design と review-code で、書き換え範囲と既存テストへの影響を確認 |
+| 同梱資材が参照する kaji 文書の解決 | 読み込みを指示される文書は推移的に同梱して `.kaji/docs/` に置き、説明用の参照は版固定 URL、導入先の文書と書式例はそのまま。変換はビルド時のみで正本は変えない | 「公式 dev/docs/incident の依存一式」を同梱するという人間決定（Issue 本文「重要判断」2）の具体化。置き場所 `.kaji/docs/`・4 区分・ビルド時変換は AI の仮定。根拠: `kaji-issue-implement/SKILL.md:44,140–141` が docs の読み込みを指示する。導入先の `docs/` に置くと既存資産を上書きしうる（重要判断 3）。`main` の URL では版がずれる。置き場所は導入先に書かれるが、#584 の init と #673 の更新で移せる | review-design 2 回目（Finding 1 への対応）と review-code、Medium の「kaji の docs が無い導入先での解決」テストで確認 |
+| 検証手段と例外の階層 | allowlist・`index.json` は Pydantic（`extra="forbid"`）、内部構造は dataclass、例外は `HarnessError` 配下の `DistributionError` 系。ビルド依存に pydantic を足す | 既存規約: `AGENTS.md`「Validate external input with Pydantic」、`docs/reference/python/type-hints.md`（外部入力と永続成果物は Pydantic）、`docs/reference/python/error-handling.md`（独自例外は `HarnessError` を継承）。build-system に pydantic を足すのは AI の仮定（根拠: 隔離ビルド環境で検証を同じモデルで行うため。sdist からのビルドでも pypi から取得可能） | review-code と `make verify-packaging` で確認 |
 | プロファイル雛形を `.kaji/config.toml` から生成 | `default`・`claude-only`・`codex-only` の 3 つ | 3 つを含めることは完了条件 2（人間決定）。元を kaji 自身の設定にし、ほかの 3 つ（thorough 系・swapped）を入れないのは AI の仮定。根拠: 二重編集を避ける。thorough 系は kaji 自身の運用判断 | allowlist の `[profiles] include` に足すだけで増やせる。review-design で確認 |
 | 配布データのパッケージ内の配置と生成方法 | `setup.py` の `build_py` / `sdist` 拡張で生成。ソースツリーには書かない | AI の仮定（two-way door。内部構造で利用者から見えない）。根拠: setuptools は package-data をパッケージ内からしか取れない。ソースツリーに書くと editable install が古いデータを読む | review-code と `make verify-packaging` で確認 |
 
@@ -259,20 +302,32 @@ python -c "from pathlib import Path; from kaji_harness.distribution._builder imp
 
 #### Small テスト
 
-- allowlist の読み込みと検証: 未知のキー、`schema` 不一致、include と exclude の重複、`[forbidden]` との重なりの判定。
+- allowlist の読み込みと検証（`DistributionAllowlist`）: 未知のキー、`schema` 不一致、名前の形式違反で `AllowlistError`
+  （`DistributionError` と `HarnessError` のサブクラスであること、元の `ValidationError` を保持すること）。include と exclude の重複、
+  `[forbidden]` との重なり、`[docs]` 区分の重複の判定。
+- `docs/` 参照の抽出（Markdown リンクと本文のパス）と変換: `bundle` → `.kaji/docs/…` の相対リンク・パス、`reference` → `blob/v<版>/` の URL、
+  `destination`・`placeholder` は不変。変換が決定的で、変換対象外の文字列を変えないこと。
 - Markdown 相対リンクとパス参照の抽出と、導入先パスでの解決（`..` の正規化、アンカーの除去、絶対 URL の無視）。
 - プロファイル雛形の生成: 指定した表だけを出す、`[provider]` などを出さない、指定したプロファイルが無ければ問題を返す。
 - 格納パスと導入先パスの対応（先頭ドットの別名化と復元）。
-- `index.json` の読み込み: 未知の schema、sha256 の不一致で `BundleIntegrityError`。
+- `index.json` の読み込み（`BundleIndex`）: 未知のキー・未知の schema、sha256 の不一致で `BundleIntegrityError`。
 - 依存方向の回帰: `config`, `profiles`, `workflow`, `preflight`, `runner`, `recovery`, `cli_main` などの実行系モジュールが
   `kaji_harness.distribution` を import しない（`tests/test_layer_imports.py` の AST 走査を拡張）。`kaji_harness.distribution`
-  が標準ライブラリ以外を import しない。
+  が import する kaji モジュールは `kaji_harness.errors` だけで、外部依存は pydantic と標準ライブラリだけ（pyyaml を使わない）。
+  あわせて `kaji_harness.errors` が標準ライブラリだけを import すること（ビルドフックの前提）。
 
 #### Medium テスト
 
 - 実 repo に対する `check_sources(repo_root)` が空を返す（`make check` での正本との差分・参照切れ・混入の検出の本体）。
-- `tmp_path` に作った小さな正本で、各問題（`missing_source`, `unclassified`, `ambiguous`, `broken_reference`, `forbidden`,
-  `template_contamination`）が 1 件ずつ検出される。
+- `tmp_path` に作った小さな正本で、各問題（`missing_source`, `unclassified`, `ambiguous`, `unclassified_doc`, `broken_reference`
+  （推移的な docs 参照を含む）, `forbidden`, `template_contamination`）が 1 件ずつ検出される。
+- 実 repo の allowlist で `[docs]` 区分が全参照を覆い、ビルド時に workflow から抽出した `skill:` 参照が既存の workflow ローダーで
+  読んだ結果と一致する。
+- kaji の docs が無い導入先での必須文書の解決: `tmp_path` の空の git repo に配布データの全ファイルを導入先パスで置く（kaji の `docs/` は置かない）。
+  同梱する全 Markdown について、相対リンクと本文の `.kaji/docs/…` パスがすべて導入先で実在するファイルに解決し、`bundle` 区分の文書を
+  指す `docs/…` の参照が 1 つも残らないことを確かめる。`kaji-issue-implement/SKILL.md` が最初に読む quickref と、quickref が指す文書が
+  `.kaji/docs/` に存在し、その中身が同じ版の正本（＋変換）と一致することも確かめる。`reference` の URL がすべて `blob/v<kaji の版>/` であること。
+  agent は起動しない。
 - `write_bundle` → `load_bundle`（配布データの場所を引数で差し替えられる内部関数経由）で、全ファイルのバイト列とハッシュが正本と一致する。
   データが無いと `BundleUnavailableError`。
 - 全公式 workflow × 全プロファイルの validate: `tmp_path` に git repo を作り、配布データの全ファイルを導入先パスに置き、
@@ -284,8 +339,10 @@ python -c "from pathlib import Path; from kaji_harness.distribution._builder imp
 #### Large テスト
 
 - `large_local`: 一時ディレクトリで sdist、ソースツリーからの wheel、sdist からの wheel をビルドする
-  （`uv build --no-build-isolation`。ネットワーク不要）。それぞれを別の `uv venv` に `--no-deps --offline` で入れ、
-  repo 外の cwd から `python -I` で `load_bundle()` を呼ぶ。3 つの取得結果が互いに一致し、`plan_bundle(repo_root)` と一致し、
+  （`uv build --no-build-isolation`。ネットワーク不要）。それぞれを別の `uv venv` に `--offline` で入れる（依存の pydantic などは uv のキャッシュから解決する。
+  キャッシュに無ければテストは原因を示して失敗する）。
+  `outside_project_tmp_path`（`tests/conftest.py`）の下の cwd から `python -I` で `load_bundle()` を呼び、`kaji_harness.__file__` が
+  その venv の中にあることも確かめる（workflow の TMPDIR が repo 内でも repo 外での取得を保証するため）。3 つの取得結果が互いに一致し、`plan_bundle(repo_root)` と一致し、
   `kaji_version` がパッケージの版と一致することを確かめる。starter 保守・Herdr・リリース用の skill が入っていないことも確かめる。
 - 同じ確認を `make verify-packaging` と `publish-pypi.yml` からも実行する（共通の確認スクリプトを使う）。
 - 外部サービスと課金は使わない（GitHub API・agent CLI を呼ばない）。
@@ -294,7 +351,7 @@ python -c "from pathlib import Path; from kaji_harness.distribution._builder imp
 
 なし。根拠: 入れ子の `kaji run` や外部 agent を含む dogfooding は行わない。最も長い検証は Large の
 「3 回のビルドと 3 つの一時 venv への導入」で、過去の `make verify-packaging`（venv 作成と editable install）が数十秒で終わることから、
-1 回あたり 2 分程度と見積もる。implement step の timeout 2400 秒の 25%（600 秒）を下回る。
+1 回あたり 2 分程度と見積もる。implement step の timeout（`.kaji/wf/official/dev.yaml` で 6000 秒）の 25%（1500 秒）を下回る。
 
 ## 影響ドキュメント
 
@@ -302,7 +359,7 @@ python -c "from pathlib import Path; from kaji_harness.distribution._builder imp
 |---|---|---|
 | docs/adr/ | あり | `014-workflow-step-tier-profiles.md` に、決定 2 の初期化専用の例外を改訂として追記 |
 | docs/ARCHITECTURE.md | あり | `ARCHITECTURE.md`（と `.ja.md`）に新モジュール `kaji_harness.distribution` と依存方向（実行系から参照しない葉）を追記 |
-| docs/dev/ | あり | 新規 `distribution.md`（と `.ja.md`）: 配布資材を選ぶ手順（allowlist の編集、検査、確認コマンド）。`skill-authoring.md`（と `.ja.md`）: skill を足したら allowlist に分類する旨。`workflow-authoring.md`（と `.ja.md`）: 公式 workflow を足したら allowlist に載せる旨 |
+| docs/dev/ | あり | 新規 `distribution.md`（と `.ja.md`）: 配布資材を選ぶ手順（allowlist の編集、検査、確認コマンド）。`skill-authoring.md`（と `.ja.md`）: skill を足したら allowlist に分類する旨と、skill から `docs/` を参照したら `[docs]` の区分を決める旨。`workflow-authoring.md`（と `.ja.md`）: 公式 workflow を足したら allowlist に載せる旨 |
 | docs/operations/release/ | あり | `runbook.md`（と `.ja.md`）: リリース前に `make verify-packaging` で配布資材を確認する。`starter-sync-runbook.md`（と `.ja.md`）: starter 同期時に、starter の公式資材を対象版の配布データ（`load_bundle()`）と照合する確認方法 |
 | docs/reference/ | あり | `configuration.md` § `[profiles]`: 初期化専用の雛形が配布物にあり、実行時は読まないこと |
 | docs/cli-guides/ | なし | 公開 CLI を追加・変更しない |
@@ -320,6 +377,8 @@ python -c "from pathlib import Path; from kaji_harness.distribution._builder imp
 | 現行の packaging 設定 | `pyproject.toml` | `[tool.setuptools.packages.find] include = ["kaji_harness*"]`、`package-data` は `wrapper.sh` のみ。資材は配布されていない |
 | 公式 workflow | `.kaji/wf/official/dev.yaml` ほか | `skill:` の一覧と、review-poll が `exec: [kaji, pr, review-poll]` であること |
 | Codex の skill 探索 | `kaji_harness/preflight.py`、`kaji_harness/skill.py`（`CODEX_SKILL_DIR = ".agents/skills"`） | Codex の step は `.agents/skills/<skill>/SKILL.md` を要する。validate のテストで symlink を張る根拠 |
+| implement skill の読み込み契約 | `.claude/skills/kaji-issue-implement/SKILL.md:44,140–141` | 「At the start, Read only implement-quickref.md」「Read docs/dev/baseline-check.md § At the start of implement」。kaji 文書が必須の読み込み先である根拠 |
+| Python 規約 | `AGENTS.md`、`docs/reference/python/type-hints.md`「Choosing between Pydantic and dataclass」、`docs/reference/python/error-handling.md` | 「Validate external input with Pydantic」「Structured artifacts … persisted and read back later → Pydantic」「every custom exception inherits from HarnessError」 |
 | テスト規約 | `docs/dev/testing-convention.md` | 「`uv pip install -e .` を共有 `.venv` 前提の常設テストにしない」「一時ディレクトリの専用 venv で行う」。Large を一時 venv で行う根拠 |
 | setuptools: package data | https://setuptools.pypa.io/en/latest/userguide/datafiles.html | package data はパッケージのディレクトリ内のファイルとして扱われる。正本（repo 直下の dot ディレクトリ）を直接は含められないため、ビルド時に生成する |
 | setuptools: build_py / sdist の拡張 | https://setuptools.pypa.io/en/latest/userguide/extension.html | `cmdclass` でビルドコマンドを拡張できる。生成をビルド出力にだけ行う根拠 |
