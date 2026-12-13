@@ -18,8 +18,15 @@ from pathlib import Path
 
 from kaji_harness.agents import AGENT_CAPABILITIES
 from kaji_harness.config import KajiConfig
-from kaji_harness.errors import ConfigLoadError, ConfigNotFoundError, WorkflowValidationError
-from kaji_harness.models import Workflow
+from kaji_harness.errors import (
+    ConfigLoadError,
+    ConfigNotFoundError,
+    SecurityError,
+    SkillFrontmatterError,
+    SkillNotFound,
+    WorkflowValidationError,
+)
+from kaji_harness.models import Step, Workflow
 from kaji_harness.preflight import preflight_workflow
 from kaji_harness.profiles import (
     ProfileSelection,
@@ -31,6 +38,7 @@ from kaji_harness.providers.github import GH_VERSION_RE, MIN_GH_VERSION
 from kaji_harness.repo_init.labels import missing_labels, required_labels
 from kaji_harness.repo_init.manifest import MANIFEST_PATH, ManifestError, parse_manifest
 from kaji_harness.repo_init.remotes import parse_github_remote_url
+from kaji_harness.skill import load_skill_metadata
 from kaji_harness.workflow import load_workflow
 
 from .model import CheckResult, Status
@@ -630,10 +638,34 @@ def _profile_hint(ctx: DoctorContext, config: KajiConfig) -> str:
     return "or choose another profile: kaji init --profile <name>"
 
 
+def _runs_agent(step: Step, root: Path, skill_dir: str) -> bool:
+    """step が agent CLI を起動するか（``runner._dispatch_kind`` が ``agent`` を選ぶか）。
+
+    ``exec`` の step と ``exec_script`` を宣言した skill の step は、``agent`` や tier の
+    束縛が残っていても Python 側で実行され agent を起動しない。skill を読めない場合は
+    ``workflows`` の検査が報告するので、ここでは agent を要求する側に倒す。
+    """
+    if not step.agent or step.exec is not None:
+        return False
+    if step.skill is None:
+        return True
+    try:
+        metadata = load_skill_metadata(step.skill, root, skill_dir)
+    except (SkillNotFound, SecurityError, SkillFrontmatterError, OSError, UnicodeDecodeError):
+        return True
+    return metadata.exec_script is None
+
+
 def selected_agents(
-    workflows: Iterable[Workflow], selection: ProfileSelection, config: KajiConfig
+    workflows: Iterable[Workflow],
+    selection: ProfileSelection,
+    config: KajiConfig,
+    root: Path,
 ) -> set[str]:
-    """選択中のプロファイルで解決した各 step の ``agent``（tier を使わない明示も含む）。
+    """選択中のプロファイルで解決した各 step のうち、agent CLI を起動するものの ``agent``。
+
+    tier を使わない明示の ``agent`` も含む。``exec`` / ``exec_script`` で実行される step は
+    ``agent`` が残っていても起動されないので含めない。
 
     Raises:
         WorkflowValidationError: 選択中のプロファイルで解決できない workflow がある。
@@ -641,7 +673,11 @@ def selected_agents(
     agents: set[str] = set()
     for workflow in workflows:
         resolved = apply_profile(workflow, selection, config.profiles)
-        agents.update(step.agent for step in resolved.steps if step.agent)
+        agents.update(
+            step.agent
+            for step in resolved.steps
+            if step.agent and _runs_agent(step, root, config.paths.skill_dir)
+        )
     return agents
 
 
@@ -664,7 +700,7 @@ def check_agents(ctx: DoctorContext) -> CheckResult:
         return _ng("agents", "cannot check: no official workflow could be loaded", "fix workflows")
     profile = selection.name or "(none)"
     try:
-        agents = selected_agents(workflows.values(), selection, config)
+        agents = selected_agents(workflows.values(), selection, config, ctx.require_root())
     except WorkflowValidationError:
         return _ng(
             "agents",

@@ -130,7 +130,7 @@ runs. A network failure or a timeout (30 seconds per `gh` call, 10 seconds per `
 | `labels` | the 8 `type:*` labels and the 3 `[incident]` labels exist in the repository kaji uses | `kaji init --setup-labels` |
 | `workflows` | every `.kaji/wf/official/*.yaml` passes the `kaji validate` checks for every profile (skills, Codex links, tiers) | `kaji validate <workflow>` |
 | `manifest` | the files and links recorded in `.kaji/manifest.json` are in place; edited files and another kaji version are `WARN`; no manifest (starter) is `OK` | restore from Git |
-| `agents` | the agent CLIs of the selected profile are on `PATH` (other profiles are not required) | install the CLI or `kaji init --profile <name>` |
+| `agents` | the agent CLIs of the selected profile are on `PATH` (other profiles are not required; steps run by an `exec_script` skill do not need their agent) | install the CLI or `kaji init --profile <name>` |
 | `uncommitted` | the shared files are committed (`WARN` otherwise) | `git add` and commit, then push |
 | `agents-md` | `AGENTS.md` exists at the repository root (`WARN` otherwise) | add `AGENTS.md` with the develop / test / commit / worktree procedures |
 

@@ -542,7 +542,7 @@ class TestAgents:
             steps=[Step(id="x", skill="s", agent="codex", model="m")],
         )
         agents = doctor_checks.selected_agents(
-            [workflow], ProfileSelection(name=None, source="none"), _config()
+            [workflow], ProfileSelection(name=None, source="none"), _config(), Path("/repo")
         )
         assert agents == {"codex"}
 

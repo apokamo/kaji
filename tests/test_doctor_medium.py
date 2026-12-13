@@ -24,10 +24,20 @@ from kaji_harness import distribution
 from kaji_harness.commands.doctor import run_doctor
 from kaji_harness.commands.init import InitEnvironment, InitOptions, run_init
 from kaji_harness.commands.main import main
+from kaji_harness.config import (
+    ExecutionConfig,
+    GitHubProviderConfig,
+    KajiConfig,
+    PathsConfig,
+    ProviderConfig,
+)
 from kaji_harness.distribution import load_bundle_from
 from kaji_harness.distribution._builder import plan_bundle, read_kaji_version, write_bundle
-from kaji_harness.doctor import DoctorContext
+from kaji_harness.doctor import DoctorContext, Status
+from kaji_harness.doctor import checks as doctor_checks
 from kaji_harness.doctor import proc as doctor_proc
+from kaji_harness.models import Step, Workflow
+from kaji_harness.profiles import ProfileSelection
 from kaji_harness.providers.models import Label
 from kaji_harness.repo_init.manifest import MANIFEST_PATH, parse_manifest
 
@@ -818,3 +828,70 @@ class TestLocalOverlay:
         assert statuses["config"] == "WARN"
         assert "not ignored" in _block(out, "config")
         assert code == 0
+
+
+class TestScriptDispatchedAgents:
+    """``agents`` は runner が agent を起動する step だけを数える（exec_script の step を除く）。"""
+
+    @staticmethod
+    def _config(root: Path) -> KajiConfig:
+        return KajiConfig(
+            repo_root=root,
+            paths=PathsConfig(artifacts_dir=".kaji-artifacts", skill_dir=".claude/skills"),
+            execution=ExecutionConfig(default_timeout=60),
+            provider=ProviderConfig(type="github", github=GitHubProviderConfig(repo=_REPO_A)),
+        )
+
+    @staticmethod
+    def _skill(root: Path, name: str, frontmatter: str) -> None:
+        skill = root / ".claude" / "skills" / name
+        skill.mkdir(parents=True)
+        (skill / "SKILL.md").write_text(f"---\n{frontmatter}---\n# {name}\n", encoding="utf-8")
+
+    @staticmethod
+    def _workflow(*steps: Step) -> Workflow:
+        return Workflow(name="w", description="", execution_policy="auto", steps=list(steps))
+
+    def test_script_dispatched_step_does_not_require_its_agent(self, tmp_path: Path) -> None:
+        # runner._dispatch_kind は exec_script skill を Python で実行し agent を起動しない
+        self._skill(tmp_path, "poll", "name: poll\nexec_script: pkg.poll\n")
+        self._skill(tmp_path, "design", "name: design\n")
+        workflow = self._workflow(
+            Step(id="design", skill="design", agent="claude", model="m"),
+            Step(id="poll", skill="poll", agent="codex", model="m"),
+        )
+        agents = doctor_checks.selected_agents(
+            [workflow], ProfileSelection(name=None, source="none"), self._config(tmp_path), tmp_path
+        )
+        assert agents == {"claude"}
+
+    def test_check_passes_without_the_cli_of_a_script_dispatched_step(self, tmp_path: Path) -> None:
+        self._skill(tmp_path, "poll", "name: poll\nexec_script: pkg.poll\n")
+        self._skill(tmp_path, "design", "name: design\n")
+        ctx = DoctorContext(
+            cwd=tmp_path,
+            which=lambda name: "/usr/bin/claude" if name == "claude" else None,
+            root=tmp_path,
+            config=self._config(tmp_path),
+        )
+        ctx.workflows = {
+            ".kaji/wf/official/dev.yaml": self._workflow(
+                Step(id="design", skill="design", agent="claude", model="m"),
+                Step(id="poll", skill="poll", agent="codex", model="m"),
+            )
+        }
+        result = doctor_checks.check_agents(ctx)
+        assert result.status is Status.OK
+        assert "codex" not in result.reason
+
+    def test_unreadable_skill_still_requires_its_agent(self, tmp_path: Path) -> None:
+        # skill が無い・壊れている場合は workflows 項目が報告し、ここでは要求する側に倒す
+        self._skill(tmp_path, "broken", "exec_script: [\n")
+        workflow = self._workflow(
+            Step(id="missing", skill="missing", agent="claude", model="m"),
+            Step(id="broken", skill="broken", agent="codex", model="m"),
+        )
+        agents = doctor_checks.selected_agents(
+            [workflow], ProfileSelection(name=None, source="none"), self._config(tmp_path), tmp_path
+        )
+        assert agents == {"claude", "codex"}
