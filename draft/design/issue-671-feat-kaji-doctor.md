@@ -43,7 +43,7 @@ kaji doctor
 | 引数 | なし（`--help` のみ） |
 | 対象 repo | カレントディレクトリの `git rev-parse --show-toplevel`（`kaji init` と同じ。`KajiConfig.discover` の上方探索は使わない） |
 | 読むファイル | `.kaji/config.toml`、`.kaji/config.local.toml`（`KajiConfig` の overlay として）、`.kaji/manifest.json`（あれば）、`.kaji/wf/official/*.yaml`、`[paths] skill_dir` 配下の skill、`.agents/skills/` のリンク、`AGENTS.md` の有無 |
-| 外部コマンド（読み取りだけ） | `git`（`rev-parse` / `remote` / `remote get-url` / `ls-files` / `check-ignore` / `--no-optional-locks status --porcelain`）、`gh`（`--version`、`api --method GET repos/<owner>/<repo>`（認証と repo への到達の確認）、`api --method GET --paginate --slurp repos/<owner>/<repo>/labels?per_page=100`）。`gh auth status` は使わない（下記「認証確認で資格情報を変えない」）。すべて doctor 自身の時間制限つき呼び出し口から起動する（下記「時間制限」）。agent CLI は `shutil.which` で PATH を調べるだけで起動しない |
+| 外部コマンド（読み取りだけ） | `git`（`rev-parse` / `remote` / `remote get-url` / `ls-files` / `check-ignore` / `--no-optional-locks status --porcelain`）、`gh`（`--version`、`auth token --help`（`--no-refresh` の有無を調べるだけ）、`auth token --hostname github.com [--no-refresh]`（保存済みトークンの読み出し。表示しない）、以後は読み出したトークンを環境変数 `GH_TOKEN` で渡して `api --method GET repos/<owner>/<repo>`（認証と repo への到達の確認）と `api --method GET --paginate --slurp repos/<owner>/<repo>/labels?per_page=100`）。`gh auth status` は使わない（下記「認証確認で資格情報を変えない」）。すべて doctor 自身の時間制限つき呼び出し口から起動する（下記「時間制限」）。agent CLI は `shutil.which` で PATH を調べるだけで起動しない |
 
 ### 出力
 
@@ -52,10 +52,10 @@ kaji doctor
 | ID | 項目 | OK | WARN | NG | 依存 |
 |---|---|---|---|---|---|
 | `git` | Git | `git` が PATH にあり、カレントが repo の中 | — | `git` が無い / repo の外 | — |
-| `config` | 設定の妥当性 | `KajiConfig` で `.kaji/config.toml`（+ overlay）を読める。`config.local.toml` は無い、通常ファイル、または読める通常ファイルを指すシンボリックリンク（`kaji issue start` が worktree に作る overlay リンク）で、Git に追跡されておらず無視されている | `config.local.toml` が壊れたリンク・読めないリンク（実行時は overlay が黙って無視され、個人のプロファイルが効かない）/ Git に追跡されている・無視されていない（個人設定が共有される恐れ。run は動く） | `config.toml` が無い / 読めない（`ConfigLoadError`。overlay の TOML 破損を含む。run も失敗する） | `git` |
+| `config` | 設定の妥当性 | `KajiConfig` で `.kaji/config.toml`（+ overlay）を読める。`config.local.toml` は無い、通常ファイル、または読める通常ファイルを指すシンボリックリンク（`kaji issue start` が worktree に作る overlay リンク）で、Git に追跡されておらず無視されている | `config.local.toml` が壊れたリンク（リンク先が存在しない。実行時は `is_file()` が偽で overlay が黙って無視され、個人のプロファイルが効かない）/ Git に追跡されている・無視されていない（個人設定が共有される恐れ。run は動く） | `config.toml` が無い / 読めない（`ConfigLoadError`。overlay の TOML 破損を含む）/ `config.toml` または `config.local.toml`（通常ファイル、またはリンク先が存在するリンク）を開けない（権限エラーなどの `OSError`。`_read_overlay` は `TOMLDecodeError` しか捕まえないので run の設定読み込みも失敗する） | `git` |
 | `remote` | GitHub remote | 実効設定（overlay 後）の `git_remote` の remote が GitHub を指し、その `owner/repo` が実効設定の `provider.github.repo` と一致（大文字小文字を区別しない） | 実効設定の `repo` が共有設定（`config.toml` だけ）の `repo` と違う（両方を表示。`kaji init --setup-labels` は共有設定の repo だけを扱うため） | remote が無い・GitHub でない・`repo` と不一致（starter のプレースホルダーを含む） | `git`、`config` |
 | `gh` | gh の版 | PATH にあり、`gh --version` が 2.50.0 以上 | 版を解析できない（独自ビルド等。provider の fail-open と同じ扱い） | 無い / 2.50.0 未満 / 起動失敗・時間切れ | — |
-| `gh-auth` | gh の認証と repo への到達 | `gh api --method GET repos/<実効 repo>` が 0 | — | 非0（未認証・権限なし・通信失敗。終了値と HTTP 状態の分類だけで判定し、確認できないものを含めて NG）/ 時間切れ | `gh`、`config` |
+| `gh-auth` | gh の認証と repo への到達 | 保存済みトークンを更新なしで読み出せ（`auth token`）、そのトークンを `GH_TOKEN` で渡した `gh api --method GET repos/<実効 repo>` が 0 | — | トークンを読み出せない（未ログイン）/ API が非0（期限切れ・権限なし・通信失敗。終了値だけで判定し、確認できないものを含めて NG）/ 時間切れ | `gh`、`config` |
 | `labels` | 必要ラベル（実効 repo） | 必要ラベル（`type:*` 8 個 + `[incident]` の 3 個）がすべて実効 repo にある | — | 不足あり / 全件を取得できない（非0・JSON 不正・時間切れ。一部ページだけの結果で判定しない） | `config`、`gh-auth` |
 | `workflows` | 公式 workflow と skill の配置・参照、全プロファイルの tier 網羅 | `.kaji/wf/official/*.yaml` が 1 つ以上あり、各 workflow が全プロファイルで `kaji validate` と同じ検証（`apply_profile` + `preflight_workflow`）を通る | preflight の警告だけ | workflow が 0 件 / いずれかの検証エラー（skill の欠落、Codex 用 `.agents/skills` リンクの欠落、tier の未定義など） | `config` |
 | `manifest` | 配布資材の記録との一致 | manifest があり、記録された全ファイルが SHA-256 一致・全リンクが記録どおり、`kaji_version` が実行中の kaji と同じ。または manifest が無い（starter 由来として扱い、比較しない） | 記録と内容が違うファイル（編集済み）、`kaji_version` と実行中の kaji の版が違う（配布版のずれ） | manifest が壊れている（`ManifestError`）、記録されたファイル・リンクが無い・種類が違う | `git` |
@@ -71,14 +71,14 @@ kaji doctor
 - doctor が起動する外部コマンドは、すべて doctor の呼び出し口（`doctor/proc.py`: 引数の列、時間制限、`capture_output`、`check=False`）を通す。制限は `gh` が 1 回 30 秒、`git` が 1 回 10 秒。時間切れ（`subprocess.TimeoutExpired`）と起動失敗（`OSError`）は「確認できない」として NG にし、後続の項目へ進む
 - 時間制限の無い既存の呼び出し口は doctor から使わない: `GitHubProvider`（`_run_gh` と `_detect_gh_version` に timeout が無い）と `repo_init/git.py` の `_git`。ラベルの全件取得は `list_labels_all()` と同じ引数（`api --paginate --slurp repos/<repo>/labels?per_page=100`）を doctor の呼び出し口で実行し、非0・JSON 不正・名前の無い要素・時間切れのどれでも全体を NG とする（一部ページの結果で不足を判定しない）
 - 再利用するのは副作用も外部呼び出しも無い純粋な部品だけ: `repo_init.labels.required_labels` / `missing_labels`、`repo_init.remotes.parse_github_remote_url`、`repo_init.manifest.parse_manifest` / `MANIFEST_PATH`、`providers.github` の最低版の定数。既存モジュールの呼び出し口に timeout を足す改修はしない（doctor の中で閉じる）
-- 全体の最長時間は外部呼び出しの回数 × 制限で上限が決まる（`gh` 3 回 + `git` 十数回）
+- 全体の最長時間は外部呼び出しの回数 × 制限で上限が決まる（`gh` 5 回（`--version`、`auth token --help`、`auth token`、`api` 2 回）+ `git` 十数回）
 
 **次の操作と対象 repo**
 
 - 診断対象は実効設定（overlay 後）の `provider.github.repo`（実行時に kaji が使う repo）。共有設定（`config.toml` だけを `tomllib` で読んだ値）と違うときは、`remote` 項目の WARN と `labels` 項目の理由に両方の repo を表示する
 - ラベル不足の次の操作:
   - 実効 repo = 共有 repo: `kaji init --setup-labels`（人の決定どおり init に委ねる）
-  - 実効 repo ≠ 共有 repo: `kaji init --setup-labels` は共有 repo を対象にし、診断した repo の不足を解消しないので、修復として案内しない。代わりに「`.kaji/config.local.toml` の `[provider]` の `repo` を外して共有設定にそろえてから `kaji init --setup-labels` を実行する」ことを示し、overlay の repo を意図して使う場合は不足ラベル名を列挙して、その repo に手で作る必要があることを示す（doctor は作らない）
+  - 実効 repo ≠ 共有 repo: `kaji init --setup-labels` は共有 repo を対象にし、診断した repo の不足を解消しないので、修復として案内しない。代わりに「`.kaji/config.local.toml` の `[provider.github]` 表の `repo` キー（`config.py` が `[provider]` の下の `github` 表を共有設定へ重ね、その `repo` を実効値にする）を外して共有設定にそろえてから `kaji init --setup-labels` を実行する」ことを示し、overlay の repo を意図して使う場合は不足ラベル名を列挙して、その repo に手で作る必要があることを示す（doctor は作らない）
 
 **標準出力の形**（1 項目 1〜3 行。行頭は固定の状態語）
 
@@ -109,7 +109,7 @@ doctor の表示（標準出力・標準エラーとも）は、次の「表示�
 | `gh` | 起動できたか、終了値、時間切れ、`gh --version` から解析した版番号、ラベル一覧の JSON から取り出したラベル名 | `gh` の標準出力・標準エラー（`GitHubProviderError` が埋め込む内容を含む）、トークン |
 | `git` | 終了値、時間切れ、doctor が解析した remote 名・`owner/repo`・パス | `git` の標準エラー、remote URL そのもの（認証情報を含む HTTPS URL があり得るため `owner/repo` だけを表示） |
 | manifest（`ManifestError`） | `.kaji/manifest.json` のパス、例外のクラス名、原因が pydantic なら `loc` | 例外メッセージ、pydantic の `input` |
-| workflow の検証（`apply_profile` / `preflight_workflow` のエラー） | エラー文（Git 管理された workflow 定義・skill 名・プロファイル名から作られ、`kaji validate` が既に表示している内容） | — |
+| workflow の検証（`apply_profile` / `preflight_workflow` のエラー・警告） | workflow ファイルの repo 相対パス、プロファイル名（`config.toml` の表の名前）、エラー件数・警告件数。次の操作は `kaji validate <workflow のパス>`（詳細は利用者が自分の端末で見る） | エラー文・警告文そのもの（`preflight.py:83-87` は `SkillFrontmatterError` を文字列化して入れ、`skill.py:97-120` は不正な `exec_script` の値や YAML パーサーの生メッセージを含むため） |
 | 想定外の例外 | 例外のクラス名 | メッセージ・traceback |
 | 環境変数 | 読まない（`GH_TOKEN` / `GITHUB_TOKEN` など） | 値 |
 
@@ -118,14 +118,20 @@ doctor の表示（標準出力・標準エラーとも）は、次の「表示�
 
 **認証確認で資格情報を変えない**
 
-- `gh auth status` は使わない。公式マニュアルのとおり、更新可能なトークンが期限切れ・期限間近だと既定で更新するため（資格情報の変更 = 書き込み）。更新を止める `--no-refresh` は最低版 2.50.0 に無いので、版ごとにフラグを切り替える方式も取らない
-- 代わりに `gh api --method GET repos/<実効 repo>` で、保存済みの資格情報による読み取りの API 呼び出しが通るかを確かめる。これは認証と repo への到達を同時に確かめ、後続のラベル取得と同じ経路になる。`gh api` は資格情報の更新処理を持たない（v2.50.0 と現行の `pkg/cmd/api` に更新処理が無いことを実装時に一次情報で再確認し、設計書の参照情報に追記する）
+- `gh auth status` は使わない。公式マニュアルのとおり、更新可能なトークンが期限切れ・期限間近だと既定で更新するため（資格情報の変更 = 書き込み）
+- 保存済みの資格情報のまま `gh api` を呼ぶ方式も取らない。現行の gh（v2.107.0、trunk）の `api` は `RefreshingConfig` を HTTP クライアントに渡し、認証ヘッダーの付与で `ActiveTokenWithRefresh` を呼ぶので、GET でも期限間近の更新可能な資格情報を更新・永続化し得る
+- 方式（2 段階）:
+  1. **更新なしでトークンを読み出す**: `gh auth token --help` の出力に `--no-refresh` があれば `gh auth token --hostname github.com --no-refresh`、無ければ `gh auth token --hostname github.com`。`--no-refresh` が無い gh（最低版 2.50.0 を含む）は、`auth token` にも `api` にも更新処理を持たない（v2.50.0 の `pkg/cmd/auth/token/token.go` と `pkg/cmd/api/api.go` に refresh の処理が無い。現行版では更新処理と `--no-refresh` が同じ変更で `auth token` に入っている）。版番号ではなくフラグの有無で判定するので、最低版でも現行版でも同じ呼び出し口で動く
+  2. **環境変数のトークンで API を呼ぶ**: 読み出したトークンを子プロセスの環境変数 `GH_TOKEN` にだけ渡し（doctor の環境・ファイルには書かない）、`GH_NO_UPDATE_NOTIFIER=1` と `GH_PROMPT_DISABLED=1` を付けて `gh api --method GET ...` を呼ぶ。gh は環境変数のトークンを最優先で使い（`ActiveToken` は `TokenFromEnvOrConfig` を先に見る）、環境変数のトークンは更新用の情報を持たないので `ActiveTokenWithRefresh` は更新を行わない（`RefreshStatusInapplicable`）。版の更新確認の状態ファイルも書かせない
+- 利用者が自分で `GH_TOKEN` / `GITHUB_TOKEN` を設定している場合も、`auth token` がその値を返すので同じ経路になる（doctor は環境変数を直接読まない）
+- トークンはメモリ上と子プロセスの環境変数にだけ置き、表示・ログ・例外の文言に入れない
+- 失敗時の次の操作: トークンを読み出せなければ `gh auth login`。API が失敗すれば「トークンの期限切れなら `gh auth refresh`（利用者が自分で実行する。doctor は更新しない）、未ログインなら `gh auth login`、権限・通信を確認」
 - 失敗時の次の操作は `gh auth login`（未認証・トークン切れ・更新が必要な場合を含む。doctor は更新しない）と、権限・通信の確認
 
 **副作用**
 
 - ファイルの作成・変更・削除をしない（`git status` は index の更新を避けるため `--no-optional-locks` で呼ぶ）
-- GitHub への書き込みをしない（ラベル作成・Issue 操作なし。`gh api` は常に `--method GET`）。gh の資格情報・設定を変えない（`gh auth status` / `gh auth refresh` を呼ばない）。agent CLI を起動しない
+- GitHub への書き込みをしない（ラベル作成・Issue 操作なし。`gh api` は常に `--method GET`）。gh の資格情報・設定を変えない（`gh auth status` / `gh auth refresh` を呼ばず、`auth token` は `--no-refresh` が使えれば付け、API 呼び出しは更新できない環境変数のトークンで行う）。agent CLI を起動しない
 - 同梱資材（`kaji_harness.distribution`）を読まない（下記「制約」）
 
 ### エラーと終了コード
@@ -159,7 +165,7 @@ if ! kaji doctor; then echo "fix the NG items above"; fi
 - **直接 import と配布データの不使用は別の検査**: `repo_init/__init__.py` は `shared` を再公開しており、その先で distribution の module を import する。層テストが固定するのは直接の import 辺だけなので、「doctor が配布データを読まない」ことは別に Medium テスト（`load_bundle` を失敗させても結果が変わらない）で固定する。`repo_init/__init__.py` の docstring の「import してよいのは `commands.init` だけ」も doctor を含めて改める
 - **検証の再利用**: workflow の検証は `kaji validate` と同じ関数（`apply_profile` + `preflight_workflow`、全プロファイル）を使い、別の検証を作らない。プロファイルの選択は `select_profile` を使う。gh の最低版は `providers/github.py` の `_MIN_GH_VERSION` / `_GH_VERSION_RE` を公開名にして共有する（二重定義しない）
 - **独立性**: 項目は依存関係を明示した固定の順で実行し、1 件の NG や例外で全体を打ち切らない
-- **ネットワーク**: `gh api --method GET` の 2 回（repo とラベル）だけがネットワークを使う。失敗・時間切れは NG（成功扱いしない）
+- **ネットワーク**: `gh api --method GET` の 2 回（repo とラベル）だけがネットワークを使う（`auth token` は保存済みの値を読むだけ。`--no-refresh` が無い版には更新処理が無い）。失敗・時間切れは NG（成功扱いしない）
 - **依存**: `git`（無ければ `git` が NG）、`gh`（無ければ `gh` 系が NG）、`claude` / `codex`（存在確認だけ）
 - **対応環境**: Linux / macOS / WSL2（kaji 全体と同じ）
 
@@ -183,7 +189,7 @@ cmd_doctor(args)
 - `ctx` は git root、`KajiConfig`（実効設定）、共有設定の `provider.github.repo`、読み込んだ公式 workflow を一度だけ作って項目間で共有する（失敗したら作った項目が NG を返し、依存する項目は上の規則で NG）
 - `gh` と `git` はすべて `doctor/proc.py` の時間制限つき呼び出し口で起動する。`GitHubProvider` と `repo_init/git.py` は使わない（時間制限が無く、`GitHubProviderError` が gh の生出力を含むため）
 - ラベルの対象 repo は実効設定の `provider.github.repo`（init と違い書き込まないので、実行時に使われる値を診断する）。共有設定と違う場合の案内は「次の操作と対象 repo」のとおり
-- `config.local.toml` は `lstat` で種類を見て、リンクなら `os.path.exists`（リンク先の存在）と読み取り可否で、読めるリンク（OK）・壊れたリンク（WARN）を分ける。TOML 破損は `KajiConfig` の読み込みで NG になる
+- `config.local.toml` は `lstat` で種類を見て、リンクなら `os.path.exists`（リンク先の存在）で壊れたリンク（WARN。run と同じく overlay なしで続ける）を分ける。リンク先が存在する場合と通常ファイルの場合は `KajiConfig` の読み込みに任せ、`ConfigLoadError`（TOML 破損など）と `OSError`（権限エラーなど。run の `_read_overlay` も失敗する）はどちらも NG。読めるリンクは OK
 - 選択中の agent: `select_profile(None, config.execution.profile, ...)` で選び、各公式 workflow に `apply_profile` した結果の step の `agent` を集める（tier を使わない step の明示 `agent` も含む）。未選択のプロファイルの agent は要求しない
 
 ### 追加・変更するモジュール（名前と責務のみ）
@@ -209,11 +215,11 @@ cmd_doctor(args)
 | 診断専用・表示・終了値 | OK / WARN / NG と対処方法を表示。NG があれば非0、警告だけなら 0。ラベル修復は `kaji init --setup-labels` に委ねる | Issue 本文「重要判断」1（2026-12-13 の #584 要件検討での利用者決定） | 状態語を行頭に固定し、NG → `EXIT_ABORT`（1）、それ以外 → 0。ラベル不足の次の操作を `kaji init --setup-labels` にした |
 | NG と WARN の割り当て | 必須条件の不足は NG。AGENTS.md 不在・配布版のずれ・未 commit の共有設定は WARN。starter に manifest が無いだけでは失敗させない。未選択の agent は要求しない | Issue 本文「重要判断」2（同日の利用者指示「推奨案で決定」） | 項目表のとおり。「配布版のずれ」は manifest の `kaji_version` と実行中の版の不一致・記録と内容の違いとし、manifest なしは OK（比較しない） |
 | 検査対象 | Git、GitHub remote、gh の最低版 2.50.0 と認証、必要ラベル、公式 YAML と skill の配置・参照、設定の妥当性、全プロファイルの tier 網羅、選択中の agent CLI。ネットワーク失敗を成功扱いしない | Issue 完了条件 1、README.md の前提（gh 2.50.0） | 11 項目に分け、依存関係を明示した |
-| 副作用・秘密値 | 外部書き込み・ファイル変更・agent 実行なし。秘密値を出さない。設定破損でも起動 | Issue 完了条件 2 | `git --no-optional-locks`、`gh api --method GET` だけ、表示してよい構造化情報の表（例外メッセージ・子プロセス出力・入力値は全経路で表示しない）、CLI 入口で設定を読まない |
-| 認証確認に `gh auth status` を使わない | `gh api --method GET repos/<repo>` で認証と到達を確かめる | AI 仮定（種別 2）。根拠: gh 公式マニュアルで `auth status` は更新可能なトークンを既定で更新する（資格情報の書き込み）。`--no-refresh` は最低版 2.50.0 に無い（v2.50.0 の status 実装）。`gh api` に更新処理が無いことは実装時に一次情報で再確認する。review-design / verify-design で確認 | NG の次の操作は `gh auth login`。テストで gh の設定領域が変わらないことを確かめる |
+| 副作用・秘密値 | 外部書き込み・ファイル変更・agent 実行なし。秘密値を出さない。設定破損でも起動 | Issue 完了条件 2 | `git --no-optional-locks`、`gh api --method GET` だけ、表示してよい構造化情報の表（例外メッセージ・子プロセス出力・入力値・workflow 検証のエラー文は全経路で表示しない）、CLI 入口で設定を読まない |
+| 認証確認で資格情報を更新しない | `auth status` も保存済み資格情報での `gh api` も使わず、`auth token`（使えれば `--no-refresh`）で読み出したトークンを `GH_TOKEN` で渡して `gh api --method GET` を呼ぶ | AI 仮定（種別 2）。根拠: gh 公式マニュアル（`auth status` は既定で更新）、現行 gh の `api.go`（`RefreshingConfig`）と `config.go`（`ActiveToken` は環境変数を最優先し更新しない、`ActiveTokenWithRefresh` は更新できる資格情報だけを更新）、現行 `auth token` の `--no-refresh`、v2.50.0 の `auth token` / `api` に更新処理が無いこと。フラグの有無で切り替えるので最低版でも動く。verify-design で確認 | NG の次の操作を「読み出せない → `gh auth login`」「API 失敗 → 利用者が `gh auth refresh` / `gh auth login`」に分けた。テストで呼び出しの引数・環境変数と gh の設定領域の非変更を確かめる |
 | 時間制限の適用範囲 | doctor の外部呼び出しはすべて doctor の時間制限つき呼び出し口を通す。既存の `GitHubProvider` / `repo_init/git.py` は使わない | AI 仮定（種別 2）。根拠: 完了条件 2「打ち切らない」を満たすには待ち続けないことが要る。既存の呼び出し口には timeout が無く、改修すると run 側の挙動に影響する。doctor の中で閉じれば安く直せる。review-design / verify-design で確認 | gh 30 秒、git 10 秒。時間切れは NG で後続へ進む |
 | ラベルの診断先と修復の案内 | 実効 repo を診断し、共有 repo と違うときは `kaji init --setup-labels` を修復として案内しない | Issue 重要判断 1（修復は init に委ねる）、#584 設計（init のラベル対象は共有設定の repo） | 同じなら init を案内。違えば overlay の `repo` をそろえてから init、または意図した repo なら手で作るラベル名を示す |
-| worktree の overlay リンク | 読めるリンクは OK、壊れたリンクと追跡・未 ignore は WARN、TOML 破損は NG | Issue 重要判断 2（必須条件の不足だけを NG）、`kaji issue start` の overlay リンク（`issue_start.py`）、`KajiConfig._read_overlay` はリンクを読む。#584 のリンク拒否は init の書き込み前条件で、読み取りだけの doctor には当てはまらない | 「run が失敗する」ものだけを NG にし、「run は動くが意図とずれる」ものを WARN にした |
+| worktree の overlay リンク | 読めるリンクは OK、壊れたリンクと追跡・未 ignore は WARN、TOML 破損は NG | Issue 重要判断 2（必須条件の不足だけを NG）、`kaji issue start` の overlay リンク（`issue_start.py`）、`KajiConfig._read_overlay` はリンクを読む。#584 のリンク拒否は init の書き込み前条件で、読み取りだけの doctor には当てはまらない | 「run が失敗する」もの（TOML 破損、存在するリンク先・通常ファイルの権限エラー）を NG、「run は動くが意図とずれる」もの（リンク先が存在しない壊れたリンク、追跡・未 ignore）を WARN にした。根拠は `config.py:513-519`（`is_file()` が偽なら無視、真なら open し `TOMLDecodeError` だけを捕まえる） |
 | 依存先が NG の項目も NG と表示する | 第 4 の状態（SKIP）を作らない | AI 仮定（種別 2）。根拠: 人の決定は 3 状態。確認できないものを OK にすると「ネットワーク失敗を成功扱いしない」に反する。review-design で確認 | 理由に「前提の `<ID>` が NG」を書き、次の操作は前提の修正 |
 | `gh` の版を解析できないときは WARN | 独自ビルドなどを NG にしない | AI 仮定（種別 2）。根拠: 既存の `GitHubProvider._ensure_gh_version` は解析不能を fail-open にしている。doctor だけ NG にすると run は通るのに doctor が失敗する。review-design で確認 | 「版を確認できない」と表示 |
 | 必要ラベルの集合 | `kaji init` と同じ（`type:*` 8 個 + `[incident]` の 3 個）。不足は NG | AI 仮定（種別 2）。根拠: #584 設計で「必要ラベル」として定義済みの集合を共有し、doctor と init で判定がずれないようにする。不足は skill の Issue 作成・incident 起票を失敗させる必須条件なので NG。review-design で確認 | `repo_init.labels.required_labels` を再利用 |
@@ -241,10 +247,11 @@ cmd_doctor(args)
 - 必要ラベルの不足判定: 全件ある・一部不足・全件取得失敗（NG、不足を断定しない）
 - manifest 比較: 一致、内容違い（WARN）、ファイル・リンクの欠落（NG）、`kaji_version` 違い（WARN）、manifest なし（OK）、壊れた manifest（NG）
 - 選択中の agent の算出: `claude-only` で `codex` を要求しない、`default` で両方、未定義の `profile` で NG
-- 秘密値（偽の秘密値 `SECRET-xyz` を各経路に入れ、標準出力・標準エラーの両方に現れないこと）: `config.toml` の `agent_runner` / `interactive_terminal_backend` / `provider.type` の不正値、`[watch] notify_command`、overlay の TOML 破損行、壊れた manifest の値、スタブ `gh` の標準エラー・標準出力（失敗時）、資格情報入りの remote URL、メッセージに秘密値を持つ想定外の例外。表示されるのはパス・クラス名・`loc`・行列だけであること
+- 秘密値（偽の秘密値 `SECRET-xyz` を各経路に入れ、標準出力・標準エラーの両方に現れないこと）: `config.toml` の `agent_runner` / `interactive_terminal_backend` / `provider.type` の不正値、`[watch] notify_command`、overlay の TOML 破損行、壊れた manifest の値、スタブ `gh` の標準エラー・標準出力（失敗時）、資格情報入りの remote URL、メッセージに秘密値を持つ想定外の例外、skill frontmatter の不正な `exec_script: SECRET-xyz`、YAML として壊れた frontmatter に含めた秘密値（preflight のエラー文）、スタブ `gh auth token` が返すトークン。表示されるのはパス・クラス名・`loc`・行列・プロファイル名・件数だけであること
 - 時間制限: 呼び出し口が時間切れ・起動失敗を「確認できない」に変換すること。`GitHubProvider` と `repo_init.git` が doctor から呼ばれないこと（import しないことを含む）
 - 対象 repo: 共有 = 実効のとき init を案内、共有 A ≠ 実効 B のとき `remote` が WARN、`labels` の次の操作に `kaji init --setup-labels` を単独の修復として出さず、overlay の整合と B の不足ラベル名を示すこと
-- `config.local.toml` の分類: 無い / 通常ファイル / 読めるリンク（OK）、壊れたリンク（WARN）、追跡・未 ignore（WARN）、TOML 破損（NG）
+- `config.local.toml` の分類: 無い / 通常ファイル / 読めるリンク（OK）、リンク先が存在しない壊れたリンク（WARN）、追跡・未 ignore（WARN）、TOML 破損（NG）、リンク先は存在するが開けない（権限エラーの模擬。NG）
+- 認証の呼び出し口: `auth token --help` に `--no-refresh` があれば付け、無ければ付けないこと。API 呼び出しの環境変数に `GH_TOKEN`（読み出した値）・`GH_NO_UPDATE_NOTIFIER=1`・`GH_PROMPT_DISABLED=1` があり、親プロセスの環境変数は変えないこと。`auth token` が非0なら `gh-auth` が NG で次の操作が `gh auth login`、API が非0なら次の操作に `gh auth refresh` / `gh auth login` を示すこと
 - import 境界（`tests/test_layer_imports.py`）: `repo_init` の import 元が `commands.init` と `doctor` だけ、`doctor` が distribution と `repo_init.shared` を import しない、distribution の import 元は `repo_init` だけのまま
 
 #### Medium テスト
@@ -259,9 +266,11 @@ cmd_doctor(args)
 - 設定破損・repo の外でも起動し、全項目を表示して 1 を返すこと
 - 副作用なし: 実行前後でツリー全体（`.git/index` を含む）のバイト列・mtime のスナップショットが一致し、スタブ `gh` の呼び出しに書き込み系（`label create`、`issue`、`api -X POST` など）が無いこと
 - 全プロファイルの tier 網羅: あるプロファイルから tier を消すと `workflows` が NG になり、プロファイル名が理由に出ること
-- 認証確認の副作用なし: `GH_CONFIG_DIR` を一時ディレクトリにし、スタブ `gh` が `auth status` / `auth refresh` を受けたら失敗を記録するようにして、呼び出しが `--version` と `api --method GET` だけであること、`GH_CONFIG_DIR` の中身（バイト列・mtime）が前後で一致すること。スタブの `gh --version` を `2.50.0` にしても `gh-auth` / `labels` が動くこと（最低版にないフラグを使わない）
+- 認証確認の副作用なし: `GH_CONFIG_DIR` を一時ディレクトリにし、スタブ `gh` は呼び出しごとに引数と環境変数を記録する。`auth status` / `auth refresh` と、`GH_TOKEN` なしの `api` を受けたら失敗を記録する（保存済み資格情報での API 呼び出し = 更新し得る経路を検出する）。呼び出しが `--version`、`auth token --help`、`auth token`（現行版を模したスタブでは `--no-refresh` 付き）、`GH_TOKEN` 付きの `api --method GET` だけであること、`GH_CONFIG_DIR` の中身（バイト列・mtime）が前後で一致すること。2.50.0 を模したスタブ（`--version` が 2.50.0、`auth token --help` に `--no-refresh` が無く、そのフラグを渡すと失敗する）でも `gh-auth` / `labels` が動くこと
 - 時間切れ後の継続: スタブ `gh` の `api` を眠らせ（呼び出し口の制限をテスト用に短くする）、`gh-auth` が NG になった後も `manifest`・`agents`・`uncommitted`・`agents-md` が表示され、要約行と終了値 1 まで到達すること。ラベル取得だけを眠らせた場合も同じで、ラベル不足を断定しないこと
-- 共有 A ≠ 実効 B: overlay に B を書き、remote を B にした repo で B のラベルが不足するとき、`labels` の次の操作が init を修復として示さず、スタブ `gh` のラベル取得が B に対してだけ行われること
+- 共有 A ≠ 実効 B: overlay の `[provider.github] repo` に B を書き、remote を B にした repo で B のラベルが不足するとき、`labels` の次の操作が init を修復として示さず、`[provider.github]` の `repo` を外す案内を示し、スタブ `gh` のラベル取得が B に対してだけ行われること。案内どおり overlay から `[provider.github] repo` を外して再実行すると、`remote` の WARN が消え、ラベルの対象が A になり、次の操作が `kaji init --setup-labels` になること
+- workflow 検証のエラー: skill の frontmatter に不正な `exec_script: SECRET-xyz` を入れた repo で、`workflows` が NG、理由が workflow のパス・プロファイル名・件数で、次の操作が `kaji validate <パス>` であり、`SECRET-xyz` が標準出力・標準エラーに出ないこと
+- 読めない overlay: `config.local.toml` を権限 `000` の通常ファイルへのリンクにした worktree（root では権限が効かないので、その場合は skip せず読み込みを差し替えて `PermissionError` を起こす）で、`config` が NG、依存する `remote`・`labels`・`workflows`・`agents` が前提 NG、独立した `git`・`gh`・`manifest`・`uncommitted`・`agents-md` が表示され、終了値 1 に到達すること
 - 標準の worktree: `kaji issue start` と同じく `.kaji/config.local.toml` を main の overlay へのリンクにした worktree で、`config` が OK、依存する `remote`・`labels`・`workflows`・`agents` が連鎖して NG にならないこと。リンク先を消すと `config` が WARN（他は実効設定どおり）になること
 
 #### Large テスト
@@ -319,7 +328,10 @@ cmd_doctor(args)
 | gh v2.50.0 の auth status 実装 | https://github.com/cli/cli/blob/v2.50.0/pkg/cmd/auth/status/status.go | 最低版には `--no-refresh` が無い。版ごとにフラグを切り替える方式を取らない理由 |
 | gh api | https://cli.github.com/manual/gh_api | `--method` で HTTP メソッドを指定し、`--paginate` / `--slurp` で全ページを 1 つの配列で受け取る |
 | worktree の overlay リンク | kaji_harness/issue_start.py:713-717、.claude/skills/kaji-issue-start/SKILL.md Step 4、kaji_harness/config.py（`_read_overlay`） | start は `config.local.toml` を main の overlay へのリンクにする。設定の読み込みはリンク越しに読み、壊れたリンクは「無い」として黙って無視する |
-| 例外への入力値・生出力の埋め込み | kaji_harness/config.py:583,609,727、kaji_harness/providers/github.py:207-213（`_gh_json_slurp`） | 設定エラーの一部は不正な入力値を含み、`GitHubProviderError` は gh の標準エラー・標準出力を含む。doctor は例外メッセージを表示しない |
+| 例外への入力値・生出力の埋め込み | kaji_harness/config.py:583,609,727、kaji_harness/providers/github.py:207-213（`_gh_json_slurp`）、kaji_harness/preflight.py:83-87、kaji_harness/skill.py:97-120 | 設定エラーの一部は不正な入力値を含み、`GitHubProviderError` は gh の標準エラー・標準出力を含み、preflight のエラー文は skill frontmatter の値や YAML パーサーの生メッセージを含む。doctor はどれも表示しない |
+| 設定の階層 | kaji_harness/config.py:513-519（`_read_overlay`）、697-707・730-735（`_parse_provider`） | overlay は `is_file()` が偽なら無視し、真なら open する（`TOMLDecodeError` だけを捕まえる）。`[provider]` の下の `github` 表を重ね、その `repo` を実効値にする |
+| gh の資格情報の更新（現行） | https://github.com/cli/cli/blob/402901daf95f1035868ff9b3ca73ed4e5a9c9e5c/pkg/cmd/api/api.go 、https://github.com/cli/cli/blob/402901daf95f1035868ff9b3ca73ed4e5a9c9e5c/api/http_client.go 、https://github.com/cli/cli/blob/402901daf95f1035868ff9b3ca73ed4e5a9c9e5c/internal/config/config.go | `api` は `RefreshingConfig` を渡し、認証ヘッダーで `ActiveTokenWithRefresh` を呼ぶ。`ActiveToken` は環境変数・設定のトークンを先に返し更新しない。`ActiveTokenWithRefresh` は更新できない資格情報をそのまま返す |
+| gh auth token | https://github.com/cli/cli/blob/402901daf95f1035868ff9b3ca73ed4e5a9c9e5c/pkg/cmd/auth/token/token.go 、https://github.com/cli/cli/blob/v2.50.0/pkg/cmd/auth/token/token.go 、https://github.com/cli/cli/blob/v2.50.0/pkg/cmd/api/api.go | 現行は既定で更新し `--no-refresh` で止められる。v2.50.0 の `auth token` と `api` には更新処理も `--no-refresh` も無い |
 | 既存の呼び出し口の時間制限 | kaji_harness/providers/github.py（`_run_gh`、`_detect_gh_version`）、kaji_harness/repo_init/git.py（`_git`） | どれも `subprocess.run` に timeout を渡していない。doctor はこれらを使わない |
 | git の optional locks | https://git-scm.com/docs/git#Documentation/git.txt---no-optional-locks | `--no-optional-locks` は `git status` の index 更新などの任意のロックを取らない |
 | テスト規約 | docs/dev/testing-convention.md | S/M/L の定義、`large_local`、`outside_project_tmp_path` |
