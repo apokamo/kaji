@@ -165,6 +165,12 @@ Change the design document only for `Agree` rows. Do not change anything for `Re
 
 ### Step 4: Commit
 
+Before committing, follow [_shared/project-procedures.md § Before every commit](../_shared/project-procedures.md#before-every-commit):
+resolve the `commit` procedure in `[worktree_dir]` and, after the worktree preparation, run its gate commands unless the
+repository's documents explicitly exempt this kind of commit (quote the exemption and its source in the report).
+A failing gate command means do not commit. If `commit` is missing, stop before committing and return `ABORT`
+with the missing-procedure report (reason, documents searched, and an example line to add to AGENTS.md).
+
 ```bash
 cd [worktree_dir] && git add draft/design/ && git commit -m "docs: update design for [issue_ref]"
 ```

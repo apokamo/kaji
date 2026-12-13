@@ -12,21 +12,27 @@ fixture 構築に失敗すると subprocess の git が実 repo を操作しう�
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import pytest
+import yaml
 
+from kaji_harness.baseline import load_artifact
 from kaji_harness.issue_start import VALID_STATUSES
 from kaji_harness.models import Verdict
 from kaji_harness.providers.context import build_worktree_dir, build_worktree_note_body
 from kaji_harness.providers.github import GitHubProviderError
 from kaji_harness.providers.models import Comment, Issue, IssueContext
+from kaji_harness.scripts import baseline_precheck
 from kaji_harness.scripts import issue_start as entry
 from kaji_harness.verdict import load_verdict_yaml, parse_verdict
 
 pytestmark = [pytest.mark.large, pytest.mark.large_local]
+
+_TYPESCRIPT_FIXTURE = Path(__file__).resolve().parent / "fixtures" / "consumer-repos" / "typescript"
 
 _ISSUE = "1"
 _BRANCH = "fix/1"
@@ -537,3 +543,111 @@ def test_legal_prefix_first_run_and_rerun(
     assert _out(wt, "branch", "--show-current") == _BRANCH
     assert len(provider.start_reports) == 1
     assert f"| Directory | ../{prefix}-fix-1 |" in provider.start_reports[0].body
+
+
+# ============================================================
+# Issue #669: main に .venv が無い repo の start → baseline
+# ============================================================
+
+
+def _typescript_fixture(root: Path, monkeypatch: pytest.MonkeyPatch) -> _Fixture:
+    """TypeScript 利用先 repo。main に ``.venv`` は無く、``.gitignore`` も ``.venv`` を無視しない。"""
+    seed = root / "seed"
+    shutil.copytree(_TYPESCRIPT_FIXTURE, seed)
+    (seed / ".gitignore").write_text(".kaji-artifacts/\nnode_modules/\n", encoding="utf-8")
+    (seed / ".kaji").mkdir()
+    (seed / ".kaji" / "config.toml").write_text(
+        '[paths]\nartifacts_dir = ".kaji-artifacts"\nskill_dir = ".claude/skills"\n\n'
+        "[execution]\ndefault_timeout = 1800\n\n"
+        '[provider]\ntype = "github"\n\n[provider.github]\nrepo = "o/r"\n',
+        encoding="utf-8",
+    )
+    _git(seed, "init", "-q", "-b", "main")
+    _git(seed, "add", ".")
+    _git(seed, "commit", "-q", "-m", "init")
+    bare = root / "remote.git"
+    _git(root, "clone", "-q", "--bare", str(seed), str(bare))
+    maintainer = root / "maintainer"
+    _git(root, "clone", "-q", str(bare), str(maintainer))
+    for key in list(os.environ):
+        if key.startswith(("GIT_", "KAJI_")):
+            monkeypatch.delenv(key)
+    for key, value in _git_env().items():
+        if key.startswith("GIT_"):
+            monkeypatch.setenv(key, value)
+    monkeypatch.chdir(maintainer)
+    return _Fixture(root=root, bare=bare, maintainer=maintainer)
+
+
+def _forbid_pytest(*_args: object) -> int:
+    raise AssertionError("pytest must not be launched for a not_applicable baseline")
+
+
+def test_typescript_repo_without_venv_starts_clean_and_baseline_passes(
+    outside_project_tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Review Finding 1: start leaves no untracked ``.venv`` link, so baseline is not dirty."""
+    fx = _typescript_fixture(outside_project_tmp_path, monkeypatch)
+    assert not os.path.lexists(fx.maintainer / ".venv")
+    provider = _FakeProvider(fx.context())
+
+    verdict = _run(capsys, provider)
+
+    assert verdict.status == "PASS", verdict
+    assert "venv: not linked (absent in main)" in verdict.evidence
+    wt = fx.worktree()
+    assert not os.path.lexists(wt / ".venv")
+    assert _out(wt, "status", "--porcelain") == ""
+    [report] = provider.start_reports
+    assert "| venv | not linked (absent in main) |" in report.body
+
+    verdict_path = fx.root / "baseline-verdict.yaml"
+    for key, value in {
+        "KAJI_WORKTREE_DIR": str(wt),
+        "KAJI_ISSUE_ID": _ISSUE,
+        "KAJI_BRANCH_NAME": _BRANCH,
+        "KAJI_DEFAULT_BRANCH": fx.base,
+        "KAJI_GIT_REMOTE": fx.remote,
+        "KAJI_VERDICT_PATH": str(verdict_path),
+    }.items():
+        monkeypatch.setenv(key, value)
+    monkeypatch.setattr(baseline_precheck, "_run_pytest", _forbid_pytest)
+    monkeypatch.setattr(baseline_precheck, "_post_comment", lambda *_: None)
+
+    assert baseline_precheck.main([]) == 0
+
+    artifact = load_artifact(wt / ".kaji-artifacts" / "baseline" / "baseline.json")
+    assert artifact.status == "not_applicable"
+    assert artifact.stop_reason == "no_pytest_config"
+    baseline_verdict = yaml.safe_load(verdict_path.read_text(encoding="utf-8"))
+    assert baseline_verdict["status"] == "PASS"
+
+
+def test_untracked_file_after_start_still_aborts_baseline_as_dirty(
+    outside_project_tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Normal dirty detection is unchanged: a real untracked path still stops the baseline."""
+    fx = _typescript_fixture(outside_project_tmp_path, monkeypatch)
+    verdict = _run(capsys, _FakeProvider(fx.context()))
+    assert verdict.status == "PASS", verdict
+    wt = fx.worktree()
+    (wt / "stray.txt").write_text("untracked\n", encoding="utf-8")
+    verdict_path = fx.root / "baseline-verdict.yaml"
+    monkeypatch.setenv("KAJI_WORKTREE_DIR", str(wt))
+    monkeypatch.setenv("KAJI_ISSUE_ID", _ISSUE)
+    monkeypatch.setenv("KAJI_BRANCH_NAME", _BRANCH)
+    monkeypatch.setenv("KAJI_DEFAULT_BRANCH", fx.base)
+    monkeypatch.setenv("KAJI_GIT_REMOTE", fx.remote)
+    monkeypatch.setenv("KAJI_VERDICT_PATH", str(verdict_path))
+    monkeypatch.setattr(baseline_precheck, "_run_pytest", _forbid_pytest)
+    monkeypatch.setattr(baseline_precheck, "_post_comment", lambda *_: None)
+
+    baseline_precheck.main([])
+
+    baseline_verdict = yaml.safe_load(verdict_path.read_text(encoding="utf-8"))
+    assert baseline_verdict["status"] == "ABORT"
+    assert "dirty_worktree" in baseline_verdict["reason"] + baseline_verdict["evidence"]

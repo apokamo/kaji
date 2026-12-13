@@ -25,7 +25,7 @@ _REPORT_MARKER_RE = re.compile(r"<!-- kaji-verdict: step=report status=[A-Z_]+[ 
 
 def sweep_root(artifacts_dir: Path) -> Path:
     """Return the folder that holds every sweep."""
-    return artifacts_dir / "_watch" / "kaji-maintainer-sweep"
+    return artifacts_dir / "_watch" / "maintainer-sweep"
 
 
 def new_sweep_id(artifacts_dir: Path, moment: datetime) -> str:

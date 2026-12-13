@@ -138,7 +138,7 @@ If the working tree was dirty in Step 2, the results would not correspond to HEA
    - `known_failures`: every resolved gate command other than the plain test run PASSes as is, and the comparison procedure the repository documents
      ([_shared/project-procedures.md § Baseline artifact](../_shared/project-procedures.md#baseline-artifact)) replaces the plain test run and reports no regressions.
      Do not treat an empty array or an exit code alone as success. If no comparison procedure is documented, ABORT as a missing required procedure (`no_entry`)
-3. Extra verification for the change (`make verify-docs` when docs change, `make validate-workflows` when workflow YAML changes, etc.).
+3. Extra verification for the change (for example a docs check when docs change, a workflow definition check when workflow YAML changes): take the commands from the `test` procedure or the Issue, as [_shared/project-procedures.md § Checks for a kind of change](../_shared/project-procedures.md#checks-for-a-kind-of-change) describes; write `<kind> check: not defined` if none is defined.
 
 On failure, quote the related log and return RETRY. After verification, check `git status --porcelain` again; if a tracked file changed, write the changed paths
 and the cause "changed by verification (<command name>)" in the findings, keep the changes, and return RETRY (do not revert, do not commit).

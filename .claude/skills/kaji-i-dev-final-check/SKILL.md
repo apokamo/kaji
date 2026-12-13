@@ -145,7 +145,7 @@ Check that the following completion report comments exist:
 | `kaji-issue-design` | "Design document created" | Design document path, test strategy, affected documents |
 | `kaji-issue-review-design` | "Design review result" | Approve / Changes Requested judgment |
 | `kaji-issue-fix-design` → `kaji-issue-verify-design` | (only if taken) "Fix verification result" | Approve judgment |
-| `kaji-issue-implement` | "Implementation completion report" | pytest output (S/M/L results), quality check results |
+| `kaji-issue-implement` | "Implementation completion report" | output of the resolved `test` / `commit` commands (S/M/L results), quality check results |
 | `kaji-issue-review-code` | "Code review result" | Approve / Changes Requested judgment, results of the independent test run |
 | `kaji-issue-fix-code` → `kaji-issue-verify-code` | (only if taken) "Fix verification result" | Approve judgment |
 
@@ -197,12 +197,16 @@ Only when the artifact is `known_failures`, run the non-test part of the gate as
 test run with the comparison procedure that the repository documents
 ([_shared/project-procedures.md § Baseline artifact](../_shared/project-procedures.md#baseline-artifact)).
 
-When a specific marker or a change-type-specific check is needed, run it in addition, following the design document's "Test strategy":
+Also run every command of the resolved `test` procedure that the `commit` gate does not already run.
+
+When a specific marker or a change-type-specific check is needed, run it in addition, following the design document's
+"Test strategy" and
+[_shared/project-procedures.md § Checks for a kind of change](../_shared/project-procedures.md#checks-for-a-kind-of-change):
 
 | Change type | Additional check |
 |-------------|------------------|
-| docs-only | `make verify-docs` |
-| metadata-only / packaging-only | `make verify-packaging` |
+| docs-only | The docs check that the `test` procedure or the test strategy defines (`docs check: not defined` if none) |
+| metadata-only / packaging-only | The packaging check that the `test` procedure or the test strategy defines (`packaging check: not defined` if none) |
 | Normal | None (the `commit` gate is enough) |
 
 > **Handling baseline failures**: when `[worktree]/.kaji-artifacts/baseline/baseline.json` is
@@ -375,7 +379,7 @@ kaji issue comment [issue_id] --commit \
 | Gate | Result | Notes |
 |------|--------|-------|
 | `commit` gate (resolved commands) | PASS / FAIL | the resolved commands and their sources |
-| Change-type-specific check | PASS / FAIL / N/A | e.g. `make verify-docs` / `make verify-packaging` |
+| Change-type-specific check | PASS / FAIL / N/A / not defined | the resolved command and its source |
 
 ### Docs consistency
 

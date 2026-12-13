@@ -57,7 +57,7 @@ Through the harness, `issue_ref` is injected into the prompt automatically (form
 1. Resolve the worktree and branch
 1.5. Check the previous send-back and count which `BACK` this would be (see Step 1.5 details below)
 2. Check the consistency of docs / workflow / skill references
-3. Check the consistency of links, command examples, and navigation (`make verify-docs`)
+3. Check the consistency of links, command examples, and navigation (the repository's docs check; see Step 3 details)
 4. Check the completion criteria in the Issue body and update their state, excluding `### Post-workflow checks`
 5. Comment the final check result on the Issue (with the verdict marker; see Step 5 details below)
 
@@ -120,14 +120,19 @@ fi
 
 ## Step 3 details: link consistency
 
-If the `develop` procedure resolved with [_shared/project-procedures.md](../_shared/project-procedures.md) describes
-how to activate the development environment, do that first.
+Run the repository's docs check, resolved as
+[_shared/project-procedures.md § Checks for a kind of change](../_shared/project-procedures.md#checks-for-a-kind-of-change)
+describes (from the `test` procedure or the test strategy). If the `develop` procedure resolved with
+[_shared/project-procedures.md](../_shared/project-procedures.md) describes how to activate the development
+environment, do that first.
 
 ```bash
-cd [worktree_dir] && make verify-docs
+cd [worktree_dir] && <resolved docs check command>
 ```
 
-Exit 0 is required. The targets of `verify-docs` include the root `AGENTS.md`.
+Exit 0 is required, and the check covers the root `AGENTS.md` when the command does. If the repository defines no docs
+check, write `docs check: not defined` in the report and check the links, reference paths, and command examples of the
+changed documents and the root `AGENTS.md` by hand; a failing manual check is a FAIL.
 
 ## Step 4 details: update the completion criteria in the Issue body
 
@@ -174,7 +179,7 @@ kaji issue comment [issue_id] --commit \
 ### Check results
 
 - Consistency of docs / workflow / skill references: (result)
-- `make verify-docs`: (exit status)
+- Docs check (`<resolved docs check command>` and its source): (exit status) / `docs check: not defined` and the manual check result
 - Completion criteria: (state; `### Post-workflow checks` is excluded)
 - Issue body update: (PASS: updated / otherwise: not updated)
 
@@ -214,7 +219,7 @@ status: PASS
 reason: |
   Completed the final check of the docs-only workflow and confirmed the work can go on to the PR
 evidence: |
-  make verify-docs passed, the in-workflow completion criteria excluding the post-workflow checks are met, and the Issue body is updated
+  the docs check passed, the in-workflow completion criteria excluding the post-workflow checks are met, and the Issue body is updated
 suggestion: |
 ---END_VERDICT---
 ```

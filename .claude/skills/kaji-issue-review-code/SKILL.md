@@ -119,10 +119,15 @@ The purpose is to verify the test results independently, without relying only on
    validate `[worktree_dir]/.kaji-artifacts/baseline/baseline.json` with Pydantic and confirm
    that `measured_commit` is an ancestor of HEAD. Do not refer to comments.
 
-2. **Run the `commit` gate (exit 0 required)**:
-   Run the `commit` procedure resolved with [_shared/project-procedures.md](../_shared/project-procedures.md)
-   in `[worktree_dir]`. If a required procedure (`test` / `commit`) is missing, stop before running the tests or committing and return `ABORT` with the missing-procedure report of [_shared/project-procedures.md](../_shared/project-procedures.md).
-   When the artifact is `clean` or `not_applicable`, run every resolved gate command as is
+2. **Run the `commit` gate and the `test` procedure (exit 0 required)**:
+   Resolve the `test` and `commit` procedures with [_shared/project-procedures.md](../_shared/project-procedures.md)
+   and run them in `[worktree_dir]`, after the worktree preparation of
+   [_shared/project-procedures.md § Worktree preparation](../_shared/project-procedures.md#worktree-preparation).
+   If a required procedure (`test` / `commit`) is missing, stop before running the tests or committing and return `ABORT` with the missing-procedure report of [_shared/project-procedures.md](../_shared/project-procedures.md).
+   - Run every gate command of the `commit` procedure.
+   - Also run every command of the `test` procedure that the `commit` gate does not already run (for example a
+     separate end-to-end command). The independent run covers all the tests the repository defines, not only the gate.
+   When the artifact is `clean` or `not_applicable`, run every resolved command as is
    (`not_applicable` gives no known-failure allowance).
 
 3. **Test run and regression comparison**:
@@ -136,7 +141,7 @@ The purpose is to verify the test results independently, without relying only on
    - Comparison (`known_failures` only): 0 regressions required
    - A failing gate command, a regression, or a stale / missing baseline: **Changes Requested**
 
-5. Record the total number of tests and passed/failed/errors/skipped (include them in the comment of Step 3).
+5. Record each command that was run, its exit code, and the test totals as the repository's test runner reports them (include them in the comment of Step 3). No particular test runner is required.
 
 > The final gate is `kaji-i-dev-final-check`, which re-runs the equivalent gate according to the artifact status. review-code's position is that the reviewer
 > independently passes a lightweight gate and also cross-checks the quality check evidence presented by the implementer.
@@ -202,9 +207,9 @@ Review strictly from the following aspects.
      - [ ] For a runtime code change, are the Small / Medium / Large tests defined in the design document implemented and PASSED?
      - [ ] For a docs-only / metadata-only / packaging-only change, has the change-specific verification defined in the design document been done?
      - [ ] Does the reason for not adding permanent tests not contradict the test conventions of the resolved `test` procedure?
-     - [ ] Is the pytest output (and the baseline comparison result) included in the Issue comments?
+     - [ ] Is the output of the resolved `test` / `commit` commands included in the Issue comments (and, only when the baseline artifact is `known_failures`, the comparison result)?
    - If tests / verification were not done: **Changes Requested** unless approved in the design review
-   - If there is no pytest output: **Changes Requested**
+   - If there is no output of the resolved `test` / `commit` commands: **Changes Requested** (the output of whatever test runner the repository uses counts)
 
 ### Step 2.5: Staged check of the Completion criteria
 
@@ -236,9 +241,10 @@ kaji issue comment [issue_id] --commit \
 | Item | Result |
 |------|--------|
 | `commit` gate (resolved commands) | PASS / FAIL |
-| pytest total / passed / failed / errors / skipped | XX / XX / XX / XX / XX |
-| Matching baseline failures | YY (Issue: ___ ) |
-| New FAILED/ERROR (regression) | 0 |
+| `test` commands not covered by the gate (resolved commands) | PASS / FAIL / none |
+| Test totals (as the test runner reports them) | XX passed / XX failed / ... |
+| Matching baseline failures (`known_failures` only) | YY (Issue: ___ ) / N/A |
+| New failures (regression; `known_failures` only) | 0 / N/A |
 
 ## Type-specific additional aspects
 

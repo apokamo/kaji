@@ -59,7 +59,7 @@ class TestIncidentWorkflowStructure:
         wf = load_workflow(WF_PATH)
         assert len(wf.cycles) == 1
         cycle = wf.cycles[0]
-        assert cycle.name == "kaji-incident-review"
+        assert cycle.name == "incident-review"
         assert cycle.entry == "review"
         assert cycle.loop == ["fix", "verify"]
         assert cycle.max_iterations == 3

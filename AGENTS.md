@@ -32,7 +32,10 @@ people follow the same lines.
   Serena (Codex only): check the active root against the current worktree by absolute path before a
   symbol read/edit ([docs/guides/git-worktree.md](docs/guides/git-worktree.md)).
 - test: `source .venv/bin/activate && pytest` (by size: `pytest -m small` / `pytest -m medium` /
-  `pytest -m large`). Size definitions and strategy: [docs/dev/testing-convention.md](docs/dev/testing-convention.md)
+  `pytest -m large`). Size definitions and strategy: [docs/dev/testing-convention.md](docs/dev/testing-convention.md).
+  Checks for a kind of change: docs → `make verify-docs` (changed files only:
+  `python3 scripts/check_doc_links.py <files>`), packaging → `make verify-packaging`, workflow YAML →
+  `make validate-workflows`
 - commit: before a commit that includes code changes, pass `source .venv/bin/activate && make check`
   (may be skipped for commits that contain only markdown / design documents). When the baseline
   artifact is `known_failures`, replace its pytest with the comparison in

@@ -389,7 +389,7 @@ printf '%s\n' "$LAST_BACK"
    - **Design-caused**: a finding caused by a gap in the design document (missing interface design, undefined test strategy, insufficient primary sources, missing Affected documents, etc.)
    - **Implementation-caused**: the design is correct but the implementation deviated (heading notation, code quality, test failures, etc.)
 4. **Run the branch**:
-   - If there is a design-caused finding → make a minimal fix to the relevant parts only → `git commit` the design document → post the "Comment format (with fixes)" below → **`PASS`**
+   - If there is a design-caused finding → make a minimal fix to the relevant parts only → run the pre-commit check of Step 3 ([_shared/project-procedures.md § Before every commit](../_shared/project-procedures.md#before-every-commit); `ABORT` before committing if `commit` is missing) → `git commit` the design document → post the "Comment format (with fixes)" below → **`PASS`**
    - If there is no design-caused finding → leave the design document unchanged → post the "Comment format (no fixes)" below → **`PASS`**
    - Fundamentally unfixable from the design-review viewpoint (e.g. the primary source itself is gone, the premise of the requirements has collapsed) → **`ABORT`**
 
@@ -555,7 +555,7 @@ Issue: [issue_ref]
 ### For docs-only / metadata-only / packaging-only changes
 
 #### Change-specific verification
-- (e.g. `make verify-docs`, `uv pip install -e .` in an isolated environment, checking `importlib.metadata`)
+- (e.g. the repository's docs check from its `test` procedure, installing the package in an isolated environment, checking the installed metadata)
 
 #### Why no permanent tests are added
 - (Write it along the 4 conditions of the test conventions resolved with the `test` procedure)
@@ -727,6 +727,12 @@ Compare the design document in progress against the `/kaji-issue-review-design` 
 > **Convention**: do not write an auto-close hazard pattern (`Clos(e[sd]?|ing)` / `Fix(e[sd]|ing)?` / `Resolv(e[sd]?|ing)` / `Implement(s|ing|ed)?` immediately followed by `#[0-9]`) in this comment body. Refer to findings only in the form `Finding N` / `Must Fix item N` / `point N` (see: [`docs/dev/shared_skill_rules.md`](../../../docs/dev/shared_skill_rules.md) § auto-close keyword avoidance convention).
 
 ### Step 3: Commit
+
+Before committing, follow [_shared/project-procedures.md § Before every commit](../_shared/project-procedures.md#before-every-commit):
+resolve the `commit` procedure in `[worktree_dir]` and, after the worktree preparation, run its gate commands unless the
+repository's documents explicitly exempt this kind of commit (quote the exemption and its source in the report).
+A failing gate command means do not commit. If `commit` is missing, stop before committing and return `ABORT`
+with the missing-procedure report (reason, documents searched, and an example line to add to AGENTS.md).
 
 ```bash
 cd [worktree_dir] && git add draft/design/ && git commit -m "docs: add design for [issue_ref]"

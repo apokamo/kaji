@@ -20,7 +20,7 @@ Write the comment bodies and the report in the output language
 - `.kaji/config.toml` has `provider.type = "github"` (otherwise `collect` stops with exit 2).
 - `gh` is authenticated for the repo.
 - Run it from a checkout of the repo (any worktree). The sweep folder is
-  `<artifacts_dir>/_watch/kaji-maintainer-sweep/<sweep-id>/` (outside git).
+  `<artifacts_dir>/_watch/maintainer-sweep/<sweep-id>/` (outside git).
 
 ## Absolute rules
 

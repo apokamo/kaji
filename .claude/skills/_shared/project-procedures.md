@@ -10,7 +10,7 @@ the repository it runs in, with the rules below, and only for the category the c
 | Category | Question it answers | Required? | Satisfied when (judged by content) |
 |---|---|---|---|
 | `develop` | Conventions to read before writing code; how to activate the development environment | Optional | A statement or a reachable linked section exists |
-| `test` | How to run the tests; the conventions for test granularity (small / medium / large) | **Required** for steps that run tests | At least one executable command (inline code or a code block) |
+| `test` | How to run the tests; the conventions for test granularity (small / medium / large); the extra checks for a kind of change (docs, packaging, workflow definitions, ...) | **Required** for steps that run tests | At least one executable command (inline code or a code block) |
 | `commit` | The quality gate that must pass before every commit; commit message and merge rules | **Required** for steps that commit or judge the pre-commit gate | At least one gate command run before committing. Message or merge rules alone do not satisfy it |
 | `worktree` | Preparation needed after a worktree is created (installing dependencies, ...) | Optional | A statement or a reachable linked section exists |
 
@@ -62,6 +62,37 @@ Fix: add one line with the command to AGENTS.md, for example:
 
 Continue, and write `<category>: not defined` in the step report. A missing `worktree` procedure
 means that no extra preparation is needed.
+
+## Worktree preparation
+
+In a workflow, the `start` step only creates the worktree and runs no agent, so it does not run the
+`worktree` procedure. Every step that runs a `test` or `commit` command, or commits, prepares the
+worktree itself: resolve `worktree` and, before the first `test` / `commit` command and before the
+first commit of the step, run the preparation it describes in `[worktree_dir]` (for example installing
+dependencies from a lockfile). The repository's preparation is expected to be safe to repeat, so
+every such step runs it again.
+
+- Defined and every command exits 0: continue, and quote the commands in the step's evidence.
+- Defined and a command fails: stop before running the tests or committing, and return `ABORT`
+  with the failing command and its output. Do not continue on an unprepared worktree.
+- Missing: write `worktree: not defined` in the step report and continue.
+
+## Before every commit
+
+A step that commits (design documents, docs, code, tests, ...) resolves `commit` before the commit and
+runs the gate commands in `[worktree_dir]`. It skips the gate only when the repository's documents
+explicitly exempt that kind of commit (for example "may be skipped for commits that contain only
+markdown"); quote the exemption and its source in the step report. Without an explicit exemption,
+run the gate; a failing command means do not commit. If `commit` is missing, stop before committing
+and return `ABORT` with the missing-procedure report above.
+
+## Checks for a kind of change
+
+Extra checks for a kind of change (docs links, packaging, workflow definitions, ...) come from the
+`test` procedure or the design document's test strategy, never from a fixed command in a skill.
+Run the ones that match the change in `[worktree_dir]`; exit 0 is required. When the repository
+defines no check for that kind of change, write `<kind> check: not defined` in the step report and
+use the manual check that the skill describes; do not report it as a passed command.
 
 ## When a resolved command fails
 

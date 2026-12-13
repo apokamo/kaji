@@ -10,6 +10,7 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+import sys
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -148,13 +149,15 @@ def _git(repo: Path, *args: str) -> None:
     subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True, text=True)
 
 
-def _init_repo_from(tmp_path: Path, source: Path | None) -> Path:
+def _init_repo_from(tmp_path: Path, source: Path | None, *, ignore: tuple[str, ...] = ()) -> Path:
+    """Commit ``source`` into a fresh repo; ``.venv`` is ignored only when a test links one."""
     project = tmp_path / "consumer"
     if source is None:
         project.mkdir()
     else:
         shutil.copytree(source, project)
-    (project / ".gitignore").write_text(".kaji-artifacts/\n.venv\nkaji_harness\n", encoding="utf-8")
+    ignored = "".join(f"{entry}\n" for entry in (".kaji-artifacts/", *ignore))
+    (project / ".gitignore").write_text(ignored, encoding="utf-8")
     _git(project, "init", "-b", "main")
     _git(project, "config", "user.email", "baseline@example.invalid")
     _git(project, "config", "user.name", "Baseline Test")
@@ -244,7 +247,7 @@ def test_declared_config_with_no_tests_stays_invalid_abort(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Exit code 5 (nothing collected) is still invalid: an anomaly never becomes success."""
-    project = _init_repo_from(tmp_path, None)
+    project = _init_repo_from(tmp_path, None, ignore=(".venv", "kaji_harness"))
     (project / "pyproject.toml").write_text(
         '[tool.pytest.ini_options]\ntestpaths = ["tests"]\n', encoding="utf-8"
     )
@@ -264,5 +267,84 @@ def test_declared_config_with_no_tests_stays_invalid_abort(
     artifact = load_artifact(project / ".kaji-artifacts" / "baseline" / "baseline.json")
     assert artifact.status == "invalid"
     assert artifact.stop_reason == "unexpected_exit_code:5"
+    verdict = yaml.safe_load(verdict_path.read_text(encoding="utf-8"))
+    assert verdict["status"] == "ABORT"
+
+
+# ---------------------------------------------------------------------------
+# Import probe: only "not installed" is not_applicable (review Finding 7)
+# ---------------------------------------------------------------------------
+
+
+def _fake_interpreter(project: Path, script: str) -> None:
+    """Install ``script`` as the measuring interpreter ``<project>/.venv/bin/python``."""
+    python = project / ".venv" / "bin" / "python"
+    python.parent.mkdir(parents=True)
+    python.write_text(script, encoding="utf-8")
+    python.chmod(0o755)
+
+
+def _hiding_module(module: str) -> str:
+    """An interpreter that runs the probe with ``module`` absent from ``sys.modules``."""
+    return (
+        "#!/bin/sh\n"
+        f"exec {sys.executable} -c "
+        f'\'import sys; sys.modules["{module}"] = None; exec(sys.argv[1])\' "$2"\n'
+    )
+
+
+_EXIT_127 = "#!/bin/sh\nexit 127\n"
+_KILLED = "#!/bin/sh\nkill -9 $$\n"
+
+
+def _pytest_ini_repo(tmp_path: Path) -> Path:
+    project = _init_repo_from(tmp_path, None, ignore=(".venv",))
+    (project / "pytest.ini").write_text("[pytest]\n", encoding="utf-8")
+    _git(project, "add", ".")
+    _git(project, "commit", "-m", "test: declare pytest")
+    _git(project, "update-ref", "refs/remotes/origin/main", "HEAD")
+    return project
+
+
+@pytest.mark.medium
+@pytest.mark.parametrize("module", ["pytest", "kaji_harness"])
+def test_probe_reports_missing_module_as_unavailable(tmp_path: Path, module: str) -> None:
+    project = _pytest_ini_repo(tmp_path)
+    _fake_interpreter(project, _hiding_module(module))
+    assert baseline_precheck._pytest_importable(project) is False
+    assert baseline_precheck._not_applicable_reason(project) == "pytest_unavailable"
+
+
+@pytest.mark.medium
+@pytest.mark.parametrize(
+    "script",
+    [_EXIT_127, _KILLED, _hiding_module("pluggy")],
+    ids=["exit-127", "signal-kill", "dependency-crash"],
+)
+def test_probe_abnormal_exit_is_not_unavailable(tmp_path: Path, script: str) -> None:
+    """A broken interpreter, a signal or a crash inside pytest is not "pytest is missing"."""
+    project = _pytest_ini_repo(tmp_path)
+    _fake_interpreter(project, script)
+    assert baseline_precheck._pytest_importable(project) is True
+    assert baseline_precheck._not_applicable_reason(project) is None
+
+
+@pytest.mark.medium
+@pytest.mark.parametrize("script", [_EXIT_127, _KILLED], ids=["exit-127", "signal-kill"])
+def test_probe_abnormal_exit_fails_closed_as_invalid_abort(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, script: str
+) -> None:
+    """Reviewer repro: pytest.ini + an exit-127 interpreter must ABORT, never not_applicable."""
+    project = _pytest_ini_repo(tmp_path)
+    _fake_interpreter(project, script)
+    verdict_path = tmp_path / "verdict.yaml"
+    _set_run_env(monkeypatch, project, verdict_path)
+    monkeypatch.setattr(baseline_precheck, "_post_comment", lambda *_: None)
+
+    assert baseline_precheck.main([]) == 0
+
+    artifact = load_artifact(project / ".kaji-artifacts" / "baseline" / "baseline.json")
+    assert artifact.status == "invalid"
+    assert artifact.stop_reason != "pytest_unavailable"
     verdict = yaml.safe_load(verdict_path.read_text(encoding="utf-8"))
     assert verdict["status"] == "ABORT"

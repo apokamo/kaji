@@ -57,11 +57,12 @@ Via the harness, `issue_ref` is injected into the prompt automatically (formatte
    For a finding that needs a human decision (including an undecided one-way door), do not rebut it; return `ABORT`
 3. Fix the docs only for the `Agree` rows (do not fix the `Rebuttal` rows)
 4. Recheck consistency with the implementation / CLI / AGENTS.md / related docs
-5. Run the following only on the fixed files:
+5. Run the repository's docs check only on the fixed files (resolved as [_shared/project-procedures.md § Checks for a kind of change](../_shared/project-procedures.md#checks-for-a-kind-of-change) describes; if none is defined, write
+   `docs check: not defined` and check the links of the fixed files by hand):
    ```bash
-   cd [worktree_dir] && python3 scripts/check_doc_links.py [changed-markdown-files...]
+   cd [worktree_dir] && <resolved docs check command> [changed-markdown-files...]
    ```
-6. Commit docs only (if every row is `Rebuttal` and there is no diff, do not create a commit. Write the same SHA for both versions in the Disposition table)
+6. Commit docs only, after the pre-commit check of [_shared/project-procedures.md § Before every commit](../_shared/project-procedures.md#before-every-commit) (run the `commit` gate unless the repository explicitly exempts docs-only commits; if `commit` is missing, stop before committing and return `ABORT` with the missing-procedure report). If every row is `Rebuttal` and there is no diff, do not create a commit. Write the same SHA for both versions in the Disposition table)
 7. Comment the Disposition table on the Issue
 
    **Always add the verdict marker (required)**: **always** add `--verdict-step doc-fix --verdict-status <STATUS>` to the verdict comment. Replace `<STATUS>` with the status this skill returns in "Verdict output" (`PASS` / `ABORT`). The CLI adds `<!-- kaji-verdict: step=doc-fix status=<STATUS> -->` as the first line of the body, and `kaji issue resolve-verdict --step doc-fix` and the runner's comment fallback use this marker to identify the step that posted it. Do not omit it even on PASS (adding it conditionally is prohibited. [docs/dev/shared_skill_rules.md § verdict marker contract](../../../docs/dev/shared_skill_rules.md#verdict-marker-contract-producer--consumer)). Decide the verdict before posting, then choose the status. Use the same value as `<STATUS>` for the status of the `---VERDICT---` block at the end.
@@ -84,7 +85,7 @@ Via the harness, `issue_ref` is injected into the prompt automatically (formatte
 
    ## Link check result
 
-   (Output of `check_doc_links.py` from step 5)
+   (Output of the docs check from step 5, or `docs check: not defined` and the manual check result)
 
    ## Next step
 

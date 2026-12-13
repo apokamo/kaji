@@ -297,7 +297,7 @@ proposals). It is **started by hand with a human gate**; there is no automatic s
   `kaji run .kaji/wf/official/incident.yaml <incident_issue_id>`. `requires_provider: github`.
 - **workflow**: `.kaji/wf/official/incident.yaml`. The step layout is investigate (investigation and proposal role, opus) →
   review (execution-based reviewer role; Codex, using a different model from the proposal role. Because Codex
-  cannot start subagents, it runs on route B of `kaji-incident-review` (main-session self-review)) → cycle `kaji-incident-review`
+  cannot start subagents, it runs on route B of `kaji-incident-review` (main-session self-review)) → cycle `incident-review`
   (`loop: [fix, verify]` / `max_iterations: 3` / `on_exhaust: ABORT`) → report (final proposal).
 - **The investigation conclusion and the review verdict are separate axes** (#303 decision D): the investigation
   conclusion has 6 values: `internal-bug` / `upstream` / `environment` / `transient` / `duplicate` / `INCONCLUSIVE`.

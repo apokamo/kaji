@@ -175,7 +175,7 @@ class TestHarnessContracts:
             base="main",
             base_sha="0123456",
             reused=False,
-            venv_created=True,
+            venv="created",
             overlay="created",
             note_added=True,
             local_ahead=0,
@@ -320,6 +320,15 @@ KEPT_IDENTIFIER_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"kaji pr review-poll|\[kaji, pr, review-poll\]"), "CLI subcommand"),
     (re.compile(r"_watch/run-watched"), "persisted artifact directory"),
     (re.compile(r"prog=\"baseline-precheck\""), "argparse prog name"),
+    (
+        re.compile(r"_watch/maintainer-sweep"),
+        "persisted artifact directory, not a skill name (kept unchanged by review Finding 6)",
+    ),
+    (
+        re.compile(r"^  incident-review:\s*(#.*)?$|cycle `incident-review`"),
+        "workflow cycle name (cycle_counts key), not a skill name (kept unchanged by review"
+        " Finding 6)",
+    ),
 )
 
 

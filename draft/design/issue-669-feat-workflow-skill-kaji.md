@@ -108,7 +108,7 @@ kaji run .kaji/wf/official/dev.yaml 123
 - **baseline の計測は pytest のまま、適用は限定する**: `kaji_harness/scripts/baseline_precheck.py` は harness 自身の interpreter（`sys.executable -m pytest`）で pytest を実行する。pytest は kaji の dev 依存（`pyproject.toml` の `[dependency-groups] dev`）で実行時依存ではないため、`uv tool install` した kaji では pytest が import できない。現状のままでは TypeScript repo でも Python repo でも、公式 `dev` workflow の baseline step（`.kaji/wf/official/dev.yaml:101-106`）が実装前に `invalid` → ABORT で止まる。本 Issue では方針 2a のとおり、計測できない repo では `not_applicable` を返す。baseline は既知失敗の許容を作るだけの仕組みなので、計測しないことで失敗が成功扱いになることはない（後続のゲートは許容なしの全件実行になる）。kaji 本体は pytest の設定があり pytest も import できるので、従来どおり計測・比較する。
 - **kaji の helper 呼び出し**: `python -m kaji_harness.scripts.*`（`maintainer_sweep`、`run_watched`、`series` など）は利用先の開発手順ではなく kaji 製品の helper 呼び出しである。配布環境での呼び出し形式（`kaji` サブコマンド化など）は本 Issue では変えない。ただし baseline の比較（`baseline_precheck --compare`）は品質ゲートの一部なので、skill から外して kaji 本体の文書（`docs/dev/baseline-check.md`）に置き、AGENTS.md から辿れるようにする。
 - **kaji の workflow 規約文書へのリンク**: skill から `docs/dev/shared_skill_rules.md`・`docs/dev/workflow_completion_criteria.md` などへのリンクは、利用先の開発手順ではなく kaji workflow の規約である。これらを配布物にどう含めるか（参照切れの検出を含む）は #670 の完了条件「正本との差分、参照切れ、対象外の混入を CI または make check で検出」で扱う。本 Issue では、開発手順の文書（`docs/dev/development_workflow.md`、`docs/dev/testing-convention.md`、`docs/reference/python/*`、`docs/guides/git-*.md`）への直接指示だけを配布対象から外す。
-- **`kaji issue start` の `.venv` symlink**（`kaji_harness/issue_start.py:699`）は harness の既存動作で、`.venv` の無い repo ではリンク先の無い symlink を作るだけで失敗しない。本 Issue では変えない。
+- **`kaji issue start` の `.venv` symlink**（`kaji_harness/issue_start.py`）は、main に `.venv` がある場合だけ作る。`.venv` の無い repo（TypeScript など）でリンク先の無い symlink を作ると、未追跡の `.venv` が残り、後続の baseline が `dirty_worktree` で止まる（code review Finding 1 で再現）。その場合は作らず、報告に `not linked (absent in main)` と書く。baseline の通常の dirty 検出は変えない。
 - **文書の日英対訳**: `docs/` は `*.md` と `*.ja.md` の対訳になっている。名前の同期は両方に行う。
 - **依存**: 前提 #612 は main に取り込み済み（review-ready で `f15559c` が HEAD の祖先と確認済み）。
 
@@ -189,6 +189,14 @@ on Missing:
 on command failure: the gate failed (not success); follow the skill's existing failure handling
 ```
 
+code review（Finding 2・3・4・5）を受けて、`_shared/project-procedures.md` に次の 3 節を加える。
+
+- **Worktree preparation**: workflow の `start` step は agent を起動しないため、`worktree` 区分を実行する担当はいない。`test` / `commit` のコマンドを実行する step とコミットする step（design・fix-design・implement・fix-code・review-code・verify-code・final-check・doc-update・doc-fix・small-change など）は、その step の最初のテスト・コミットの前に `worktree` 区分を解決して実行する。準備は繰り返し実行できる前提とし、各 step で毎回実行する。失敗したらテスト・コミットの前に ABORT、未定義なら `worktree: not defined` と記録して続ける。dev では最初の agent step の design、docs では doc-update、dev-small では small-change-execute が最初に実行する。
+- **Before every commit**: コミットする step は、コミットの前に `commit` 区分を解決してゲートを実行する。利用先の文書がその種類のコミットを明示的に免除している場合だけ省略し、免除の記述と出典を報告に書く（kaji 本体の AGENTS.md の「markdown / 設計書のみのコミットは省略可」がこれに当たる）。`commit` が無ければコミットの前に ABORT する。
+- **Checks for a kind of change**: docs・packaging・workflow 定義の追加検査は、`test` 区分か設計書のテスト戦略から取る。skill に `make verify-docs` などの固定コマンドを書かない。定義が無ければ `<kind> check: not defined` と記録し、skill に書いた手作業の確認をする（成功したコマンドとしては報告しない）。kaji 本体は AGENTS.md の `test` 区分に `make verify-docs`・`make verify-packaging`・`make validate-workflows`・`scripts/check_doc_links.py` を置く。
+
+review-code と final-check の独立検証は、`commit` ゲートに加えて、ゲートが実行しない `test` 区分のコマンド（例: `pnpm test:e2e`）も実行する。証跡と判定は利用先のテスト出力で行い、pytest の出力を要求しない。baseline 比較は成果物が `known_failures` のときだけ要求する。
+
 ### 2a. baseline の適用判定（`kaji-baseline-precheck`）
 
 ```text
@@ -196,8 +204,11 @@ precheck(worktree):
   if worktree declares no pytest config
        (pyproject.toml [tool.pytest.ini_options] / pytest.ini / setup.cfg [tool:pytest] / tox.ini [pytest]):
       -> not_applicable(reason=no_pytest_config), PASS
-  if pytest is not importable in the harness interpreter:
+  if the probe reports that pytest / the baseline plugin is not installed (dedicated exit code 3
+       for ModuleNotFoundError of pytest / kaji_harness / the plugin), or the interpreter is absent:
       -> not_applicable(reason=pytest_unavailable), PASS
+  any other probe result (another non-zero exit, 127, a signal, a launch error)
+      -> measure; the measurement fails closed as invalid -> ABORT (code review Finding 7)
   otherwise: measure as today (clean / known_failures -> PASS, blocked / invalid -> ABORT; exit code 5 stays invalid)
 ```
 
@@ -265,7 +276,7 @@ precheck(worktree):
 
 ### 変更タイプ
 
-- 実行時コードの変更（`NON_RESUMABLE_SKILLS`、watch-triage の起動コマンド、CLI の案内文、workflow YAML の skill 解決、baseline の `not_applicable`）と、skill・文書の変更の組み合わせ。
+- 実行時コードの変更（`NON_RESUMABLE_SKILLS`、watch-triage の起動コマンド、CLI の案内文、workflow YAML の skill 解決、baseline の `not_applicable`、`kaji issue start` の `.venv` リンク条件）と、skill・文書の変更の組み合わせ。skill 名以外の識別子（maintainer-sweep の保存先 `_watch/maintainer-sweep`、incident の cycle 名 `incident-review`）は変えない（code review Finding 6）。
 
 ### 実行時コードの変更の場合
 
@@ -297,6 +308,8 @@ precheck(worktree):
   - pytest の設定はあるが pytest を import できない環境（import 判定を差し替える）→ `not_applicable`（`pytest_unavailable`）、PASS。
   - pytest の設定があり計測できる repo → 従来どおり `clean` / `known_failures` / `blocked` / `invalid`。設定があるのにテスト未収集（exit code 5）は従来どおり `invalid` → ABORT（異常時に成功扱いしない）。
   - kaji 本体の構成（pytest 設定あり・import 可）では `not_applicable` にならない（本体の要件の維持）。
+  - import probe の区別（Finding 7）: pytest・kaji_harness の欠如は `pytest_unavailable`。exit 127・シグナル・import 中の異常終了は `not_applicable` にせず、計測に進んで `invalid` → ABORT。
+- **review 対応の静的検査**（Finding 2〜5）: `project-procedures.md` の Worktree preparation・Before every commit・Checks for a kind of change の各節、コミットする skill（design・fix-design・doc-update・doc-fix）のコミット前ゲート、review-code・dev final-check が pytest を要求しないことと `test` 区分の追加コマンドを実行すること、配布対象の固定コマンド（`make verify-docs`・`make verify-packaging`・`make validate-workflows`・`scripts/check_doc_links.py`）が残っていないこと。
   - kaji 本体の AGENTS.md も同じ探索で 4 区分に到達し、`commit` 区分に `make check` と baseline 比較手順への到達経路がある（本体の要件の維持）。
 - **CHANGELOG**: `## [Unreleased]` の `### BREAKING CHANGE` に、壊れる契約・影響判定コマンド・適用指針（カスタマイズ済み向けを含む）・旧 run の扱いがある。
 - **既存テストの更新**: 旧名を参照する既存テスト（`tests/test_recovery_workflow_inventory.py`、`tests/test_starter_skills.py`、`tests/test_skill_migration.py` など。洗い出しは方針 1 の grep を `tests/` に当てて行う）を新名に更新し、意味を変えずに通す。
@@ -312,6 +325,7 @@ precheck(worktree):
   - `--from close` で `close` step に `kaji-issue-close` が渡り、workflow が `end` に遷移して終了する。
   - 記録したプロンプトに旧名（`issue-start` など）が現れない。
 - **alias が無いこと**: 新 checkout で YAML の `skill:` を 1 件だけ旧名に戻すと、`kaji validate` と `kaji run` の preflight が非 0 で終わる。
+- **TypeScript repo の start → baseline**（Finding 1）: TypeScript fixture（`.venv` を ignore しない）・ローカル bare remote・偽 provider で新名の start entry を実行し、worktree に `.venv` が無く `git status --porcelain` が空であること、続く baseline が `not_applicable`（`no_pytest_config`）で PASS することを確認する。start 後の未追跡ファイルは従来どおり `dirty_worktree` で止まる。
 - 再開禁止判定は、新 checkout と同じ YAML を読む Medium の inventory テスト（`tests/test_recovery_workflow_inventory.py` の更新）と Small のテストで確認する。`kaji-issue-start`・`kaji-issue-close`・`kaji-i-pr` が official workflow に 1 件以上あり、それぞれが再開禁止になること。
 
 ### 長時間 acceptance の配置

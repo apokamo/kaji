@@ -57,7 +57,7 @@ Via the harness, `issue_ref` is injected into the prompt automatically (formatte
 
 - Do not change code, configuration, or tests
 - Reads, searches, and minimal command checks for fact-checking are allowed
-- A full check with `make verify-docs` is allowed
+- A full run of the repository's docs check (see Step 5) is allowed
 - If you find an inconsistency that docs alone cannot resolve, return `ABORT`
 
 ## Procedure
@@ -143,19 +143,29 @@ Update only the documents that need it.
 
 ### Step 5: Full link check
 
-Run the following first to see the state of all existing docs (if the `develop` procedure resolved with
-[_shared/project-procedures.md](../_shared/project-procedures.md) describes how to activate the development
-environment, do that first).
+Run the repository's docs check first to see the state of all existing docs. Take the command from the `test`
+procedure or the design / Issue test strategy, as
+[_shared/project-procedures.md § Checks for a kind of change](../_shared/project-procedures.md#checks-for-a-kind-of-change)
+describes (if the `develop` procedure describes how to activate the development environment, do that first).
 
 ```bash
-cd [worktree_dir] && make verify-docs
+cd [worktree_dir] && <resolved docs check command>
 ```
+
+If the repository defines no docs check, write `docs check: not defined` in the report and check the links and
+reference paths of the changed documents by hand.
 
 - Do not force a fix in this Issue for existing errors unrelated to this change
 - Create a separate Issue to track unrelated existing errors
 - If the full check produces so many errors that the result hurts reviewability, switch to checking mainly the changed files after you understand the result
 
 ### Step 6: Commit
+
+Before committing, follow [_shared/project-procedures.md § Before every commit](../_shared/project-procedures.md#before-every-commit):
+resolve the `commit` procedure in `[worktree_dir]` and, after the worktree preparation, run its gate commands unless the
+repository's documents explicitly exempt this kind of commit (quote the exemption and its source in the report).
+A failing gate command means do not commit. If `commit` is missing, stop before committing and return `ABORT`
+with the missing-procedure report (reason, documents searched, and an example line to add to AGENTS.md).
 
 ```bash
 cd [worktree_dir] && git add docs/ README.md .kaji/wf/ .claude/skills/ .agents/skills/ && git commit -m "docs: update for [issue_ref]"
@@ -181,7 +191,7 @@ kaji issue comment [issue_id] --commit \
 ### Consistency check
 
 - Checked consistency with the implementation / workflows / existing docs / AGENTS.md
-- Ran the initial full link check with `make verify-docs`
+- Ran the initial full docs check with `<resolved docs check command>` (or `docs check: not defined` and the manual link check)
 
 ### Disposition table (only when re-entering from a final-check send-back)
 

@@ -103,6 +103,8 @@ def test_collect_all_pages_excludes_prs_and_classifies(
     world.pull_requests = [30, 31]
     sweep = _collect(root, world, capsys)
     assert sweep.parent == sweep_root(root / "artifacts")
+    # The persisted folder keeps its pre-#669 name (not a skill name; review Finding 6).
+    assert sweep_root(root / "artifacts") == root / "artifacts" / "_watch" / "maintainer-sweep"
     collected = json.loads((sweep / "collected.json").read_text("utf-8"))
     kinds = {issue["number"]: issue["kind"] for issue in collected["issues"]}
     assert kinds == {10: "followup", 11: "followup", 20: "incident", 21: "incident"}

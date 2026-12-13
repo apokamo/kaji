@@ -98,11 +98,16 @@ It never runs `git pull` / `reset` / `checkout` / `clean` / `branch -D` / `workt
 
 ## Repository-specific worktree preparation (the `worktree` procedure)
 
-The entry runs no repository-specific preparation. After the worktree is created (on a manual run, after
-`kaji issue start` succeeds), resolve the `worktree` procedure with
-[_shared/project-procedures.md](../_shared/project-procedures.md) in `<worktree_dir>`:
+The entry runs no repository-specific preparation, and in a workflow the `start` step runs no agent.
+The preparation is run by the later steps that need it: every step that runs a `test` / `commit` command
+or commits runs the `worktree` procedure first, as
+[_shared/project-procedures.md § Worktree preparation](../_shared/project-procedures.md#worktree-preparation)
+describes (a failing preparation stops that step with `ABORT`; a missing one is reported as `worktree: not defined`).
 
-- Defined: run the preparation it describes (for example installing dependencies) in `<worktree_dir>`
+On a manual run, after `kaji issue start` succeeds, you may run the same preparation right away: resolve the
+`worktree` procedure with [_shared/project-procedures.md](../_shared/project-procedures.md) in `<worktree_dir>`:
+
+- Defined: run the preparation it describes (for example installing dependencies) in `<worktree_dir>`. If it fails, report the failing command and stop
 - Missing: report `worktree: not defined` (no extra preparation is needed)
 
 ## Re-running (resuming after partial success)

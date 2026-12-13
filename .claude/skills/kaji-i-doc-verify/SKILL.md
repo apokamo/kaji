@@ -67,9 +67,10 @@ Via the harness, `issue_ref` is injected into the prompt automatically (formatte
    Do not ignore the `Rebuttal` rows (formerly "deferred"); judge them too. Judge child IDs (`Finding N.1` etc.) one child at a time
 3. Recheck, as minimally as needed, the implementation / docs / workflows / AGENTS.md that serve as the basis, and record any
    Must Fix-level defect newly introduced by the fix diff as a **regression caused by the fix** (`Regression N`). Regressions are **included in the verdict**
-4. Check the link check result limited to the changed files:
+4. Run the repository's docs check limited to the changed files (resolved as [_shared/project-procedures.md § Checks for a kind of change](../_shared/project-procedures.md#checks-for-a-kind-of-change) describes; if none is defined, write
+   `docs check: not defined` and check the links of the changed files by hand):
    ```bash
-   cd [worktree_dir] && python3 scripts/check_doc_links.py [changed-markdown-files...]
+   cd [worktree_dir] && <resolved docs check command> [changed-markdown-files...]
    ```
 5. Do not include findings unrelated to both the previous findings and the fix in this verdict; only report them under "Observations outside the verdict"
 6. Comment the result on the Issue
@@ -100,7 +101,7 @@ Via the harness, `issue_ref` is injected into the prompt automatically (formatte
 
    ## Link check result
 
-   (Output of `check_doc_links.py` from step 4)
+   (Output of the docs check from step 4, or `docs check: not defined` and the manual check result)
 
    ## Observations outside the verdict (for reference; not included in the verdict)
 

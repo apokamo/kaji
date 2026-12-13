@@ -81,10 +81,11 @@ Review strictly from the three viewpoints (factual consistency, implementation c
 
 ### Step 3: Link check limited to changed files
 
-Run the following only on the changed Markdown files.
+Run the repository's docs check only on the changed Markdown files, resolved as [_shared/project-procedures.md § Checks for a kind of change](../_shared/project-procedures.md#checks-for-a-kind-of-change) describes.
+If none is defined, write `docs check: not defined` and check the links of the changed files by hand.
 
 ```bash
-cd [worktree_dir] && python3 scripts/check_doc_links.py [changed-markdown-files...]
+cd [worktree_dir] && <resolved docs check command> [changed-markdown-files...]
 ```
 
 ### Step 4: Comment the result on the Issue
@@ -122,7 +123,7 @@ kaji issue comment [issue_id] --commit \
 
 ## Link check result
 
-(Output of `check_doc_links.py` from Step 3)
+(Output of the docs check from Step 3, or `docs check: not defined` and the manual check result)
 
 ---VERDICT---
 status: <STATUS>

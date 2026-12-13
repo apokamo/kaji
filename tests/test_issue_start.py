@@ -127,7 +127,7 @@ def _facts(identity: ReportIdentity = _IDENTITY, **overrides: object) -> ReportF
         "base": "main",
         "base_sha": "abc1234",
         "reused": False,
-        "venv_created": True,
+        "venv": "created",
         "overlay": "created",
         "note_added": True,
         "local_ahead": 0,
@@ -505,12 +505,13 @@ def test_report_contains_current_template_items() -> None:
 def test_report_shows_local_ahead_overlay_absent_and_reuse() -> None:
     facts = _facts(
         reused=True,
-        venv_created=False,
+        venv="existing",
         overlay="absent",
         note_added=False,
         local_ahead=2,
     )
     body = render_report(facts, build_pass_verdict(facts, comment_posted=True))
+    assert "| venv | symlink verified (existing) |" in body
     assert "| config overlay | not needed (absent in main) |" in body
     assert "local `main` has 2 commit(s) not pushed to `origin/main`" in body
     assert "| Reuse |" in body
@@ -602,3 +603,13 @@ def test_start_marker_is_parseable_without_metadata() -> None:
     parsed = parse_kaji_verdict_marker(_START_MARKER)
     assert parsed is not None
     assert (parsed.step, parsed.status, parsed.meta) == ("start", "PASS", {})
+
+
+@pytest.mark.small
+def test_report_shows_venv_absent_in_main() -> None:
+    """Issue #669: a repository without ``.venv`` in main gets no link and says so."""
+    facts = _facts(venv="absent")
+    verdict = build_pass_verdict(facts, comment_posted=True)
+    body = render_report(facts, verdict)
+    assert "| venv | not linked (absent in main) |" in body
+    assert "venv: not linked (absent in main)" in verdict.evidence

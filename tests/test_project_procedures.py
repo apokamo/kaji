@@ -49,6 +49,11 @@ KAJI_PROCEDURE_TOKENS = (
     "docs/dev/development_workflow.md",
     "docs/guides/git-commit-flow.md",
     "docs/guides/git-worktree.md",
+    # Checks for a kind of change are kaji's own targets (review of #669, Finding 4).
+    "make verify-docs",
+    "make verify-packaging",
+    "make validate-workflows",
+    "scripts/check_doc_links.py",
 )
 #: Skills that run or judge the pre-commit quality gate.
 GATE_SKILLS = (
@@ -62,6 +67,14 @@ GATE_SKILLS = (
     "kaji-pr-fix",
     "kaji-pr-verify",
     "kaji-review",
+)
+
+#: Skills that commit without being a GATE_SKILL (review of #669, Finding 5).
+COMMITTING_SKILLS = (
+    "kaji-issue-design",
+    "kaji-issue-fix-design",
+    "kaji-i-doc-update",
+    "kaji-i-doc-fix",
 )
 
 
@@ -223,3 +236,91 @@ def test_fixture_copy_is_independent_of_kaji(tmp_path: Path) -> None:
     repo = tmp_path / "ts"
     shutil.copytree(FIXTURES / "typescript", repo)
     assert resolve("commit", repo).commands == ["pnpm lint && pnpm typecheck && pnpm test"]
+
+
+# ---------------------------------------------------------------------------
+# Review of #669: worktree preparation, commit gate, test evidence, change-type checks
+# ---------------------------------------------------------------------------
+
+
+def _section_of(text: str, heading: str) -> str:
+    start = text.index(heading)
+    rest = text[start + len(heading) :]
+    end = rest.find("\n## ")
+    return rest if end < 0 else rest[:end]
+
+
+def test_worktree_preparation_runs_before_tests_and_commits() -> None:
+    """Finding 2: the steps that need dependencies run the worktree procedure themselves."""
+    section = _section_of(SHARED_PROCEDURES.read_text(encoding="utf-8"), "## Worktree preparation")
+    assert "runs no agent" in section
+    assert "before the first `test` / `commit` command" in section
+    assert "a command fails: stop before running the tests or committing" in section
+    assert "`ABORT`" in section
+    assert "`worktree: not defined`" in section
+    start = (SKILLS_DIR / "kaji-issue-start" / "SKILL.md").read_text(encoding="utf-8")
+    assert "project-procedures.md#worktree-preparation" in start
+
+
+@pytest.mark.parametrize("skill", COMMITTING_SKILLS)
+def test_committing_skills_run_the_commit_gate_before_committing(skill: str) -> None:
+    """Finding 5: design / docs commits resolve `commit` and stop before committing when missing."""
+    text = (SKILLS_DIR / skill / "SKILL.md").read_text(encoding="utf-8")
+    assert "project-procedures.md#before-every-commit" in text
+    assert "stop before committing" in text
+    assert "explicitly exempt" in text
+    assert "`ABORT`" in text
+
+
+def test_before_every_commit_section_requires_an_explicit_exemption() -> None:
+    section = _section_of(SHARED_PROCEDURES.read_text(encoding="utf-8"), "## Before every commit")
+    assert "explicitly" in section and "exempt" in section
+    assert "Without an explicit exemption,\nrun the gate" in section
+    assert "stop before committing" in section
+
+
+@pytest.mark.parametrize("skill", ("kaji-issue-review-code", "kaji-i-dev-final-check"))
+def test_test_evidence_is_not_tied_to_pytest(skill: str) -> None:
+    """Finding 3: a repository whose tests are `pnpm test` can pass review and final check."""
+    text = (SKILLS_DIR / skill / "SKILL.md").read_text(encoding="utf-8")
+    assert "pytest" not in text
+    assert "`test` procedure that the `commit` gate does not already run" in text
+
+
+def test_review_code_runs_test_commands_outside_the_gate() -> None:
+    text = (SKILLS_DIR / "kaji-issue-review-code" / "SKILL.md").read_text(encoding="utf-8")
+    assert "Also run every command of the `test` procedure that the `commit` gate does not" in text
+    assert "only when the baseline artifact is `known_failures`, the comparison result" in text
+
+
+def test_typescript_fixture_has_a_test_command_outside_the_commit_gate() -> None:
+    """The fixture that review-code must cover: `pnpm test:e2e` is not part of the gate."""
+    repo = FIXTURES / "typescript"
+    gate = " ".join(resolve("commit", repo).commands)
+    tests = resolve("test", repo).commands
+    outside = [c for c in tests if c not in gate]
+    assert "pnpm test:e2e" in outside
+
+
+def test_change_type_checks_come_from_the_repository() -> None:
+    """Finding 4: kaji keeps its make targets in its own AGENTS.md, skills resolve them."""
+    section = _section_of(
+        SHARED_PROCEDURES.read_text(encoding="utf-8"), "## Checks for a kind of change"
+    )
+    assert "never from a fixed command in a skill" in section
+    assert "check: not defined" in section
+    commands = resolve("test", ROOT).commands
+    for target in ("make verify-docs", "make verify-packaging", "make validate-workflows"):
+        assert target in commands
+    for skill in (
+        "kaji-i-doc-update",
+        "kaji-i-doc-final-check",
+        "kaji-i-doc-review",
+        "kaji-i-doc-fix",
+        "kaji-i-doc-verify",
+        "kaji-i-dev-final-check",
+        "kaji-issue-small-change-execute",
+        "kaji-issue-small-change-review",
+    ):
+        text = (SKILLS_DIR / skill / "SKILL.md").read_text(encoding="utf-8")
+        assert "project-procedures.md#checks-for-a-kind-of-change" in text, skill

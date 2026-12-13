@@ -10,7 +10,7 @@
 1. ``git fetch <remote> <base>`` と ``FETCH_HEAD`` / ``refs/remotes/<remote>/<base>`` の一致確認
 2. ``git worktree add --no-track -b <branch> <worktree_dir> <remote>/<base>``（既存の一致する
    worktree は検証のみで再利用し、Git に書き込まない）
-3. ``.venv`` symlink、4. main に overlay がある場合のみ ``.kaji/config.local.toml`` symlink
+3. main に ``.venv`` がある場合のみ ``.venv`` symlink、4. main に overlay がある場合のみ ``.kaji/config.local.toml`` symlink
 5. ``git worktree list --porcelain`` で登録を再確認
 6. Issue 本文先頭の NOTE（同一 NOTE が既にあれば省略）
 7. ``step=start status=PASS`` marker 付き報告コメント（同一報告が既にあれば省略）
@@ -63,6 +63,7 @@ _TABLE_ROW_RE = re.compile(r"^\|(?P<label>[^|]*)\|(?P<value>[^|]*)\|\s*$")
 _STDERR_TAIL_LINES = 5
 
 OverlayStatus = Literal["created", "existing", "absent"]
+VenvStatus = Literal["created", "existing", "absent"]
 _T = TypeVar("_T")
 
 
@@ -395,7 +396,7 @@ class ReportFacts:
         base: default branch 名。
         base_sha: 新規時は ``<remote>/<base>``、再利用時は現在の共通祖先の短縮 SHA。
         reused: 既存 worktree を検証して再利用したか。
-        venv_created: ``.venv`` symlink を今回作成したか（False は既存を確認）。
+        venv: ``.venv`` symlink の扱い（main に ``.venv`` が無ければ ``absent`` で作らない）。
         overlay: config overlay symlink の扱い。
         note_added: Issue NOTE を今回追記したか（False は既存を確認）。
         local_ahead: ローカル ``<base>`` にある未 push commit 数。
@@ -408,7 +409,7 @@ class ReportFacts:
     base: str
     base_sha: str
     reused: bool
-    venv_created: bool
+    venv: VenvStatus
     overlay: OverlayStatus
     note_added: bool
     local_ahead: int
@@ -426,6 +427,12 @@ def _base_text(facts: ReportFacts) -> str:
 
 def _symlink_text(created: bool) -> str:
     return "symlink created" if created else "symlink verified (existing)"
+
+
+def _venv_text(venv: VenvStatus) -> str:
+    if venv == "absent":
+        return "not linked (absent in main)"
+    return _symlink_text(venv == "created")
 
 
 def _overlay_text(overlay: OverlayStatus) -> str:
@@ -464,7 +471,7 @@ def render_report(facts: ReportFacts, verdict: Verdict) -> str:
             )
         )
     rows += [
-        _table_row("venv", _symlink_text(facts.venv_created)),
+        _table_row("venv", _venv_text(facts.venv)),
         _table_row("config overlay", _overlay_text(facts.overlay)),
         _table_row(
             "Metadata",
@@ -530,7 +537,7 @@ def build_pass_verdict(facts: ReportFacts, *, comment_posted: bool) -> Verdict:
     evidence = "\n".join(
         [
             worktree_line,
-            f"venv: {_symlink_text(facts.venv_created)}",
+            f"venv: {_venv_text(facts.venv)}",
             f"config overlay: {_overlay_text(facts.overlay)}",
             f"Issue NOTE: {'added' if facts.note_added else 'existing one confirmed'}",
             f"Report comment: {'posted' if comment_posted else 'skipped (the same start PASS report exists)'}",
@@ -696,7 +703,12 @@ class _StartRun:
         reused = self._ensure_worktree(
             main_repo, worktree, branch, remote_base, path_exists=path_exists
         )
-        venv_created = self._ensure_symlink(worktree / ".venv", main_repo / ".venv", ".venv")
+        # main に .venv が無い repo（TypeScript など）ではリンクを作らない。
+        # リンク先の無い symlink は未追跡ファイルとして残り、baseline が dirty_worktree で止まる。
+        venv: VenvStatus = "absent"
+        if (main_repo / ".venv").exists():
+            created = self._ensure_symlink(worktree / ".venv", main_repo / ".venv", ".venv")
+            venv = "created" if created else "existing"
         overlay: OverlayStatus = "absent"
         main_overlay = main_repo / ".kaji" / "config.local.toml"
         if main_overlay.is_file():
@@ -728,7 +740,7 @@ class _StartRun:
             base=base,
             base_sha=base_sha,
             reused=reused,
-            venv_created=venv_created,
+            venv=venv,
             overlay=overlay,
             note_added=self._ensure_note(Path(ctx.worktree_dir).name, branch),
             local_ahead=_local_ahead(main_repo, remote_base, base),

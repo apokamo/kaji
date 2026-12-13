@@ -152,7 +152,7 @@ A failing gate command is a failed verification, never a success.
 - baseline `known_failures`: every resolved gate command other than the plain test run PASSes as is, and the comparison procedure the repository documents
   ([_shared/project-procedures.md § Baseline artifact](../_shared/project-procedures.md#baseline-artifact)) replaces the plain test run and reports no regressions.
   Do not treat an empty array or the exit code alone as success. If no comparison procedure is documented, ABORT as a missing required procedure (`no_entry`)
-- Additional verification depending on the change (`make verify-docs` if docs changed, `make validate-workflows` if workflow YAML changed, etc.)
+- Additional verification depending on the change (for example a docs check if docs changed, a workflow definition check if workflow YAML changed): take the commands from the `test` procedure or the Issue, as [_shared/project-procedures.md § Checks for a kind of change](../_shared/project-procedures.md#checks-for-a-kind-of-change) describes; write `<kind> check: not defined` if none is defined
 
 ### Step 8: Commit
 

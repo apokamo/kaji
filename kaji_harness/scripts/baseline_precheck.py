@@ -113,19 +113,37 @@ def _measuring_python(worktree: Path) -> Path:
     return worktree / ".venv" / "bin" / "python"
 
 
+PYTEST_UNAVAILABLE_EXIT = 3
+"""Exit code the import probe uses only when pytest or the baseline plugin is not installed."""
+
+_IMPORT_PROBE = f"""
+import sys
+try:
+    import pytest
+    import kaji_harness.pytest_baseline_plugin
+except ModuleNotFoundError as error:
+    if error.name in ("pytest", "kaji_harness", "kaji_harness.pytest_baseline_plugin"):
+        sys.exit({PYTEST_UNAVAILABLE_EXIT})
+    raise
+"""
+
+
 def _pytest_importable(worktree: Path) -> bool:
     """Return whether the measuring interpreter can import pytest and the baseline plugin.
 
-    False only when the interpreter is absent or the import exits non-zero. A launch error
-    (``OSError``) is not evidence that pytest is missing, so it returns True and the
-    measurement itself fails closed as ``invalid``.
+    False only when the interpreter is absent, or when the probe reports that ``pytest`` /
+    ``kaji_harness`` / the baseline plugin is not installed (exit ``PYTEST_UNAVAILABLE_EXIT``).
+    Any other result is not evidence that pytest is missing: another non-zero exit (a crash
+    inside an import, 127 from a broken interpreter, a signal) and a launch error
+    (``OSError``) return True, so the measurement itself fails closed as ``invalid`` (ABORT)
+    instead of becoming a ``not_applicable`` PASS.
     """
     python = _measuring_python(worktree)
     if not python.exists():
         return False
     try:
         result = subprocess.run(
-            [str(python), "-c", "import pytest, kaji_harness.pytest_baseline_plugin"],
+            [str(python), "-c", _IMPORT_PROBE],
             cwd=worktree,
             capture_output=True,
             text=True,
@@ -133,7 +151,7 @@ def _pytest_importable(worktree: Path) -> bool:
         )
     except OSError:
         return True
-    return result.returncode == 0
+    return result.returncode != PYTEST_UNAVAILABLE_EXIT
 
 
 def _not_applicable_reason(worktree: Path) -> NotApplicableReason | None:

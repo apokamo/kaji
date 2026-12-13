@@ -291,7 +291,7 @@ triage コメント投稿の**直後**に、同じ失敗を「識別署名」で
   `kaji run .kaji/wf/official/incident.yaml <incident_issue_id>`。`requires_provider: github`。
 - **workflow**: `.kaji/wf/official/incident.yaml`。step 構成は investigate（調査・提案役 opus）→
   review（実行型査読役。提案役と別モデルの Codex。Codex では subagent を起動できないため
-  `kaji-incident-review` の経路 B（main-session self-review）で動く）→ cycle `kaji-incident-review`
+  `kaji-incident-review` の経路 B（main-session self-review）で動く）→ cycle `incident-review`
   （`loop: [fix, verify]` / `max_iterations: 3` / `on_exhaust: ABORT`）→ report（最終提案）。
 - **調査結論とレビュー verdict は別軸**（#303 決定 D）: 調査結論は
   `internal-bug` / `upstream` / `environment` / `transient` / `duplicate` / `INCONCLUSIVE` の 6 値。

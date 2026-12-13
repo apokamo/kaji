@@ -25,7 +25,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
     that runs tests or commits stops with `ABORT` (it never passes) when
     `AGENTS.md` gives no executable `test` / `commit` command, and reports the
     missing category, the reason (`no_entry` / `empty_section` /
-    `broken_link` / `no_command`) and the documents it searched. The
+    `broken_link` / `no_command`) and the documents it searched. Every step
+    that commits, design documents and docs included, runs the `commit` gate
+    first unless `AGENTS.md` explicitly exempts that kind of commit. Steps that
+    run tests or commit first run the `worktree` preparation (a failure stops
+    the step). Extra checks for docs, packaging and workflow files also come
+    from `AGENTS.md`. `kaji issue start` links `.venv` only when the main
+    checkout has one. The
     `baseline` step returns the new PASS status `not_applicable` (no pytest
     run, no known-failure allowance) when the repository declares no pytest
     configuration or its `.venv/bin/python` cannot import pytest; before,
@@ -34,8 +40,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
     output means you are affected; then read each hit with the table of the
     design document (`skill:` values, frontmatter `name:`, slash commands,
     `skills/` paths and skill names in prose are old official names; step IDs
-    such as `review-poll` in `id:` / `on:` / `--from` / `step=` are kept; your
-    own skills are kept).
+    such as `review-poll` in `id:` / `on:` / `--from` / `step=` are kept, and so
+    are the incident cycle name `incident-review` and the maintainer-sweep
+    folder `_watch/maintainer-sweep`; your own skills are kept).
 
     ```bash
     # (1) old official skill directories and Codex links

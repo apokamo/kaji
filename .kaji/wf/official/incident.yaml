@@ -9,7 +9,7 @@ requires_provider: github        # v1 は第1層と同じく GitHub provider の
 default_timeout: 3600            # 再現実験を含むため標準より長め
 
 cycles:
-  kaji-incident-review:
+  incident-review:
     entry: review
     loop: [fix, verify]
     max_iterations: 3
