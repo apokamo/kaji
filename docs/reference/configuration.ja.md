@@ -237,6 +237,11 @@ series の member は、series YAML に `profile` を書ける（Issue #638）�
 `--resume` の順は、親 run の `profile.json` ＞ 記録名 ＞ 起動のときと同じ順。固定するのは名前だけで、対応の中身は
 各 member が始まる時点の設定から読む。
 
+kaji の wheel と sdist には、**初期化専用** のプロファイル雛形も入る（kaji 自身の `.kaji/config.toml` の
+`default`・`claude-only`・`codex-only` の表をビルド時に取り出したもの。[ADR 014](../adr/014-workflow-step-tier-profiles.md)
+の改訂、Issue #670）。読むのは新しい repository の導入だけで、`kaji validate`・`kaji run`・再開は雛形に
+フォールバックしない。`[profiles]` の無い repository は上のとおりエラーのまま。手順は [distribution.ja.md](../dev/distribution.ja.md)。
+
 ### `[incident]`
 
 任意。failure triage 第1層（`kaji_harness/recovery/`）が incident Issue の起票・重複検索・transient

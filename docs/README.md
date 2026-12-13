@@ -34,6 +34,7 @@ Documents are managed as "base name = English (source of truth), `.ja.md` = opti
 | [Incident labels](dev/incident-labels.md) | Labels of the layer 2 incident investigation ([日本語](dev/incident-labels.ja.md)) |
 | [Workflow authoring](dev/workflow-authoring.md) | How to write steps / cycles / verdict transitions in .kaji/wf/official/**/*.yaml and .kaji/wf/custom/**/*.yaml ([日本語](dev/workflow-authoring.ja.md)) |
 | [Skill authoring](dev/skill-authoring.md) | Structure of skill files under `.claude/skills/` and the verdict rules ([日本語](dev/skill-authoring.ja.md)) |
+| [Distribution of official assets](dev/distribution.md) | Selecting the workflows, skills, documents, and profile template shipped in the wheel / sdist, and how to check them ([日本語](dev/distribution.ja.md)) |
 
 ## Tutorials (guides)
 

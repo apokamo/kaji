@@ -102,6 +102,24 @@ If 2 or more unfinished open tracking Issues are found for the same starter, `tr
 select or merge automatically and returns `ABORT`. A human specifies which one to use explicitly with
 `selected_issue_id` and then reruns it.
 
+### Checking the starter's official assets against the release
+
+The kaji wheel and sdist of the target release ship the official assets (Issue #670), so the starter's copies can be
+compared with the published package instead of a repository checkout. In a temporary venv, install the target
+version and list the bundled files with their hashes:
+
+```bash
+uv venv /tmp/kaji-target && uv pip install --python /tmp/kaji-target/bin/python "kaji==X.Y.Z"
+/tmp/kaji-target/bin/python -I -c "
+from kaji_harness.distribution import load_bundle
+for f in load_bundle().files(): print(f.sha256, f.path)"
+```
+
+Compare the starter's `.kaji/wf/official/`, `.claude/skills/`, and `.claude/agents/` with that list (`sha256sum`).
+Kaji documents are installed under `.kaji/docs/`. Differences that the starter makes on purpose (for example its
+own quality gate) belong to the starter, not to the bundle. The allowlist is the one source of truth for what kaji
+ships; do not keep a second list in the starter. Procedure: [distribution.md](../../dev/distribution.md).
+
 ## Starter-fix Issue
 
 A starter-specific fix with no originating change on the kaji side (for example: a fix to CI settings that exist only in the

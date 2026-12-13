@@ -123,6 +123,21 @@ At the end, the skill shows the following:
 - The rollback procedure (dry-run only. Not used on the real path)
 - How to proceed to the real run (if the dry-run result has no problems, push by hand, or roll back and rerun `/kaji-release`)
 
+## Checking the bundled assets before a release
+
+The wheel and sdist ship the official workflows, skills, agent definitions, kaji documents, and the
+initialization-only profile template selected by `kaji_harness/distribution/allowlist.toml` (Issue #670).
+Before the release commit, run:
+
+```bash
+make verify-packaging
+```
+
+It builds an sdist, a wheel from the source tree, and a wheel from the sdist in a temporary directory, installs each
+into its own temporary venv, and checks with `scripts/verify_bundle.py` that all three return the same assets as
+`plan_bundle(<repo root>)`. The PyPI publish workflow runs the same script on `dist/` after `uv build --no-sources`,
+so a mismatch stops the publish. Details: [distribution.md](../../dev/distribution.md).
+
 ## Emergency manual fallback
 
 The manual procedure for when the `/kaji-release` skill cannot be used (the claude harness does not start, etc.). **Not used in normal operation**.

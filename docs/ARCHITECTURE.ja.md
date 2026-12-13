@@ -91,6 +91,10 @@ kaji_harness/
   config.py       # .kaji/config.toml 探索・パース (KajiConfig, PathsConfig, ExecutionConfig)
   models.py       # データクラス: Workflow, Step, CycleDefinition, Verdict, CLIResult
   workflow.py     # YAML パーサ & バリデータ
+  distribution/   # wheel / sdist に同梱する公式資材 (Issue #670)。葉: errors.py と pydantic だけを import
+    __init__.py   # load_bundle(): インストール済みの data/ (index.json + files/ + profiles.toml) を読みハッシュを照合
+    _builder.py   # allowlist の検証、plan_bundle / check_sources / write_bundle (保守者と setup.py 用)
+    allowlist.toml  # 配る workflow / skill / agent / docs / プロファイルを決める唯一の一覧
   verdict.py      # Verdict パーサ (3段階フォールバック) と round-trip 保証付き直列化 (dump_verdict_yaml)
   verdict_publish.py  # agent step の verdict 公開契約と `kaji verdict publish` 本体 (#568)
   adapters.py     # CLI イベントアダプタ (Claude/Codex/Antigravity)
@@ -150,6 +154,11 @@ facade の `__all__` に必要最小限のシンボルだけを載せる。priva
 [`tests/test_private_imports.py`](../tests/test_private_imports.py)、runtime 層方向と module 分類の
 完全性は [`tests/test_layer_imports.py`](../tests/test_layer_imports.py) が `make check` で
 機械的に強制する。規則の全文は [ADR 009](adr/009-module-boundary-private-import.md) を参照。
+
+`distribution/` は application に分類するが葉である: import するのは `errors.py`・pydantic・標準ライブラリだけ
+（`setup.py` のビルドフックが隔離ビルド環境で import する）で、ほかの module からは import されない。
+そのため設定・プロファイル・workflow・preflight・実行・再開は、同梱の初期化専用プロファイル雛形を読めない
+（ADR 014 の改訂）。両方向を `tests/test_layer_imports.py` で固定する。選び方の手順: [dev/distribution.ja.md](dev/distribution.ja.md)。
 
 ### 失敗リカバリの層構造（Issue #288）
 
@@ -740,7 +749,11 @@ HarnessError
 ├── StepTimeoutError           # タイムアウト
 ├── SkillNotFoundError         # スキルファイルなし
 ├── PathTraversalError         # パストラバーサル防御
-└── CycleLimitExhausted        # サイクル上限到達
+├── CycleLimitExhausted        # サイクル上限到達
+└── DistributionError          # 同梱の公式資材 (Issue #670)
+    ├── AllowlistError         # allowlist.toml が読めない・検証に通らない
+    ├── BundleUnavailableError # 配布データが無い (editable install)
+    └── BundleIntegrityError   # index.json が不正、またはハッシュ不一致
 ```
 
 ---

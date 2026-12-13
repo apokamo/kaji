@@ -72,6 +72,12 @@ kaji validate .kaji/wf/custom/dev/dev-opus.yaml
 
 `name:` は filename stem と一致させる（official 側はこの不変条件を pytest で固定している）。
 
+### 公式 workflow を配布物に入れる
+
+`.kaji/wf/official/*.yaml` はすべて `kaji_harness/distribution/allowlist.toml` の `[workflows] include` に載せる
+（Issue #670）。ビルドは、`skill:` の step が使う skill と一緒に wheel と sdist に入れる。載っていない公式 workflow や、
+配らない skill を指す `skill:` は `make check` で止まる。手順: [distribution.ja.md](distribution.ja.md)。
+
 ### 品質保証の責務境界
 
 | 対象 | pytest（inventory / contract / 構造・routing invariant） | `make validate-workflows`（L1/L2/L3） |

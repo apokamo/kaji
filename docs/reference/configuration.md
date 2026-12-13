@@ -268,6 +268,12 @@ A series member may set `profile` in the series YAML (Issue #638). It takes prec
 `--resume` the order is the parent run's `profile.json` > the recorded name > the same order as at
 start. Only the name is fixed; the mapping is read when each member starts.
 
+kaji's wheel and sdist also ship an **initialization-only** profile template (the `default`,
+`claude-only`, and `codex-only` tables of kaji's own `.kaji/config.toml`, generated at build time;
+[ADR 014](../adr/014-workflow-step-tier-profiles.md) revision, Issue #670). Only the setup of a new
+repository reads it; `kaji validate`, `kaji run`, and resumes never fall back to it, so a repository
+without `[profiles]` still fails as described above. See [distribution.md](../dev/distribution.md).
+
 ### `[execution]` CLI overrides for `kaji run`
 
 `kaji run` accepts per-run overrides with the same precedence as `--agent-runner`

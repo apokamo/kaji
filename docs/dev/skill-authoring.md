@@ -83,6 +83,16 @@ and that skills above the repo root are not injected. #489). No minimum version 
   `tests/test_project_procedures.py` checks the distributed skills for leftover kaji-specific
   procedures. kaji's own procedures are in the Development procedures section of `AGENTS.md`.
 
+## Shipping a skill in the kaji package
+
+Skills under `.claude/skills/` are the source of truth for the official assets that the kaji wheel and sdist ship
+(Issue #670). When you add, rename, or remove a skill directory, classify it in
+`kaji_harness/distribution/allowlist.toml`: `[skills] include` (shipped) or exactly one group of
+`[skills.exclude]` (starter, herdr, release, maintainer, custom). When a shipped skill mentions a
+`docs/….md` path or links to one, classify that path in `[docs]` (`bundle` when the skill instructs reading it,
+otherwise `reference` / `destination` / `placeholder`). An unclassified skill or document, a broken reference, or a
+forbidden skill stops `make check`. Procedure: [distribution.md](distribution.md).
+
 ## Progressive disclosure and lazy loading
 
 `SKILL.md` is limited to the step's responsibility, required invariants, execution order, and which material to read when. Long procedures and output templates that are not always needed are split out under the skill and explicitly Read right before use.
