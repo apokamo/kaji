@@ -34,12 +34,14 @@ kaji の実行可能な自前 skill すべてに `kaji-` 接頭辞を一度だ�
 2. **利用先の開発手順**: 作業 worktree の root にある `AGENTS.md`（無ければ `CLAUDE.md`）と、そこからリンクで辿れる文書。新しい config key は追加しない。
 3. **手順の区分**（`_shared/project-procedures.md` で定義する内部契約。Issue の完了条件にある「開発・テスト・コミット・worktree」に対応）:
 
-| 区分 ID | 答える問い | 必須か |
-|---|---|---|
-| `develop` | コードを書く前に読む規約、開発環境の有効化方法 | 任意（無ければ報告に不足を書いて続行） |
-| `test` | テストの実行方法と、テストの粒度の規約 | **必須**（テストを走らせる step） |
-| `commit` | コミット前に必須の品質ゲート、コミットメッセージとマージの規約 | **必須**（コミットする step） |
-| `worktree` | worktree 作成後に必要な準備（依存の導入など） | 任意（無ければ追加準備は無いものとして扱い、報告に記録） |
+| 区分 ID | 答える問い | 必須か | 充足の判定（内容で判定する） |
+|---|---|---|---|
+| `develop` | コードを書く前に読む規約、開発環境の有効化方法 | 任意（無ければ報告に不足を書いて続行） | 記述か到達可能なリンク先があれば充足 |
+| `test` | テストの実行方法と、テストの粒度の規約 | **必須**（テストを走らせる step） | 実行できるコマンドが 1 つ以上ある（インラインコードかコードブロック） |
+| `commit` | コミット前に必須の品質ゲート、コミットメッセージとマージの規約 | **必須**（コミットする step） | コミット前に実行するゲートのコマンドが 1 つ以上ある。コミットメッセージやマージの規約だけでは充足しない |
+| `worktree` | worktree 作成後に必要な準備（依存の導入など） | 任意（無ければ追加準備は無いものとして扱い、報告に記録） | 記述か到達可能なリンク先があれば充足 |
+
+必須区分の不足理由は次の 4 種類で報告する: `no_entry`（AGENTS.md も CLAUDE.md も無い、または区分の記述もリンクも無い）、`empty_section`（区分の見出しやリンク先の節が空）、`broken_link`（リンク先のファイルや見出しが無い）、`no_command`（記述はあるが実行するコマンドが特定できない。例: `commit: Conventional Commits` だけ）。
 
 ### 改名表
 
@@ -69,7 +71,8 @@ kaji の実行可能な自前 skill すべてに `kaji-` 接頭辞を一度だ�
   - `kaji_harness/watch/herdr.py:197` の起動コマンド `/watch-triage` → `/kaji-watch-triage`
   - CLI・スクリプトが出す案内文中の slash command（例: `kaji_harness/issue_start.py:492` の `/issue-close`、`commands/issue.py` の `/issue-start`、`watch/service.py:358` の `/run-watched`、`scripts/maintainer_sweep/table.py:414` の `/incident-cycle`、`scripts/codex_review_poll.py:1269-1270` の `/pr-fix`・`/review`）を新名へ。コメント・docstring 中の skill パスも同様。
 - **変えない識別子**（skill の呼び出しではなく、永続化済みのデータ値・成果物パス）: `continue_ledger.ContinueSender` の `"watch-triage"`、`maintainer_sweep.models.IncidentProposal` の `"incident-cycle"`、`_watch/run-watched/` の成果物ディレクトリ、argparse の `prog` 名。
-- **不足時の出力**: 必須区分（`test` / `commit`）の手順が見つからない step は、成功扱いせず `ABORT` を返す。`suggestion` に「不足している区分」「探した場所（AGENTS.md とたどったリンク）」「対処（AGENTS.md に手順か手順文書へのリンクを 1 行追記する例）」を書く。
+- **不足時の出力**: 必須区分（`test` / `commit`）が充足しない step は、テストの実行やコミットの**前に**停止し、成功扱いせず `ABORT` を返す。`suggestion` に「不足している区分と不足理由（上の 4 種類）」「探した場所（AGENTS.md とたどったリンク）」「対処（AGENTS.md に実行コマンドを 1 行追記する例）」を書く。
+- **baseline の結果**（`kaji-baseline-precheck`。詳細は方針 2a）: 既存の `clean` / `known_failures` / `blocked` / `invalid` に `not_applicable` を加える。`not_applicable` は PASS で、baseline の比較による既知失敗の許容が無いこと（後続のゲートは利用先のコマンドを素のまま全件通す必要があること）を成果物と証跡コメントに記録する。
 - **CHANGELOG**: `## [Unreleased]` に `### BREAKING CHANGE` を追加し、ADR 008 決定 2 の 3 要素を書く（方針の節に記載）。
 
 ### 使用例
@@ -102,7 +105,7 @@ kaji run .kaji/wf/official/dev.yaml 123
 
 - **破壊的変更（ADR 008）**: 旧名 alias・名前変換・互換フォールバックを書かない。旧名で始めた run は旧 checkout で完了させ、更新した main からは新規 run で始める（Issue 重要判断「連続実装の前提」）。
 - **resume の振る舞い**: 再開禁止判定（`kaji_harness/recovery/gates.py:177-197`）は再開時点の checkout から workflow を読み込み、その step の `skill:` を `NON_RESUMABLE_SKILLS` と照合する。step ID を維持するため `--from <step>` の指定は変わらず、新 checkout では新名同士で照合される。旧 run を新 checkout で再開した場合の追加の互換処理は作らない（旧 checkout で完了させる運用を BREAKING に書く）。
-- **baseline は pytest 前提のまま**: `kaji_harness/scripts/baseline_precheck.py` は `sys.executable -m pytest` を実行し、pytest の exit code 5（テスト未収集）などは `invalid`（ABORT）になる。本 Issue は baseline の汎用化をしない（完了条件は「kaji 本体の baseline の要件は維持する」）。pytest が無い repo で `dev` workflow の baseline step が ABORT になる点は「成功扱いしない」に反しないが、利用先向けの解消は本 Issue の範囲外とし、完了報告で親 #580 に引き継ぐ。
+- **baseline の計測は pytest のまま、適用は限定する**: `kaji_harness/scripts/baseline_precheck.py` は harness 自身の interpreter（`sys.executable -m pytest`）で pytest を実行する。pytest は kaji の dev 依存（`pyproject.toml` の `[dependency-groups] dev`）で実行時依存ではないため、`uv tool install` した kaji では pytest が import できない。現状のままでは TypeScript repo でも Python repo でも、公式 `dev` workflow の baseline step（`.kaji/wf/official/dev.yaml:101-106`）が実装前に `invalid` → ABORT で止まる。本 Issue では方針 2a のとおり、計測できない repo では `not_applicable` を返す。baseline は既知失敗の許容を作るだけの仕組みなので、計測しないことで失敗が成功扱いになることはない（後続のゲートは許容なしの全件実行になる）。kaji 本体は pytest の設定があり pytest も import できるので、従来どおり計測・比較する。
 - **kaji の helper 呼び出し**: `python -m kaji_harness.scripts.*`（`maintainer_sweep`、`run_watched`、`series` など）は利用先の開発手順ではなく kaji 製品の helper 呼び出しである。配布環境での呼び出し形式（`kaji` サブコマンド化など）は本 Issue では変えない。ただし baseline の比較（`baseline_precheck --compare`）は品質ゲートの一部なので、skill から外して kaji 本体の文書（`docs/dev/baseline-check.md`）に置き、AGENTS.md から辿れるようにする。
 - **kaji の workflow 規約文書へのリンク**: skill から `docs/dev/shared_skill_rules.md`・`docs/dev/workflow_completion_criteria.md` などへのリンクは、利用先の開発手順ではなく kaji workflow の規約である。これらを配布物にどう含めるか（参照切れの検出を含む）は #670 の完了条件「正本との差分、参照切れ、対象外の混入を CI または make check で検出」で扱う。本 Issue では、開発手順の文書（`docs/dev/development_workflow.md`、`docs/dev/testing-convention.md`、`docs/reference/python/*`、`docs/guides/git-*.md`）への直接指示だけを配布対象から外す。
 - **`kaji issue start` の `.venv` symlink**（`kaji_harness/issue_start.py:699`）は harness の既存動作で、`.venv` の無い repo ではリンク先の無い symlink を作るだけで失敗しない。本 Issue では変えない。
@@ -117,12 +120,21 @@ kaji run .kaji/wf/official/dev.yaml 123
 2. `.agents/skills/` の既存 symlink を削除して新名で作り直す（リンク先は `../../.claude/skills/<新名>`）。
 3. `.kaji/wf/**/*.yaml` の `skill:` を置換する。step ID・`on:` の遷移先は触らない。
 4. skill 本文・`_shared/`・`.claude/agents/`・AGENTS.md・README・llms.txt・現行ガイド（`docs/` の `*.md` と `*.ja.md`）中の旧名の参照（`/issue-create`、`` `i-pr` ``、`.claude/skills/issue-start/` など）を新名へ置換する。
-5. 置換対象は次の検出コマンドで洗い出し、置換後に同じコマンドで残りが 0 件（意図して残す識別子を除く）であることを確かめる。CHANGELOG の影響判定コマンドにも同じ形を使う。
+5. 置換対象は次の影響判定で洗い出し、置換後に同じ判定で残りが 0 件（意図して残す識別子を除く）であることを確かめる。CHANGELOG の影響判定にも同じ内容を載せる。
 
 ```bash
-OLD='issue-(create|start|design|implement|close|review-ready|fix-ready|review-design|fix-design|verify-design|review-code|fix-code|verify-code|small-change-execute|small-change-review)|i-dev-final-check|i-doc-(final-check|update|review|fix|verify)|i-pr|pr-fix|pr-verify|review-cycle|review-poll|baseline-precheck|incident-(cycle|investigate|review|fix|verify|report)|run-watched|watch-triage|series-create|maintainer-sweep|grill-me|release-starter|update-starter|review-starter-update|herdr-kaji-launch'
-git grep -nE "(^|[^a-z-])(/|skill: *|skills/)($OLD|review|release)([^a-z-]|$)" -- . ':!CHANGELOG.md' ':!draft/' ':!docs/adr/' ':!docs/rfc/'
+# (1) 旧公式名の skill ディレクトリと Codex 用リンクが残っていないか
+for n in $OLD_NAMES review release; do ls -d ".claude/skills/$n" ".agents/skills/$n" 2>/dev/null; done
+# (2) 固有の旧名: 前後が英数字・_・- でない位置なら形を問わず検出する
+#     （/issue-start、skill: issue-start、skill: "issue-start"、name: issue-start、`issue-start`、skills/issue-start/ など）
+#     kaji-issue-start は直前が - なので検出しない
+git grep -nE "(^|[^A-Za-z0-9_-])($OLD)([^A-Za-z0-9_-]|$)" -- . $EXCLUDES
+# (3) 一般語の旧名（review / release）は構造上の位置だけで検出する
+git grep -nE "(skill|name): *[\"']?(review|release)[\"']? *$|(^|[^A-Za-z0-9_./-])/(review|release)([^A-Za-z0-9_-]|$)|skills/(review|release)/|\`(review|release)\` skill" -- . $EXCLUDES
 ```
+
+- `OLD_NAMES` は改名表の旧名（一般語 2 件を除く）の空白区切り、`OLD` は同じものを `|` でつないだもの。`EXCLUDES` は `':!CHANGELOG.md' ':!draft/' ':!docs/adr/' ':!docs/rfc/'`。CHANGELOG と docs には変数を展開した完全なコマンドを書く。
+- 検出例をテストで固定する（テスト戦略 Medium）: 上の 6 形と frontmatter の旧名、YAML の引用符付きの値を含む fixture で全件を検出し、`kaji-issue-start`・`kaji-review` などの新名と、`reviews`・`/releases` のような別語は検出しないこと。
 
 過去の記録（`CHANGELOG.md` の既存項目、`draft/design/` の過去設計書、ADR・RFC の本文）は履歴なので書き換えない。
 
@@ -136,13 +148,38 @@ resolve(category, worktree):
   if entry is None: return Missing(category, searched=[AGENTS.md, CLAUDE.md])
   read entry; if it states `category` directly: return it
   follow only the links whose text/heading matches `category` (testing, quality gate, commit, worktree, style ...)
-  read the linked section; return it if found
-  return Missing(category, searched=[entry, followed links])
+    link target file or heading does not exist -> remember broken_link
+  read the linked section
+    section has no body -> remember empty_section
+  required category (test / commit):
+    satisfied only if an executable command (inline code or code block) for that category is found
+    text without a command (e.g. "Conventional Commits" only) -> remember no_command
+  optional category: satisfied if any text is found
+  return Found(text, commands) or Missing(category, reason, searched=[entry, followed links])
 
 on Missing:
-  required category (test / commit) -> ABORT, suggestion = missing category + searched + one-line AGENTS.md example
+  required category (test / commit) -> stop BEFORE running tests / committing; ABORT,
+      suggestion = category + reason (no_entry / empty_section / broken_link / no_command)
+                   + searched + one-line AGENTS.md example with a command
   optional category (develop / worktree) -> continue, write "not defined" in the step report
+on command failure: the gate failed (not success); follow the skill's existing failure handling
 ```
+
+### 2a. baseline の適用判定（`kaji-baseline-precheck`）
+
+```text
+precheck(worktree):
+  if worktree declares no pytest config
+       (pyproject.toml [tool.pytest.ini_options] / pytest.ini / setup.cfg [tool:pytest] / tox.ini [pytest]):
+      -> not_applicable(reason=no_pytest_config), PASS
+  if pytest is not importable in the harness interpreter:
+      -> not_applicable(reason=pytest_unavailable), PASS
+  otherwise: measure as today (clean / known_failures -> PASS, blocked / invalid -> ABORT; exit code 5 stays invalid)
+```
+
+- `not_applicable` も成果物 `baseline.json` と証跡コメントを残し、「既知失敗の許容なし。`commit` 区分のゲートを全件通すこと」と書く。
+- 後続 skill（implement・fix-code・verify-code・review-code・final-check・small-change など）は、成果物が `known_failures` のときだけ利用先の文書が定める比較手順に従い、それ以外（`clean` / `not_applicable`）は `commit` 区分のゲートを素のまま全件通す。`known_failures` なのに比較手順が見つからない場合は `no_entry` 等として ABORT する。
+- 計測の可否は repo の宣言（pytest の設定）と harness の環境だけで決め、新しい config key は足さない。
 
 - 段階的読み込み（重要判断「必要な情報だけを段階的に読み込む」）: 該当区分のリンクだけをたどり、文書全体を一括で読まない。
 - baseline: `[worktree]/.kaji-artifacts/baseline/baseline.json` が `known_failures` のときは、テストの素の実行ではなく利用先の文書が定める比較手順に従う。手順が無ければ ABORT（必須区分の不足として扱う）。kaji 本体では `docs/dev/baseline-check.md` に現在の比較コマンドを書き、AGENTS.md から辿れるようにする。
@@ -169,13 +206,18 @@ on Missing:
 `## [Unreleased]` に `### BREAKING CHANGE` を追加し、次を書く:
 
 - **壊れる契約**: 公式 skill 名（slash command、`.claude/skills/` と `.agents/skills/` のディレクトリ名、workflow YAML の `skill:`）がすべて `kaji-` 付きになる。旧名の alias は無い。skill は開発手順を AGENTS.md から解決し、必須の `test` / `commit` 手順が無い step は ABORT する。
-- **影響の判定方法**: 方針 1 の `git grep` 1 コマンド（利用先 repo で実行し、ヒットがあれば影響あり）。あわせて `AGENTS.md` に 4 区分の手順があるかを確認する。
-- **適用指針**: 未カスタマイズなら新版の skill と workflow YAML を再コピーし、AGENTS.md に手順を追記する。カスタマイズ済みなら、ディレクトリ改名・frontmatter `name:`・YAML の `skill:`・skill 間参照の置換規則（`kaji-` を前置、`kaji-run-verify` と `show-and-grill` は除外）と、直書きした品質ゲートを AGENTS.md へ移す点を、本 PR への参照とともに示す。
+- **影響の判定方法**: 方針 1 の影響判定 (1)〜(3)（変数を展開した完全なコマンドを載せる。利用先 repo で実行し、ヒットがあれば影響あり）。あわせて `AGENTS.md` の `test` / `commit` 区分に実行コマンドがあるかを確認する。baseline が pytest の設定の無い repo では `not_applicable` になることも書く。
+- **適用指針**（利用者独自の skill を守り、旧公式のディレクトリとリンクを残さない）:
+  1. 管理対象の特定: 影響判定 (1) で見つかった旧名のディレクトリごとに、前版の公式 skill（v0.30.0 の `.claude/skills/<旧名>/`）と `diff -r` で比べる。一致すれば「未カスタマイズの公式 skill」、差分があれば「カスタマイズ済みの公式 skill か、同名の利用者独自 skill」。後者は利用者が判断し、独自 skill なら触らない（新名は `kaji-` 付きなのでもう衝突しない）。
+  2. 未カスタマイズ: 旧ディレクトリを削除し、新版の `kaji-*` ディレクトリと workflow YAML をコピーする。上書きコピーだけでは旧ディレクトリが残るため、削除を手順に含める。
+  3. カスタマイズ済み: `git mv` で新名へ改名し、frontmatter `name:`・YAML の `skill:`・skill 間参照を置換規則（`kaji-` を前置、`kaji-run-verify` と `show-and-grill` は除外）で直す。直書きした品質ゲートは AGENTS.md の `test` / `commit` 区分へ移す。差分の参照先として本 PR を示す。
+  4. Codex 用リンク: `.agents/skills/<旧名>` のうち、手順 2・3 で移した旧公式ディレクトリを指すものだけを削除し、新名で作り直す。他を指すリンクは触らない。
+  5. 影響判定 (1)〜(3) を再実行し、残りが利用者独自の skill だけであることを確かめる。
 - **旧 run の扱い**: 旧名で始めた run は旧 checkout で完了させる。新 checkout では新規 run で始める。
 
 ### 6. 変更範囲
 
-`.claude/skills/`、`.agents/skills/`、`.kaji/wf/`、`kaji_harness/`（recovery・watch・案内文）、`tests/`（参照の更新と新規テスト・fixture）、AGENTS.md、README.md / README.ja.md、llms.txt、`docs/`（現行ガイド・リファレンスの `*.md` と `*.ja.md`）、CHANGELOG.md。
+`.claude/skills/`、`.agents/skills/`、`.kaji/wf/`、`kaji_harness/`（recovery・watch・案内文、`baseline.py` と `scripts/baseline_precheck.py` の `not_applicable`）、`tests/`（参照の更新と新規テスト・fixture）、AGENTS.md、README.md / README.ja.md、llms.txt、`docs/`（現行ガイド・リファレンスの `*.md` と `*.ja.md`）、CHANGELOG.md。
 
 ## 重要判断 provenance
 
@@ -191,14 +233,15 @@ on Missing:
 | 区分の数と必須・任意の別 | `develop` / `test` / `commit` / `worktree`、必須は `test` と `commit` | 区分は完了条件の「開発・テスト・コミット・worktree」から。必須・任意の別は AI 仮定（テストとコミット前ゲートを飛ばすと品質ゲートを成功扱いしたのと同じになるため）。検証箇所: review-design、implement の fixture テスト | 区分表と不足時の扱いに明記 |
 | 配布対象の範囲（静的検査の対象） | kaji 専用手順の残りを検査する対象は、`kaji-release`・`kaji-release-starter`・`kaji-update-starter`・`kaji-review-starter-update`・`kaji-herdr-kaji-launch` を除く改名後の skill と `_shared` | AI 仮定。根拠: #670 の完了条件「starter 保守、Herdr、リリース用 skill を含めない」。正式な配布物の選定は #670。検証箇所: review-design、#670 | テストの対象集合として定義 |
 | 検査する「kaji 専用パス・コマンド」 | 開発手順（環境の有効化・テスト・品質ゲート・コミット・worktree・コーディング規約）の直書き | 完了条件 3「開発・テスト・コミット・worktree の手順」の範囲の読み取り。kaji workflow 規約文書へのリンクと `python -m kaji_harness.scripts.*` の helper 呼び出しは対象外（AI 仮定。根拠: 前者の参照切れ検出は #670 の完了条件、後者は利用先の手順ではなく製品の helper で、呼び出し形式の変更は公開 CLI の追加になる。検証箇所: review-design） | 検査トークンと許可リストを方針・テスト戦略に明記 |
-| baseline の汎用化 | 行わない（pytest 前提のまま） | Issue 完了条件「kaji 本体の make check、baseline、レビューの要件は維持する」、スコープ境界「利用先の品質ゲートは生成しない」 | 制約に明記し、非 pytest repo での ABORT は完了報告で親 #580 に引き継ぐ |
+| baseline の扱い | 計測は pytest のまま。pytest の設定が無い repo や pytest を import できない環境では `not_applicable`（PASS、既知失敗の許容なし）とし、利用先にゲートを生成しない | 人の決定: Issue 目的「自分のテスト・品質ゲートで公式 workflow を使いたい」、完了条件「kaji 本体の make check、baseline、レビューの要件は維持する」、重要判断「未定義の必須ゲートは成功扱いしない」、スコープ境界「利用先の品質ゲートは生成しない」。適用判定の方法（設定ファイルの宣言と import 可否で決め、config key を足さない）は AI 仮定。根拠: baseline は許容を作るだけなので計測しなくても失敗は成功にならない。検証箇所: review-design、Medium の baseline テスト | 方針 2a と出力の節に明記。kaji 本体の計測・比較は変えない |
+| 必須区分の充足判定 | 実行コマンドが特定できるときだけ充足。規約だけ・空の節・リンク切れは不足として実行前に ABORT | 人の決定: 重要判断「未定義の必須ゲートは成功扱いしない」。判定の具体（4 種類の不足理由）は AI 仮定。検証箇所: review-design、Medium の部分欠落 fixture | 区分表・不足理由・方針 2 の擬似コードに明記 |
 | 永続化済みの識別子 | `ContinueSender` の `"watch-triage"` などは変えない | AI 仮定。根拠: skill の呼び出しではなくデータ値・成果物パスで、変えると既存の ledger・成果物と食い違う。検証箇所: review-code | 出力の節に「変えない識別子」として列挙し、テストの許可リストに理由を付ける |
 
 ## テスト戦略
 
 ### 変更タイプ
 
-- 実行時コードの変更（`NON_RESUMABLE_SKILLS`、watch-triage の起動コマンド、CLI の案内文、workflow YAML の skill 解決）と、skill・文書の変更の組み合わせ。
+- 実行時コードの変更（`NON_RESUMABLE_SKILLS`、watch-triage の起動コマンド、CLI の案内文、workflow YAML の skill 解決、baseline の `not_applicable`）と、skill・文書の変更の組み合わせ。
 
 ### 実行時コードの変更の場合
 
@@ -208,6 +251,8 @@ on Missing:
 - `non_resumable_skill_hits` が新名の step を再開禁止として検出し、無関係な step を検出しない。
 - watch の起動コマンド生成（`watch/herdr.py`）が `/kaji-watch-triage <event_file>` を返す。
 - CLI の案内文（`issue_start` の完了報告、`kaji issue` の案内、maintainer-sweep の表、codex review-poll の案内）が新名の slash command を出す。
+- baseline の適用判定（純粋な判定部分）: pytest 設定の宣言の検出（4 種類の設定ファイル、宣言なし、`[tool.pytest.ini_options]` の無い `pyproject.toml`）と、import 可否の組み合わせから `not_applicable` と理由を返す。`not_applicable` の成果物モデルが検証を通り、`stop_reason` などの既存の整合規則と矛盾しない。
+- 影響判定の正規表現: 方針 1 の (2)(3) と同じ式で、6 形（slash、`skill:`、引用符付き `skill:`、frontmatter `name:`、バッククォート、`skills/` パス）を検出し、新名と別語を検出しない。
 
 #### Medium テスト
 
@@ -220,22 +265,34 @@ on Missing:
 - **開発手順の委譲**:
   - 配布対象の skill と `_shared`（`project-procedures.md` 自身の例示部分を除く）に、開発手順の直書きトークン（`.venv`、`source .venv/bin/activate`、`make check`、`make fmt`、`ruff`、`mypy`、`kaji_harness/`、`tests/`・`pyproject.toml` の直接指定、`docs/reference/python/`、`docs/dev/testing-convention.md`、`docs/dev/development_workflow.md`、`docs/guides/git-commit-flow.md`、`docs/guides/git-worktree.md`）が残っていない。
   - 品質ゲートを走らせる skill（implement・fix-code・verify-code・review-code・final-check・small-change・pr-fix・pr-verify・review）が `_shared/project-procedures.md` を参照し、不足時に ABORT する記述を持つ。
-  - fixture（`tests/fixtures/consumer-repos/python/` と `typescript/`）: 各 fixture の AGENTS.md から Markdown リンクをたどって、4 区分の見出しまたは記述に到達できる。不足 fixture（`test` / `commit` を欠く）では到達できない区分が検出される。リンク探索は `project-procedures.md` に書いた探索規則（AGENTS.md → CLAUDE.md、区分に合うリンクだけをたどる）と同じ規則で行う。
+  - fixture（`tests/fixtures/consumer-repos/python/` と `typescript/`）: テスト用の判定 helper が `project-procedures.md` と同じ規則（AGENTS.md → CLAUDE.md、区分に合うリンクだけをたどる、必須区分は実行コマンドで充足を判定）で探索し、両 fixture で 4 区分が充足し、`test` / `commit` のコマンド（例: `pnpm test`、`pnpm lint && pnpm typecheck && pnpm test`）を取り出せる。
+  - 部分欠落 fixture: (a) AGENTS.md も CLAUDE.md も無い → `no_entry`、(b) `commit: Conventional Commits` だけ → `no_command`、(c) `test` の見出しだけで本文が空 → `empty_section`、(d) `commit` のリンク先ファイルか見出しが無い → `broken_link`。それぞれ期待どおりの区分と理由で不足と判定される。
+  - 品質ゲートを走らせる skill の本文が、不足時に「テスト・コミットの前に」停止して ABORT し、不足理由・探索先・追記例を示す指示を持つ（静的検査。AI の実行時の振る舞いそのものは Large で一部を確認する）。
+- **baseline の適用判定**（`baseline_precheck` を tmp の repo に対して実行。provider はテスト用の偽物に差し替える既存の方式を使う）:
+  - TypeScript fixture（pytest の設定なし）→ `not_applicable`（`no_pytest_config`）、verdict PASS、`baseline.json` と証跡コメントに「既知失敗の許容なし」が残る。pytest は起動しない。
+  - pytest の設定はあるが pytest を import できない環境（import 判定を差し替える）→ `not_applicable`（`pytest_unavailable`）、PASS。
+  - pytest の設定があり計測できる repo → 従来どおり `clean` / `known_failures` / `blocked` / `invalid`。設定があるのにテスト未収集（exit code 5）は従来どおり `invalid` → ABORT（異常時に成功扱いしない）。
+  - kaji 本体の構成（pytest 設定あり・import 可）では `not_applicable` にならない（本体の要件の維持）。
   - kaji 本体の AGENTS.md も同じ探索で 4 区分に到達し、`commit` 区分に `make check` と baseline 比較手順への到達経路がある（本体の要件の維持）。
 - **CHANGELOG**: `## [Unreleased]` の `### BREAKING CHANGE` に、壊れる契約・影響判定コマンド・適用指針（カスタマイズ済み向けを含む）・旧 run の扱いがある。
 - **既存テストの更新**: 旧名を参照する既存テスト（`tests/test_recovery_workflow_inventory.py`、`tests/test_starter_skills.py`、`tests/test_skill_migration.py` など。洗い出しは方針 1 の grep を `tests/` に当てて行う）を新名に更新し、意味を変えずに通す。
 
 #### Large テスト
 
-- `large_local`: リポジトリの HEAD を `tmp_path` に `git clone` した新しい checkout で、subprocess として `kaji validate` を official と custom の全 workflow YAML に対して実行し、全プロファイル（`default` / `claude-only` / `codex-only`）で成功する（新 checkout での参照解決と validate）。
-- `large_local`: 同じ新 checkout に旧名の skill ディレクトリを 1 つだけ戻した（または YAML の `skill:` を旧名に戻した）状態では `kaji validate` が非 0 で終わり、旧名が解決されないことを確認する（alias が無いことの確認）。
-- 再開禁止判定は、新 checkout と同じ YAML を読む Medium の inventory テスト（`tests/test_recovery_workflow_inventory.py` の更新）と Small のテストで確認する。開始 step（`kaji-issue-start`）・終了 step（`kaji-issue-close`）・PR 作成 step（`kaji-i-pr`）が official workflow に 1 件以上あり、それぞれが再開禁止になることを検査する。
-- いずれもネットワーク・GitHub・実 agent は使わない。
-- 実 GitHub への接続（`large_forge`）や実 agent の起動は行わない。完了条件「外部サービスや実際の課金を必要とせずに再現できるテスト」に従い、新 checkout からの開始確認は上の validate・skill 解決・再開判定で代える。
+`large_local`。ネットワーク・GitHub・実 agent・課金は使わない。
+
+- **新 checkout の作り方**: リポジトリの HEAD の clone ではなく、作業ツリーの追跡対象ファイル（`git ls-files` と未コミットの変更・新規ファイルを含む `git ls-files --cached --others --exclude-standard`）を `tmp_path` にコピーし、そこで `git init` とコミットをする。改名がまだコミットされていない implement 中でも、改名後の状態を検証できる。
+- **validate**: 新 checkout で subprocess として `kaji validate` を official と custom の全 workflow YAML に対して実行する。`--profile` を付けず `.kaji/config.toml` の全プロファイル（現在は `default` / `claude-only` / `codex-only` / `thorough` / `thorough-swapped` / `swapped` の 6 件）で成功すること。
+- **新名での開始・終了の実行**: PATH の先頭に偽の `claude` / `codex` / `gh` を置く（既存の `tests/test_verdict_artifact_e2e_large_local.py` と同じ方式）。偽 agent は受け取ったプロンプトの先頭行（`kaji_harness/prompt.py:113-116` が作る ``Run the skill `<skill>`.`` か `$<skill> — run this skill.`）を記録し、プロンプト中の `verdict_path` に PASS を書く。偽 `gh` は呼び出しを記録し、決まった JSON を返す。
+  - `kaji run .kaji/wf/official/dev.yaml <id> --from start --before design` で、`start` step に `kaji-issue-start` が渡り、PASS で `design` の手前で止まる。
+  - `--from close` で `close` step に `kaji-issue-close` が渡り、workflow が `end` に遷移して終了する。
+  - 記録したプロンプトに旧名（`issue-start` など）が現れない。
+- **alias が無いこと**: 新 checkout で YAML の `skill:` を 1 件だけ旧名に戻すと、`kaji validate` と `kaji run` の preflight が非 0 で終わる。
+- 再開禁止判定は、新 checkout と同じ YAML を読む Medium の inventory テスト（`tests/test_recovery_workflow_inventory.py` の更新）と Small のテストで確認する。`kaji-issue-start`・`kaji-issue-close`・`kaji-i-pr` が official workflow に 1 件以上あり、それぞれが再開禁止になること。
 
 ### 長時間 acceptance の配置
 
-- 該当なし。根拠: 入れ子の `kaji run`、外部 agent を含む dogfooding、修正ごとの新環境での繰り返し受け入れを設計に含めない。新 checkout の確認は `git clone`（ローカル）と `kaji validate` の subprocess 起動で、1 回あたり数秒〜数十秒であり、implement step の timeout（2400 秒）の 25%（600 秒）を大きく下回る。
+- 該当なし。根拠: 入れ子の実 agent による `kaji run` や外部 agent を含む dogfooding、修正ごとの新環境での繰り返し受け入れを含まない。Large の `kaji run` は偽 agent で 2 step だけを動かすもので、ファイルのコピー・`kaji validate`（5 ファイル × 6 プロファイル）・`kaji run` 2 回を合わせても数十秒と見積もる（既存の偽 agent による `large_local` テストと同程度）。置き場所の implement step の timeout は `.kaji/wf/official/dev.yaml:111` で 6000 秒、その 25%（1500 秒）を大きく下回る。
 
 ## 影響ドキュメント
 
@@ -265,7 +322,11 @@ on Missing:
 | skill_dir 設定 | .kaji/config.toml | `[paths] skill_dir = ".claude/skills"` |
 | Python 固有手順 | .claude/skills/issue-fix-code/SKILL.md:139、.claude/skills/i-dev-final-check/SKILL.md:187-199 | `source .venv/bin/activate && ruff check kaji_harness/ ... && mypy kaji_harness/`、`make check` を直接指定 |
 | vendored skill | tests/test_skill_migration.py | `VENDORED_SKILLS = frozenset({"show-and-grill"})`。upstream と同一内容を保つため書き換えない |
-| baseline の実行 | kaji_harness/scripts/baseline_precheck.py、kaji_harness/baseline.py | pytest を実行し、想定外の exit code は `invalid` になる |
+| baseline の実行 | kaji_harness/scripts/baseline_precheck.py:106-129、kaji_harness/baseline.py:120-121 | harness の interpreter で pytest を実行し、exit code が 0・1 以外（未収集の 5 を含む）は `invalid` になる |
+| pytest の依存区分 | pyproject.toml `[dependency-groups] dev` | pytest は dev 依存で、`[project] dependencies` には無い（インストールした kaji では import できない） |
+| 公式 dev の baseline step | .kaji/wf/official/dev.yaml:101-106、:111 | `baseline` は `PASS: implement` / `ABORT: end`。implement の timeout は 6000 秒 |
+| skill の呼び出し文 | kaji_harness/prompt.py:113-116 | codex は `$<skill> — run this skill.`、それ以外は ``Run the skill `<skill>`.`` |
+| 偽 agent の E2E | tests/test_verdict_artifact_e2e_large_local.py | PATH 上の偽 `claude` で実 `kaji run` を起動する既存の方式 |
 | watch-triage の起動 | kaji_harness/watch/herdr.py:197 | `claude --dangerously-skip-permissions /watch-triage <event_file>` を組み立てる |
 | テスト規約 | docs/dev/testing-convention.md | S/M/L の定義と `large_local` マーカー、省略してよい理由・いけない理由 |
 | 重要判断の分類 | .claude/skills/_shared/critical-decision-checklist.md | 決定済み方針の具体化・可逆な未決事項・不可逆な未決事項の 3 分類と provenance の書式 |
