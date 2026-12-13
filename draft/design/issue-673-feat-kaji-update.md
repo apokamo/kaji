@@ -75,7 +75,9 @@ kaji update [--dry-run] [--yes]
 
 **副作用**（`--dry-run` でなく、衝突がなく、承認された場合だけ）:
 
-1. 追加: `fsio.atomic_publish_new_bytes`（一時ファイル → fsync → `os.link`。既存なら失敗し上書きしない）。ディレクトリはリンクをたどらずに作る（`repo_init.shared._ensure_dirs` と同じ）
+1. 追加: `fsio.atomic_publish_new_bytes`（一時ファイル → fsync → `os.link` → 一時ファイルの unlink。既存なら失敗し上書きしない）。ディレクトリはリンクをたどらずに作る（`repo_init.shared._ensure_dirs` と同じ）。結果は 2 つに分けて扱う:
+   - **公開前の失敗**（一時ファイルの作成・書き込み・fsync・`os.link` の `OSError`。最終パスは作られず、一時ファイルは fsio が消す）: 適用途中の失敗（exit 3、下記）
+   - **公開後の後処理失敗**（`os.link` は成功し、一時ファイルの unlink だけが失敗。`PublishOutcome.cleanup_error` に入り例外にならない）: そのパスは**適用済み**として扱い、適用を続ける。`cleanup_error.filename`（残った一時ファイル `.<name>.<random>.tmp` のパス）を警告として集め、終了時に標準エラーへ「`warning: published <path> but could not remove its temporary file <tmp>: <error>`」と「`  next: remove it before committing: rm <tmp>`」を出す。終了コードと manifest の扱いは警告が無い場合と同じ（他に失敗が無ければ manifest を書いて 0）。一時ファイルは S に含まれないので、再実行の分類（変更なし）に影響しない。適用途中の失敗（exit 3）で止まった場合も、それまでの警告を同じ形で出す
 2. 更新: `fsio.atomic_replace_existing`（一意名の一時ファイル → fsync → 権限を合わせて `os.replace`）
 3. 削除: `os.unlink`。削除で空になった親ディレクトリは、管理領域の root（下記）の手前まで `os.rmdir` する（空でなければ残す）
 4. リンクの追加・削除: `os.symlink` / `os.unlink`
@@ -108,15 +110,33 @@ git diff && git add .kaji .claude .agents && git commit -m "chore: update kaji a
 kaji doctor                   # manifest の版が実行中の kaji と一致することを確認
 ```
 
-衝突時（編集済み skill）の解消例（英語ガイドに記載）:
+衝突時（編集済みファイル）の解消例（英語ガイドに記載）。`edited` の衝突の表示には、manifest に記録された旧 sha256 を含める:
 
 ```bash
-rev=$(git log -1 --format=%H -- .kaji/manifest.json)   # 最後に配布資材を記録した commit
-git diff "$rev" -- <path> > my-edits.patch             # 自分の編集を退避
-git checkout "$rev" -- <path>                          # 配布時の内容に戻す
-kaji update                                            # 新しい版を適用
-git apply --3way my-edits.patch                        # 必要なら編集を当て直す
+p=.claude/skills/kaji-issue-design/SKILL.md              # 衝突したパス
+sha=$(jq -r --arg p "$p" '.files[] | select(.path == $p) | .sha256' .kaji/manifest.json)
+# 1. 配布時の内容（記録された sha256 と一致する版）を Git の履歴から探す。見つからなければここで止める
+rev=""
+for c in $(git log --format=%H -- "$p"); do
+  if [ "$(git show "$c:$p" | sha256sum | cut -d' ' -f1)" = "$sha" ]; then rev=$c; break; fi
+done
+[ -n "$rev" ] || { echo "no commit holds the distributed version of $p; resolve by hand"; exit 1; }
+# 2. 自分の編集を repo の外へ退避（差分と全文の両方）
+git diff "$rev" -- "$p" > ../my-edits.patch              # 配布時の内容 → 作業ツリーの編集
+cp "$p" ../my-edits.full
+# 3. 作業ツリーだけを配布時の内容に戻す（index は変えない）
+git show "$rev:$p" > "$p"
+# 4. 更新する
+kaji update
+# 5. 新しい版を stage して index と作業ツリーを一致させてから、編集を 3-way で当て直す
+git add "$p"
+git apply --3way ../my-edits.patch                       # 新しい版も同じ箇所を変えていれば衝突マーカーが入る
+git diff --cached -- "$p"; git diff -- "$p"              # 新しい版と自分の編集を確認してから commit
 ```
+
+- 復元元は「manifest の最後の変更 commit」ではなく、**記録された sha256 と内容が一致する commit** とする（利用者の編集が同じ commit に入っていると配布時の内容を復元できないため）。一致する版が無ければ手順を止め、退避した全文から手で解消する
+- `git apply --3way` は `--index` を伴い、index と作業ツリーの一致を要求する（git apply 公式文書）。手順 3 で index を変えず、手順 5 で新しい版を `git add` してから当て直すので、この条件を満たす。パッチの旧側 blob は `rev` に commit 済みなので 3-way マージの基点に使える
+- 新しい版が同じファイルを変えていない場合は、手順 4 でそのパスは「更新」になり、手順 5 で編集がそのまま当たる。変えている場合は手順 5 が 3-way マージになり、重なる箇所は衝突マーカーで示される
 
 ### エラー
 
@@ -125,9 +145,11 @@ git apply --3way my-edits.patch                        # 必要なら編集を�
 | manifest が無い | 1。「`kaji init` で導入した repo だけが対象。消した場合は `git checkout -- .kaji/manifest.json`。starter 由来など manifest の無い repo は `kaji update` の対象外」を案内 |
 | manifest が壊れている（JSON・スキーマ・空の `files` など既存の `parse_manifest` 検証） | 1。Git から復元する案内（`kaji init` と同じ文言） |
 | manifest が管理領域外のパス・期待形でないリンクを含む | 1。対象パスと Git から復元する案内 |
+| manifest のパスが重複している（`files` 内・`links` 内・`files` と `links` の間。同じパスに異なる旧 sha256 が記録された場合を含む） | 1。集約や後勝ちで旧の値を選ばず、分類の前に manifest の破損として止める。重複したパスと記録された値を一覧にし、Git から復元する案内（`git log -- .kaji/manifest.json` で壊れる前の版を探し `git checkout <rev> -- .kaji/manifest.json`）。ツリーは無変更 |
 | 同梱資材に管理領域外のパス | 3（kaji 側の不具合。再インストールを案内） |
 | 衝突 | 1。分類ごとの一覧と対処。ガイドの節へのリンク |
 | 適用途中の失敗 | 3。失敗したパスと原因、適用済みのパス一覧、復旧手順（下記） |
+| 追加の公開後に一時ファイルだけを消せない | 失敗にしない（公開済みとして続行）。警告と `rm <tmp>` の案内を出し、終了コード・manifest は他の結果で決まる（副作用 1） |
 | 検証失敗 | 3。エラー一覧。manifest は旧のまま。「設定移行はしない。`.kaji/config.toml` を直して `kaji update` を再実行、または Git で戻す」 |
 
 途中失敗の復旧手順（標準エラーと英語ガイド）:
@@ -163,7 +185,7 @@ git apply --3way my-edits.patch                        # 必要なら編集を�
 ```
 run_update(options, env):
   root     = toplevel(env.cwd)                         # 外 → 2
-  manifest = read_manifest_strict(root)                # .kaji 非ディレクトリ・不在・破損・領域外 → 1
+  manifest = read_manifest_strict(root)                # .kaji 非ディレクトリ・不在・破損・重複・領域外 → 1
   require .kaji/config.toml が通常ファイル              # 違えば 1
   bundle   = env.load_bundle()                         # 無い・壊れ → 3
   plan     = plan_update(root, manifest, bundle)       # 読み取りのみ。パスごとの分類と manifest の新旧
@@ -174,8 +196,9 @@ run_update(options, env):
   if not --yes:
       if not env.interactive: print "rerun with --yes" → 2
       if not env.ask("Apply? [y/N]") : print "nothing was changed" → 0
-  try apply_update(root, plan, bundle)                 # 追加 → 更新 → 削除 → リンク。各書き込み前に再確認
-  except UpdateApplyError: print 適用済み一覧と復旧手順 → 3
+  try report = apply_update(root, plan, bundle)        # 追加 → 更新 → 削除 → リンク。各書き込み前に再確認
+  except UpdateApplyError: print 警告・適用済み一覧と復旧手順 → 3
+  print report.warnings                                # 公開後に消せなかった一時ファイル（失敗にしない）
   errors = validate_installed(root)                    # init と共通
   if errors: print → 3（manifest は旧のまま）
   replace manifest                                     # 最後。失敗 → 3
@@ -186,8 +209,8 @@ run_update(options, env):
 
 - `repo_init.update.UpdateAction`（追加・更新・削除・変更なし・衝突）と衝突理由（edited / deleted / occupied / wrong kind / invalid parent）
 - `repo_init.update.plan_update(root, manifest, bundle) -> UpdatePlan`: S の各パスを上の表で分類する。`UpdatePlan` は分類結果、旧版・新版、新しい manifest のテキスト、それが現 manifest とバイト一致するか（`is_noop` の判定に使う）を持つ
-- `repo_init.update.check_manifest_scope(manifest)`: 管理領域外のパス・期待形でないリンクを列挙する
-- `repo_init.update.apply_update(root, plan, bundle) -> ApplyReport`: 書き込みと再確認。失敗時は `UpdateApplyError(path, cause, applied)`
+- `repo_init.update.check_manifest_entries(manifest)`: 分類の前に、パスの重複（`files` 内・`links` 内・両者の間）、管理領域外のパス、期待形でないリンクを列挙する。1 件でもあれば manifest の破損として exit 1（`plan_update` はパスごとに旧の値が 1 つに決まる manifest だけを受け取る）
+- `repo_init.update.apply_update(root, plan, bundle) -> ApplyReport`: 書き込みと再確認。`ApplyReport` は適用済みのパスと、公開後に消せなかった一時ファイルの警告を持つ。公開前の失敗では `UpdateApplyError(path, cause, applied, warnings)`
 - `commands.update.run_update(options, env) -> int` と `UpdateEnvironment`（`cwd`・`interactive`・`ask`・`load_bundle` を差し替え可能。`InitEnvironment` と同じ形）
 
 途中失敗に強い順序の根拠: manifest を最後に書くので、途中で止まっても manifest は旧のまま。再実行では適用済みのパスが「新と同じ」（更新・追加済み）・「廃止済みで無い」（削除済み）として変更なしになるため、追加の復旧コマンドなしで続きから収束する。
@@ -226,6 +249,7 @@ run_update(options, env):
 #### Small テスト
 
 - 分類表の全行: 旧・新・現（無い・新と同じ・旧と同じ・どちらとも違う・別種・親が不正）の組み合わせごとに期待する分類になること。リンクの同じ組み合わせ（期待リンク先・別リンク先・通常ファイル・無い）
+- manifest の重複検出: `files` 内の同じパス（同じ sha256・異なる sha256）、`links` 内の同じパス、`files` と `links` の同じパスをそれぞれ検出し、重複の無い manifest では何も返さないこと
 - 管理領域の判定: 4 つの領域と `.agents/skills/<name>` を受け入れ、`.kaji/config.toml`・`.kaji/config.local.toml`・`.kaji/manifest.json`・`.gitignore`・`README.md`・`.kaji/wf/custom/x.yaml`・期待形でないリンク先を拒むこと
 - `is_noop`: 全パスが変更なしでも manifest のテキストが違えば（版だけ違う）no-op でないこと、一致すれば no-op であること
 - 新しい manifest のテキストが `render_manifest(bundle_manifest(新配布物))` と一致すること（往復）
@@ -241,8 +265,10 @@ run_update(options, env):
 - `--dry-run`: 予定（追加・更新・削除・衝突の一覧）を表示し、ツリー不変、`ask` が呼ばれない
 - 衝突: 編集・手動削除・新規パスの占有・種別違い・親が不正（`.claude/skills` が repo 外を指すリンク）のそれぞれで 1、ツリーと repo 外のリンク先がスナップショット一致、一覧に分類と対処。衝突と通常の更新が混在しても何も書かないこと
 - manifest: 不在・JSON 破損・スキーマ違反・管理領域外のパス・`.kaji` がリンクのそれぞれで 1、ツリー不変
+- manifest の重複: 同じファイルに旧 sha256 A と B を記録し（現状は B、v2 で廃止）、ほかのパスに通常の更新・追加・削除がある状態で 1。重複したパスと 2 つの値が一覧に出て、ツリー全体（重複したパスを含む）がスナップショット一致。`links` 内の重複、`files` と `links` の重複でも同じ
 - 同梱資材が無い・壊れている: 3、ツリー不変
-- 途中失敗: 追加・更新・削除・リンク・manifest の各段階で `OSError` を注入（および書き込み直前の再確認の不一致）→ 3、manifest は旧のまま、適用済みの一覧と復旧手順を表示、一時ファイルが残らない。注入を外して再実行すると 0 で v2 に収束すること
+- 途中失敗（公開前）: 追加・更新・削除・リンク・manifest の各段階で `OSError` を注入（追加は一時ファイルの書き込み・fsync・`os.link` の各段階。および書き込み直前の再確認の不一致）→ 3、manifest は旧のまま、適用済みの一覧と復旧手順を表示、失敗したパスの最終パスと一時ファイルが残らない。注入を外して再実行すると 0 で v2 に収束すること
+- 公開後の後処理失敗: 追加の 1 ファイルで一時ファイルの unlink だけを失敗させる → 0、そのパスは v2 の内容で公開済み、ほかの適用も完了し manifest は v2、標準エラーに公開済みのパス・残った一時ファイルのパス・`rm` の案内が出ること。再実行は "already up to date"（一時ファイルは分類に影響しない）。同じ警告の後に別のパスで公開前の失敗を起こした場合は 3 で、警告と適用済み一覧の両方が出ること
 - 検証失敗: v2 の公式 workflow が既存の設定で通らない形 → 3、manifest は旧のまま。設定を直して再実行すると manifest だけが書かれて 0
 - 再実行: 成功後の再実行で 0、"already up to date"、ツリーと manifest がバイト一致（書き込みなし）
 - doctor の版表示: 更新前は `check_manifest` が WARN（記録された版と実行中の版の不一致、next に `kaji update --dry-run`）、更新後は OK（版の注記なし）
@@ -256,11 +282,12 @@ run_update(options, env):
 - `kaji update --dry-run` が一覧を表示して 0・ツリー不変、`--yes` なしの非対話が 2・ツリー不変、`kaji update --yes` が 0 で同梱資材に一致し manifest が更新されること、再実行で差分なし（`git status --porcelain` が commit 後に空のまま）、`kaji doctor` の manifest 行に版の不一致が出ないこと
 - 管理対象を 1 つ編集した状態で `kaji update --yes` が 1 で、ツリーが不変であること
 - 実際の同梱資材の全パスが管理領域に収まること（管理領域外の検出が起きないこと）
+- 英語ガイドの衝突解消手順（Git での退避・配布時の版の復元・更新・`git add`・`git apply --3way`）を実際の git で実行する: (a) 新しい版が変えていないファイルの編集はそのまま当たること、(b) 新しい版も同じ箇所を変えたファイルでは `git apply --3way` が index 不一致で拒否されず 3-way マージになり、重なる箇所が衝突として示されること、(c) 編集と配布時の内容が同じ commit に入っていて一致する版が無い場合、手順が復元前に止まりファイルが変わらないこと。手順のコマンドはガイドと同じ文字列をテストから参照する形にし、ずれを防ぐ
 - 外部サービスへの接続・課金は無い（GitHub API は使わず、ラベルにも触れない）
 
 ### 長時間 acceptance の配置
 
-- 該当なし。根拠: nested `kaji run`、外部 agent を含む dogfooding、修正ごとの新環境での再受け入れはない。Large は既存の `tests/test_repo_init_large_local.py` / `test_doctor_large_local.py` と同じ型の pytest で、wheel のビルドとインストールを 1 回（module scope の fixture）にまとめ、1 回の実行は implement ステップの timeout 2400 秒の 25%（600 秒）を十分に下回る見込み（既存の large_local と同程度）
+- 該当なし。根拠: nested `kaji run`、外部 agent を含む dogfooding、修正ごとの新環境での再受け入れはない。Large は既存の `tests/test_repo_init_large_local.py` / `test_doctor_large_local.py` と同じ型の pytest で、wheel のビルドとインストールを 1 回（module scope の fixture）にまとめ、1 回の実行は implement ステップの timeout（`.kaji/wf/official/dev.yaml` で 6000 秒）の 25%（1500 秒）を、より厳しい既定の 2400 秒の 25%（600 秒）でも十分に下回る見込み（既存の large_local と同程度）
 
 ## 影響ドキュメント
 
@@ -275,7 +302,8 @@ run_update(options, env):
 | INSTALL.md | なし | 初回導入の手順で、更新は adopting-kaji.md の節へ誘導済みの README を参照する。必要なら implement で 1 行のリンク追加を判断 |
 | CHANGELOG.md | あり | Unreleased に `kaji update` を追加 |
 | docs/adr/ | なし | 新しい技術選定はない（同梱資材・manifest・fsio の既存の仕組みを使う） |
-| docs/ARCHITECTURE.md | なし | `repo_init` の層構造は変わらない（モジュール追加のみ）。implement で記述の有無を確認 |
+| docs/ARCHITECTURE.md | あり | `repo_init/` の行（99 行付近「imported only by commands/init.py and doctor/」）と層の説明（175〜180 行付近「only `commands/init.py` and `doctor/` import `repo_init/`」「only `kaji init` can」）を、`commands/update.py` も `repo_init/` を import し同梱資材を読むことに合わせる。モジュール一覧に `repo_init/update.py`・`commands/update.py`・`commands/install_validation.py` を加える |
+| docs/ARCHITECTURE.ja.md | あり | 158〜161 行付近の `distribution/` の境界の説明（「ほかの module からは import されない」）を、英語版と同じ実際の許可境界（`repo_init/` だけが import し、`repo_init/` を import するのは `commands/init.py`・`commands/update.py`・`doctor/`）に合わせる |
 | docs/dev/（workflow・テスト規約） | なし | 開発ワークフローは変わらない |
 | docs/cli-guides/ | なし | `kaji init` / `kaji doctor` と同じく利用者向けの説明は docs/guides/adopting-kaji.md に置く |
 | AGENTS.md | なし | 規約の変更はない |
@@ -292,7 +320,7 @@ run_update(options, env):
 | 同梱資材 | `kaji_harness/distribution/__init__.py` | `load_bundle()` はインストール済みデータを読みハッシュを照合する。editable install では `BundleUnavailableError`、正本へのフォールバックなし |
 | 配布の仕組み | `docs/dev/distribution.md` § What ships | 配布先は `.kaji/wf/official/`・`.claude/skills/`・`.claude/agents/`・`.kaji/docs/`。同梱データの読み手と import 境界 |
 | `kaji init` の CLI | `kaji_harness/commands/init.py` | 対話判定（stdin と stdout が端末）、`_fail` の表示形式、ラベル確認の辞退が 0、導入後検証 `_validate_installed`、終了コード 0/1/2/3 |
-| 書き込み手順 | `kaji_harness/fsio.py` | `atomic_publish_new_bytes`（一時ファイル + `os.link`、既存なら失敗）、`atomic_replace_existing`（一意名の一時ファイル + 権限を保つ `os.replace`） |
+| 書き込み手順 | `kaji_harness/fsio.py` | `atomic_publish_new_bytes`（一時ファイル + `os.link`、既存なら失敗。公開後の一時ファイルの unlink 失敗は例外にせず `PublishOutcome.cleanup_error` に入れて返す、L110–153）、`atomic_replace_existing`（一意名の一時ファイル + 権限を保つ `os.replace`） |
 | doctor の manifest 検査 | `kaji_harness/doctor/checks.py` `check_manifest` | manifest の `kaji_version` が実行中の版と違うと WARN。現状の next は導入ガイドを参照するだけ |
 | import 境界 | `tests/test_layer_imports.py` | `repo_init` を import してよいのは `commands.init` と `doctor` だけ |
 | 利用者向けガイド | `docs/guides/adopting-kaji.md` | 「manifest は初回だけ書き、再実行では書き換えない」、終了コード表、停止時の復旧手順の書き方 |
@@ -300,4 +328,6 @@ run_update(options, env):
 | テスト規約 | `docs/dev/testing-convention.md` | S/M/L の定義、`large_local` の印、省略理由の制限 |
 | Python `os.replace` / `os.link` / `os.unlink` / `os.rmdir` | https://docs.python.org/3/library/os.html#os.replace | `os.replace`: 宛先が存在すれば置き換え、成功すれば原子的（POSIX）。`os.rmdir` は空でないディレクトリで `OSError` |
 | git restore | https://git-scm.com/docs/git-restore | 作業ツリーのパスを指定した版（既定はインデックス）の内容に戻す。途中失敗の取り消し手順の根拠 |
-| git apply `--3way` | https://git-scm.com/docs/git-apply | パッチが当たらない場合に 3-way マージを試みる。退避した編集の当て直し手順の根拠 |
+| git apply `--3way` | https://git-scm.com/docs/git-apply | `--3way` はパッチの旧側 blob が手元にあれば 3-way マージを試み、解消できない箇所は衝突として残す。`--cached` を伴わなければ `--index` を含意し、`--index` は index と作業ツリーの一致を要求する。衝突解消手順で更新後に `git add` してから当て直す根拠 |
+| git show / git log | https://git-scm.com/docs/git-show 、https://git-scm.com/docs/git-log | `git show <rev>:<path>` で過去の commit の内容を取り出し、`git log -- <path>` でそのパスを変えた commit を列挙する。記録された sha256 と一致する配布時の版を探す手順の根拠 |
+| `init` の一時ファイル警告 | `kaji_harness/repo_init/shared.py` `write_shared`（L239–244） | `cleanup_error` を失敗にせず `WriteReport.warnings` に集めて表示する既存の扱い。update も同じ扱いにする |
