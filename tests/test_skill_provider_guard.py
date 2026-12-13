@@ -2,7 +2,7 @@
 
 Medium 静的検証:
 
-- pr-fix / pr-verify / i-pr の SKILL.md に Step 0 provider check が含まれる
+- pr-fix / pr-verify / kaji-i-pr の SKILL.md に Step 0 provider check が含まれる
 - ``[provider_type]`` への分岐句が含まれる
 - 手動実行 fallback として ``kaji config provider-type`` の呼び出しが含まれる
 - ABORT verdict 例が含まれる
@@ -17,7 +17,7 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SKILL_DIR = REPO_ROOT / ".claude" / "skills"
 
-_FORGE_SKILLS = ("pr-fix", "pr-verify", "i-pr")
+_FORGE_SKILLS = ("kaji-pr-fix", "kaji-pr-verify", "kaji-i-pr")
 
 
 @pytest.mark.medium
@@ -62,14 +62,14 @@ def test_skill_step0_aborts_on_non_github(skill: str) -> None:
     [
         # pr-fix / pr-verify は既存 PR を解決して操作するため [pr_id] をコマンド
         # 引数として直接使う。
-        ("pr-fix", "[pr_id]"),
-        ("pr-fix", "[pr_ref]"),
-        ("pr-verify", "[pr_id]"),
-        ("pr-verify", "[pr_ref]"),
-        # i-pr は PR を新規作成する Skill のため [pr_id] は確定後に shell
+        ("kaji-pr-fix", "[pr_id]"),
+        ("kaji-pr-fix", "[pr_ref]"),
+        ("kaji-pr-verify", "[pr_id]"),
+        ("kaji-pr-verify", "[pr_ref]"),
+        # kaji-i-pr は PR を新規作成する Skill のため [pr_id] は確定後に shell
         # 変数として保持する（``$pr_id``）。表示用は [pr_ref] / [pr_url] を使う。
-        ("i-pr", "[pr_ref]"),
-        ("i-pr", "[pr_url]"),
+        ("kaji-i-pr", "[pr_ref]"),
+        ("kaji-i-pr", "[pr_url]"),
     ],
 )
 def test_skill_uses_underscore_placeholder(skill: str, placeholder: str) -> None:

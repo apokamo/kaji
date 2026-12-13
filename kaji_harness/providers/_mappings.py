@@ -1,6 +1,6 @@
 """Provider 固有 mapping の正本。
 
-`branch_prefix` mapping の正本は元々 `.claude/skills/issue-create/SKILL.md`
+`branch_prefix` mapping の正本は元々 `.claude/skills/kaji-issue-create/SKILL.md`
 にあったが、Phase 3 で本 module を Python 上の正本に昇格させる
 （phase3-design.md § branch_prefix mapping の正本化, L324-346）。
 

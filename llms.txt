@@ -102,8 +102,8 @@ and first-time setup details are tracked in:
 https://github.com/apokamo/kaji/issues/242
 
 The `dev.yaml` workflow assumes that a GitHub issue exists, required skills are
-available, selected agent CLIs are installed, and `/issue-create` has already
-been completed. It runs `issue-start` itself.
+available, selected agent CLIs are installed, and `/kaji-issue-create` has already
+been completed. It runs `kaji-issue-start` itself.
 
 Set up kaji for repository development:
 

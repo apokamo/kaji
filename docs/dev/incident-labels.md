@@ -60,7 +60,7 @@ config key (they are shown in the table below as the recommended naming).
 ## Scope of automatic labeling (where layer 1 touches labels)
 
 Layer 1 operates labels **automatically** in only the following 2 places. All other transitions are done by humans
-(including the writes of `/maintainer-sweep` after the maintainer's approval; see below).
+(including the writes of `/kaji-maintainer-sweep` after the maintainer's approval; see below).
 
 1. **At filing**: adds `kaji:incident` + `kaji:incident:investigating`.
 2. **At transient immediate close**: when the child run of `--auto-recover` reaches `COMPLETE` (self-recovery), for
@@ -70,12 +70,12 @@ Layer 1 operates labels **automatically** in only the following 2 places. All ot
 `mitigated` / `resolved` on the status axis and `internal` / `upstream` / `environment` on the classification axis
 are **all added by humans**. Layer 1 never adds them automatically.
 
-`/maintainer-sweep` (Issue #546) proposes a disposition for each open incident and, **only after the maintainer
+`/kaji-maintainer-sweep` (Issue #546) proposes a disposition for each open incident and, **only after the maintainer
 approves the shown plan**, writes it in a fixed order: for a close with grounds, the grounds comment → the label
 change (one edit; the old label of the changed axis is removed so that exactly one status label of
 `mitigated` / `resolved` and exactly one classification label of `internal` / `upstream` / `environment` remain)
 → close; for a consolidation, a comment naming the target and the grounds → close (not planned). For a
-`/incident-cycle` proposal it writes nothing and only shows the command. These writes are the maintainer's
+`/kaji-incident-cycle` proposal it writes nothing and only shows the command. These writes are the maintainer's
 decision carried out by the script; nothing is written without approval.
 
 ## Relation to the matching rules
@@ -128,7 +128,7 @@ filed by layer 1 as input and runs the review convergence cycle of
 **investigate → review → fix → verify → final proposal**. For details, see
 [workflow_guide.md](./workflow_guide.md) § Layer 2: investigation and proposals.
 
-- **Start**: `/incident-cycle <incident_issue_id>` (manual only).
+- **Start**: `/kaji-incident-cycle <incident_issue_id>` (manual only).
 - **Output**: a final proposal comment that contains the investigation conclusion (conclusion) + countermeasures + a
   disposition menu. **It does not perform label transitions, closing, turning it into a bug issue, or
   consolidation** (all of these are human disposition decisions).
@@ -139,7 +139,7 @@ filed by layer 1 as input and runs the review convergence cycle of
 ### conclusion → recommended labels and follow-up actions (disposition menu)
 
 The mapping table that the final proposal comment presents. **All execution is done by humans** (directly, or by
-approving the plan of `/maintainer-sweep`). Layer 2 does not touch labels.
+approving the plan of `/kaji-maintainer-sweep`). Layer 2 does not touch labels.
 
 | Investigation conclusion (conclusion) | Recommended classification label | Guide for the status axis | Follow-up action (performed by a human) |
 |------------------------|----------------------------|-----------------|------------------------------|
@@ -152,7 +152,7 @@ approving the plan of `/maintainer-sweep`). Layer 2 does not touch labels.
 
 - Adding `kaji:incident:cause:*` and transitioning to `kaji:incident:mitigated` / `kaji:incident:resolved` are
   **done by humans** after receiving the layer 2 proposal (except for the transient label that layer 1 adds
-  automatically). A human may carry them out by approving the plan of `/maintainer-sweep`.
+  automatically). A human may carry them out by approving the plan of `/kaji-maintainer-sweep`.
   Layer 2 does not operate labels automatically.
 - `risk-accepted` is disposition vocabulary reserved for humans and does not appear in the output of the layer 2
   agent (conclusion / proposal text). Declaring risk acceptance is done by a human.

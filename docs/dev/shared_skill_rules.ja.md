@@ -4,37 +4,37 @@
 
 workflow 横断で使うスキルの責務境界を定義する。
 
-## `/i-pr` の責務
+## `/kaji-i-pr` の責務
 
 - worktree / branch 解決
 - 未コミット変更の確認
 - push
 - `kaji pr create`（Phase 2 以降は `gh pr create` 直接呼び出しを禁止し、`kaji` ラッパーを経由する。Skill markdown 内 placeholder は `[issue_id]` / `[issue_ref]` を使用）
 
-## `/i-pr` が持たない責務
+## `/kaji-i-pr` が持たない責務
 
 - workflow 固有の完了条件判定
 - dev / docs-only の個別ルール判定
 - docs 昇格や docs 同梱の妥当性判定
 - final-check 実行済みかの代行判断
 
-workflow 固有の最終判定は `i-dev-final-check` または `i-doc-final-check`（custom `dev-small` では `issue-small-change-review`）が持つ。
+workflow 固有の最終判定は `kaji-i-dev-final-check` または `kaji-i-doc-final-check`（custom `dev-small` では `kaji-issue-small-change-review`）が持つ。
 
 ## レビューサイクルの責務境界
 
 | 責務 | 担当スキル |
 |------|-----------|
-| 新規指摘 | `issue-review-design`, `issue-review-code`, `i-doc-review` |
-| 修正確認（新規指摘は修正による退行に限る。扱いは skill ごと） | `issue-verify-design`, `issue-verify-code`, `i-doc-verify`, `pr-verify`, `incident-verify` |
-| dev-small の独立レビュー・最終確認 | `issue-small-change-review`（`review-change` は新規指摘、`verify-change` は修正確認。ただし全体レビューが未完了の範囲には新規指摘可） |
+| 新規指摘 | `kaji-issue-review-design`, `kaji-issue-review-code`, `kaji-i-doc-review` |
+| 修正確認（新規指摘は修正による退行に限る。扱いは skill ごと） | `kaji-issue-verify-design`, `kaji-issue-verify-code`, `kaji-i-doc-verify`, `kaji-pr-verify`, `kaji-incident-verify` |
+| dev-small の独立レビュー・最終確認 | `kaji-issue-small-change-review`（`review-change` は新規指摘、`verify-change` は修正確認。ただし全体レビューが未完了の範囲には新規指摘可） |
 
-`fix/verify` 系（`issue-fix-*` / `issue-verify-*` / `pr-fix` / `pr-verify` / `i-doc-fix` / `i-doc-verify` / `incident-fix` / `incident-verify`）は
+`fix/verify` 系（`kaji-issue-fix-*` / `kaji-issue-verify-*` / `kaji-pr-fix` / `kaji-pr-verify` / `kaji-i-doc-fix` / `kaji-i-doc-verify` / `kaji-incident-fix` / `kaji-incident-verify`）は
 レビューサイクルの収束保証のため、反論の扱いを [`_shared/rebuttal.md`](../../.claude/skills/_shared/rebuttal.md) に揃える。
 修正側は処置表（`同意` / `反論`）で答え、確認側は処置表の行ごとに共通の結果区分で採否を決める。
 確認側の新規指摘は修正による退行に限り、判定に含めるかは `rebuttal.md` § 5 の表に従う
-（`issue-verify-code` だけ記録・報告にとどめる）。前回の指摘とも修正とも関係のない発見は判定に含めず報告だけにする。
-ただし `verify-change` の全体レビュー・HEAD 時点の検査と、fix-ready の後の `issue-review-ready` の再レビューは範囲を狭めない。
-最終確認（`i-dev-final-check` / `i-doc-final-check`）の 2 回目以降の `BACK` 系は、理由を `rebuttal.md` § 6 の 3 つに限る。
+（`kaji-issue-verify-code` だけ記録・報告にとどめる）。前回の指摘とも修正とも関係のない発見は判定に含めず報告だけにする。
+ただし `verify-change` の全体レビュー・HEAD 時点の検査と、fix-ready の後の `kaji-issue-review-ready` の再レビューは範囲を狭めない。
+最終確認（`kaji-i-dev-final-check` / `kaji-i-doc-final-check`）の 2 回目以降の `BACK` 系は、理由を `rebuttal.md` § 6 の 3 つに限る。
 
 ## 共通参照ドキュメント
 
@@ -48,13 +48,13 @@ workflow 固有の最終判定は `i-dev-final-check` または `i-doc-final-che
 
 ## 重要判断の伝播（共通）
 
-`grill-me` / `show-and-grill` / `issue-review-ready` / `issue-design` / `issue-review-design` は
+`kaji-grill-me` / `show-and-grill` / `kaji-issue-review-ready` / `kaji-issue-design` / `kaji-issue-review-design` は
 [`critical-decision-checklist.md`](../../.claude/skills/_shared/critical-decision-checklist.md)
 を単一情報源として使う。人間が指定した source of truth と重要方針を後段へ伝播し、
 AI の仮定は provenance で区別する。記述を補えば直る不備は `RETRY`、人間の決定が
 存在しない one-way door は `ABORT` とし、AI の fix step へ判断を委ねない。
 
-`grill-me` / `show-and-grill`（どちらか 1 つを人間が選ぶ）だけは workflow 外の有人
+`kaji-grill-me` / `show-and-grill`（どちらか 1 つを人間が選ぶ）だけは workflow 外の有人
 front-load であり、未決を質問して Issue 本文へ固定する。後続 3 skill は無人 workflow 内でその決定を検査・伝播し、新たな人間判断を
 代行しない。
 
@@ -64,7 +64,7 @@ agent step の hard deadline は延長されず、prompt のコンテキスト�
 `step_timeout_seconds` で確認できる（Issue #421）。長時間処理を行う skill は残時間を確認し、期限内に
 完了できない場合は外部副作用を完了してから最後に verdict を保存する。status は prompt の status 候補内に限る。
 規則の書き方は [skill-authoring.md](skill-authoring.md) § 実行期限と期限前 checkpoint を参照する。
-設計段階の長時間 acceptance の配置規則は `issue-design` / `issue-review-design` が持つ。
+設計段階の長時間 acceptance の配置規則は `kaji-issue-design` / `kaji-issue-review-design` が持つ。
 
 ## verdict 永続化（共通）
 
@@ -78,7 +78,7 @@ kaji は**後方互換レイヤを書かない**。
 - 旧フォーマット読み取り・フォールバック・バージョン分岐を skill / harness に実装しない。
   レビュー（人間・agent とも）は互換フォールバックの追加を指摘・要求しない。
 - 破壊的変更は CHANGELOG / GitHub Release notes の BREAKING セクションで
-  **3 要素**（壊れる契約 / 影響の判定方法 / 適用指針）を明示する。`/release` skill
+  **3 要素**（壊れる契約 / 影響の判定方法 / 適用指針）を明示する。`/kaji-release` skill
   Step 3 がこの 3 要素の充足を確認する。
 - 曖昧状態で破壊的操作を行わない fail-safe（例: 検出不能時は上書きせず ABORT）は
   後方互換ではなく恒久的な安全設計であり、本ルールの対象外（引き続き推奨）。
@@ -96,27 +96,27 @@ cross-skill 契約（BACK 再入検出など）は SKILL.md の散文ではな�
   埋め込む。`<STATUS>` は当該 skill が `---VERDICT---` で返す status と一致させる。
   「BACK のときだけ付ける」条件付き出力は**禁止**（付け忘れが silent に契約を壊すため。
   本マーカー導入の契機となったバグの発生機序そのもの）。
-  - 現行 producer: `issue-review-code` / `i-dev-final-check` / `issue-implement` /
-    `issue-review-design` / `issue-design` / `update-starter` /
-    `review-starter-update` / `release-starter` / `issue-small-change-execute` /
-    `issue-small-change-review` / `issue-review-ready` / `issue-fix-ready` /
-    `issue-fix-design` / `issue-verify-design` / `issue-fix-code` /
-    `issue-verify-code` / `i-doc-update` / `i-doc-review` / `i-doc-fix` /
-    `i-doc-verify` / `i-doc-final-check` / `issue-close`
-  - `issue-close` は PASS のときだけ報告コメントを投稿するため、
+  - 現行 producer: `kaji-issue-review-code` / `kaji-i-dev-final-check` / `kaji-issue-implement` /
+    `kaji-issue-review-design` / `kaji-issue-design` / `kaji-update-starter` /
+    `kaji-review-starter-update` / `kaji-release-starter` / `kaji-issue-small-change-execute` /
+    `kaji-issue-small-change-review` / `kaji-issue-review-ready` / `kaji-issue-fix-ready` /
+    `kaji-issue-fix-design` / `kaji-issue-verify-design` / `kaji-issue-fix-code` /
+    `kaji-issue-verify-code` / `kaji-i-doc-update` / `kaji-i-doc-review` / `kaji-i-doc-fix` /
+    `kaji-i-doc-verify` / `kaji-i-doc-final-check` / `kaji-issue-close`
+  - `kaji-issue-close` は PASS のときだけ報告コメントを投稿するため、
     `--verdict-status PASS` を固定で付ける（ABORT 時はコメントを投稿せず stdout に verdict を出す）
-  - `issue-start` は SKILL.md からではなく exec_script の entry（`kaji_harness.issue_start`）が
+  - `kaji-issue-start` は SKILL.md からではなく exec_script の entry（`kaji_harness.issue_start`）が
     同じ marker `<!-- kaji-verdict: step=start status=PASS -->` を付けて PASS のときだけ報告を投稿する
     （Issue #569。metadata は付けない。ABORT 時はコメントを投稿しない）
-  - `issue-fix-ready` は producer であると同時に review-ready 判定の consumer でもある。
+  - `kaji-issue-fix-ready` は producer であると同時に review-ready 判定の consumer でもある。
     1 行目が `<!-- kaji-verdict: step=review-ready ` で始まる最新コメント 1 件だけを選び、
     行全体を marker 文法（meta キー重複の拒否を含む）で検証する。marker 無し・最新 marker 不正・
     最新 status が RETRY 以外は ABORT し、古い RETRY や見出し検索には遡らない
-  - `update-starter` / `review-starter-update` は `--verdict-meta key=value` を繰り返し指定し、
-    target / base / candidate を marker へ埋め込む。`release-starter` は resolver の consumer であり、
+  - `kaji-update-starter` / `kaji-review-starter-update` は `--verdict-meta key=value` を繰り返し指定し、
+    target / base / candidate を marker へ埋め込む。`kaji-release-starter` は resolver の consumer であり、
     自身の verdict marker へ meta を付けない。key は `^[a-z][a-z0-9_]*$`、value は
     `^[A-Za-z0-9][A-Za-z0-9._/-]*$`。meta 無し marker は従来どおり有効
-- **consumer（`issue-design` Step 1.6 / 1.7）**: このマーカーのみを参照する。body
+- **consumer（`kaji-issue-design` Step 1.6 / 1.7）**: このマーカーのみを参照する。body
   1 行目全体を CLI の marker 文法で厳密照合し（`capture` の `^...-->$`、`m` フラグなし。
   metadata キーの重複は `parse_kaji_verdict_marker` と同じく拒否）、design を戻し先とする status
   集合 `{BACK, BACK_DESIGN}` を design 再入として数える。旧来の判定見出しゲート・
@@ -147,7 +147,7 @@ cross-skill 契約（BACK 再入検出など）は SKILL.md の散文ではな�
   片方のみのフラグ指定は fail-loud（exit 2）。
 - **BREAKING 適用指針**: 下流 repo で判定コメントを投稿する skill をカスタマイズして
   いる場合、producer 側は投稿コマンドへ `--verdict-step/--verdict-status` を付与
-  （呼び出し 1 行の差し替え）、consumer 側は `issue-design` Step 1.6 の diff を自版へ移植する。
+  （呼び出し 1 行の差し替え）、consumer 側は `kaji-issue-design` Step 1.6 の diff を自版へ移植する。
 
 ## スキル実体
 
@@ -193,16 +193,16 @@ keyword 表記の工夫では達成できず、後述のリポジトリ設定で
 | 本リポジトリ（apokamo/kaji）の状態 | **無効化済み**（linked PR を merge しても issue は自動 close されない） |
 | API からの検証 | **不可**。REST（`gh api repos/<owner>/<repo>`）にも GraphQL にも当該フィールドは公開されておらず、機械的に検証できない |
 
-- この設定を再び有効化すると、`/i-pr` が生成する PR の merge 時に issue が
-  意図せず close される。kaji は `/issue-close` による明示 close を前提とする
+- この設定を再び有効化すると、`/kaji-i-pr` が生成する PR の merge 時に issue が
+  意図せず close される。kaji は `/kaji-issue-close` による明示 close を前提とする
   運用のため、**設定を変更しないこと**。
 - skill 群を **他リポジトリで流用する場合**、同設定の無効化が前提となる。
   無効化できない環境では PR description の live closing keyword を使わない運用
   （linked PR アイコンを諦める）に切り替える必要がある。
 
-### PR description の closing keyword（`/i-pr` のみ許可 / 必須）
+### PR description の closing keyword（`/kaji-i-pr` のみ許可 / 必須）
 
-- **`/i-pr` が生成する PR description には live closing keyword（`Closes` +
+- **`/kaji-i-pr` が生成する PR description には live closing keyword（`Closes` +
   `#` + issue 番号）を 1 行含める**（テンプレート上の表記は `Closes [issue_ref]`）。
   これは PR↔Issue の紐付け（Issue 側 sidebar / 一覧での linked PR 表示）を
   自動化できる唯一の手段であるため（既存 PR を issue に手動リンクする public API
@@ -218,7 +218,7 @@ keyword 表記の工夫では達成できず、後述のリポジトリ設定で
 
 ### 共通規約（仕様準拠 / 必須）
 
-skill が生成する **commit body**、および **PR description**（`/i-pr` の
+skill が生成する **commit body**、および **PR description**（`/kaji-i-pr` の
 `Closes [issue_ref]` 行を除く）に対して必須:
 
 - close keyword（`Clos(e[sd]?|ing)` / `Fix(e[sd]|ing)?` / `Resolv(e[sd]?|ing)` /
@@ -260,11 +260,11 @@ GitHub 仕様の対象では **ない** が、kaji workflow では起点で抑�
 
 ### 影響を受ける skill
 
-`/issue-design`（Step 2.6 design self-check 出力）, `/issue-implement`（Step 8.5
-pre-handoff review 出力）, `/issue-review-design`, `/issue-review-code`,
-`/issue-fix-design`, `/issue-fix-code`, `/i-doc-review`, `/i-doc-fix`, `/pr-fix`,
-`/pr-verify`, `/i-pr`, `/i-dev-final-check`, `/i-doc-final-check`,
-`issue-small-change-execute`, `issue-small-change-review`（dev-small）
+`/kaji-issue-design`（Step 2.6 design self-check 出力）, `/kaji-issue-implement`（Step 8.5
+pre-handoff review 出力）, `/kaji-issue-review-design`, `/kaji-issue-review-code`,
+`/kaji-issue-fix-design`, `/kaji-issue-fix-code`, `/kaji-i-doc-review`, `/kaji-i-doc-fix`, `/kaji-pr-fix`,
+`/kaji-pr-verify`, `/kaji-i-pr`, `/kaji-i-dev-final-check`, `/kaji-i-doc-final-check`,
+`kaji-issue-small-change-execute`, `kaji-issue-small-change-review`（dev-small）
 
 pre-handoff review で起動する subagent（`.claude/agents/kaji-code-reviewer.md`）
 の system prompt および出力テンプレートも本規約に準拠する。指摘 index は
@@ -281,7 +281,7 @@ pre-handoff review で起動する subagent（`.claude/agents/kaji-code-reviewer
   ```
   1 件でも match したら commit を amend して placeholder 化してから push する。
   PR description も `kaji pr create` / `gh pr edit` で渡す本文を同様に grep し、
-  match が **`/i-pr` テンプレートの `Closes <issue_ref>` 行 1 件のみ**であること
+  match が **`/kaji-i-pr` テンプレートの `Closes <issue_ref>` 行 1 件のみ**であること
   を確認する（それ以外の match は placeholder 化する）。
 - **push 後**: 意図しない close が発生していないか確認する:
   ```bash

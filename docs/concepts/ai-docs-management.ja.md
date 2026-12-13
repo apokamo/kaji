@@ -12,7 +12,7 @@ kaji における Docs-as-Code 運用ルール。ドキュメントはコード�
 
 - `docs/` 配下で Markdown 管理
 - コード変更に伴うドキュメント更新は同一 PR に含める
-- 各フェーズでドキュメント影響を確認し、`/i-dev-final-check` で最終確定
+- 各フェーズでドキュメント影響を確認し、`/kaji-i-dev-final-check` で最終確定
 
 ### 2. 段階的開示
 
@@ -42,18 +42,18 @@ kaji における Docs-as-Code 運用ルール。ドキュメントはコード�
 
 1. **設計書のテーブル**: 設計書に「影響ドキュメント」テーブルを記載し、想定スコープを明示する
 2. **各サイクル内の影響確認**: 設計・実装・レビュー各サイクルで影響範囲の差分を確認する
-3. **`/i-dev-final-check`**: PR 作成前に網羅性をゲートし、漏れがあれば差し戻す
+3. **`/kaji-i-dev-final-check`**: PR 作成前に網羅性をゲートし、漏れがあれば差し戻す
 
 ### docs
 
-1. `/i-doc-update` でドキュメントを更新
-2. `/i-doc-review` で整合性レビュー
-3. `/i-doc-final-check` でリンクチェック・完了条件検証
+1. `/kaji-i-doc-update` でドキュメントを更新
+2. `/kaji-i-doc-review` で整合性レビュー
+3. `/kaji-i-doc-final-check` でリンクチェック・完了条件検証
 
 ## 設計書のライフサイクル
 
 | フェーズ | 場所 | 説明 |
 |---------|------|------|
 | 作業中 | `<design_dir>/issue-XXX-*.md`（既定 `draft/design`。`[paths].design_dir` で設定） | worktree 内、コミット対象 |
-| final-check 時 | Issue 本文にアーカイブ | `<details>` タグで折りたたんで NOTE ブロック直下に挿入（`/i-dev-final-check` skill の責務） |
+| final-check 時 | Issue 本文にアーカイブ | `<details>` タグで折りたたんで NOTE ブロック直下に挿入（`/kaji-i-dev-final-check` skill の責務） |
 | 恒久化 | `docs/adr/` または `docs/dev/` | ADR / 汎用ガイドとして昇格（該当する場合のみ。手順は `.claude/skills/_shared/promote-design.md`） |

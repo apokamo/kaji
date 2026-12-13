@@ -24,7 +24,7 @@ Always write the following in its header.
     HEAD at report time. If no commit was made (for example, every row is a Rebuttal), write the same SHA for both
   - Issue body and labels (fix-ready): for each changed line, the text before the change and the text after the
     change, and the labels that were changed
-  - incident artifact (incident-fix): the artifact path, the pre-fix and post-fix `sha256sum`, and the path of the copy
+  - incident artifact (kaji-incident-fix): the artifact path, the pre-fix and post-fix `sha256sum`, and the path of the copy
     of the pre-fix body (`versions/report.<pre-fix sha256>.md`, because hashes alone cannot compare old and new)
 
 | Finding | Disposition | Reason | Evidence |
@@ -44,8 +44,8 @@ Always write the following in its header.
 
 ### 1.2 Remaining items and handoff
 
-A report that returns `RETRY` / a `BACK` variant (initial reviews = `issue-review-ready` / `issue-review-design`
-(including the early `RETRY` for missing primary sources) / `issue-review-code` / `i-doc-review` / `incident-review` /
+A report that returns `RETRY` / a `BACK` variant (initial reviews = `kaji-issue-review-ready` / `kaji-issue-review-design`
+(including the early `RETRY` for missing primary sources) / `kaji-issue-review-code` / `kaji-i-doc-review` / `kaji-incident-review` /
 `review` (PR) / `review-change`, verifications, and final-check) always has **Remaining items**: the list of items the
 next fixing side reads. An item not listed in Remaining items is closed. Closed items are not listed in later
 Remaining items (closed findings are not reopened).
@@ -77,8 +77,8 @@ Handoff rules:
   goes into the next Remaining items as the child ID (do not revert to the parent ID).
   The parent ID closes when all its child IDs are closed. To split a child ID further, use `Finding N.1.1`.
 - **IDs of inline PR findings**: in the Remaining items of a PR (`review` / `pr-verify`), the Basis of a row tied to an
-  inline comment contains that comment ID (the root comment ID of the thread). `pr-verify` carries over the IDs of rows
-  that are not closed unchanged. The targets of `pr-fix` thread replies are only the IDs tied to rows of the input
+  inline comment contains that comment ID (the root comment ID of the thread). `kaji-pr-verify` carries over the IDs of rows
+  that are not closed unchanged. The targets of `kaji-pr-fix` thread replies are only the IDs tied to rows of the input
   (Remaining items, or the mapping of an external review); do not reply to other comments fetched from the PR (old
   reviews, other reviews, replies, closed findings).
 - **Verifying side input**: the Disposition table of the latest fix report, and the Remaining items that fix used as
@@ -90,13 +90,13 @@ Input source per fixing side (the single latest):
 
 | Fixing side | Marker-tagged `RETRY` comment used as input |
 |-------------|---------------------------------------------|
-| `issue-fix-ready` | `step=review-ready` |
-| `issue-fix-design` | `step=review-design` or `step=verify-design` |
-| `issue-fix-code` | `step=review-code` or `step=verify-code` (regressions found by verify-code are outside the verdict, so they are not in Remaining items) |
-| `i-doc-fix` | `step=doc-review` or `step=doc-verify` |
-| `pr-fix` | The latest Changes Requested on the PR. If the result comment of `pr-verify` is the latest, its Remaining items. Regressions that do not belong to a thread are answered in the Disposition table of the overall summary (no thread reply). For an external review without Remaining items (a person or an external bot), fetch all pages of the reviews and inline comments (`ABORT` if fetching fails), identify the review ID of the latest Changes Requested, assign `Finding N` in order to the findings in its body and to the inline comments (thread root comments) whose `pull_request_review_id` matches that review ID, include that mapping in the Disposition table, and use it as input |
-| `incident-fix` | `step=review` or `step=verify`. Extract every ID of the Remaining items (including `Regression N`) |
-| `issue-small-change-execute` (fix-change) | The most recent review-type `RETRY` report (`review-change` / `verify-change`) |
+| `kaji-issue-fix-ready` | `step=review-ready` |
+| `kaji-issue-fix-design` | `step=review-design` or `step=verify-design` |
+| `kaji-issue-fix-code` | `step=review-code` or `step=verify-code` (regressions found by verify-code are outside the verdict, so they are not in Remaining items) |
+| `kaji-i-doc-fix` | `step=doc-review` or `step=doc-verify` |
+| `kaji-pr-fix` | The latest Changes Requested on the PR. If the result comment of `kaji-pr-verify` is the latest, its Remaining items. Regressions that do not belong to a thread are answered in the Disposition table of the overall summary (no thread reply). For an external review without Remaining items (a person or an external bot), fetch all pages of the reviews and inline comments (`ABORT` if fetching fails), identify the review ID of the latest Changes Requested, assign `Finding N` in order to the findings in its body and to the inline comments (thread root comments) whose `pull_request_review_id` matches that review ID, include that mapping in the Disposition table, and use it as input |
+| `kaji-incident-fix` | `step=review` or `step=verify`. Extract every ID of the Remaining items (including `Regression N`) |
+| `kaji-issue-small-change-execute` (fix-change) | The most recent review-type `RETRY` report (`review-change` / `verify-change`) |
 
 ### 1.3 Versions to verify
 
@@ -116,7 +116,7 @@ How the post-fix SHA is checked against HEAD depends on where the verification h
 For the Issue body, check that the current body has the text after the change and that the text before the change is
 gone. For an incident artifact, check the current `sha256sum` against the post-fix value and the `sha256sum` of the
 copy of the pre-fix body against the pre-fix value, then compare the copy with the current body.
-For `issue-small-change-review` (verify-change), the diff base is the "fully reviewed SHA", and the versions in the
+For `kaji-issue-small-change-review` (verify-change), the diff base is the "fully reviewed SHA", and the versions in the
 fix-change Disposition table are used to check the report against the actual state.
 
 ### 1.4 When the Disposition table or versions are missing
@@ -143,8 +143,8 @@ Governing contract = the Issue's decisions and Completion criteria, the approved
 source-of-truth documents.
 Preference or lack of time is not a rebuttal.
 
-The definition of `Must Fix` follows each review skill (the "Findings (Must Fix)" of `issue-review-design` /
-`issue-review-code` / `i-doc-review`).
+The definition of `Must Fix` follows each review skill (the "Findings (Must Fix)" of `kaji-issue-review-design` /
+`kaji-issue-review-code` / `kaji-i-doc-review`).
 
 ## 3. What a rebuttal must contain
 
@@ -192,27 +192,27 @@ How the verifying side handles regressions (each skill also states the same hand
 
 | skill | Regression from the fix |
 |-------|-------------------------|
-| `issue-review-ready` (re-review after fix-ready) | Included in the verdict (`RETRY`) |
-| `issue-verify-design` | Included in the verdict (`RETRY`) |
-| `issue-verify-code` | Only recorded and reported (not included in the verdict; kept in "Observations outside the verdict" of the report, which `i-dev-final-check` reads) |
-| `i-doc-verify` | Included in the verdict (`RETRY`) |
-| `pr-verify` | Included in the verdict (`RETRY`). Regressions do not belong to an existing thread, so they are not part of the population for thread aggregation |
-| `incident-verify` | Included in the verdict (`RETRY`) |
-| `issue-small-change-review` (verify-change) | Included in the verdict (`RETRY`) |
+| `kaji-issue-review-ready` (re-review after fix-ready) | Included in the verdict (`RETRY`) |
+| `kaji-issue-verify-design` | Included in the verdict (`RETRY`) |
+| `kaji-issue-verify-code` | Only recorded and reported (not included in the verdict; kept in "Observations outside the verdict" of the report, which `kaji-i-dev-final-check` reads) |
+| `kaji-i-doc-verify` | Included in the verdict (`RETRY`) |
+| `kaji-pr-verify` | Included in the verdict (`RETRY`). Regressions do not belong to an existing thread, so they are not part of the population for thread aggregation |
+| `kaji-incident-verify` | Included in the verdict (`RETRY`) |
+| `kaji-issue-small-change-review` (verify-change) | Included in the verdict (`RETRY`) |
 
 The following checks are not subject to the "unrelated findings are only reported" limit; they keep each skill's
 current scope.
 
-- The full review of `issue-small-change-review` (verify-change) (when there is no record of the fully reviewed SHA, or
+- The full review of `kaji-issue-small-change-review` (verify-change) (when there is no record of the fully reviewed SHA, or
   it is not an ancestor of HEAD; new findings allowed)
 - The `RETRY` from verify-change's checks at HEAD (verification failure at HEAD, Completion criteria not met at HEAD,
   report does not match the actual state, a dirty working tree) and the `ABORT` from the check for "Completion criteria
   that the lightweight path cannot satisfy"
-- The re-review by `issue-review-ready` after fix-ready (it judges the readiness of the whole Issue body again)
+- The re-review by `kaji-issue-review-ready` after fix-ready (it judges the readiness of the whole Issue body again)
 
 ## 6. Send-backs from the final check
 
-Applies to `i-dev-final-check` / `i-doc-final-check`.
+Applies to `kaji-i-dev-final-check` / `kaji-i-doc-final-check`.
 
 - **Transitions counted**: count only the `BACK` variants that return to an earlier phase (`BACK_DESIGN` /
   `BACK_IMPLEMENT` / `BACK`). A `RETRY` that reruns final-check itself is not counted. To count, use the marker-tagged
@@ -240,13 +240,13 @@ Applies to `i-dev-final-check` / `i-doc-final-check`.
 - A final-check `BACK`-variant report has Remaining items (§ 1.2). Numbers are `Finding N` (from the second run on,
   rows carried over from the previous run keep their previous numbers).
 
-When the receiving side of a send-back (`issue-design` / `issue-implement` / `i-doc-update`) re-enters from a
+When the receiving side of a send-back (`kaji-issue-design` / `kaji-issue-implement` / `kaji-i-doc-update`) re-enters from a
 final-check `BACK` variant, it builds a Disposition table (§ 1) using those Remaining items as input, and does not fix
 `Rebuttal` rows. An open send-back is one where "there is no `PASS` marker of the send-back target step after the
 latest send-back marker".
 
 | Receiving side | Original send-back | Condition for consumed (processed) |
 |----------------|--------------------|------------------------------------|
-| `issue-design` | The latest `step=final-check status=BACK_DESIGN` | A later `step=design status=PASS` |
-| `issue-implement` | The latest `step=final-check status=BACK_IMPLEMENT` | A later `step=implement status=PASS` (a `RETRY` / `ABORT` of the Pre-deadline checkpoint does not count as consuming) |
-| `i-doc-update` | The latest `step=final-check status=BACK` | A later `step=doc-update status=PASS` |
+| `kaji-issue-design` | The latest `step=final-check status=BACK_DESIGN` | A later `step=design status=PASS` |
+| `kaji-issue-implement` | The latest `step=final-check status=BACK_IMPLEMENT` | A later `step=implement status=PASS` (a `RETRY` / `ABORT` of the Pre-deadline checkpoint does not count as consuming) |
+| `kaji-i-doc-update` | The latest `step=final-check status=BACK` | A later `step=doc-update status=PASS` |

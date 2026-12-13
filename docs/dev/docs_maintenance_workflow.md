@@ -17,24 +17,24 @@ If a code change becomes necessary, do not continue as docs-only; switch to the 
 
 ```mermaid
 flowchart TB
-    start([start]) --> cr["/issue-create"]
-    cr --> rr["/issue-review-ready"]
-    rr -->|PASS| s1["/issue-start"]
-    rr -->|RETRY| rf["/issue-fix-ready"]
+    start([start]) --> cr["/kaji-issue-create"]
+    cr --> rr["/kaji-issue-review-ready"]
+    rr -->|PASS| s1["/kaji-issue-start"]
+    rr -->|RETRY| rf["/kaji-issue-fix-ready"]
     rf --> rr
     rr -->|ABORT| abort([abort])
-    s1 --> o1["/i-doc-update"]
-    o1 --> o2["/i-doc-review"]
+    s1 --> o1["/kaji-i-doc-update"]
+    o1 --> o2["/kaji-i-doc-review"]
     o2 --> o2a{Approve?}
-    o2a -->|No| o3["/i-doc-fix"]
-    o3 --> o4["/i-doc-verify"]
+    o2a -->|No| o3["/kaji-i-doc-fix"]
+    o3 --> o4["/kaji-i-doc-verify"]
     o4 -->|unresolved| o3
     o4 -->|resolved| o2a
-    o2a -->|Yes| o5["/i-doc-final-check"]
-    o5 -->|PASS| pr["/i-pr"]
+    o2a -->|Yes| o5["/kaji-i-doc-final-check"]
+    o5 -->|PASS| pr["/kaji-i-pr"]
     o5 -->|RETRY| o5
     o5 -->|BACK: docs| o1
-    pr --> close["/issue-close"]
+    pr --> close["/kaji-issue-close"]
     close --> done([end])
 ```
 
@@ -43,29 +43,29 @@ flowchart TB
 
 | Phase | Command | Main responsibilities |
 |----------|----------|-----------|
-| Filing | `/issue-create` | Create the Issue, add labels (`type:docs`) |
-| Readiness review | `/issue-review-ready` → `/issue-fix-ready` loop | Quality gate for how the Issue body is written |
-| Start | `/issue-start` | Create the worktree, add Worktree / Branch to the NOTE block of the Issue body |
-| docs update | `/i-doc-update` | Fix docs, check reference consistency, check links |
-| docs review | `/i-doc-review` | Review factual consistency, implementation consistency, and operational consistency (new findings allowed) |
-| docs fix | `/i-doc-fix` | Respond to review findings (no new findings) |
-| docs re-check | `/i-doc-verify` | Confirm the fixes (only regressions caused by the fix count toward the verdict as new findings; `_shared/rebuttal.md`) |
-| Final check | `/i-doc-final-check` | Final decision on whether to proceed to a PR as docs-only (`make verify-docs`) |
-| PR creation | `/i-pr` | push, `kaji pr create` (assumes a `--no-ff` merge) |
-| Completion | `/issue-close` | PR merge, worktree cleanup, Issue close (run manually) |
+| Filing | `/kaji-issue-create` | Create the Issue, add labels (`type:docs`) |
+| Readiness review | `/kaji-issue-review-ready` → `/kaji-issue-fix-ready` loop | Quality gate for how the Issue body is written |
+| Start | `/kaji-issue-start` | Create the worktree, add Worktree / Branch to the NOTE block of the Issue body |
+| docs update | `/kaji-i-doc-update` | Fix docs, check reference consistency, check links |
+| docs review | `/kaji-i-doc-review` | Review factual consistency, implementation consistency, and operational consistency (new findings allowed) |
+| docs fix | `/kaji-i-doc-fix` | Respond to review findings (no new findings) |
+| docs re-check | `/kaji-i-doc-verify` | Confirm the fixes (only regressions caused by the fix count toward the verdict as new findings; `_shared/rebuttal.md`) |
+| Final check | `/kaji-i-doc-final-check` | Final decision on whether to proceed to a PR as docs-only (`make verify-docs`) |
+| PR creation | `/kaji-i-pr` | push, `kaji pr create` (assumes a `--no-ff` merge) |
+| Completion | `/kaji-issue-close` | PR merge, worktree cleanup, Issue close (run manually) |
 
 ## Execution constraints
 
 - Do not change code, configuration, or tests
 - read / search / command execution for fact checking is allowed
 - For problems that docs alone cannot absorb safely, ABORT and propose switching to the dev workflow
-- The shared `issue-review-ready` keeps the source of truth and the key policies specified by a human, and returns
+- The shared `kaji-issue-review-ready` keeps the source of truth and the key policies specified by a human, and returns
   `ABORT` for undecided one-way doors before work starts. The source of truth for the decision is
   [critical-decision-checklist.md](../../.claude/skills/_shared/critical-decision-checklist.md)
 
 ## Consistency audit viewpoints
 
-The 3 viewpoints checked in `/i-doc-update` / `/i-doc-review` / `/i-doc-verify`. For details, see [documentation_update_criteria.md](./documentation_update_criteria.md).
+The 3 viewpoints checked in `/kaji-i-doc-update` / `/kaji-i-doc-review` / `/kaji-i-doc-verify`. For details, see [documentation_update_criteria.md](./documentation_update_criteria.md).
 
 | Viewpoint | What to check |
 |------|----------|
@@ -82,7 +82,7 @@ The 3 viewpoints checked in `/i-doc-update` / `/i-doc-review` / `/i-doc-verify`.
 - Update the state of the Issue body and comments
 
 Unfinished items in `### Post-workflow checks` are excluded from the final-check PASS decision and from the body
-update, and `issue-close` transfers them to a follow-up Issue.
+update, and `kaji-issue-close` transfers them to a follow-up Issue.
 
 `make check` (`ruff` / `mypy` / `pytest`) is not a required condition of the docs-only final-check. If only docs are in scope, passing `make verify-docs` is enough. However, if there are signs that the impact goes beyond docs, such as Python tests tied to files under `.claude/skills/`, consider switching to the dev workflow.
 

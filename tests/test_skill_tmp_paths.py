@@ -33,12 +33,12 @@ _BLOCK_RE = re.compile(r"```(?:bash|sh)\n(# kaji-skill-tmp-resolve\n.*?)\n```", 
 # `$BASE/tmp/...`、`<main checkout>/tmp/...`、`${TMPDIR:-/tmp}/...` は対象外。
 _ABSOLUTE_TMP_RE = re.compile(r"(?<![^\s\"'`(=])/tmp/[^\s\"'`)]*")
 _TMP_USERS = [
-    "issue-close/SKILL.md",
-    "i-dev-final-check/SKILL.md",
-    "i-doc-final-check/SKILL.md",
-    "issue-design/SKILL.md",
+    "kaji-issue-close/SKILL.md",
+    "kaji-i-dev-final-check/SKILL.md",
+    "kaji-i-doc-final-check/SKILL.md",
+    "kaji-issue-design/SKILL.md",
     "_shared/implement-by-type/refactor.md",
-    "pr-verify/SKILL.md",
+    "kaji-pr-verify/SKILL.md",
 ]
 _ISSUE = "548"
 _FENCE_RE = re.compile(r"^\s*```")
@@ -110,7 +110,7 @@ _DEFAULT_BRANCH_RECEIVE = (
     "KAJI:DEFAULT_BRANCH:EOF\n"
     ")\n"
 )
-_CLOSE_SKILL = _SKILL_DIR / "issue-close" / "SKILL.md"
+_CLOSE_SKILL = _SKILL_DIR / "kaji-issue-close" / "SKILL.md"
 _CLEANUP_BLOCK_RE = re.compile(r"```(?:bash|sh)\n(# kaji-issue-tmp-cleanup\n.*?)\n```", re.DOTALL)
 _SELECT_MAIN_RE = re.compile(r"# >>> kaji-select-main.*?# <<< kaji-select-main\n", re.DOTALL)
 
@@ -118,7 +118,7 @@ _SELECT_MAIN_RE = re.compile(r"# >>> kaji-select-main.*?# <<< kaji-select-main\n
 @pytest.mark.small
 def test_resolve_block_receives_default_branch_via_heredoc() -> None:
     # Issue #602: '[default_branch]' の埋め込みは ' を含む有効な名前で構文エラーになる。
-    # 受け取りは issue-close Step 2 と同じ字面にし、コマンド解決の失敗を || : で吸収する形に戻さない
+    # 受け取りは kaji-issue-close Step 2 と同じ字面にし、コマンド解決の失敗を || : で吸収する形に戻さない
     block = _resolve_block()
     receive = block.split("sh -s <<")[0]
     assert block.count("[default_branch]") == 1
@@ -176,7 +176,7 @@ def test_tmp_users_reference_resolver_and_placeholder(rel: str) -> None:
 
 @pytest.mark.small
 def test_release_tracking_plan_does_not_pass_through_file() -> None:
-    text = (_SKILL_DIR / "release" / "SKILL.md").read_text(encoding="utf-8")
+    text = (_SKILL_DIR / "kaji-release" / "SKILL.md").read_text(encoding="utf-8")
     assert "/tmp/" not in text
     assert "[skill_tmp_dir]" not in text
     assert "open-tracking.json" not in text
@@ -546,7 +546,9 @@ def _issue_body_block(rel: str) -> str:
 
 @pytest.mark.large
 @pytest.mark.large_local
-@pytest.mark.parametrize("rel", ["i-dev-final-check/SKILL.md", "i-doc-final-check/SKILL.md"])
+@pytest.mark.parametrize(
+    "rel", ["kaji-i-dev-final-check/SKILL.md", "kaji-i-doc-final-check/SKILL.md"]
+)
 def test_issue_body_commands_use_resolved_dir_with_spaces(spaced_repo: _Repo, rel: str) -> None:
     """空白を含む checkout で、解決した値を埋め込んだ本文の取得・編集が意図したファイルを使う。"""
     tmp_dir = _single_line(_run(spaced_repo))

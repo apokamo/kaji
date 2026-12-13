@@ -17,7 +17,7 @@
    ```
 
 4. **Check that it exists**:
-   - If it does not exist, tell the user to run `/issue-start [issue_id]` and stop
+   - If it does not exist, tell the user to run `/kaji-issue-start [issue_id]` and stop
 
 ## Notes
 

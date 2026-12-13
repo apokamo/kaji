@@ -58,7 +58,7 @@ entrypoint は worktree の `.venv/bin/python` を使い、shell を介さず py
 
 ## implement 開始時
 
-`issue-implement` は artifact を検証し、`measured_commit` が HEAD の ancestor であることを
+`kaji-issue-implement` は artifact を検証し、`measured_commit` が HEAD の ancestor であることを
 確認する。`known_failures` の場合、設計書の変更 scope を次の評価関数へ渡す。
 `--evaluate` / `--compare` の呼び出しでは `--worktree [worktree_dir]` を必ず渡す
 （agent step には `KAJI_WORKTREE_DIR` が注入されない）。
@@ -70,8 +70,8 @@ python -m kaji_harness.scripts.baseline_precheck --worktree [worktree_dir] \
 
 dev-small では設計書を持たないため、scope の入力は次のとおりとする。
 
-- `issue-small-change-execute`: 編集前に方針として確定した変更対象 path
-- `issue-small-change-review`: `git diff --name-only [git_remote]/[default_branch]...HEAD` の実 diff の path
+- `kaji-issue-small-change-execute`: 編集前に方針として確定した変更対象 path
+- `kaji-issue-small-change-review`: `git diff --name-only [git_remote]/[default_branch]...HEAD` の実 diff の path
 
 ```bash
 python -m kaji_harness.scripts.baseline_precheck --worktree [worktree_dir] \
@@ -92,9 +92,9 @@ python -m kaji_harness.scripts.baseline_precheck --worktree [worktree_dir] --com
 ```
 
 コミットを許可するのは、ruff / format / mypy が全 PASS し、`--compare` が
-`verdict: ok`、`regressions: []` を返す場合だけ。`issue-implement` / `issue-review-code` /
-`issue-fix-code` / `issue-verify-code` / `i-dev-final-check`、dev-small の `issue-small-change-execute` /
-`issue-small-change-review` は同じ artifact と比較関数を使い、
+`verdict: ok`、`regressions: []` を返す場合だけ。`kaji-issue-implement` / `kaji-issue-review-code` /
+`kaji-issue-fix-code` / `kaji-issue-verify-code` / `kaji-i-dev-final-check`、dev-small の `kaji-issue-small-change-execute` /
+`kaji-issue-small-change-review` は同じ artifact と比較関数を使い、
 Issue コメントの検索、pytest text の再パース、手動 3 タプル比較を行わない。
 
 ## 再測定・resume

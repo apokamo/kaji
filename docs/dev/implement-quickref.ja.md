@@ -2,7 +2,7 @@
 
 [English](implement-quickref.md)（英語正本）
 
-`/issue-implement` が開始時に読む、最小規律と正本へのポインタ。
+`/kaji-issue-implement` が開始時に読む、最小規律と正本へのポインタ。
 規則の詳細・例外・閾値はここへ複製せず、必要になった時点で対応する正本セクションを読む。
 
 ## 開始時に保持する最小規律
@@ -28,8 +28,8 @@
 | 完了条件の段階証跡 | `docs/dev/workflow_completion_criteria.md` § 各ステップの証跡責務 | Step 7.5 |
 | workflow の遷移・type 差分 | `docs/dev/development_workflow.md` § フロー / § type 別の差分 | 遷移判断が必要な時だけ |
 | 無関係な問題 | `.claude/skills/_shared/report-unrelated-issues.md` | 発見時 |
-| handoff 前 review | `.claude/skills/issue-implement/references/pre-handoff-review.md` | commit 後の Step 8.5 |
-| 実装完了報告 | `.claude/skills/issue-implement/templates/implement-report.md` | Step 9 直前 |
+| handoff 前 review | `.claude/skills/kaji-issue-implement/references/pre-handoff-review.md` | commit 後の Step 8.5 |
+| 実装完了報告 | `.claude/skills/kaji-issue-implement/templates/implement-report.md` | Step 9 直前 |
 
 ## 部分 Read の手順
 

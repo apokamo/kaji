@@ -43,7 +43,7 @@ design → review-design → (fix-design → verify-design) → baseline → imp
        → review-poll → (pr-fix → pr-verify) → close → end
 ```
 
-PR 作成後は `review-poll` が codex auto-review を監視し、指摘があれば `pr-fix` / `pr-verify` cycle（`max_iterations: 3` / `on_exhaust: ABORT`）で収束させてから `close`（merge + cleanup）まで自動で進む。auto-review が走らない環境では `review` skill（codex agent）への fallback、または `/pr-fix` / `/pr-verify` の手動起動で収束させる。
+PR 作成後は `review-poll` が codex auto-review を監視し、指摘があれば `pr-fix` / `pr-verify` cycle（`max_iterations: 3` / `on_exhaust: ABORT`）で収束させてから `close`（merge + cleanup）まで自動で進む。auto-review が走らない環境では `kaji-review` skill（codex agent）への fallback、または `/kaji-pr-fix` / `/kaji-pr-verify` の手動起動で収束させる。
 
 参考: [ワークフロー定義マニュアル](dev/workflow-authoring.md)
 
@@ -64,14 +64,14 @@ kaji 標準スキルセット（`.claude/skills/` 実体、計 23 種）はラ�
 
 | Category | スキル |
 |----------|--------|
-| Lifecycle | `issue-create`, `issue-start`, `issue-close` |
-| Ready gate（全 workflow 共通） | `issue-review-ready`, `issue-fix-ready` |
-| Design cycle | `issue-design`, `issue-review-design`, `issue-fix-design`, `issue-verify-design` |
-| Implement cycle | `issue-implement`, `issue-review-code`, `issue-fix-code`, `issue-verify-code` |
-| Docs cycle | `i-doc-update`, `i-doc-review`, `i-doc-fix`, `i-doc-verify` |
-| Final check | `i-dev-final-check`, `i-doc-final-check` |
-| PR | `i-pr` |
-| PR レビュー後サイクル | `pr-fix`, `pr-verify` |
+| Lifecycle | `kaji-issue-create`, `kaji-issue-start`, `kaji-issue-close` |
+| Ready gate（全 workflow 共通） | `kaji-issue-review-ready`, `kaji-issue-fix-ready` |
+| Design cycle | `kaji-issue-design`, `kaji-issue-review-design`, `kaji-issue-fix-design`, `kaji-issue-verify-design` |
+| Implement cycle | `kaji-issue-implement`, `kaji-issue-review-code`, `kaji-issue-fix-code`, `kaji-issue-verify-code` |
+| Docs cycle | `kaji-i-doc-update`, `kaji-i-doc-review`, `kaji-i-doc-fix`, `kaji-i-doc-verify` |
+| Final check | `kaji-i-dev-final-check`, `kaji-i-doc-final-check` |
+| PR | `kaji-i-pr` |
+| PR レビュー後サイクル | `kaji-pr-fix`, `kaji-pr-verify` |
 | その他 | `kaji-run-verify` |
 
 ---
@@ -103,8 +103,8 @@ kaji_harness/
   logger.py       # JSONL 構造化ログ
   runner.py       # WorkflowRunner (自動遷移・サイクル管理)
   scripts/baseline_precheck.py  # agentless baseline measure / evaluate / compare entrypoint
-  issue_start.py  # issue-start の worktree 構築本体（fetch / 照合 / 作成・再利用判定 / symlink / NOTE / 報告）(#569)
-  scripts/issue_start.py  # issue-start の exec_script / `kaji issue start` 共通 entry (#569)
+  issue_start.py  # kaji-issue-start の worktree 構築本体（fetch / 照合 / 作成・再利用判定 / symlink / NOTE / 報告）(#569)
+  scripts/issue_start.py  # kaji-issue-start の exec_script / `kaji issue start` 共通 entry (#569)
   series/         # ordered Issue series の schema / state / lock / runner / generator
   providers/      # Issue provider 抽象 (GitHub) — foundation のみに依存
     __init__.py   # facade。__all__ が package の public API を宣言する
@@ -216,8 +216,8 @@ WorkflowRunner.run()
 ```
 
 決定論 dispatch は 2 経路ある。workflow.yaml の `exec:` step（任意 argv・Issue #205）と、
-`exec_script` frontmatter を持つ skill（`python -m <module>`・Issue #204。例: `review-poll`、
-`issue-start` → `kaji_harness.scripts.issue_start`・Issue #569）。どちらも LLM を
+`exec_script` frontmatter を持つ skill（`python -m <module>`・Issue #204。例: `kaji-review-poll`、
+`kaji-issue-start` → `kaji_harness.scripts.issue_start`・Issue #569）。どちらも LLM を
 起動せず subprocess で実行され、AI formatter fallback を呼ばない。RunLogger は agent / exec /
 exec_script の 3 経路を `dispatch` field で区別する。詳細は
 [ロギング規約](./reference/python/logging.md) を参照。
@@ -426,7 +426,7 @@ Verdict 解析に失敗した場合は、まず parser ではなく収集済み�
 **session-state.json** (`<artifacts_dir>/<issue>/session-state.json`):
 
 - `artifacts_dir` は `.kaji/config.toml` の `paths.artifacts_dir`（必須設定項目）で決まる
-- 相対パス指定の場合、`kaji run` は **main worktree（`provider.<type>.default_branch` を checkout している worktree）** 基準で解決する（Issue #177）。feature worktree 内で `kaji run` を実行しても artifacts は main worktree 配下に集約され、`/issue-close` で feature worktree を削除してもログが残る。絶対パス指定はそのまま。非 git / main worktree 未構成 / `provider` 未設定では legacy fallback として `repo_root` 基準に解決する
+- 相対パス指定の場合、`kaji run` は **main worktree（`provider.<type>.default_branch` を checkout している worktree）** 基準で解決する（Issue #177）。feature worktree 内で `kaji run` を実行しても artifacts は main worktree 配下に集約され、`/kaji-issue-close` で feature worktree を削除してもログが残る。絶対パス指定はそのまま。非 git / main worktree 未構成 / `provider` 未設定では legacy fallback として `repo_root` 基準に解決する
 - 上記の main worktree 解決は `kaji run` 経路のみで発生する（`kaji validate` / `kaji issue` / `kaji pr` 等は従来通り `repo_root` 基準で `KajiConfig.artifacts_dir` を読む）
 - issue 単位で1ファイル。クラッシュ後の再開基盤
 - `session_id`: CLI resume 用のセッション ID をステップごとに保存
@@ -535,9 +535,9 @@ runner は各 attempt の dispatch 前に、project root（`kaji run` では `co
 - 作成に失敗した場合（`OSError`・不正な path component）は `TmpDirPreparationError` で
   dispatch せずに失敗する。
 - 削除（Issue #509）: runner は作成した dir を削除しない。Issue 単位の `tmp/kaji/<issue_id>/` は
-  `issue-close` が Issue close 後に削除する（harness 経由では close step 自身の attempt dir とそこへ至る
+  `kaji-issue-close` が Issue close 後に削除する（harness 経由では close step 自身の attempt dir とそこへ至る
   親 dir を残す）。それ以外の契機や保持期間による削除はない。手順と安全条件の正本は
-  `.claude/skills/issue-close/SKILL.md` § Step 5.6。
+  `.claude/skills/kaji-issue-close/SKILL.md` § Step 5.6。
 - 強制力はない。標準 temp API（`tempfile` / `mktemp` / Node `os.tmpdir()` 等）を誘導するだけで、明示的な
   `/tmp` 書き込みや環境変数を参照しないツールは対象外。
 - 注意: 一時ディレクトリがリポジトリ内になるため、そこを起点に親方向を探索する処理（`.kaji/config.toml` /
@@ -684,7 +684,7 @@ triage（`kaji run` 終了時の handler と `--retry-failed-step` なしの `ka
   `BACK_FALLBACK` を返すか次の poll で再評価する。close はこの追加確認を再取得しない
 - **書き込み順序**: 証跡の atomic write → stdout へ `PASS` verdict → runner が `verdict.yaml` を書く。
   `verdict.yaml` が PASS なら同じ attempt に証跡が必ず存在する。`PASS` 以外では証跡を書かない
-- **consumer**: `issue-close`（GitHub 経路）が `kaji issue resolve-verdict --step review-poll --current-verdict-path ...`
+- **consumer**: `kaji-issue-close`（GitHub 経路）が `kaji issue resolve-verdict --step review-poll --current-verdict-path ...`
   で得た `verdict_path` から証跡を辿り、整合不変条件（I1〜I9）を jq で検証したうえで現在の PR（番号・URL・
   `headRefOid`・`OPEN`）と照合し、`kaji pr merge --match-head-commit <reviewed_head.sha>` を実行する。
   証跡の欠落・不一致は PR の現状から補わず停止する。Issue verdict marker の有無は判定に使わない

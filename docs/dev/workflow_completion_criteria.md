@@ -6,7 +6,7 @@ A table of what each phase checks and where the overall result is settled.
 
 ## Check items per phase
 
-| Item | review-ready | design | review-design | implement | review-code | i-dev-final-check | i-doc-final-check |
+| Item | review-ready | design | review-design | implement | review-code | kaji-i-dev-final-check | kaji-i-doc-final-check |
 |------|-------------|--------|---------------|-----------|-------------|-------------------|-------------------|
 | Writing quality of the Issue body | ✅ | - | - | - | - | - | - |
 | Description of test classification and execution surface | - | ✅ | ✅ | - | - | ✅ | - |
@@ -24,7 +24,7 @@ A table of what each phase checks and where the overall result is settled.
 - final-check aggregates the evidence of earlier steps and returns `RETRY` or `BACK` if anything is unmet
 - `RETRY` is limited to minor fixes that close within the final-check context (self-loop)
 - `BACK` sends the work back to an earlier step (design / implement / docs) depending on the cause
-  - The skill at the destination must not immediately return `ABORT`. The skill-side behavior when sent back to `design` follows the rule in [`.claude/skills/issue-design/SKILL.md`](../../.claude/skills/issue-design/SKILL.md) Step 1.6 / 1.7 (detecting a restart via BACK and branching / the design recheck flow), which brings it back to `PASS`
+  - The skill at the destination must not immediately return `ABORT`. The skill-side behavior when sent back to `design` follows the rule in [`.claude/skills/kaji-issue-design/SKILL.md`](../../.claude/skills/kaji-issue-design/SKILL.md) Step 1.6 / 1.7 (detecting a restart via BACK and branching / the design recheck flow), which brings it back to `PASS`
 
 ## Separating in-workflow completion criteria from post-workflow checks
 
@@ -68,7 +68,7 @@ Do not mix normal completion criteria and post-workflow checks in the same bulle
 
 When writing post-workflow checks, put the subheading `#### When it can be checked` after the check items,
 and write when the check can be done in the format of [§ Check timing formats](#check-timing-formats).
-`issue-close` copies this into `## When it can be checked` of the follow-up Issue.
+`kaji-issue-close` copies this into `## When it can be checked` of the follow-up Issue.
 
 ### Existing Issues with Japanese headings
 
@@ -83,11 +83,11 @@ not rewritten. Their headings are:
 
 ### Lifecycle
 
-1. `issue-create` provides the separation section in the per-type template
-2. `issue-review-ready` checks that normal completion criteria can be decided within the workflow and that the separation section is placed correctly
-3. When `issue-fix-ready` / `issue-design` finds a misclassification, it moves the item to the correct side
-4. `i-dev-final-check` / `i-doc-final-check` match and update only normal completion criteria
-5. `issue-close` transfers unchecked post-workflow checks to a follow-up Issue before closing the parent Issue
+1. `kaji-issue-create` provides the separation section in the per-type template
+2. `kaji-issue-review-ready` checks that normal completion criteria can be decided within the workflow and that the separation section is placed correctly
+3. When `kaji-issue-fix-ready` / `kaji-issue-design` finds a misclassification, it moves the item to the correct side
+4. `kaji-i-dev-final-check` / `kaji-i-doc-final-check` match and update only normal completion criteria
+5. `kaji-issue-close` transfers unchecked post-workflow checks to a follow-up Issue before closing the parent Issue
 
 Existing open Issues are not migrated in bulk. The rule applies when an Issue is newly created or when each workflow
 handles that Issue.
@@ -141,15 +141,15 @@ Each step checks the Issue completion criteria that can be checked at its stage,
 
 | Step | Scope of the Issue completion criteria it checks | Basis of the check | How evidence is left |
 |----------|-------------------------------|-----------|-------------|
-| `issue-review-ready` | Writing quality of the Issue body (structure, specificity, grounds, verifiability, consistency, scope estimate, decidability within the workflow, readiness of key decisions) | Common aspects 1-7, 14, 15 and the per-type additional aspects are met | Issue comment (readiness review result + PASS/RETRY/ABORT verdict) |
-| `issue-design` | Conditions the design document can address (test policy, docs impact assessment, technical constraints, key decision provenance) | Each section of the design document addresses the conditions, and human decisions are separated from AI assumptions | Design document commit + Issue comment (design completion report + Step 2.6 Self-Check result) |
-| `issue-review-design` | Whether the design document has a structure that can meet the completion criteria | S/M/L coverage of the design document, consistency of primary sources and key decision provenance, preservation of the source of truth, impact assessment | Issue comment (review result + Approve/CR/ABORT verdict) |
-| `issue-implement` | Conditions implementation and tests can address (implementation complete, tests pass, quality gate, docs update) | baseline artifact, pytest / `--compare` output, `make check` or an equivalent separated gate | Issue comment (implementation completion report + test results + quality check results + Step 8.5 Pre-Handoff Review result) |
-| `issue-review-code` | Whether the implementation is consistent with the design and tests and docs are in place | Independent test run, diff review | Issue comment (review result + Approve/CR verdict) |
-| `i-dev-final-check` | **All conditions within the workflow** (aggregation of earlier evidence excluding post-workflow checks + final check of unchecked conditions) | Earlier comments, baseline artifact + `--compare`, final quality gate | Issue comment (final check result) + **Issue body update** |
-| `i-doc-final-check` | **All conditions within the docs-only workflow** (docs consistency excluding post-workflow checks + Issue state) | docs diff + link check | Issue comment + **Issue body update** |
-| `issue-small-change-execute` (dev-small) | Conditions implementation, tests, and docs can address (policy, implementation complete, tests pass, quality gate, docs update) | baseline `--evaluate`, `make check` or an equivalent separated gate (`--compare`) | Issue comment (policy or finding disposition table + target commit + verification results) |
-| `issue-small-change-review` (dev-small) | **All conditions within the dev-small workflow** (excluding post-workflow checks; matching the actual diff against the acceptance conditions + its own quality verification + PR prerequisites) | Actual diff, baseline `--evaluate` and `make check` or an equivalent separated gate that it ran itself | Issue comment (review result) + **Issue body update** on PASS |
+| `kaji-issue-review-ready` | Writing quality of the Issue body (structure, specificity, grounds, verifiability, consistency, scope estimate, decidability within the workflow, readiness of key decisions) | Common aspects 1-7, 14, 15 and the per-type additional aspects are met | Issue comment (readiness review result + PASS/RETRY/ABORT verdict) |
+| `kaji-issue-design` | Conditions the design document can address (test policy, docs impact assessment, technical constraints, key decision provenance) | Each section of the design document addresses the conditions, and human decisions are separated from AI assumptions | Design document commit + Issue comment (design completion report + Step 2.6 Self-Check result) |
+| `kaji-issue-review-design` | Whether the design document has a structure that can meet the completion criteria | S/M/L coverage of the design document, consistency of primary sources and key decision provenance, preservation of the source of truth, impact assessment | Issue comment (review result + Approve/CR/ABORT verdict) |
+| `kaji-issue-implement` | Conditions implementation and tests can address (implementation complete, tests pass, quality gate, docs update) | baseline artifact, pytest / `--compare` output, `make check` or an equivalent separated gate | Issue comment (implementation completion report + test results + quality check results + Step 8.5 Pre-Handoff Review result) |
+| `kaji-issue-review-code` | Whether the implementation is consistent with the design and tests and docs are in place | Independent test run, diff review | Issue comment (review result + Approve/CR verdict) |
+| `kaji-i-dev-final-check` | **All conditions within the workflow** (aggregation of earlier evidence excluding post-workflow checks + final check of unchecked conditions) | Earlier comments, baseline artifact + `--compare`, final quality gate | Issue comment (final check result) + **Issue body update** |
+| `kaji-i-doc-final-check` | **All conditions within the docs-only workflow** (docs consistency excluding post-workflow checks + Issue state) | docs diff + link check | Issue comment + **Issue body update** |
+| `kaji-issue-small-change-execute` (dev-small) | Conditions implementation, tests, and docs can address (policy, implementation complete, tests pass, quality gate, docs update) | baseline `--evaluate`, `make check` or an equivalent separated gate (`--compare`) | Issue comment (policy or finding disposition table + target commit + verification results) |
+| `kaji-issue-small-change-review` (dev-small) | **All conditions within the dev-small workflow** (excluding post-workflow checks; matching the actual diff against the acceptance conditions + its own quality verification + PR prerequisites) | Actual diff, baseline `--evaluate` and `make check` or an equivalent separated gate that it ran itself | Issue comment (review result) + **Issue body update** on PASS |
 
 ### Items to check additionally per type
 
@@ -157,18 +157,18 @@ Depending on the Issue's `type:` label, the additional completion-criteria items
 
 | Step | feat additional check | bug additional check | refactor additional check |
 |----------|---------------|--------------|-------------------|
-| `issue-design` | Usage examples and error behavior are included in the design document | OB / EB / steps to reproduce / root cause are included in the design document | Baseline measurement commands and improvement metrics are included in the design document |
-| `issue-implement` | The use cases of the design document are covered by acceptance tests | A log of the reproduction test going from Red → Green is included in an Issue comment (when substituting a real log, see the escape clause below) | The baseline value / post-change value are included in an Issue comment, and the improvement metric is achieved |
-| `issue-review-code` | The IF contract (types, naming, return values, errors) matches the design document | Fixes have been propagated to defects with the same root cause / Red→Green evidence of the reproduction test can be confirmed (when substituting a real log, see the escape clause below) | All existing tests PASS (no behavior change) / safety net tests added |
-| `i-dev-final-check` | Cross-aggregates the per-type evidence of the 3 steps above | Same as left | Same as left |
+| `kaji-issue-design` | Usage examples and error behavior are included in the design document | OB / EB / steps to reproduce / root cause are included in the design document | Baseline measurement commands and improvement metrics are included in the design document |
+| `kaji-issue-implement` | The use cases of the design document are covered by acceptance tests | A log of the reproduction test going from Red → Green is included in an Issue comment (when substituting a real log, see the escape clause below) | The baseline value / post-change value are included in an Issue comment, and the improvement metric is achieved |
+| `kaji-issue-review-code` | The IF contract (types, naming, return values, errors) matches the design document | Fixes have been propagated to defects with the same root cause / Red→Green evidence of the reproduction test can be confirmed (when substituting a real log, see the escape clause below) | All existing tests PASS (no behavior change) / safety net tests added |
+| `kaji-i-dev-final-check` | Cross-aggregates the per-type evidence of the 3 steps above | Same as left | Same as left |
 
-**Escape clause for bug Red→Green evidence (substituting a real log for the pre-implementation Red)**: when the bug Issue body or a linked page contains a real-world failure log that directly shows the OB (failed command, error message, exit code, API response, execution log of a related Issue/PR, etc.), and the permanent regression test verifies the EB corresponding to that OB, that real log may be treated as **a substitute for the pre-implementation Red evidence**. In that case, `issue-review-ready` treats it as admissible without ABORT, and `issue-review-code` must not send the work back solely because there is no pre-implementation FAIL log of a synthetic reproduction. However, this exception only substitutes for the pre-implementation Red log. It does not exempt the Green of the regression test after the fix, the quality gate of the affected scope, or the check for defects with the same root cause. Substitution is not allowed when the real log does not correspond to the OB, or when the reason is merely saving effort, shortening run time, or after-the-fact convenience.
+**Escape clause for bug Red→Green evidence (substituting a real log for the pre-implementation Red)**: when the bug Issue body or a linked page contains a real-world failure log that directly shows the OB (failed command, error message, exit code, API response, execution log of a related Issue/PR, etc.), and the permanent regression test verifies the EB corresponding to that OB, that real log may be treated as **a substitute for the pre-implementation Red evidence**. In that case, `kaji-issue-review-ready` treats it as admissible without ABORT, and `kaji-issue-review-code` must not send the work back solely because there is no pre-implementation FAIL log of a synthetic reproduction. However, this exception only substitutes for the pre-implementation Red log. It does not exempt the Green of the regression test after the fix, the quality gate of the affected scope, or the check for defects with the same root cause. Substitution is not allowed when the real log does not correspond to the OB, or when the reason is merely saving effort, shortening run time, or after-the-fact convenience.
 
 **Non-canonical types (`type:test` / `type:chore` / `type:perf` / `type:security`)**: apply the additional checks of the feat column above (fallback rule).
 
-**Handling of type:docs**: it is handled by the docs-only workflow (`/i-doc-*`), not the dev workflow. Each skill of the dev workflow treats it as out of scope, stops processing, and directs the user to `/i-doc-update`.
+**Handling of type:docs**: it is handled by the docs-only workflow (`/kaji-i-doc-*`), not the dev workflow. Each skill of the dev workflow treats it as out of scope, stops processing, and directs the user to `/kaji-i-doc-update`.
 
-**fix/verify skills (`issue-fix-*` / `issue-verify-*` / `pr-fix` / `pr-verify` / `i-doc-fix` / `i-doc-verify`) do not perform per-type additional checks**. To guarantee that the review cycle converges, they follow the rule in [`_shared/rebuttal.md`](../../.claude/skills/_shared/rebuttal.md) that new findings on the checking side are limited to regressions caused by the fix.
+**fix/verify skills (`kaji-issue-fix-*` / `kaji-issue-verify-*` / `kaji-pr-fix` / `kaji-pr-verify` / `kaji-i-doc-fix` / `kaji-i-doc-verify`) do not perform per-type additional checks**. To guarantee that the review cycle converges, they follow the rule in [`_shared/rebuttal.md`](../../.claude/skills/_shared/rebuttal.md) that new findings on the checking side are limited to regressions caused by the fix.
 
 ### Additional checks for docs-only / metadata-only / packaging-only
 
@@ -179,7 +179,7 @@ In cases where adding permanent tests can be judged unnecessary based on the 4 c
 
 ### How to check earlier evidence
 
-`i-dev-final-check` aggregates the evidence of earlier steps with the following procedure.
+`kaji-i-dev-final-check` aggregates the evidence of earlier steps with the following procedure.
 
 1. Get the Issue comments with `gh issue view [number] --comments`
 2. Check that the completion report comment of each step exists
@@ -194,20 +194,20 @@ In cases where adding permanent tests can be judged unnecessary based on the 4 c
 |------|--------|------|
 | Detailed report of each step | Issue **comment** | Test results, review findings, quality check output, etc. Posted per step |
 | Fulfillment state of in-workflow completion criteria | Issue **body** | Expresses "which conditions have been checked" by updating checkboxes, excluding post-workflow checks |
-| Post-workflow checks | follow-up Issue | Unfinished items are transferred before the parent Issue is closed; a human records the evidence; the maintainer reviews it and closes the Issue (including a close by `/maintainer-sweep` after approval) |
-| Design document archive | Issue **body** | Attached with `<details>` right below the NOTE block (`/i-dev-final-check` Step 7.5) |
+| Post-workflow checks | follow-up Issue | Unfinished items are transferred before the parent Issue is closed; a human records the evidence; the maintainer reviews it and closes the Issue (including a close by `/kaji-maintainer-sweep` after approval) |
+| Design document archive | Issue **body** | Attached with `<details>` right below the NOTE block (`/kaji-i-dev-final-check` Step 7.5) |
 
 ### Timing and actor of body updates
 
 | Timing | Actor | Update |
 |-----------|--------|---------|
-| At `/issue-start` | `issue-start` | Adds Worktree / Branch to the NOTE block at the top of the body |
-| On final-check PASS | `i-dev-final-check` / `i-doc-final-check` | Updates the checkboxes of completion criteria, excluding post-workflow checks, to `[x]`, and attaches the design document right below the NOTE (dev only) |
-| On dev-small review-change / verify-change PASS | `issue-small-change-review` | Updates the checkboxes of checked completion criteria, excluding post-workflow checks, to `[x]` (no design document attachment) |
-| Before closing the Issue | `issue-close` | Transfers unfinished post-workflow checks to a follow-up Issue and appends an idempotency marker to the parent body |
-| On final-check BACK | `i-dev-final-check` / `i-doc-final-check` | No body update (the comment states the unmet conditions and the destination) |
-| On final-check RETRY | `i-dev-final-check` / `i-doc-final-check` | No body update (because it is re-run after a minor fix) |
-| At PR creation | `i-pr` | Adds `PR: #NNN` to the NOTE block |
+| At `/kaji-issue-start` | `kaji-issue-start` | Adds Worktree / Branch to the NOTE block at the top of the body |
+| On final-check PASS | `kaji-i-dev-final-check` / `kaji-i-doc-final-check` | Updates the checkboxes of completion criteria, excluding post-workflow checks, to `[x]`, and attaches the design document right below the NOTE (dev only) |
+| On dev-small review-change / verify-change PASS | `kaji-issue-small-change-review` | Updates the checkboxes of checked completion criteria, excluding post-workflow checks, to `[x]` (no design document attachment) |
+| Before closing the Issue | `kaji-issue-close` | Transfers unfinished post-workflow checks to a follow-up Issue and appends an idempotency marker to the parent body |
+| On final-check BACK | `kaji-i-dev-final-check` / `kaji-i-doc-final-check` | No body update (the comment states the unmet conditions and the destination) |
+| On final-check RETRY | `kaji-i-dev-final-check` / `kaji-i-doc-final-check` | No body update (because it is re-run after a minor fix) |
+| At PR creation | `kaji-i-pr` | Adds `PR: #NNN` to the NOTE block |
 
 ### How to update checkboxes
 
@@ -233,7 +233,7 @@ rm -f -- "$BODY_FILE"
 
 ### Attaching the design document right below the NOTE
 
-On `/i-dev-final-check` PASS, attach the design document (`draft/design/issue-XXX-*.md`) with a `<details>` tag right below the NOTE block of the Issue body. This lets the design document be reached from the Issue even after the worktree is removed.
+On `/kaji-i-dev-final-check` PASS, attach the design document (`draft/design/issue-XXX-*.md`) with a `<details>` tag right below the NOTE block of the Issue body. This lets the design document be reached from the Issue even after the worktree is removed.
 
 ```markdown
 > [!NOTE]
@@ -268,20 +268,20 @@ When there are unmet conditions, leave the checkboxes of the Issue body as `[ ]`
 
 ### Unmet conditions
 
-- `- [ ] Condition X` — Reason: ○○ is missing. Destination: `issue-implement`
-- `- [ ] Condition Y` — Reason: △△ is not consistent. Destination: `issue-design`
+- `- [ ] Condition X` — Reason: ○○ is missing. Destination: `kaji-issue-implement`
+- `- [ ] Condition Y` — Reason: △△ is not consistent. Destination: `kaji-issue-design`
 ```
 
 ## Transfer to a follow-up Issue
 
-Before closing the parent Issue, `issue-close` checks `### Post-workflow checks`.
+Before closing the parent Issue, `kaji-issue-close` checks `### Post-workflow checks`.
 
 - When there is no section, it is `- None`, or all items are `[x]`, no follow-up is created
-- Only when there are unchecked items, create a follow-up Issue using `.claude/skills/issue-close/templates/follow-up-issue.md`.
+- Only when there are unchecked items, create a follow-up Issue using `.claude/skills/kaji-issue-close/templates/follow-up-issue.md`.
   The whole template file is the body itself
   (line 1 is the `<!-- kaji-follow-up-parent: ... -->` marker), and only the placeholders are replaced with actual values
 - The follow-up body includes the parent Issue, the unfinished items, when they can be checked, the reference docs, where to record evidence,
-  and the close policy (the maintainer reviews the evidence and closes it, including a close by `/maintainer-sweep` after approval). When they can be checked is copied from the parent's `#### When it can be checked`
+  and the close policy (the maintainer reviews the evidence and closes it, including a close by `/kaji-maintainer-sweep` after approval). When they can be checked is copied from the parent's `#### When it can be checked`
   in the format of [§ Check timing formats](#check-timing-formats)
 - Search for an existing open Issue with an exactly matching title and reuse it, and prevent duplicates on re-runs with the
   `<!-- kaji-follow-up-issue: <issue-id> -->` marker in the parent body
@@ -300,14 +300,14 @@ Before closing the parent Issue, `issue-close` checks `### Post-workflow checks`
 
 A transfer does not mean the checks are complete. For each item of the follow-up Issue, the person carrying it out records concrete evidence in a comment
 and updates it to `[x]`. After all items are complete, the maintainer reviews the evidence and closes the Issue.
-`/maintainer-sweep` reads the follow-ups whose time has come, and only after the maintainer approves the shown plan
+`/kaji-maintainer-sweep` reads the follow-ups whose time has come, and only after the maintainer approves the shown plan
 writes the evidence comment, checks the items, and closes the Issue (that close counts as the maintainer's close).
 
 ## Check timing formats
 
 The source of truth for the format of `## When it can be checked` in a follow-up Issue, or of `#### When it can be checked`
-placed inside `### Post-workflow checks` of the parent Issue. The watching skill (`/maintainer-sweep`) reads this format by machine and checks only the follow-ups
-whose time has come. issue-close and issue-create do not duplicate the table; they refer to this section.
+placed inside `### Post-workflow checks` of the parent Issue. The watching skill (`/kaji-maintainer-sweep`) reads this format by machine and checks only the follow-ups
+whose time has come. kaji-issue-close and kaji-issue-create do not duplicate the table; they refer to this section.
 
 Right below the heading, write one condition per line as bullets. With several lines, the time has come when all of them are met (AND).
 A full-width parenthesis `（…）` at the end of a line is a note on the reason and is not used in the decision. If there is no condition to wait for, write `- 即時`.
@@ -329,8 +329,8 @@ A full-width parenthesis `（…）` at the end of a line is a note on the reaso
   When all other lines have come, a person or an LLM decides from the body
 - **Non-standard forms**: forms not in the table (for example `営業日:` / `deploy:` in a consuming repo) are not used in kaji's standard.
   If you write one, write it as free text of `その他:`
-- **When the parent has no entry**: `issue-close` does not default to `- 即時`; it writes the grounds with `- その他:`
-  (the source of truth for the procedure is [`issue-close/SKILL.md`](../../.claude/skills/issue-close/SKILL.md)
+- **When the parent has no entry**: `kaji-issue-close` does not default to `- 即時`; it writes the grounds with `- その他:`
+  (the source of truth for the procedure is [`kaji-issue-close/SKILL.md`](../../.claude/skills/kaji-issue-close/SKILL.md)
   "Common: transfer of Post-workflow checks")
 
 Example:

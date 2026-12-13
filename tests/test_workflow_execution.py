@@ -67,7 +67,7 @@ def _simple_workflow() -> Workflow:
         steps=[
             Step(
                 id="design",
-                skill="issue-design",
+                skill="kaji-issue-design",
                 agent="claude",
                 on={"PASS": "review", "ABORT": "end"},
             ),
@@ -103,7 +103,7 @@ def _cycle_workflow() -> Workflow:
         steps=[
             Step(
                 id="implement",
-                skill="issue-implement",
+                skill="kaji-issue-implement",
                 agent="claude",
                 on={"PASS": "review", "ABORT": "end"},
             ),
@@ -667,7 +667,7 @@ class TestProfileRecord:
             name="tiered",
             description="Test",
             execution_policy="auto",
-            steps=[Step(id="design", skill="issue-design", tier="t", on={"PASS": "end"})],
+            steps=[Step(id="design", skill="kaji-issue-design", tier="t", on={"PASS": "end"})],
         )
         profiles = parse_profiles(
             {"p": {"tiers": {"t": {"agent": "codex", "model": "m1", "effort": "low"}}}}

@@ -1,4 +1,4 @@
-"""Deterministic helpers for ``/run-watched`` (Issue #543 A2・A3).
+"""Deterministic helpers for ``/kaji-run-watched`` (Issue #543 A2・A3).
 
 ``plan`` は読み取り・分類・承認の要否の計算・draft の保存を行い、GitHub には書かない。
 ``execute`` は draft の段（前提の検証 → series YAML → 検証 → commit / push → ``state:planned``
@@ -364,7 +364,7 @@ def _existing_dir(value: object) -> bool:
 def _has_worktree_or_pr(deps: PlanDeps, issue: int, latest_run: JsonDict | None) -> bool:
     """worktree（最新 run の記録、または provider が解決する位置）か open の PR が残っているか。
 
-    run artifact の無い worktree（手動の ``issue-start`` 等）も検出するため、
+    run artifact の無い worktree（手動の ``kaji-issue-start`` 等）も検出するため、
     ``latest_run.worktree_dir`` に加えて Issue context の ``worktree_dir`` も確かめる。
     """
     if _existing_dir((latest_run or {}).get("worktree_dir")):
@@ -1082,7 +1082,7 @@ def run_execute(deps: ExecuteDeps, draft_id: str) -> JsonDict:
 
 def create_parser() -> argparse.ArgumentParser:
     """CLI の parser。"""
-    parser = argparse.ArgumentParser(description="deterministic steps of /run-watched")
+    parser = argparse.ArgumentParser(description="deterministic steps of /kaji-run-watched")
     parser.add_argument("--workdir", default=".", help="Working directory of the repo")
     sub = parser.add_subparsers(dest="command", required=True)
     plan = sub.add_parser("plan", help="classify Issues and save a draft (no GitHub writes)")

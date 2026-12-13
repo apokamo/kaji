@@ -195,7 +195,7 @@ def test_aborted_reports_once_launches_triage_and_notifies(tmp_path: Path) -> No
         .body.startswith("<!-- kaji-watch: aborted key=101:aborted:261115000000 -->")
     )
     assert [label for label in (t.label for t in herdr.tabs)] == ["watch-triage-101"]
-    assert "/watch-triage" in herdr.runs[0][1]
+    assert "/kaji-watch-triage" in herdr.runs[0][1]
     event_file = artifacts / "_watch" / "events" / "101-aborted-261115000000.json"
     event = json.loads(event_file.read_text(encoding="utf-8"))
     assert event["schema_version"] == 1
@@ -345,7 +345,10 @@ def test_launching_with_claude_in_tab_is_reconciled_without_relaunch(tmp_path: P
     store = WatchStore(tmp_path / ".kaji-artifacts")
     assert store.load_state().events["101:aborted:261115000000"].launch_status == "launching"
     herdr.run_in_pane = original  # type: ignore[method-assign]
-    herdr.foreground["p_1"] = ("active", ["claude --dangerously-skip-permissions /watch-triage x"])
+    herdr.foreground["p_1"] = (
+        "active",
+        ["claude --dangerously-skip-permissions /kaji-watch-triage x"],
+    )
     run_once(deps)
     assert store.load_state().events["101:aborted:261115000000"].launch_status == "launched"
     assert len(herdr.runs) == 1
@@ -435,7 +438,7 @@ def test_crash_right_after_label_switch_launches_triage_next_poll(
 
     run_once(_deps(tmp_path, provider, herdr))
     assert [t.label for t in herdr.tabs] == ["watch-triage-101"]
-    assert len(herdr.runs) == 1 and "/watch-triage" in herdr.runs[0][1]
+    assert len(herdr.runs) == 1 and "/kaji-watch-triage" in herdr.runs[0][1]
 
 
 def test_crash_after_report_saved_before_notify_does_not_notify_or_repost(
@@ -519,7 +522,10 @@ def test_r1_real_shaped_tab_rows_do_not_duplicate_launch_after_crash(tmp_path: P
     with pytest.raises(KeyboardInterrupt):
         run_once(deps)
     herdr.run_in_pane = original  # type: ignore[method-assign]
-    herdr.foreground["p_1"] = ("active", ["claude --dangerously-skip-permissions /watch-triage x"])
+    herdr.foreground["p_1"] = (
+        "active",
+        ["claude --dangerously-skip-permissions /kaji-watch-triage x"],
+    )
     run_once(deps)
     event = deps.store.load_state().events["101:aborted:261115000000"]
     assert (event.launch_status, event.launch_attempts) == ("launched", 1)

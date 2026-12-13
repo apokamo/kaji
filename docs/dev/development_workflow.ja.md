@@ -22,34 +22,34 @@ docs-only の Issue は [docs_maintenance_workflow.md](./docs_maintenance_workfl
 
 ```mermaid
 flowchart TB
-    start([start]) --> cr["/issue-create"]
-    cr --> rr["/issue-review-ready"]
-    rr -->|PASS| s1["/issue-start"]
-    rr -->|RETRY| rf["/issue-fix-ready"]
+    start([start]) --> cr["/kaji-issue-create"]
+    cr --> rr["/kaji-issue-review-ready"]
+    rr -->|PASS| s1["/kaji-issue-start"]
+    rr -->|RETRY| rf["/kaji-issue-fix-ready"]
     rf --> rr
     rr -->|ABORT| abort([abort])
-    s1 --> d1["/issue-design"]
-    d1 --> d2["/issue-review-design"]
+    s1 --> d1["/kaji-issue-design"]
+    d1 --> d2["/kaji-issue-review-design"]
     d2 --> d2a{Approve?}
-    d2a -->|No| d3["/issue-fix-design"]
-    d3 --> d4["/issue-verify-design"]
+    d2a -->|No| d3["/kaji-issue-fix-design"]
+    d3 --> d4["/kaji-issue-verify-design"]
     d4 -->|未解消| d3
     d4 -->|解消| d2a
     d2a -->|Yes| b["baseline-precheck (deterministic)"]
-    b -->|PASS| d5["/issue-implement"]
+    b -->|PASS| d5["/kaji-issue-implement"]
     b -->|ABORT| abort
-    d5 --> d6["/issue-review-code"]
+    d5 --> d6["/kaji-issue-review-code"]
     d6 --> d6a{Approve?}
-    d6a -->|No| d7["/issue-fix-code"]
-    d7 --> d8["/issue-verify-code"]
+    d6a -->|No| d7["/kaji-issue-fix-code"]
+    d7 --> d8["/kaji-issue-verify-code"]
     d8 -->|未解消| d7
     d8 -->|解消| d6a
-    d6a -->|Yes| d9["/i-dev-final-check"]
-    d9 -->|PASS| pr["/i-pr"]
+    d6a -->|Yes| d9["/kaji-i-dev-final-check"]
+    d9 -->|PASS| pr["/kaji-i-pr"]
     d9 -->|RETRY| d9
     d9 -->|BACK_IMPLEMENT| d5
     d9 -->|BACK_DESIGN| d1
-    pr --> close["/issue-close"]
+    pr --> close["/kaji-issue-close"]
     close --> done([end])
 ```
 
@@ -57,17 +57,17 @@ flowchart TB
 
 | フェーズ | コマンド | 主な責務 |
 |----------|----------|-----------|
-| 起票 | `/issue-create` | Issue 作成、ラベル付与 |
-| レディネスレビュー | `/issue-review-ready` → `/issue-fix-ready` ループ | Issue 本文の記述品質ゲート |
-| 着手 | `/issue-start` | worktree 作成、Issue 本文 NOTE ブロックに Worktree / Branch を追記 |
-| 設計 | `/issue-design` | 設計書作成（`draft/design/issue-XXX-*.md`）、影響ドキュメント整理、テスト方針整理、ハンドオフ前 **design self-check**（review-design rubric 単一情報源） |
-| 設計レビュー | `/issue-review-design` | 一次情報・設計整合性・影響評価の確認 |
-| Baseline | `baseline-precheck` | agent を起動せず変更前 pytest を構造化し、clean / known_failures / blocked / invalid を判定 |
-| 実装 | `/issue-implement` | 実装、docs 更新、品質ゲート（`make check`）実行、ハンドオフ前 **pre-handoff review**（Claude Code: `kaji-code-reviewer` subagent / 非対応 agent: main-session self-check） |
-| コードレビュー | `/issue-review-code` | 設計整合、テスト証跡、docs 更新漏れの確認 |
-| 最終チェック | `/i-dev-final-check` | PR 前の最終品質ゲート（`make check`）、docs 整合、設計書 NOTE 直下添付、Issue 本文更新 |
-| PR 作成 | `/i-pr` | branch/worktree 解決、push、`kaji pr create`（`--no-ff` merge 前提） |
-| 完了 | `/issue-close` | PR merge、worktree cleanup、Issue close、完了報告コメント（※手動実行） |
+| 起票 | `/kaji-issue-create` | Issue 作成、ラベル付与 |
+| レディネスレビュー | `/kaji-issue-review-ready` → `/kaji-issue-fix-ready` ループ | Issue 本文の記述品質ゲート |
+| 着手 | `/kaji-issue-start` | worktree 作成、Issue 本文 NOTE ブロックに Worktree / Branch を追記 |
+| 設計 | `/kaji-issue-design` | 設計書作成（`draft/design/issue-XXX-*.md`）、影響ドキュメント整理、テスト方針整理、ハンドオフ前 **design self-check**（review-design rubric 単一情報源） |
+| 設計レビュー | `/kaji-issue-review-design` | 一次情報・設計整合性・影響評価の確認 |
+| Baseline | `kaji-baseline-precheck` | agent を起動せず変更前 pytest を構造化し、clean / known_failures / blocked / invalid を判定 |
+| 実装 | `/kaji-issue-implement` | 実装、docs 更新、品質ゲート（`make check`）実行、ハンドオフ前 **pre-handoff review**（Claude Code: `kaji-code-reviewer` subagent / 非対応 agent: main-session self-check） |
+| コードレビュー | `/kaji-issue-review-code` | 設計整合、テスト証跡、docs 更新漏れの確認 |
+| 最終チェック | `/kaji-i-dev-final-check` | PR 前の最終品質ゲート（`make check`）、docs 整合、設計書 NOTE 直下添付、Issue 本文更新 |
+| PR 作成 | `/kaji-i-pr` | branch/worktree 解決、push、`kaji pr create`（`--no-ff` merge 前提） |
+| 完了 | `/kaji-issue-close` | PR merge、worktree cleanup、Issue close、完了報告コメント（※手動実行） |
 
 ## type 別の差分
 
@@ -82,9 +82,9 @@ dev workflow のフローそのものは type に依存しないが、各スキ�
 | implement | `_shared/implement-by-type/feat.md` を適用（標準 TDD） | `_shared/implement-by-type/bug.md` を適用（再現テスト先行） | `_shared/implement-by-type/refactor.md` を適用（計測 → safety net → 改修 → 再計測） |
 | review-code | IF 契約の忠実性 | 再現テストの Red→Green 証跡・同根欠陥の波及修正 | 振る舞い非変更の保証・改善指標の達成 |
 
-**fix/verify 系スキル（`issue-fix-*` / `issue-verify-*` / `pr-fix` / `pr-verify`）には type 分岐を入れない**。レビューサイクルの収束保証（[`_shared/rebuttal.md`](../../.claude/skills/_shared/rebuttal.md) の修正による退行の扱い）を損なうため。
+**fix/verify 系スキル（`kaji-issue-fix-*` / `kaji-issue-verify-*` / `kaji-pr-fix` / `kaji-pr-verify`）には type 分岐を入れない**。レビューサイクルの収束保証（[`_shared/rebuttal.md`](../../.claude/skills/_shared/rebuttal.md) の修正による退行の扱い）を損なうため。
 
-**type:docs は dev workflow の対象外**。docs-only workflow（`/i-doc-update` 起点）を使用する。
+**type:docs は dev workflow の対象外**。docs-only workflow（`/kaji-i-doc-update` 起点）を使用する。
 
 **canonical 外 type（`type:test` / `type:chore` / `type:perf` / `type:security`）**は、上記分岐対象スキルでは `type:feature` と同等に扱う（フォールバック規則）。
 
@@ -106,26 +106,26 @@ dev workflow のフローそのものは type に依存しないが、各スキ�
 ## 完了条件の考え方
 
 - 各フェーズは、その段階で確認可能な workflow 内完了条件を終盤で確認し、Issue コメントに証跡を残す
-- `i-dev-final-check` が前段の証跡を横断確認し、PR に進めるか最終判定する
+- `kaji-i-dev-final-check` が前段の証跡を横断確認し、PR に進めるか最終判定する
 - docs 更新判断は design / implement / review-code / final-check の各段で確認する
-- `i-dev-final-check` の PASS 時に事後確認を除く完了条件チェックボックスを更新し、設計書を NOTE 直下に添付する
-- `issue-close` は未完了の `### ワークフロー完了後の確認項目` を follow-up Issue へ移管してから親 Issue を close する
+- `kaji-i-dev-final-check` の PASS 時に事後確認を除く完了条件チェックボックスを更新し、設計書を NOTE 直下に添付する
+- `kaji-issue-close` は未完了の `### ワークフロー完了後の確認項目` を follow-up Issue へ移管してから親 Issue を close する
 
 ## Pre-Handoff Review
 
-`design / implement の hand-off 直前ゲート`。`design → review-design` および `implement → review-code` の hand-off 直前に、review 側 rubric と作業成果物を突き合わせる **pre-handoff review** を必須化する。重複チェックリストは作らず、`/issue-review-design` / `/issue-review-code` SKILL.md を **rubric の単一情報源** として参照する。
+`design / implement の hand-off 直前ゲート`。`design → review-design` および `implement → review-code` の hand-off 直前に、review 側 rubric と作業成果物を突き合わせる **pre-handoff review** を必須化する。重複チェックリストは作らず、`/kaji-issue-review-design` / `/kaji-issue-review-code` SKILL.md を **rubric の単一情報源** として参照する。
 
 | フェーズ | スキル内ステップ | 経路（capability-based） |
 |---------|------------------|------------------------|
-| design hand-off | `/issue-design` Step 2.6 (Self-Check) | main-session self-check（rubric: review-design SKILL.md Step 1.5 / Step 2 § type 重み付け / § 重要判断 audit / § レビュー基準 1〜5）|
-| implement hand-off | `/issue-implement` Step 8.5 (Pre-Handoff Review) | Claude Code: `kaji-code-reviewer` subagent / Codex・Antigravity 等: main-session self-check（同 rubric） |
+| design hand-off | `/kaji-issue-design` Step 2.6 (Self-Check) | main-session self-check（rubric: review-design SKILL.md Step 1.5 / Step 2 § type 重み付け / § 重要判断 audit / § レビュー基準 1〜5）|
+| implement hand-off | `/kaji-issue-implement` Step 8.5 (Pre-Handoff Review) | Claude Code: `kaji-code-reviewer` subagent / Codex・Antigravity 等: main-session self-check（同 rubric） |
 
-`/issue-implement` は開始時に [implement-quickref.md](./implement-quickref.md) を読み、正本規約を状況依存で部分 Read する。Baseline Check は [baseline-check.md](./baseline-check.md) と構造化 artifact、Pre-Handoff Review の詳細手順と実装完了報告 template は skill 配下を正本とする。
+`/kaji-issue-implement` は開始時に [implement-quickref.md](./implement-quickref.md) を読み、正本規約を状況依存で部分 Read する。Baseline Check は [baseline-check.md](./baseline-check.md) と構造化 artifact、Pre-Handoff Review の詳細手順と実装完了報告 template は skill 配下を正本とする。
 
-dev-small は Pre-Handoff Review の独立工程・報告を持たない。実装者の差分確認は `issue-small-change-execute` が行い、
-Scope 混在・auto-close 規約等の観点は `issue-small-change-review` の独立レビューに集約する。本節の必須化は標準 dev に適用する。
+dev-small は Pre-Handoff Review の独立工程・報告を持たない。実装者の差分確認は `kaji-issue-small-change-execute` が行い、
+Scope 混在・auto-close 規約等の観点は `kaji-issue-small-change-review` の独立レビューに集約する。本節の必須化は標準 dev に適用する。
 
-**verdict 階層分離**: pre-handoff review が返すのは `Yes` / `No` / `With fixes` の **自己評価** であり、kaji workflow の正式 verdict（`PASS` / `RETRY` / `BACK` / `ABORT`）ではない。正式 verdict は `/issue-review-design` / `/issue-review-code` が後段で発行する。
+**verdict 階層分離**: pre-handoff review が返すのは `Yes` / `No` / `With fixes` の **自己評価** であり、kaji workflow の正式 verdict（`PASS` / `RETRY` / `BACK` / `ABORT`）ではない。正式 verdict は `/kaji-issue-review-design` / `/kaji-issue-review-code` が後段で発行する。
 
 `kaji-code-reviewer` subagent の定義は `.claude/agents/kaji-code-reviewer.md`（tools: `Read` / `Grep` / `Glob` のみの hard boundary、`Bash` / `Edit` / `Write` / `WebFetch` 等は不付与）。Claude Code 以外の agent runtime では Agent tool 起動が失敗するため、main session が同 markdown 内の rubric を自セッションで適用する fallback ブランチを取る。
 
@@ -138,7 +138,7 @@ Scope 混在・auto-close 規約等の観点は `issue-small-change-review` の�
 ## 重要判断と one-way door
 
 `review-ready → design → review-design` では、人間が決めた重要方針と source of truth を
-弱化せずに伝播する。`issue-design` は意思決定フェーズではなく、決定済み方針を
+弱化せずに伝播する。`kaji-issue-design` は意思決定フェーズではなく、決定済み方針を
 実装可能な粒度へ詳細化し、人間決定の出典と AI の仮定を provenance に分けて記録する。
 
 判定軸は「重要そうか」ではなく「誤ったとき後段で安く直せるか」。安く直せる
@@ -157,7 +157,7 @@ provenance が不足しているだけなら `RETRY` で補完する。
   （[workflow_guide.md](workflow_guide.md) § provider × workflow の対応表）
 - `requires_provider: any` の workflow は provider を問わず通る（`design-only.yaml`）
 
-Skill 層（`pr-fix` / `pr-verify` / `i-pr` の Step 0 の provider 解決確認）と組み合わせて、
+Skill 層（`kaji-pr-fix` / `kaji-pr-verify` / `kaji-i-pr` の Step 0 の provider 解決確認）と組み合わせて、
 forge 機能の誤起動を止める。
 
 ## GitHub CLI の最低 version 管理（Issue #372）
@@ -214,7 +214,7 @@ PR title も Conventional Commits に揃える。`--no-ff` merge により merge
 ## 設計書の扱い
 
 - 作業中の設計書は `draft/design/issue-XXX-*.md`（worktree 内、コミット対象）
-- `/i-dev-final-check` の PASS 時に Issue 本文の NOTE ブロック直下に `<details>` で添付（worktree 削除後も Issue から辿れる）
+- `/kaji-i-dev-final-check` の PASS 時に Issue 本文の NOTE ブロック直下に `<details>` で添付（worktree 削除後も Issue から辿れる）
 - アーキテクチャ決定は `docs/adr/` に ADR として永続化（従来通り）
 - 既存 docs の更新が必要な場合は `_shared/promote-design.md` を参照
 - dev-small は設計書を作成・要求しない（要件の正本は Issue 本文と人間の決定事項）。設計書の添付・昇格も行わない
@@ -222,13 +222,13 @@ PR title も Conventional Commits に揃える。`--no-ff` merge により merge
 ```mermaid
 flowchart LR
     A["draft/design/<br/>issue-XXX-*.md"] -->|作業中| B["worktree 内に存在"]
-    B -->|i-dev-final-check PASS| C["Issue 本文 NOTE 直下に<br/>&lt;details&gt; で添付"]
+    B -->|kaji-i-dev-final-check PASS| C["Issue 本文 NOTE 直下に<br/>&lt;details&gt; で添付"]
     B -->|worktree 削除| D["(自然消滅)"]
 ```
 
 ## Issue 本文の構造
 
-`/issue-start` 実行後、Issue 本文の先頭に NOTE ブロックが追記される:
+`/kaji-issue-start` 実行後、Issue 本文の先頭に NOTE ブロックが追記される:
 
 ```markdown
 > [!NOTE]
@@ -238,7 +238,7 @@ flowchart LR
 (元の Issue 本文)
 ```
 
-PR 作成後（`/i-pr` が PR 番号を追記）:
+PR 作成後（`/kaji-i-pr` が PR 番号を追記）:
 
 ```markdown
 > [!NOTE]
@@ -247,7 +247,7 @@ PR 作成後（`/i-pr` が PR 番号を追記）:
 > **PR**: #456
 ```
 
-`/i-dev-final-check` PASS 時、設計書が NOTE 直下に添付される（詳細は [workflow_completion_criteria.md](./workflow_completion_criteria.md) の「Issue 本文更新プロトコル」を参照）。
+`/kaji-i-dev-final-check` PASS 時、設計書が NOTE 直下に添付される（詳細は [workflow_completion_criteria.md](./workflow_completion_criteria.md) の「Issue 本文更新プロトコル」を参照）。
 
 ## コマンド一覧
 
@@ -255,28 +255,28 @@ PR 作成後（`/i-pr` が PR 番号を追記）:
 
 | コマンド | 説明 |
 |----------|------|
-| `/issue-create` | Issue 作成 + ラベル付与 |
-| `/issue-review-ready` | Issue 本文レディネスレビュー（全 workflow 共通ゲート） |
-| `/issue-fix-ready` | レディネス RETRY 指摘への対応 |
-| `/issue-start` | worktree 構築 + Issue 本文 NOTE ブロックに Worktree/Branch 追記 |
-| `/i-dev-final-check` | エビデンス集約 + 品質チェック + 設計書 NOTE 直下添付 + Issue 本文更新 |
-| `/i-pr` | コミット整理 + push + PR 作成 |
-| `/issue-close` | PR merge + worktree 削除 + ブランチ安全削除 + Issue クローズ + Issue の一時作業ディレクトリ（`tmp/kaji/<issue_id>/`）削除（※手動実行） |
+| `/kaji-issue-create` | Issue 作成 + ラベル付与 |
+| `/kaji-issue-review-ready` | Issue 本文レディネスレビュー（全 workflow 共通ゲート） |
+| `/kaji-issue-fix-ready` | レディネス RETRY 指摘への対応 |
+| `/kaji-issue-start` | worktree 構築 + Issue 本文 NOTE ブロックに Worktree/Branch 追記 |
+| `/kaji-i-dev-final-check` | エビデンス集約 + 品質チェック + 設計書 NOTE 直下添付 + Issue 本文更新 |
+| `/kaji-i-pr` | コミット整理 + push + PR 作成 |
+| `/kaji-issue-close` | PR merge + worktree 削除 + ブランチ安全削除 + Issue クローズ + Issue の一時作業ディレクトリ（`tmp/kaji/<issue_id>/`）削除（※手動実行） |
 
 ### 設計フェーズ
 
 | コマンド | 説明 |
 |----------|------|
-| `/issue-design` | `draft/design/` に設計書作成 |
-| `/issue-review-design` | 設計レビュー（新規指摘可） |
-| `/issue-fix-design` | 設計修正 |
-| `/issue-verify-design` | 設計再確認（新規指摘は修正による退行のみ判定に含める。`_shared/rebuttal.md`） |
+| `/kaji-issue-design` | `draft/design/` に設計書作成 |
+| `/kaji-issue-review-design` | 設計レビュー（新規指摘可） |
+| `/kaji-issue-fix-design` | 設計修正 |
+| `/kaji-issue-verify-design` | 設計再確認（新規指摘は修正による退行のみ判定に含める。`_shared/rebuttal.md`） |
 
 ### 実装フェーズ
 
 | コマンド | 説明 |
 |----------|------|
-| `/issue-implement` | TDD で実装 + `make check` |
-| `/issue-review-code` | コードレビュー（新規指摘可） |
-| `/issue-fix-code` | コード修正 |
-| `/issue-verify-code` | コード再確認（新規指摘なし。修正による退行は記録のみ。`_shared/rebuttal.md`） |
+| `/kaji-issue-implement` | TDD で実装 + `make check` |
+| `/kaji-issue-review-code` | コードレビュー（新規指摘可） |
+| `/kaji-issue-fix-code` | コード修正 |
+| `/kaji-issue-verify-code` | コード再確認（新規指摘なし。修正による退行は記録のみ。`_shared/rebuttal.md`） |

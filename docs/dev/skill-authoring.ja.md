@@ -22,12 +22,12 @@ skill_dir = ".claude/skills"   # 必須。カノニカルディレクトリ
 
 ```
 .claude/skills/           # カノニカルディレクトリ（skill_dir で指定）
-  issue-design
-  issue-implement
-  issue-review-code
+  kaji-issue-design
+  kaji-issue-implement
+  kaji-issue-review-code
 
 .agents/skills/           # 他エージェント用 symlink
-  issue-review-code -> ../../.claude/skills/issue-review-code
+  kaji-issue-review-code -> ../../.claude/skills/kaji-issue-review-code
 ```
 
 各スキルはディレクトリで、`SKILL.md` を含む。
@@ -61,7 +61,7 @@ codex step ごとに次を検証し、欠けていれば Codex を起動する�
 
 codex step で使う skill は、workdir から Git repo root までのどこか（通常は repo root）に
 `.agents/skills/<skill>` を canonical への symlink として必ず用意する
-（例: `.agents/skills/review -> ../../.claude/skills/review`）。サブディレクトリを workdir にする場合も、
+（例: `.agents/skills/kaji-review -> ../../.claude/skills/kaji-review`）。サブディレクトリを workdir にする場合も、
 repo root にあればサブディレクトリへの複製は不要。
 
 確認済みの Codex version は codex-cli 0.159.2（`codex exec` / `codex exec resume` で `$<skill>` が
@@ -74,7 +74,7 @@ skill は注入されないことを実機で確認。#489）。最低 version �
 `SKILL.md` は、その step の責務、必須不変条件、実行順、どの資料をいつ読むかに絞る。常時不要な長い手順・出力雛形は skill 配下へ分離し、利用直前に明示的に Read する。
 
 ```text
-.claude/skills/issue-implement/
+.claude/skills/kaji-issue-implement/
   SKILL.md
   references/             # 状況依存の詳細手順・rubric mirror
   templates/              # 終盤だけ使う報告雛形
@@ -99,7 +99,7 @@ Issue #582 以降、skill は英語で書き、agent が人に向けて書く成
 - **出力言語**: Issue コメント、Issue / PR のタイトルと本文、設計書、verdict の `reason` / `evidence` /
   `suggestion` は `.kaji/config.toml` の `[output] language`（BCP 47 形式の言語タグ。既定 `en`）で書く。
   ハーネス経由の agent step ではコンテキスト変数 `output_language` と prompt の `## Output language` 節で渡る。
-  手動で起動した skill（`/pr-fix` など）は `kaji config output-language` で実効値を得る。
+  手動で起動した skill（`/kaji-pr-fix` など）は `kaji config output-language` で実効値を得る。
   設定の詳細は [configuration.md](../reference/configuration.md) を参照。
 - **規則文書への参照**: 成果物を書く skill は全て
   [`.claude/skills/_shared/output-language.md`](../../.claude/skills/_shared/output-language.md) を参照する
@@ -122,7 +122,7 @@ Issue #582 以降、skill は英語で書き、agent が人に向けて書く成
 
 ```markdown
 ---
-name: issue-review-code
+name: kaji-issue-review-code
 description: "コードレビューを実施し、verdict を返す"
 ---
 
@@ -161,7 +161,7 @@ frontmatter に `exec_script` フィールドを追加することで agent spaw
 
 ```markdown
 ---
-name: review-poll
+name: kaji-review-poll
 description: codex auto-review polling
 exec_script: kaji_harness.scripts.review_poll_entry
 ---
@@ -171,7 +171,7 @@ exec_script: kaji_harness.scripts.review_poll_entry
 |-----------|-----|------|------|
 | `exec_script` | str | 任意 | Python module dotted path。`python -m <value>` で実行される |
 
-現行の exec_script skill: `review-poll`（`kaji_harness.scripts.review_poll_entry`）、`issue-start`
+現行の exec_script skill: `kaji-review-poll`（`kaji_harness.scripts.review_poll_entry`）、`kaji-issue-start`
 （`kaji_harness.scripts.issue_start`。Issue #569）。どちらも手動用の CLI（`kaji pr review-poll` /
 `kaji issue start <issue_id>`）が同じ entry `main` に合流する。
 
@@ -211,9 +211,9 @@ skill の一時ファイルは [`_shared/skill-tmp-resolve.md`](../../.claude/sk
 `tmp/kaji/<issue_id>/manual-XXXXXX/`）に置く。解決は Bash 呼び出しをまたいで残らないため、各コマンドで
 `$KAJI_TMP_DIR` を直接参照せず、解決した絶対パスを使い回す。解決したパスは空白を含みうるため、コマンドでは
 `"[skill_tmp_dir]/<ファイル名>"` のようにパス全体を二重引用符で囲む。例外は Issue 番号を含むパス
-（`incident-review` の `git worktree add` 先。main checkout の `tmp/` 配下に置くと nested worktree になり、
-`issue-close` の削除で stale な worktree 登録が残るため）で、`tests/test_skill_tmp_paths.py` が
-`.claude/skills/` 全体を検査する。runner は作成した dir を削除しない。Issue 単位の `tmp/kaji/<issue_id>/` は `issue-close` が Issue close 後に
+（`kaji-incident-review` の `git worktree add` 先。main checkout の `tmp/` 配下に置くと nested worktree になり、
+`kaji-issue-close` の削除で stale な worktree 登録が残るため）で、`tests/test_skill_tmp_paths.py` が
+`.claude/skills/` 全体を検査する。runner は作成した dir を削除しない。Issue 単位の `tmp/kaji/<issue_id>/` は `kaji-issue-close` が Issue close 後に
 削除する（harness 経由では close step 自身の attempt dir とその親 dir を残す）。詳細は
 [ARCHITECTURE.md](../ARCHITECTURE.md) § 実行アーティファクトの layout。
 
@@ -352,7 +352,7 @@ agent step の prompt には `## 実行期限` 節と上記 3 変数が入る（
 - self-RETRY で次 attempt に引き継ぐ場合、cycle 上限（`max_iterations`）を迂回しない。上限回避のために
   status を偽らない。進捗のない checkpoint の繰り返しや、どの attempt でも収まらない処理は RETRY にせず
   人間判断（ABORT / 設計起因なら BACK）に回す
-- 具体例: `.claude/skills/issue-implement/SKILL.md` Step 1.5
+- 具体例: `.claude/skills/kaji-issue-implement/SKILL.md` Step 1.5
 
 ## GitHub Issue の活用
 
@@ -442,13 +442,13 @@ $ARGUMENTS = <issue_id>
 
 ### 手動専用スキル
 
-`issue-create` のようにワークフロー開始前のフェーズを担うスキルは、ハーネス駆動の対象外。verdict 出力は追加するが、入力は既存の `$ARGUMENTS` を維持する。
-`issue-start` は workflow の `start` step として exec_script で実行され（`KAJI_ISSUE_ID` を使う）、手動時は
+`kaji-issue-create` のようにワークフロー開始前のフェーズを担うスキルは、ハーネス駆動の対象外。verdict 出力は追加するが、入力は既存の `$ARGUMENTS` を維持する。
+`kaji-issue-start` は workflow の `start` step として exec_script で実行され（`KAJI_ISSUE_ID` を使う）、手動時は
 `$ARGUMENTS` の `issue_id` を `kaji issue start` に渡す（Issue #569）。
 
 ### fix スキルのレビュー結果取得
 
-`issue-fix-code`、`issue-fix-design` では、ハーネス経由でも手動実行でも、Issue コメントをレビュー結果の正として取得する。`previous_verdict` が存在する場合は補助情報として使ってよい。
+`kaji-issue-fix-code`、`kaji-issue-fix-design` では、ハーネス経由でも手動実行でも、Issue コメントをレビュー結果の正として取得する。`previous_verdict` が存在する場合は補助情報として使ってよい。
 
 ```markdown
 ### レビュー結果の取得

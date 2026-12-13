@@ -72,7 +72,7 @@ def derive_slug_from_title(title: str) -> str:
 def build_branch_name(branch_prefix: str, issue_id: str) -> str:
     """``<prefix>/<issue_id>`` 形式の branch 名を返す。
 
-    `.claude/skills/issue-start/SKILL.md:48` の規約に準拠。
+    `.claude/skills/kaji-issue-start/SKILL.md:48` の規約に準拠。
     """
     return f"{branch_prefix}/{issue_id}"
 
@@ -86,7 +86,7 @@ def build_worktree_dir(
     """worktree 絶対パス文字列を返す。
 
     規約: ``<repo_parent>/<worktree_prefix>-<prefix>-<issue_id>``
-    （`.claude/skills/issue-start/SKILL.md:33`）。Phase 3 では slug 同梱しない。
+    （`.claude/skills/kaji-issue-start/SKILL.md:33`）。Phase 3 では slug 同梱しない。
 
     Args:
         branch_prefix: type label 由来の branch prefix（``feat`` / ``fix`` 等）。

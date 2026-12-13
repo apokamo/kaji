@@ -1,4 +1,4 @@
-"""Small tests: continuation of a stopped series for ``/run-watched`` (Issue #639)."""
+"""Small tests: continuation of a stopped series for ``/kaji-run-watched`` (Issue #639)."""
 
 from __future__ import annotations
 

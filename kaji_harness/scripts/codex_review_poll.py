@@ -1266,8 +1266,8 @@ def main(argv: list[str] | None = None) -> int:
 
     suggestion = {
         "done_pass": "Proceed to the step that closes (or merges) the PR. close checks the approval evidence against the current head.",
-        "done_retry": "Run /pr-fix to address the codex auto-review findings.",
-        "done_fallback": "Run the fallback review skill (codex agent /review).",
+        "done_retry": "Run /kaji-pr-fix to address the codex auto-review findings.",
+        "done_fallback": "Run the fallback review skill (codex agent /kaji-review).",
         "done_abort": "Check gh api and the PR state manually, then rerun.",
     }.get(result.state, "Check the skill output.")
 

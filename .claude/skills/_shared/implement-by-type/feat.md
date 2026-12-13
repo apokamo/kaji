@@ -1,6 +1,6 @@
 # Implement by Type: feat (implementing a new feature)
 
-The procedure for implementing an Issue of `type:feature` with `/issue-implement`.
+The procedure for implementing an Issue of `type:feature` with `/kaji-issue-implement`.
 
 ## Nature of a feat implementation
 

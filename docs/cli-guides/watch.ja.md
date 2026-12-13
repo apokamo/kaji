@@ -4,10 +4,10 @@
 
 `kaji watch` は series に投入した Issue を LLM なしで見張る。毎周、事実から各 Issue の `state:*` ラベルを
 計算し直し、GitHub との差分だけを直す。run の停止を検知すると、報告コメントを投稿し、外部へ通知し、
-判断用の skill `/watch-triage` を Herdr の新しいタブで起動する。
+判断用の skill `/kaji-watch-triage` を Herdr の新しいタブで起動する。
 
 **opt-in** の機能で、tracked の `.kaji/config.toml` に `[watch]` を宣言した repo でだけ動く。宣言しない repo では
-`issue-close` を含む既存の挙動は変わらない。run と series の事実は [`kaji status --json`](run-status.ja.md) と
+`kaji-issue-close` を含む既存の挙動は変わらない。run と series の事実は [`kaji status --json`](run-status.ja.md) と
 同じ経路（`kaji_harness.runstate.query`）だけから取得し、kaji の内部ファイルを直接読まない。
 
 ## 設定
@@ -68,7 +68,7 @@ kaji が作るタブ（`kaji-series-<id>`・`kaji-watch`・`watch-triage-<issue>
 
 ## 自動復旧（Issue #545）
 
-`/watch-triage` は次の 5 種類だけを保守者の承認なしで戻す。各操作の前に `kaji watch record` /
+`/kaji-watch-triage` は次の 5 種類だけを保守者の承認なしで戻す。各操作の前に `kaji watch record` /
 `kaji watch retry` を呼び、exit 0 のときだけ操作する。上限は `records.jsonl` の `flock` の下で行から数える。
 
 | outcome | 停止 | 操作 | 上限の単位 | 上限 |
@@ -84,7 +84,7 @@ kaji のソースの root で始まる（`<python> -P -c '<bootstrap>' <kaji の
 実行中の Python を特定できない場合は、何も記録せず exit 2。再試行の run は、失敗した run が `profile.json` に記録したプロファイル名を `kaji recover` が `--profile` で引き継ぐ（[失敗からの復旧](failure-recovery.ja.md)）。
 
 - 危険操作や permission の確認画面（危険な `rm` など）は、信頼・取り込みのダイアログでも agent の質問でもない。
-  `/watch-triage` は承認を選ばず（復旧として拒否もしない）、run を止めずに報告して保守者に引き継ぐ。保守者は pane で
+  `/kaji-watch-triage` は承認を選ばず（復旧として拒否もしない）、run を止めずに報告して保守者に引き継ぐ。保守者は pane で
   答えるか、run を止めるかを選べる（Issue #656）。
 - `wait` の予定時刻の前は、その Issue・run の `pane_idle` / `log_stall` を出さず、新しい `aborted` は報告して起動だけを
   遅らせる。過ぎたら `waited_until` 付きの `<key>:w<n>` を出す（`aborted` の `:w<n>` は報告・通知を出し直さない）。
@@ -97,8 +97,8 @@ kaji のソースの root で始まる（`<python> -P -c '<bootstrap>' <kaji の
 - 周の間に記録された `recovered` は `working` の観測と同じに扱い（1 件につき 1 回）、同じ attempt の再停止も 2 周で再検知する。
 - 1.〜4. で戻った場合は通知しない。`retry` と `handoff` は通知する。series の member（event の `anchor` が
   `member:<run_id>`）の `retry` の通知の summary には、残りの member は止まったままで、やり直しが close まで進んだ後に
-  保守者が `/run-watched` で続きを起動する（`run-series --resume` は使わない）旨を足す。`/run-watched` は
-  それらの member を止まった series の続きとして受け付ける（下の「`/run-watched`」）。
+  保守者が `/kaji-run-watched` で続きを起動する（`run-series --resume` は使わない）旨を足す。`/kaji-run-watched` は
+  それらの member を止まった series の続きとして受け付ける（下の「`/kaji-run-watched`」）。
 - event ファイルには任意の `anchor`（`member:<run_id>` / `baseline:<run_id>` / `none`）と `waited_until` が入る。
 - 通知の payload と `events --json` は schema v2（`kind` に `retry`、`records[].outcome` に 5 値と任意の項目を追加）。
   `schema_version == 1` を確かめている通知スクリプトは 2 も受け付けるように直す。`status --json` は v1 のまま、
@@ -117,7 +117,7 @@ kaji のソースの root で始まる（`<python> -P -c '<bootstrap>' <kaji の
 `agent_status` が `idle` / `done`（runner と同じ許可リスト。`blocked`・`working`・`unknown` には送らない）であることを
 確かめて `continue` と Enter を送る。どちらかを確かめられなければ送らずに `failed` で確定し exit 2、送信の結果が `failed` / `uncertain` なら exit 3。出力は `{"number", "result", "pane_id"}`。
 
-## `/run-watched`
+## `/kaji-run-watched`
 
 保守者の明示的な依頼（「#101, #102 を dev で直列に」）から series を作って起動し、監視させる入口。
 skill は判断（workflow の選択・順番）だけを行い、決定的な処理は script が行う。
@@ -158,5 +158,5 @@ python -m kaji_harness.scripts.run_watched execute --draft <draft-id>
 `watch-triage-<issue>` タブが開いている間は triage を新たに起動せず、`pane_idle` / `log_stall` も出さない。
 ただし新しい run の失敗は `aborted` の event として記録・報告し、そのタブが閉じた後に triage を起動する。
 
-ラベルの契約・event の種類・通知の JSON（schema v1）・`issue-close`・`/run-watched` の動作の詳細は英語正本
+ラベルの契約・event の種類・通知の JSON（schema v1）・`kaji-issue-close`・`/kaji-run-watched` の動作の詳細は英語正本
 [watch.md](watch.md) を参照する。

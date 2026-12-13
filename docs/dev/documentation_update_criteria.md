@@ -51,7 +51,7 @@ Criteria for deciding in each phase whether docs need to be updated.
 
 ## Relation to the "Affected documents" table in the design document
 
-The "Affected documents" table in the design document is a prediction made at design time. `/i-dev-final-check` finalizes it based on the actual changes after implementation.
+The "Affected documents" table in the design document is a prediction made at design time. `/kaji-i-dev-final-check` finalizes it based on the actual changes after implementation.
 
 ## Syncing quickrefs with the source of truth
 
@@ -62,4 +62,4 @@ A quickref is limited to the minimum discipline needed every time and to pointer
 - Do not duplicate the same rule text in a quickref and in the source of truth. Put only short invariants and when to read in the quickref
 - In addition to the link check, confirm in review that each pointer points to the intended source-of-truth section
 
-The current quickref for implementation is [implement-quickref.md](./implement-quickref.md). The sync responsibility lies with whoever changes docs or skills involved in `/issue-implement`, `/issue-review-code`, or `/i-dev-final-check`.
+The current quickref for implementation is [implement-quickref.md](./implement-quickref.md). The sync responsibility lies with whoever changes docs or skills involved in `/kaji-issue-implement`, `/kaji-issue-review-code`, or `/kaji-i-dev-final-check`.

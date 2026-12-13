@@ -1,4 +1,4 @@
-"""Small tests: skill contracts for #543 (watch-triage forbidden list, issue-close labels)."""
+"""Small tests: skill contracts for #543 (watch-triage forbidden list, kaji-issue-close labels)."""
 
 from __future__ import annotations
 
@@ -10,8 +10,8 @@ import pytest
 pytestmark = pytest.mark.small
 
 ROOT = Path(__file__).resolve().parent.parent
-TRIAGE = ROOT / ".claude" / "skills" / "watch-triage" / "SKILL.md"
-ISSUE_CLOSE = ROOT / ".claude" / "skills" / "issue-close" / "SKILL.md"
+TRIAGE = ROOT / ".claude" / "skills" / "kaji-watch-triage" / "SKILL.md"
+ISSUE_CLOSE = ROOT / ".claude" / "skills" / "kaji-issue-close" / "SKILL.md"
 DESIGN = ROOT / "draft" / "design" / "issue-543-feat-series-issue-cli-skill.md"
 _SECTION = re.compile(
     r"<!-- watch-triage-forbidden:start -->(.*?)<!-- watch-triage-forbidden:end -->", re.S
@@ -244,7 +244,7 @@ def test_issue_close_calls_watch_labels() -> None:
     assert "python -m kaji_harness.scripts.watch_labels mark-follow-up" in text
 
 
-RUN_WATCHED = ROOT / ".claude" / "skills" / "run-watched" / "SKILL.md"
+RUN_WATCHED = ROOT / ".claude" / "skills" / "kaji-run-watched" / "SKILL.md"
 
 
 def test_run_watched_forbids_hand_written_yaml_and_direct_launch() -> None:
@@ -253,5 +253,5 @@ def test_run_watched_forbids_hand_written_yaml_and_direct_launch() -> None:
     assert "Do not start `kaji run` / `kaji run-series` directly" in text
     assert "python -m kaji_harness.scripts.run_watched plan" in text
     assert "python -m kaji_harness.scripts.run_watched execute --draft" in text
-    link = ROOT / ".agents" / "skills" / "run-watched"
+    link = ROOT / ".agents" / "skills" / "kaji-run-watched"
     assert link.is_symlink() and link.resolve() == RUN_WATCHED.parent.resolve()

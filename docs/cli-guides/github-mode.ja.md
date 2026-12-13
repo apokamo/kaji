@@ -21,10 +21,10 @@ Language: [English](github-mode.md) | 日本語
 > **Auto-close issues with merged linked pull requests**（Settings → General →
 > Features → Issues）を無効化している。この設定が抑止するのは **linked PR 経由の
 > 経路のみ** であり、commit message 経由の経路をカバーする保証はない。その前提で
-> `/i-pr` は PR description に live closing keyword を **1 行だけ**生成する
+> `/kaji-i-pr` は PR description に live closing keyword を **1 行だけ**生成する
 > （PR↔Issue の紐付けを自動化できる唯一の手段のため）。commit body（merge commit
 > message を含む）と、PR description のそれ以外の箇所では引き続き closing keyword
-> を書かない。issue の close は `/issue-close` で明示的に行う。
+> を書かない。issue の close は `/kaji-issue-close` で明示的に行う。
 >
 > 当該設定を無効化していないリポジトリで kaji を運用する場合は、PR description に
 > ついても従来どおり回避規約を適用すること。規約の正本は
@@ -122,9 +122,9 @@ kaji は GitHub project 直下の `.github/labels.yml` を label の正本とし
 - `kaji pr merge` は `--squash` / `--rebase` flag を **kaji 側で silent に除去**し、常に `gh pr merge --merge` 固定で叩く（`--no-ff` only の merge 規約）
 - `kaji pr review <pr> --approve` / `kaji pr review <pr> --request-changes` は self-PR (PR author == authenticated user) を検知すると `<!-- kaji-review: state=APPROVED -->` / `<!-- kaji-review: state=CHANGES_REQUESTED -->` marker 付き comment を Issue comments API に投稿することで review シグナルを表現し rc=0 を返す。`gh pr review --approve` / `--request-changes` は GitHub API が author の APPROVE / REQUEST_CHANGES event を `Can not approve your own pull request` / `Can not request changes on your own pull request` で 422 拒否するため、self-PR では skip される。非 self-PR では従来通り `gh pr review --approve` / `--request-changes` を委譲する。`--comment` / flag 無しは routing 段で `_github_pr_review` に分岐せず従来通り `gh pr review` へ passthrough
   - **`--request-changes` の body 必須契約（self / 非 self 一貫）**: GitHub REST API の `event=REQUEST_CHANGES` は body parameter を必須とするため、kaji 側で `--body` / `--body-file` 未指定または空白のみは subprocess 呼び出し前に `EXIT_INVALID_INPUT` (rc=2) で fail-fast する。`--approve` は GitHub API 側で body optional のため空 body を許容（既存挙動を維持）
-  - **marker comment の観測経路の非対称性**: self-PR fallback で投稿された marker comment は Issue Comments API (`/repos/<repo>/issues/<N>/comments`) に書き込まれるため、`kaji pr view <pr> --comments` 経由では取得可能だが、`kaji pr reviews <pr>` (`/pulls/<N>/reviews`) には現れない。後続の `pr-fix` skill は `kaji pr view --comments` を主要 read path としているため、観測経路上は問題なし
+  - **marker comment の観測経路の非対称性**: self-PR fallback で投稿された marker comment は Issue Comments API (`/repos/<repo>/issues/<N>/comments`) に書き込まれるため、`kaji pr view <pr> --comments` 経由では取得可能だが、`kaji pr reviews <pr>` (`/pulls/<N>/reviews`) には現れない。後続の `kaji-pr-fix` skill は `kaji pr view --comments` を主要 read path としているため、観測経路上は問題なし
 - `kaji issue comment <id> --verdict-step <step> --verdict-status <STATUS>` は判定コメントに verdict マーカーを付与する（下記 § 2.1）
-- `kaji issue start <id>` は決定論的な `issue-start` entry（`kaji_harness.scripts.issue_start`。workflow の `start` step が `exec_script` で起動するものと同じ）を実行する。main checkout で `<git_remote> <default_branch>` を fetch し、`FETCH_HEAD` と remote-tracking ref の一致を確認してから `--no-track` で worktree を作成（一致する既存 worktree は検証して再利用）し、`.venv` / `.kaji/config.local.toml` の symlink、Issue NOTE、`step=start status=PASS` 報告（1 回だけ）を行って verdict を出力する。想定内の失敗は `ABORT` verdict を出して exit 0、第 2 位置引数（廃止した `prefix`）は副作用なしの usage error（exit 2）。途中停止後の再実行は安全（Issue #569）
+- `kaji issue start <id>` は決定論的な `kaji-issue-start` entry（`kaji_harness.scripts.issue_start`。workflow の `start` step が `exec_script` で起動するものと同じ）を実行する。main checkout で `<git_remote> <default_branch>` を fetch し、`FETCH_HEAD` と remote-tracking ref の一致を確認してから `--no-track` で worktree を作成（一致する既存 worktree は検証して再利用）し、`.venv` / `.kaji/config.local.toml` の symlink、Issue NOTE、`step=start status=PASS` 報告（1 回だけ）を行って verdict を出力する。想定内の失敗は `ABORT` verdict を出して exit 0、第 2 位置引数（廃止した `prefix`）は副作用なしの usage error（exit 2）。途中停止後の再実行は安全（Issue #569）
 
 ### 2.2 複数 Issue の sequential series
 
@@ -166,13 +166,13 @@ state、lock、member 実行には副作用を与えない。provider API も参
 Issue が既に closed の member は再開せず親 run のプロファイルも引き継がないため、再開しうる member の
 Issue の状態を読み取りだけで参照する（Issue #612）。
 
-`/series-create <issues...> --id <id>` は YAML 生成、validation、dry-run まで行って停止する。
+`/kaji-series-create <issues...> --id <id>` は YAML 生成、validation、dry-run まで行って停止する。
 標準外 variant は `--workflow <issue>=<path>` で member 単位に明示する。skill は Issue metadata
 を read-only で参照し、Issue 更新や本実行は行わない。
 
 ### 2.1 `kaji issue comment` の verdict マーカー付与
 
-`kaji issue comment` に `--verdict-step <step> --verdict-status <STATUS>` を渡すと、CLI が comment body の **1 行目**に決定的な HTML コメントマーカー `<!-- kaji-verdict: step=<step> status=<STATUS> -->` を付与してから投稿する（GitHub UI 上では HTML コメントとして不可視）。cross-skill 契約（`issue-design` の BACK 再入検出）を SKILL.md 散文ではなく CLI 層に置くための機構（ADR 008 決定 3）。
+`kaji issue comment` に `--verdict-step <step> --verdict-status <STATUS>` を渡すと、CLI が comment body の **1 行目**に決定的な HTML コメントマーカー `<!-- kaji-verdict: step=<step> status=<STATUS> -->` を付与してから投稿する（GitHub UI 上では HTML コメントとして不可視）。cross-skill 契約（`kaji-issue-design` の BACK 再入検出）を SKILL.md 散文ではなく CLI 層に置くための機構（ADR 008 決定 3）。
 
 - **両フラグ同時必須**: 片方のみの指定は exit 2（stderr にエラー）。両方なしの従来呼び出しは一切変更しない（gh passthrough のまま）
 - **語彙検証（fail-loud）**: `--verdict-step` は `^[a-z][a-z0-9_-]*$`、`--verdict-status` は `PASS` / `RETRY` / `ABORT` / `BACK` / `BACK_<UPPER>`（`BACK_[A-Z0-9_]+`）。不正値は exit 2 で gh を起動しない
@@ -195,7 +195,7 @@ Issue の状態を読み取りだけで参照する（Issue #612）。
 
 ### 3.4 commit / PR description の `Fix #<N>` が無関係 GitHub issue を auto close
 
-GitHub の closing keyword（`Closes` / `Fix(es|ed)` / `Resolves` 等 + `#<N>`）は当該 issue を自動 close する。経路は 2 つあり、**PR description 経由**（merge 時に close。リポジトリ設定 **Auto-close issues with merged linked pull requests** を無効化すると抑止される）と、**commit message 経由**（commit が default branch に到達した時点で close。同設定がカバーする保証はない）である（[公式](https://docs.github.com/en/issues/tracking-your-work-with-issues/linking-a-pull-request-to-an-issue#linking-a-pull-request-to-an-issue-using-a-keyword)）。apokamo/kaji では同設定を無効化しており、kaji が生成する live closing keyword は `/i-pr` の `Closes <issue_ref>` 行 1 件のみ。それ以外の match（commit body / PR description の他の箇所）は hazard として placeholder 化する。grep 手順と placeholder 規約は [docs/dev/shared_skill_rules.md § auto close keyword 回避](../dev/shared_skill_rules.ja.md#auto-close-keyword-回避) を参照。
+GitHub の closing keyword（`Closes` / `Fix(es|ed)` / `Resolves` 等 + `#<N>`）は当該 issue を自動 close する。経路は 2 つあり、**PR description 経由**（merge 時に close。リポジトリ設定 **Auto-close issues with merged linked pull requests** を無効化すると抑止される）と、**commit message 経由**（commit が default branch に到達した時点で close。同設定がカバーする保証はない）である（[公式](https://docs.github.com/en/issues/tracking-your-work-with-issues/linking-a-pull-request-to-an-issue#linking-a-pull-request-to-an-issue-using-a-keyword)）。apokamo/kaji では同設定を無効化しており、kaji が生成する live closing keyword は `/kaji-i-pr` の `Closes <issue_ref>` 行 1 件のみ。それ以外の match（commit body / PR description の他の箇所）は hazard として placeholder 化する。grep 手順と placeholder 規約は [docs/dev/shared_skill_rules.md § auto close keyword 回避](../dev/shared_skill_rules.ja.md#auto-close-keyword-回避) を参照。
 
 意図せず close された場合は `gh issue reopen <N> --repo <owner>/<repo>` で reopen し、当該リポジトリ設定が無効のままかを確認する。
 

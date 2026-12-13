@@ -1,4 +1,4 @@
-"""issue-close SKILL.md の承認の正本（起動経路別）の記述を検証する（Issue #523）。
+"""kaji-issue-close SKILL.md の承認の正本（起動経路別）の記述を検証する（Issue #523）。
 
 review-poll が PASS 以外で ``review`` / ``pr-verify`` の PASS を経て close に到達した経路
 （Step 2.5 の ``MODE=skip``）で、close が self-PR の空 ``reviewDecision`` を未承認と読んで
@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pytest
 
-_SKILL = Path(__file__).resolve().parent.parent / ".claude/skills/issue-close/SKILL.md"
+_SKILL = Path(__file__).resolve().parent.parent / ".claude/skills/kaji-issue-close/SKILL.md"
 _CODE_BLOCK_RE = re.compile(r"```[^\n]*\n(.*?)\n```", re.DOTALL)
 
 

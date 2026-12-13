@@ -30,7 +30,7 @@ git absorb + `--no-ff` マージによるコミット履歴管理戦略。
 
 ## 推奨ツール
 
-[git-absorb](https://github.com/tummychow/git-absorb) のインストールを推奨する（未インストールの場合、`/i-pr` スキルでは absorb ステップがスキップされる）:
+[git-absorb](https://github.com/tummychow/git-absorb) のインストールを推奨する（未インストールの場合、`/kaji-i-pr` スキルでは absorb ステップがスキップされる）:
 
 ```bash
 # macOS
@@ -85,10 +85,10 @@ gh pr create --title "feat: 新機能" --body "..."
 kaji では PR を作成し、GitHub 上で merge commit を用いてマージする:
 
 ```bash
-# PR 作成（/i-pr スキルで自動化）
+# PR 作成（/kaji-i-pr スキルで自動化）
 gh pr create --title "feat: 新機能" --body "..."
 
-# マージ（/issue-close スキルで自動化）
+# マージ（/kaji-issue-close スキルで自動化）
 gh pr merge --merge --delete-branch
 ```
 
@@ -109,10 +109,10 @@ Features → Issues）を無効化している。この設定が無効化する�
 PR 経由）のみ** であり、**経路 2（commit message 経由）を抑止する保証はない**。
 この前提のもとで:
 
-- **PR description**: `/i-pr` が生成する `Closes <issue_ref>` 行 **1 行のみ**を
+- **PR description**: `/kaji-i-pr` が生成する `Closes <issue_ref>` 行 **1 行のみ**を
   許可（かつ必須）とする。PR と Issue の紐付け（linked PR 表示）を自動化できる
   唯一の手段であり、かつ経路 1 は repo 設定で無効化済みのため。Issue の close は
-  `/issue-close` で明示的に行う
+  `/kaji-issue-close` で明示的に行う
 - **commit body / merge commit message**: closing keyword + `#` + 番号の表記は
   **引き続き禁止**。経路 2 は repo 設定の対象外であり、記載すると default branch
   への到達時に Issue が意図せず close される可能性がある
@@ -123,7 +123,7 @@ PR 経由）のみ** であり、**経路 2（commit message 経由）を抑止�
 
 #### PR レビュー指摘対応（pr-fix の流れ）
 
-PR 作成後にレビュー指摘が付いた場合は、`/pr-fix` スキルが次の流れを担う（`/i-pr` 内の `git absorb --and-rebase` とは異なり、レビュー対応は **追加の fix コミット** として積む）:
+PR 作成後にレビュー指摘が付いた場合は、`/kaji-pr-fix` スキルが次の流れを担う（`/kaji-i-pr` 内の `git absorb --and-rebase` とは異なり、レビュー対応は **追加の fix コミット** として積む）:
 
 ```bash
 # 1. 指摘に対応してファイルを修正
@@ -139,9 +139,9 @@ git add . && git commit -m "fix: address PR review feedback for #<issue-number>"
 git push
 ```
 
-`/i-pr` 段階で履歴は既にレビュアーへ共有されているため、`/pr-fix` では履歴を書き換えず追加コミットを積む方針を取る。これにより `--force-with-lease` を要する場面が発生せず、レビュアーが PR 上で diff を追跡しやすい。
+`/kaji-i-pr` 段階で履歴は既にレビュアーへ共有されているため、`/kaji-pr-fix` では履歴を書き換えず追加コミットを積む方針を取る。これにより `--force-with-lease` を要する場面が発生せず、レビュアーが PR 上で diff を追跡しやすい。
 
-修正後は `/pr-verify` で既出指摘への対応と、修正による退行を確認する。判定の詳細は[スキル横断ルール](../dev/shared_skill_rules.ja.md#レビューサイクルの責務境界)を参照する。
+修正後は `/kaji-pr-verify` で既出指摘への対応と、修正による退行を確認する。判定の詳細は[スキル横断ルール](../dev/shared_skill_rules.ja.md#レビューサイクルの責務境界)を参照する。
 
 #### Git 一般論（ローカルマージ）
 
@@ -209,7 +209,7 @@ feature branch (worktree) → `--no-ff` merge とし、main 直コミットを�
 
 - `docs(...)`: `docs/` / `draft/` 配下の設計文書 / lab note 等、コードを伴わない文書変更
 - `chore`: 設定ファイル（`.gitignore` / `.github/labels.yml` 等）の minor 修正（コードビルドに影響しない範囲）
-- `chore(series)`: `/run-watched` による `.kaji/series/<id>.yaml` の新規追加 1 件だけ（#543 D7。YAML 以外を含む commit・既存 YAML の変更は対象外。push は `<sha>:refs/heads/<default_branch>` の 1 commit だけ）
+- `chore(series)`: `/kaji-run-watched` による `.kaji/series/<id>.yaml` の新規追加 1 件だけ（#543 D7。YAML 以外を含む commit・既存 YAML の変更は対象外。push は `<sha>:refs/heads/<default_branch>` の 1 commit だけ）
 
 コード変更を含むコミットの前には pre-commit チェック（`source .venv/bin/activate && make check`）を
 必ず通す。markdown / 設計文書のみのコミットは省略可。

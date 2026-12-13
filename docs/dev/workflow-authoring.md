@@ -130,7 +130,7 @@ directly as a subprocess with ``python -m <module>``
     ABORT: end
 ```
 
-`review-poll` can also be started standalone and reused as an exec_script skill, but the official workflows
+`kaji-review-poll` can also be started standalone and reused as an exec_script skill, but the official workflows
 (`official/dev.yaml` / `official/docs.yaml`) and their custom variants dispatch it through the installed `kaji` CLI
 (`kaji pr review-poll` → `review_poll_entry`) with `exec: [kaji, pr, review-poll]`.
 The source of truth for dispatch is the `exec` step on the workflow YAML side.
@@ -211,7 +211,7 @@ deterministic subprocess dispatch, but their purposes differ.
 - **Prefer `exec:`**: ad-hoc / inline deterministic steps closed within that workflow. Things that need neither reuse
   nor detailed documentation, such as metrics collection, artifact dumps, and external (non-Python) CLI calls.
 - **Prefer `exec_script:`**: named, reusable deterministic skills with documentation value. The safety restriction of
-  limiting to Python modules also pays off. As an exception, `review-poll` keeps its standalone start and reuse
+  limiting to Python modules also pays off. As an exception, `kaji-review-poll` keeps its standalone start and reuse
   contract in SKILL.md, while the builtin workflows start the entry module directly with an `exec` step.
 
 
@@ -222,14 +222,14 @@ Introduced in Phase 4. Declares the provider a workflow requires. When `kaji run
 
 | Value | Meaning |
 |-------|---------|
-| `github` | Requires forge features such as `i-pr` / `pr-fix` / `pr-verify` / `kaji pr ...` through the GitHub path |
+| `github` | Requires forge features such as `kaji-i-pr` / `kaji-pr-fix` / `kaji-pr-verify` / `kaji pr ...` through the GitHub path |
 | `any` | Provider-neutral. Design only / Issue operations only, and does not call the forge |
 
 When unspecified, it is `any` (to avoid breaking existing workflows).
 
 **Recommended migration for custom workflows**:
 
-- A custom workflow that includes forge features (`i-pr` / `pr-*` skills / `kaji pr ...`) can opt in to early
+- A custom workflow that includes forge features (`kaji-i-pr` / `pr-*` skills / `kaji pr ...`) can opt in to early
   fail-fast protection by adding `requires_provider: github`
 - A custom workflow without this change is not protected by this guard, and stops near the end of the workflow as
   before (the guard only provides early detection through fail-fast; the semantic behavior of the workflow does not
@@ -387,10 +387,10 @@ The timeout of an agent step is a **hard deadline measured from the attempt star
   agent sees with `date -u` is an estimate based on the wall clock. If the wall clock runs faster than the monotonic
   clock during execution (about 10% in Incident #393), the remaining time looks shorter than the real remaining time
   (the conservative side). Conversely, if it runs slower, it looks longer than the real remaining time, so the skill side
-  takes a reserve time (reserve time R in `issue-implement`) and wraps up early. R absorbs errors within that range, and
+  takes a reserve time (reserve time R in `kaji-issue-implement`) and wraps up early. R absorbs errors within that range, and
   does not guarantee arbitrary clock correction
 - **Pre-deadline checkpoint**: the procedure when work cannot be completed within the deadline (statuses only from the
-  keys of `step.on`) is defined by the skill. `issue-implement` hands off to the next attempt with the existing `RETRY`
+  keys of `step.on`) is defined by the skill. `kaji-issue-implement` hands off to the next attempt with the existing `RETRY`
   (counted by the `implementation` cycle). For how to write the rule, see [skill-authoring.md](skill-authoring.md)
   § Execution deadline and pre-deadline checkpoint
 
@@ -398,7 +398,7 @@ The timeout of an agent step is a **hard deadline measured from the attempt star
 
 Acceptance processing that does not fit deterministically within the timeout of one attempt, such as a nested full
 workflow, dogfooding that includes external agents, or repeated acceptance in a fresh environment, is not placed in a
-single step attempt. At the design stage (`issue-design` / `issue-review-design`), either show numeric grounds (bounded
+single step attempt. At the design stage (`kaji-issue-design` / `kaji-issue-review-design`), either show numeric grounds (bounded
 grounds) that the whole attempt of the target step fits within the timeout, or split it into an independent acceptance
 step or a separate workflow. Do not handle it by extending the timeout.
 
@@ -477,7 +477,7 @@ change, see the corresponding `[Unreleased]` BREAKING entry in `CHANGELOG.md`.
 # Before (removed; raises an error)
 steps:
   - id: fix-code
-    skill: issue-fix-code
+    skill: kaji-issue-fix-code
     agent: claude
     inject_verdict: true
     on:
@@ -486,7 +486,7 @@ steps:
 # After (session continuation within the same agent)
 steps:
   - id: fix-code
-    skill: issue-fix-code
+    skill: kaji-issue-fix-code
     agent: claude
     resume: review-code
     on:
@@ -511,7 +511,7 @@ cycles:
 
 steps:
   - id: design
-    skill: issue-design
+    skill: kaji-issue-design
     agent: claude
     model: claude-sonnet-4-6
     effort: medium
@@ -520,7 +520,7 @@ steps:
       ABORT: end
 
   - id: implement
-    skill: issue-implement
+    skill: kaji-issue-implement
     agent: claude
     resume: design
     on:
@@ -528,7 +528,7 @@ steps:
       ABORT: end
 
   - id: review-code
-    skill: issue-review-code
+    skill: kaji-issue-review-code
     agent: codex
     on:
       PASS: final-check
@@ -538,14 +538,14 @@ steps:
       ABORT: end
 
   - id: fix-code
-    skill: issue-fix-code
+    skill: kaji-issue-fix-code
     agent: claude
     on:
       PASS: verify-code
       ABORT: end
 
   - id: verify-code
-    skill: issue-verify-code
+    skill: kaji-issue-verify-code
     agent: codex
     resume: review-code
     on:
@@ -554,7 +554,7 @@ steps:
       ABORT: end
 
   - id: final-check
-    skill: i-dev-final-check
+    skill: kaji-i-dev-final-check
     agent: claude
     on:
       PASS: pr
@@ -562,7 +562,7 @@ steps:
       ABORT: end
 
   - id: pr
-    skill: i-pr
+    skill: kaji-i-pr
     agent: claude
     model: sonnet
     on:

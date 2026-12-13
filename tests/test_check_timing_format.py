@@ -17,16 +17,16 @@ _REPO_ROOT = Path(__file__).resolve().parent.parent
 _SKILLS_DIR = _REPO_ROOT / ".claude/skills"
 _DOCS_DIR = _REPO_ROOT / "docs"
 _CRITERIA = _DOCS_DIR / "dev/workflow_completion_criteria.md"
-_FOLLOW_UP_TEMPLATE = _SKILLS_DIR / "issue-close/templates/follow-up-issue.md"
-_ISSUE_CLOSE_SKILL = _SKILLS_DIR / "issue-close/SKILL.md"
-_ISSUE_CREATE_SKILL = _SKILLS_DIR / "issue-create/SKILL.md"
+_FOLLOW_UP_TEMPLATE = _SKILLS_DIR / "kaji-issue-close/templates/follow-up-issue.md"
+_ISSUE_CLOSE_SKILL = _SKILLS_DIR / "kaji-issue-close/SKILL.md"
+_ISSUE_CREATE_SKILL = _SKILLS_DIR / "kaji-issue-create/SKILL.md"
 _ISSUE_CREATE_TEMPLATES = tuple(
-    _SKILLS_DIR / f"issue-create/templates/issue-{kind}.md"
+    _SKILLS_DIR / f"kaji-issue-create/templates/issue-{kind}.md"
     for kind in ("feat", "bug", "refactor", "docs")
 )
 _OUTPUT_LANGUAGE = _SKILLS_DIR / "_shared/output-language.md"
-_ISSUE_BODY_TABLE = "### Issue body (issue-create templates)"
-_FOLLOW_UP_TABLE = "### Follow-up Issue body (issue-close template)"
+_ISSUE_BODY_TABLE = "### Issue body (kaji-issue-create templates)"
+_FOLLOW_UP_TABLE = "### Follow-up Issue body (kaji-issue-close template)"
 
 _CANONICAL_HEADING = "## Check timing formats"
 _CANONICAL_NAME = "Check timing formats"
@@ -173,7 +173,7 @@ def _timing_block_lines(text: str) -> list[list[str]]:
 
 
 def _template_timing_examples(path: Path) -> list[str]:
-    """issue-create テンプレートの時期ヒント行に載るインラインコードの例を返す。"""
+    """kaji-issue-create テンプレートの時期ヒント行に載るインラインコードの例を返す。"""
     heading = f"#### {_issue_heading('確認できる時期')}"
     examples: list[str] = []
     for line in _read(path).splitlines():
@@ -319,7 +319,7 @@ def test_referrers_link_to_canonical_section(path: Path) -> None:
     assert _CANONICAL_NAME in text
 
 
-# --- 観点 5: issue-close 手順（Medium） ---
+# --- 観点 5: kaji-issue-close 手順（Medium） ---
 
 
 @pytest.mark.medium
@@ -332,9 +332,9 @@ def test_issue_close_transfer_defines_check_timing() -> None:
     assert "Never use `- 即時` as the default value" in section
 
 
-# --- 観点 7: issue-close § 3 の転記・置換規則（Issue #582 M5。Medium） ---
+# --- 観点 7: kaji-issue-close § 3 の転記・置換規則（Issue #582 M5。Medium） ---
 #
-# 置換文は issue-close の判定表から取り出し、標準・標準外の判定は正本の表から導いたパターンで行う。
+# 置換文は kaji-issue-close の判定表から取り出し、標準・標準外の判定は正本の表から導いたパターンで行う。
 # テスト側に書式も置換文も二重定義しない（skill から規則を消すと、ここで取り出せずに失敗する）。
 
 _ORIGINAL_BODY = "<元の行の本文>"
@@ -342,7 +342,7 @@ _TIMING_STATE_HEADER = "| State of `TIMING_LINES` | `[check_timing]` |"
 
 
 def _check_timing_rules() -> list[tuple[str, str]]:
-    """issue-close § 3 の ``[check_timing]`` 判定表を (状態, 処置) の組で返す。"""
+    """kaji-issue-close § 3 の ``[check_timing]`` 判定表を (状態, 処置) の組で返す。"""
     transfer = f"## Common: transfer of {_issue_heading('ワークフロー完了後の確認項目')}"
     lines = _section(_read(_ISSUE_CLOSE_SKILL), transfer).splitlines()
     header_index = lines.index(_TIMING_STATE_HEADER)
@@ -380,7 +380,7 @@ def _missing_timing_line() -> str:
 
 
 def _transfer(parent_lines: list[str], issue_ref: str = "#12") -> list[str]:
-    """issue-close § 3 の判定表どおりに ``[check_timing]`` を組み立てる（テスト用の参照実装）。"""
+    """kaji-issue-close § 3 の判定表どおりに ``[check_timing]`` を組み立てる（テスト用の参照実装）。"""
     if not parent_lines:
         return [_missing_timing_line().replace("[issue_ref]", issue_ref)]
     patterns = _canonical_patterns()

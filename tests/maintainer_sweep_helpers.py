@@ -50,7 +50,7 @@ def followup_body(
     heading: str = "## When it can be checked",
     items_heading: str = "## Unchecked items",
 ) -> str:
-    """Build a follow-up body in the issue-close template shape."""
+    """Build a follow-up body in the kaji-issue-close template shape."""
     lines = ["<!-- kaji-follow-up-parent: #100 -->", "", "## Parent Issue", "", "- #100 parent", ""]
     lines += [items_heading, ""]
     lines += items if items is not None else ["- [ ] first check", "- [ ] second check"]

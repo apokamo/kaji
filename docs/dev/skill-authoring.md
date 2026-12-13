@@ -22,12 +22,12 @@ skill_dir = ".claude/skills"   # Required. The canonical directory
 
 ```
 .claude/skills/           # Canonical directory (given by skill_dir)
-  issue-design
-  issue-implement
-  issue-review-code
+  kaji-issue-design
+  kaji-issue-implement
+  kaji-issue-review-code
 
 .agents/skills/           # Symlinks for other agents
-  issue-review-code -> ../../.claude/skills/issue-review-code
+  kaji-issue-review-code -> ../../.claude/skills/kaji-issue-review-code
 ```
 
 Each skill is a directory that contains `SKILL.md`.
@@ -61,7 +61,7 @@ checks the following for each codex step and, if anything is missing, stops with
 
 For skills used by codex steps, always provide `.agents/skills/<skill>` as a symlink to the canonical directory
 somewhere between the workdir and the Git repo root (usually at the repo root)
-(e.g. `.agents/skills/review -> ../../.claude/skills/review`). Even when a subdirectory is the workdir,
+(e.g. `.agents/skills/kaji-review -> ../../.claude/skills/kaji-review`). Even when a subdirectory is the workdir,
 no copy in the subdirectory is needed if it is at the repo root.
 
 Verified Codex versions are codex-cli 0.159.2 (verified on a real machine that `$<skill>` is
@@ -74,7 +74,7 @@ and that skills above the repo root are not injected. #489). No minimum version 
 `SKILL.md` is limited to the step's responsibility, required invariants, execution order, and which material to read when. Long procedures and output templates that are not always needed are split out under the skill and explicitly Read right before use.
 
 ```text
-.claude/skills/issue-implement/
+.claude/skills/kaji-issue-implement/
   SKILL.md
   references/             # Situation-dependent detailed procedures / rubric mirror
   templates/              # Report templates used only near the end
@@ -99,7 +99,7 @@ Since Issue #582, skills are written in English, and the artifacts an agent writ
 - **Output language**: Issue comments, Issue / PR titles and bodies, design documents, and the verdict `reason` / `evidence` /
   `suggestion` are written in `[output] language` of `.kaji/config.toml` (a BCP 47 language tag. Default `en`).
   For agent steps via the harness, it is passed through the context variable `output_language` and the `## Output language` section of the prompt.
-  A manually started skill (such as `/pr-fix`) gets the effective value with `kaji config output-language`.
+  A manually started skill (such as `/kaji-pr-fix`) gets the effective value with `kaji config output-language`.
   For configuration details, see [configuration.md](../reference/configuration.md).
 - **Reference to the rules document**: every skill that writes artifacts references
   [`.claude/skills/_shared/output-language.md`](../../.claude/skills/_shared/output-language.md)
@@ -122,7 +122,7 @@ Since Issue #582, skills are written in English, and the artifacts an agent writ
 
 ```markdown
 ---
-name: issue-review-code
+name: kaji-issue-review-code
 description: "Run a code review and return a verdict"
 ---
 
@@ -161,7 +161,7 @@ runs it directly as a subprocess `python -m <module>`.
 
 ```markdown
 ---
-name: review-poll
+name: kaji-review-poll
 description: codex auto-review polling
 exec_script: kaji_harness.scripts.review_poll_entry
 ---
@@ -171,7 +171,7 @@ exec_script: kaji_harness.scripts.review_poll_entry
 |-----------|-----|------|------|
 | `exec_script` | str | Optional | Python module dotted path. Run as `python -m <value>` |
 
-Current exec_script skills: `review-poll` (`kaji_harness.scripts.review_poll_entry`) and `issue-start`
+Current exec_script skills: `kaji-review-poll` (`kaji_harness.scripts.review_poll_entry`) and `kaji-issue-start`
 (`kaji_harness.scripts.issue_start`. Issue #569). In both, the manual CLI (`kaji pr review-poll` /
 `kaji issue start <issue_id>`) joins the same entry `main`.
 
@@ -210,9 +210,9 @@ A skill's temporary files are placed in the location resolved once with [`_share
 (`KAJI_TMP_DIR` via the harness; `tmp/kaji/<issue_id>/manual-XXXXXX/` of the main checkout when started manually). The resolution does not persist across Bash calls, so each command
 reuses the resolved absolute path instead of referencing `$KAJI_TMP_DIR` directly. The resolved path may contain spaces, so commands
 wrap the whole path in double quotes, as in `"[skill_tmp_dir]/<file name>"`. The exception is paths that contain the Issue number
-(the `git worktree add` target of `incident-review`. Placing it under `tmp/` of the main checkout makes it a nested worktree, and
-the deletion in `issue-close` leaves a stale worktree registration), and `tests/test_skill_tmp_paths.py` checks
-all of `.claude/skills/`. The runner does not delete the dirs it creates. The per-Issue `tmp/kaji/<issue_id>/` is deleted by `issue-close` after the Issue is closed
+(the `git worktree add` target of `kaji-incident-review`. Placing it under `tmp/` of the main checkout makes it a nested worktree, and
+the deletion in `kaji-issue-close` leaves a stale worktree registration), and `tests/test_skill_tmp_paths.py` checks
+all of `.claude/skills/`. The runner does not delete the dirs it creates. The per-Issue `tmp/kaji/<issue_id>/` is deleted by `kaji-issue-close` after the Issue is closed
 (via the harness, the close step's own attempt dir and its parent dir are kept). For details, see
 [ARCHITECTURE.md](../ARCHITECTURE.md) § layout of run artifacts.
 
@@ -350,7 +350,7 @@ if `verdict_path` is still unpublished when it is reached, the harness ends the 
 - When handing over to the next attempt with a self-RETRY, do not bypass the cycle limit (`max_iterations`). Do not falsify the
   status to avoid the limit. Repeated checkpoints without progress, or processing that will not fit in any attempt, are not made RETRY but
   are sent to human judgment (ABORT / BACK if caused by the design)
-- Concrete example: `.claude/skills/issue-implement/SKILL.md` Step 1.5
+- Concrete example: `.claude/skills/kaji-issue-implement/SKILL.md` Step 1.5
 
 ## Using GitHub Issues
 
@@ -440,13 +440,13 @@ Via the harness, `issue_ref` is injected automatically into the prompt (formatte
 
 ### Manual-only skills
 
-Skills that handle phases before a workflow starts, like `issue-create`, are not targets of harness-driven runs. They add verdict output, but keep the existing `$ARGUMENTS` for input.
-`issue-start` runs as the workflow's `start` step via exec_script (using `KAJI_ISSUE_ID`), and when run manually it passes
+Skills that handle phases before a workflow starts, like `kaji-issue-create`, are not targets of harness-driven runs. They add verdict output, but keep the existing `$ARGUMENTS` for input.
+`kaji-issue-start` runs as the workflow's `start` step via exec_script (using `KAJI_ISSUE_ID`), and when run manually it passes
 the `issue_id` from `$ARGUMENTS` to `kaji issue start` (Issue #569).
 
 ### Getting review results in fix skills
 
-In `issue-fix-code` and `issue-fix-design`, whether via the harness or run manually, Issue comments are fetched as the source of truth for review results. If `previous_verdict` exists, it may be used as supplementary information.
+In `kaji-issue-fix-code` and `kaji-issue-fix-design`, whether via the harness or run manually, Issue comments are fetched as the source of truth for review results. If `previous_verdict` exists, it may be used as supplementary information.
 
 ```markdown
 ### Getting review results

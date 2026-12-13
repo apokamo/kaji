@@ -28,7 +28,7 @@ _ALLOWED_TOKEN_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"- close: #[^\s`]+ の close の後"),
     re.compile(r"- release: [^\s`]+ の後"),
     re.compile(r"その他:"),
-    # issue-close § 3 の置換文の固定部分
+    # kaji-issue-close § 3 の置換文の固定部分
     re.compile(r"親の記載「[^」]*」は標準の書き方ではない"),
     re.compile(r"親 Issue [^\s`]+ に確認できる時期の記載がない"),
     re.compile(r"に確認できる時期の記載がない"),
@@ -138,7 +138,7 @@ def _skills_writing_artifacts() -> list[str]:
 @pytest.mark.small
 def test_skills_writing_artifacts_exist() -> None:
     # 検出条件が壊れて空集合で素通りしないことの確認
-    assert {"issue-implement", "issue-design", "i-pr", "issue-close"} <= set(
+    assert {"kaji-issue-implement", "kaji-issue-design", "kaji-i-pr", "kaji-issue-close"} <= set(
         _skills_writing_artifacts()
     )
 
@@ -205,11 +205,11 @@ def _template_headings(path: Path) -> set[str]:
 @pytest.mark.parametrize(
     "template",
     [
-        "issue-create/templates/issue-feat.md",
-        "issue-create/templates/issue-bug.md",
-        "issue-create/templates/issue-refactor.md",
-        "issue-create/templates/issue-docs.md",
-        "issue-close/templates/follow-up-issue.md",
+        "kaji-issue-create/templates/issue-feat.md",
+        "kaji-issue-create/templates/issue-bug.md",
+        "kaji-issue-create/templates/issue-refactor.md",
+        "kaji-issue-create/templates/issue-docs.md",
+        "kaji-issue-close/templates/follow-up-issue.md",
     ],
 )
 def test_template_headings_are_in_heading_table(template: str) -> None:
@@ -228,7 +228,7 @@ def test_pre_handoff_review_passes_output_language_to_subagent() -> None:
     """Pre-Handoff Review のサブエージェント経路にも設定言語が届く（入力契約の正本は agent 側）。"""
     agent = (_AGENTS_DIR / "kaji-code-reviewer.md").read_text(encoding="utf-8")
     reference = (
-        _SKILLS_DIR / "issue-implement" / "references" / "pre-handoff-review.md"
+        _SKILLS_DIR / "kaji-issue-implement" / "references" / "pre-handoff-review.md"
     ).read_text(encoding="utf-8")
     input_section = agent.split("## Input (received through the prompt)", 1)[1].split("\n## ", 1)[0]
     output_section = agent.split("## Output format", 1)[1].split("\n## ", 1)[0]

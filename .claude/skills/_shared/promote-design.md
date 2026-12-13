@@ -1,6 +1,6 @@
 # Procedure for keeping a design document permanently (promotion)
 
-A shared procedure referenced from `i-dev-final-check`.
+A shared procedure referenced from `kaji-i-dev-final-check`.
 Among the design documents in `draft/design/`, those worth keeping permanently as architecture decisions or general
 guidelines are promoted to `docs/adr/` or `docs/dev/`.
 
@@ -21,7 +21,7 @@ Write the promoted document and the note added to the design document in the out
 | Anything else | No promotion needed (archiving in the Issue body is enough) |
 
 > Promotion is optional. Not every design document is a promotion target. If it does not apply, skip it and end with
-> only the archiving in the Issue body that `i-dev-final-check` does.
+> only the archiving in the Issue body that `kaji-i-dev-final-check` does.
 
 ## Promotion procedure
 
@@ -49,7 +49,7 @@ Do not copy `draft/design/issue-[issue_id]-*.md` as is; rewrite it as an indepen
 ### 4. Reference from the design document
 
 At the top of the original `draft/design/issue-[issue_id]-*.md` (right after the Summary section), add a link to the
-promoted document. This lets readers find the permanent version even after `i-dev-final-check` archives the design in
+promoted document. This lets readers find the permanent version even after `kaji-i-dev-final-check` archives the design in
 the Issue body.
 
 Example:

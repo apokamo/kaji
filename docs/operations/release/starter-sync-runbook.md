@@ -69,12 +69,12 @@ with a reason.
 
 Decisions live in a deterministic CLI, not in skill prose (ADR 008 decision 3). The skill only applies the decision results.
 
-- `kaji starter tracking-plan` (at release time, `/release` Step 8): if the same starter has 0 open tracking
+- `kaji starter tracking-plan` (at release time, `/kaji-release` Step 8): if the same starter has 0 open tracking
   Issues, it creates a new one (`CREATE`); if it has 1, it appends an `open` row at the end without breaking the existing
   rows (`APPEND`); if the row was already added, nothing changes (`IDEMPOTENT`); if 2 or more are found, it does not select
   or merge automatically and stops (`ABORT`. A human specifies `selected_issue_id` explicitly and then reruns it).
-- `kaji starter task-plan` (at sync time, at the start of `/update-starter` and in the completion
-  bookkeeping of `/release-starter`): decides continuing the batch in progress (`SYNC`, body unchanged), starting a new
+- `kaji starter task-plan` (at sync time, at the start of `/kaji-update-starter` and in the completion
+  bookkeeping of `/kaji-release-starter`): decides continuing the batch in progress (`SYNC`, body unchanged), starting a new
   batch that bundles all not-started `open` rows (`SYNC`, `covered_targets` = all `open`), reporting that all tasks are
   done (`CLOSABLE`), and applying the bookkeeping after a successful publish (`COMPLETED`). `completion` (`batch` +
   `completed_targets` + `published_tag`) is accepted only when it exactly matches the target set of the fixed batch;
@@ -112,15 +112,15 @@ Put one line in the body that names the target starter (this is separate from th
 starter_repo: owner/repo
 ```
 
-- Discovery: `update-starter` and `review-starter-update` each independently add to the investigation set the
+- Discovery: `kaji-update-starter` and `kaji-review-starter-update` each independently add to the investigation set the
   open Issues with the `starter-fix` label whose `starter_repo:` line in the body exactly matches the `starter_repo` of the
   tracking Issue. There is no string search on the title (for the same reason the `starter-sync` label was made the
   discovery key).
-- When it becomes a target: the next `update-starter` after the Issue is created. It is classified as category (1) and
+- When it becomes a target: the next `kaji-update-starter` after the Issue is created. It is classified as category (1) and
   published through the same path as the diff between Releases: candidate -> independent review -> atomic push after approval.
   If it is already included in the starting point, it goes into category (3) (already reflected) with a reason.
 - Responsibility for close: a human closes it after the publish and the post-workflow check (confirming the Issue's
-  completion criteria on the published snapshot). `update-starter` / `review-starter-update` / `release-starter` do not close it.
+  completion criteria on the published snapshot). `kaji-update-starter` / `kaji-review-starter-update` / `kaji-release-starter` do not close it.
 - Starter-only fixes without a kaji Release: do not publish a standalone `-rN` by hand; put the fix on the follow-up batch of
   the next kaji Release (including a patch release. Bump the version if needed).
 
@@ -143,15 +143,15 @@ Issues is not one of them.
 
 ## Workflow
 
-1. After confirming the PyPI publish, `/release` runs `kaji starter tracking-plan` for each starter,
+1. After confirming the PyPI publish, `/kaji-release` runs `kaji starter tracking-plan` for each starter,
    applies `CREATE` (create a new tracking Issue) or `APPEND` (add the follow-up task to the existing open tracking
    Issue), and links it from the kaji Release status table.
-2. `/update-starter <id>` takes `active_target` (the maximum target in the batch) / `covered_targets` of
+2. `/kaji-update-starter <id>` takes `active_target` (the maximum target in the batch) / `covered_targets` of
    `kaji starter task-plan` as its scope, sorts all changes into 3 categories, and commits directly to the local main
    synced with the remote main. It does not use a feature branch / worktree / PR / merge, and does not push before review.
-3. `/review-starter-update <id>` in a separate session performs an independent review fixed to target (= `active_target`) /
+3. `/kaji-review-starter-update <id>` in a separate session performs an independent review fixed to target (= `active_target`) /
    base / candidate.
-4. `/release-starter <id>` checks the latest PASS and the SHA, the quality gate, and the release-plan, and when there is a
+4. `/kaji-release-starter <id>` checks the latest PASS and the SHA, the quality gate, and the release-plan, and when there is a
    ref push, atomically pushes the annotated tag and main after human approval outside the workflow. After publishing,
    it updates the status table with `completion` of `kaji starter task-plan` and (only when `close_allowed` is true)
    closes the tracking Issue.
@@ -189,7 +189,7 @@ After approval, resume for the same tracking Issue with `--from release-starter`
 
 > **Warning**: if you start it without `--before release-starter`, under `execution_policy: auto` it moves
 > automatically to `release-starter` right after review PASS. Human approval before publishing depends only on the
-> instruction inside the `release-starter` skill (the Publish section); the workflow itself has no machine-readable
+> instruction inside the `kaji-release-starter` skill (the Publish section); the workflow itself has no machine-readable
 > approval gate. Always start runs for a tracking Issue in 2 phases (`--before` -> human approval -> `--from`).
 
 ## Release-specific follow-up items
@@ -207,7 +207,7 @@ Items that must be checked when following up in a starter, so they are not misse
 
 After Issue 341 is merged / closed, a separate kaji tracking Issue and a manual procedure pin the current starter main as
 the `kaji-v0.12.1` annotated tag + GitHub Release. Check the remote identity, dependency pin, quality gate, and human
-approval, then push atomically. Do not add a first-time fallback to the normal skill; `update-starter` before the
+approval, then push atomically. Do not add a first-time fallback to the normal skill; `kaji-update-starter` before the
 bootstrap is complete returns ABORT because the Release does not exist. GitHub Issues of the managed starters are disabled,
 and the reporting destination is the kaji Issue tracker.
 

@@ -2,7 +2,7 @@
 
 marker の無い作業報告は runner の comment fallback で全 step の候補に残るため、
 review-ready / fix / verify / i-doc 系の判定コメントと、final-check（docs 系）/
-start / close の報告コメントにも ``--verdict-step`` / ``--verdict-status`` を付ける。issue-fix-ready は見出し検索ではなく
+start / close の報告コメントにも ``--verdict-step`` / ``--verdict-status`` を付ける。kaji-issue-fix-ready は見出し検索ではなく
 ``step=review-ready`` marker で review-ready の判定を取得し、最新候補が不正なら
 古い RETRY に遡らず停止する（``resolve_latest_verdict`` と同じ停止契約）。
 """
@@ -28,25 +28,25 @@ _WORKFLOWS = _REPO / ".kaji/wf"
 
 # skill -> workflow YAML 上の step id（設計書「skill と step id の対応」）。
 _PRODUCER_STEP_IDS: dict[str, str] = {
-    "issue-review-ready": "review-ready",
-    "issue-fix-ready": "fix-ready",
-    "issue-fix-design": "fix-design",
-    "issue-verify-design": "verify-design",
-    "issue-fix-code": "fix-code",
-    "issue-verify-code": "verify-code",
-    "i-doc-update": "doc-update",
-    "i-doc-review": "doc-review",
-    "i-doc-fix": "doc-fix",
-    "i-doc-verify": "doc-verify",
-    "i-doc-final-check": "final-check",
-    "issue-close": "close",
+    "kaji-issue-review-ready": "review-ready",
+    "kaji-issue-fix-ready": "fix-ready",
+    "kaji-issue-fix-design": "fix-design",
+    "kaji-issue-verify-design": "verify-design",
+    "kaji-issue-fix-code": "fix-code",
+    "kaji-issue-verify-code": "verify-code",
+    "kaji-i-doc-update": "doc-update",
+    "kaji-i-doc-review": "doc-review",
+    "kaji-i-doc-fix": "doc-fix",
+    "kaji-i-doc-verify": "doc-verify",
+    "kaji-i-doc-final-check": "final-check",
+    "kaji-issue-close": "close",
 }
-# issue-start は Issue #569 で exec_script（``kaji_harness.issue_start``）へ移り、SKILL.md から
+# kaji-issue-start は Issue #569 で exec_script（``kaji_harness.issue_start``）へ移り、SKILL.md から
 # コメントを投稿しない。start marker の付与と PASS 時のみの投稿は ``tests/test_issue_start.py`` /
 # ``tests/test_issue_start_large_local.py`` が検証する。
 
 # 成功時だけ報告コメントを投稿する skill。marker の status は返却 status と一致させるため PASS 固定。
-_PASS_ONLY_REPORTERS: tuple[str, ...] = ("issue-close",)
+_PASS_ONLY_REPORTERS: tuple[str, ...] = ("kaji-issue-close",)
 
 _COMMENT_START_RE = re.compile(r"^[ \t]*kaji issue comment\b", re.MULTILINE)
 _BODY_ARG_RE = re.compile(r"--body(?:-file)?\b")
@@ -138,7 +138,7 @@ class TestProducerSkillsAttachVerdictMarker:
             assert _STATUS_TOKEN_RE.match(status), f"{skill}: --verdict-status {status}"
 
     def test_review_ready_templates_fix_each_status(self) -> None:
-        commands = _comment_commands(_read_skill("issue-review-ready"))
+        commands = _comment_commands(_read_skill("kaji-issue-review-ready"))
         statuses = sorted(flags[1] for c in commands if (flags := _verdict_flags(c)))
         assert statuses == ["ABORT", "PASS", "RETRY"]
 
@@ -149,7 +149,7 @@ class TestProducerSkillsAttachVerdictMarker:
         assert statuses == ["PASS"], f"{skill}: --verdict-status {statuses}"
 
     def test_fix_ready_uses_marker_instead_of_heading_search(self) -> None:
-        text = _read_skill("issue-fix-ready")
+        text = _read_skill("kaji-issue-fix-ready")
         assert 'from the latest "Readiness review" comment' not in text
         assert "step=review-ready" in text
 
@@ -169,8 +169,8 @@ class TestProducerStepIdsMatchWorkflows:
 
 
 def _fix_ready_program() -> str:
-    match = _FIX_READY_JQ_RE.search(_read_skill("issue-fix-ready"))
-    assert match, "issue-fix-ready SKILL.md の jq プログラムを抽出できない"
+    match = _FIX_READY_JQ_RE.search(_read_skill("kaji-issue-fix-ready"))
+    assert match, "kaji-issue-fix-ready SKILL.md の jq プログラムを抽出できない"
     return match.group("program")
 
 
@@ -195,7 +195,7 @@ def _run_fix_ready_jq(bodies: list[str]) -> dict[str, Any]:
 @pytest.mark.medium
 @pytest.mark.skipif(shutil.which("jq") is None, reason="jq is not installed")
 class TestFixReadyReviewReadySelection:
-    """issue-fix-ready の jq が最新の review-ready marker を fail-closed で選ぶ。"""
+    """kaji-issue-fix-ready の jq が最新の review-ready marker を fail-closed で選ぶ。"""
 
     def test_selects_latest_retry(self) -> None:
         result = _run_fix_ready_jq(
@@ -286,8 +286,8 @@ class TestFixReadyReviewReadySelection:
 
 
 def _fix_ready_shell_block() -> str:
-    match = _FIX_READY_SHELL_RE.search(_read_skill("issue-fix-ready"))
-    assert match, "issue-fix-ready SKILL.md の取得 bash ブロックを抽出できない"
+    match = _FIX_READY_SHELL_RE.search(_read_skill("kaji-issue-fix-ready"))
+    assert match, "kaji-issue-fix-ready SKILL.md の取得 bash ブロックを抽出できない"
     indent = match.group("indent")
     lines = match.group("block").split("\n")
     return "\n".join(line.removeprefix(indent) for line in lines).replace("[issue_id]", "547")
@@ -354,6 +354,6 @@ class TestFixReadyShellFailure:
         assert result == {"state": "fetch_failed", "exit_code": 0}
 
     def test_fetch_failed_row_aborts(self) -> None:
-        text = _read_skill("issue-fix-ready")
+        text = _read_skill("kaji-issue-fix-ready")
         assert re.search(r'^[ \t]*\| `state: "fetch_failed"` \| ABORT\. ', text, re.MULTILINE)
         assert "empty string (`kaji` / `jq` failure)" not in text

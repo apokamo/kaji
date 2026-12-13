@@ -4,11 +4,11 @@
 
 > **⚠️ 現状: 非運用 (historical)**
 >
-> kaji の release 運用は **`/release` skill ベース（CI 非依存 / maintainer 手元実行）** に移行している。本ドキュメントが対象とする GitHub release-please フローは **現在使用していない**。
+> kaji の release 運用は **`/kaji-release` skill ベース（CI 非依存 / maintainer 手元実行）** に移行している。本ドキュメントが対象とする GitHub release-please フローは **現在使用していない**。
 >
 > **`.github/workflows/release-please.yml` / `release-please-lock.yml` / `.github/release-please-config.json` / `.release-please-manifest.json` は #195 で削除済み**。本ドキュメントは将来 release-please ベース運用を再開する場合の参考資料として残置する。
 >
-> - 現行リリース運用: [`runbook.md`](./runbook.md)（`/release` skill ベース）と [`.claude/skills/release/SKILL.md`](../../../.claude/skills/release/SKILL.md)
+> - 現行リリース運用: [`runbook.md`](./runbook.md)（`/kaji-release` skill ベース）と [`.claude/skills/kaji-release/SKILL.md`](../../../.claude/skills/kaji-release/SKILL.md)
 > - 本ドキュメントの位置付け: 将来 release-please ベース運用を再開する場合の参考資料 / 歴史的経緯
 >
 > 以下の手順は **当時の release-please 稼働手順** をそのまま残したものであり、`runbook.md` 内の旧 section (通常リリース運用 / 初回リリース前チェックリスト 等) への参照は現行 runbook では存在しない。読み替えながら参照すること。
@@ -115,7 +115,7 @@ GitHub UI から設定する（`gh` CLI 未対応）:
 
 > **タイミング**: Step 1-3 完了後、初回 Release PR を merge する**前**までに実施する。
 >
-> **historical note**: 当時の運用では「dry-run 未実施で初回 Release PR を merge する場合は runbook.md §『初回リリース前チェックリスト』を参照」としていたが、現行 runbook.md は `/release` skill ベースに置換済みで該当 section は存在しない。GitHub 運用を再開する場合は本ドキュメントの記述から該当チェックリストを再構築すること。
+> **historical note**: 当時の運用では「dry-run 未実施で初回 Release PR を merge する場合は runbook.md §『初回リリース前チェックリスト』を参照」としていたが、現行 runbook.md は `/kaji-release` skill ベースに置換済みで該当 section は存在しない。GitHub 運用を再開する場合は本ドキュメントの記述から該当チェックリストを再構築すること。
 
 ### 4-1. 検証用 branch の準備
 
@@ -187,7 +187,7 @@ dry-run まで含む admin セットアップが完了したら、リリース�
 
 これらは Issue #153 が既に close 済みでも構わない。
 
-> **historical note**: 当時は runbook.md §「初回リリース前チェックリスト」と突き合わせる運用だったが、現行 runbook は `/release` skill ベースで該当 section が存在しない。GitHub 運用を再開する場合は本ドキュメントの Step 4-3 期待結果表をチェックリストとして使うこと。
+> **historical note**: 当時は runbook.md §「初回リリース前チェックリスト」と突き合わせる運用だったが、現行 runbook は `/kaji-release` skill ベースで該当 section が存在しない。GitHub 運用を再開する場合は本ドキュメントの Step 4-3 期待結果表をチェックリストとして使うこと。
 
 ## トラブルシューティング
 

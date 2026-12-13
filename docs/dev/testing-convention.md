@@ -231,8 +231,8 @@ Criteria for when to run what.
 |-----------|-------------|------|
 | During implementation (Red/Green cycle) | `pytest` (target tests or the whole suite) | Checking behavior during development |
 | Before commit | `ruff check` + `ruff format --check` + `mypy` + `pytest` | Quality gate (equivalent to `make check`. Non-destructive. Formatting is `make fmt`) |
-| Before PR (`/i-dev-final-check`) | `make check` | Final quality check |
-| Before a docs-only PR (`/i-doc-final-check`) | `make verify-docs` | Link consistency check |
+| Before PR (`/kaji-i-dev-final-check`) | `make check` | Final quality check |
+| Before a docs-only PR (`/kaji-i-doc-final-check`) | `make verify-docs` | Link consistency check |
 | CI | `make check` + `make verify-docs` | Automated quality verification |
 
 ### Execution principles

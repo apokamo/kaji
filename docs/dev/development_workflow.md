@@ -22,34 +22,34 @@ and follows [workflow_guide.md § dev-small](./workflow_guide.md).
 
 ```mermaid
 flowchart TB
-    start([start]) --> cr["/issue-create"]
-    cr --> rr["/issue-review-ready"]
-    rr -->|PASS| s1["/issue-start"]
-    rr -->|RETRY| rf["/issue-fix-ready"]
+    start([start]) --> cr["/kaji-issue-create"]
+    cr --> rr["/kaji-issue-review-ready"]
+    rr -->|PASS| s1["/kaji-issue-start"]
+    rr -->|RETRY| rf["/kaji-issue-fix-ready"]
     rf --> rr
     rr -->|ABORT| abort([abort])
-    s1 --> d1["/issue-design"]
-    d1 --> d2["/issue-review-design"]
+    s1 --> d1["/kaji-issue-design"]
+    d1 --> d2["/kaji-issue-review-design"]
     d2 --> d2a{Approve?}
-    d2a -->|No| d3["/issue-fix-design"]
-    d3 --> d4["/issue-verify-design"]
+    d2a -->|No| d3["/kaji-issue-fix-design"]
+    d3 --> d4["/kaji-issue-verify-design"]
     d4 -->|unresolved| d3
     d4 -->|resolved| d2a
     d2a -->|Yes| b["baseline-precheck (deterministic)"]
-    b -->|PASS| d5["/issue-implement"]
+    b -->|PASS| d5["/kaji-issue-implement"]
     b -->|ABORT| abort
-    d5 --> d6["/issue-review-code"]
+    d5 --> d6["/kaji-issue-review-code"]
     d6 --> d6a{Approve?}
-    d6a -->|No| d7["/issue-fix-code"]
-    d7 --> d8["/issue-verify-code"]
+    d6a -->|No| d7["/kaji-issue-fix-code"]
+    d7 --> d8["/kaji-issue-verify-code"]
     d8 -->|unresolved| d7
     d8 -->|resolved| d6a
-    d6a -->|Yes| d9["/i-dev-final-check"]
-    d9 -->|PASS| pr["/i-pr"]
+    d6a -->|Yes| d9["/kaji-i-dev-final-check"]
+    d9 -->|PASS| pr["/kaji-i-pr"]
     d9 -->|RETRY| d9
     d9 -->|BACK_IMPLEMENT| d5
     d9 -->|BACK_DESIGN| d1
-    pr --> close["/issue-close"]
+    pr --> close["/kaji-issue-close"]
     close --> done([end])
 ```
 
@@ -57,17 +57,17 @@ flowchart TB
 
 | Phase | Command | Main responsibilities |
 |----------|----------|-----------|
-| Filing | `/issue-create` | Create the Issue, add labels |
-| Readiness review | `/issue-review-ready` → `/issue-fix-ready` loop | Quality gate for how the Issue body is written |
-| Start | `/issue-start` | Create the worktree, add Worktree / Branch to the NOTE block in the Issue body |
-| Design | `/issue-design` | Write the design document (`draft/design/issue-XXX-*.md`), sort out affected documents, sort out the test policy, **design self-check** before hand-off (review-design rubric as the single source of truth) |
-| Design review | `/issue-review-design` | Check primary sources, design consistency, and impact assessment |
-| Baseline | `baseline-precheck` | Without starting an agent, structure the pre-change pytest run and judge clean / known_failures / blocked / invalid |
-| Implementation | `/issue-implement` | Implement, update docs, run the quality gate (`make check`), **pre-handoff review** before hand-off (Claude Code: `kaji-code-reviewer` subagent / agents without support: main-session self-check) |
-| Code review | `/issue-review-code` | Check design consistency, test evidence, and missed docs updates |
-| Final check | `/i-dev-final-check` | Final quality gate before the PR (`make check`), docs consistency, attaching the design document right under the NOTE, updating the Issue body |
-| PR creation | `/i-pr` | Resolve branch/worktree, push, `kaji pr create` (assumes `--no-ff` merge) |
-| Completion | `/issue-close` | PR merge, worktree cleanup, Issue close, completion report comment (*run by hand) |
+| Filing | `/kaji-issue-create` | Create the Issue, add labels |
+| Readiness review | `/kaji-issue-review-ready` → `/kaji-issue-fix-ready` loop | Quality gate for how the Issue body is written |
+| Start | `/kaji-issue-start` | Create the worktree, add Worktree / Branch to the NOTE block in the Issue body |
+| Design | `/kaji-issue-design` | Write the design document (`draft/design/issue-XXX-*.md`), sort out affected documents, sort out the test policy, **design self-check** before hand-off (review-design rubric as the single source of truth) |
+| Design review | `/kaji-issue-review-design` | Check primary sources, design consistency, and impact assessment |
+| Baseline | `kaji-baseline-precheck` | Without starting an agent, structure the pre-change pytest run and judge clean / known_failures / blocked / invalid |
+| Implementation | `/kaji-issue-implement` | Implement, update docs, run the quality gate (`make check`), **pre-handoff review** before hand-off (Claude Code: `kaji-code-reviewer` subagent / agents without support: main-session self-check) |
+| Code review | `/kaji-issue-review-code` | Check design consistency, test evidence, and missed docs updates |
+| Final check | `/kaji-i-dev-final-check` | Final quality gate before the PR (`make check`), docs consistency, attaching the design document right under the NOTE, updating the Issue body |
+| PR creation | `/kaji-i-pr` | Resolve branch/worktree, push, `kaji pr create` (assumes `--no-ff` merge) |
+| Completion | `/kaji-issue-close` | PR merge, worktree cleanup, Issue close, completion report comment (*run by hand) |
 
 ## Differences by type
 
@@ -82,9 +82,9 @@ The dev workflow flow itself does not depend on type, but the processing inside 
 | implement | Apply `_shared/implement-by-type/feat.md` (standard TDD) | Apply `_shared/implement-by-type/bug.md` (reproduction test first) | Apply `_shared/implement-by-type/refactor.md` (measure → safety net → change → measure again) |
 | review-code | Faithfulness to the IF contract | Red→Green evidence of the reproduction test, propagated fixes for defects with the same root | Guarantee of unchanged behavior, achievement of the improvement metrics |
 
-**Do not add type branching to the fix/verify skills (`issue-fix-*` / `issue-verify-*` / `pr-fix` / `pr-verify`)**. It would undermine the convergence guarantee of the review cycle (the handling of regressions caused by the fix in [`_shared/rebuttal.md`](../../.claude/skills/_shared/rebuttal.md)).
+**Do not add type branching to the fix/verify skills (`kaji-issue-fix-*` / `kaji-issue-verify-*` / `kaji-pr-fix` / `kaji-pr-verify`)**. It would undermine the convergence guarantee of the review cycle (the handling of regressions caused by the fix in [`_shared/rebuttal.md`](../../.claude/skills/_shared/rebuttal.md)).
 
-**type:docs is out of scope for the dev workflow**. Use the docs-only workflow (starting from `/i-doc-update`).
+**type:docs is out of scope for the dev workflow**. Use the docs-only workflow (starting from `/kaji-i-doc-update`).
 
 **Non-canonical types (`type:test` / `type:chore` / `type:perf` / `type:security`)** are treated the same as `type:feature` in the skills that branch above (fallback rule).
 
@@ -106,26 +106,26 @@ The dev workflow flow itself does not depend on type, but the processing inside 
 ## How completion criteria work
 
 - Each phase checks, near its end, the in-workflow completion criteria that can be checked at that stage, and leaves evidence in an Issue comment
-- `i-dev-final-check` checks the evidence of the earlier stages across the board and makes the final judgment on whether to proceed to the PR
+- `kaji-i-dev-final-check` checks the evidence of the earlier stages across the board and makes the final judgment on whether to proceed to the PR
 - Whether docs need updating is checked at each of design / implement / review-code / final-check
-- On PASS, `i-dev-final-check` updates the completion criteria checkboxes except the post-workflow checks, and attaches the design document right under the NOTE
-- `issue-close` transfers the unfinished `### Post-workflow checks` to a follow-up Issue before closing the parent Issue
+- On PASS, `kaji-i-dev-final-check` updates the completion criteria checkboxes except the post-workflow checks, and attaches the design document right under the NOTE
+- `kaji-issue-close` transfers the unfinished `### Post-workflow checks` to a follow-up Issue before closing the parent Issue
 
 ## Pre-Handoff Review
 
-`A gate right before the design / implement hand-off`. Right before the `design → review-design` and `implement → review-code` hand-offs, a **pre-handoff review** that compares the work products against the review side's rubric is mandatory. No duplicate checklist is created; the `/issue-review-design` / `/issue-review-code` SKILL.md files are referenced as **the single source of truth for the rubric**.
+`A gate right before the design / implement hand-off`. Right before the `design → review-design` and `implement → review-code` hand-offs, a **pre-handoff review** that compares the work products against the review side's rubric is mandatory. No duplicate checklist is created; the `/kaji-issue-review-design` / `/kaji-issue-review-code` SKILL.md files are referenced as **the single source of truth for the rubric**.
 
 | Phase | Step inside the skill | Path (capability-based) |
 |---------|------------------|------------------------|
-| design hand-off | `/issue-design` Step 2.6 (Self-Check) | main-session self-check (rubric: review-design SKILL.md Step 1.5 / Step 2 § type weighting / § critical decision audit / § review criteria 1 to 5) |
-| implement hand-off | `/issue-implement` Step 8.5 (Pre-Handoff Review) | Claude Code: `kaji-code-reviewer` subagent / Codex, Antigravity, etc.: main-session self-check (same rubric) |
+| design hand-off | `/kaji-issue-design` Step 2.6 (Self-Check) | main-session self-check (rubric: review-design SKILL.md Step 1.5 / Step 2 § type weighting / § critical decision audit / § review criteria 1 to 5) |
+| implement hand-off | `/kaji-issue-implement` Step 8.5 (Pre-Handoff Review) | Claude Code: `kaji-code-reviewer` subagent / Codex, Antigravity, etc.: main-session self-check (same rubric) |
 
-At start, `/issue-implement` reads [implement-quickref.md](./implement-quickref.md) and partially reads the source-of-truth conventions depending on the situation. For the Baseline Check, [baseline-check.md](./baseline-check.md) and the structured artifact are the source of truth; for the detailed Pre-Handoff Review procedure and the implementation completion report template, the files under the skill are the source of truth.
+At start, `/kaji-issue-implement` reads [implement-quickref.md](./implement-quickref.md) and partially reads the source-of-truth conventions depending on the situation. For the Baseline Check, [baseline-check.md](./baseline-check.md) and the structured artifact are the source of truth; for the detailed Pre-Handoff Review procedure and the implementation completion report template, the files under the skill are the source of truth.
 
-dev-small has no separate Pre-Handoff Review step or report. `issue-small-change-execute` checks the implementer's diff,
-and viewpoints such as scope mixing and the auto-close rules are gathered in the independent review of `issue-small-change-review`. The mandate in this section applies to standard dev.
+dev-small has no separate Pre-Handoff Review step or report. `kaji-issue-small-change-execute` checks the implementer's diff,
+and viewpoints such as scope mixing and the auto-close rules are gathered in the independent review of `kaji-issue-small-change-review`. The mandate in this section applies to standard dev.
 
-**Verdict layer separation**: what the pre-handoff review returns is a **self-assessment** of `Yes` / `No` / `With fixes`, not a formal kaji workflow verdict (`PASS` / `RETRY` / `BACK` / `ABORT`). The formal verdict is issued later by `/issue-review-design` / `/issue-review-code`.
+**Verdict layer separation**: what the pre-handoff review returns is a **self-assessment** of `Yes` / `No` / `With fixes`, not a formal kaji workflow verdict (`PASS` / `RETRY` / `BACK` / `ABORT`). The formal verdict is issued later by `/kaji-issue-review-design` / `/kaji-issue-review-code`.
 
 The `kaji-code-reviewer` subagent is defined in `.claude/agents/kaji-code-reviewer.md` (a hard boundary of tools: `Read` / `Grep` / `Glob` only; `Bash` / `Edit` / `Write` / `WebFetch` and so on are not granted). In agent runtimes other than Claude Code, starting the Agent tool fails, so the main session takes the fallback branch of applying the rubric in the same markdown within its own session.
 
@@ -138,7 +138,7 @@ For details, see:
 ## Critical decisions and one-way doors
 
 In `review-ready → design → review-design`, the critical policies and source of truth a human decided are propagated
-without weakening them. `issue-design` is not a decision-making phase; it details the decided policies to
+without weakening them. `kaji-issue-design` is not a decision-making phase; it details the decided policies to
 an implementable granularity, and records the sources of human decisions and the AI's assumptions separately in provenance.
 
 The axis of judgment is not "does it seem important" but "can it be fixed cheaply later if it is wrong". A cheaply fixable
@@ -157,7 +157,7 @@ A mismatch stops with **exit 2** + switching steps on stderr before the dispatch
   ([workflow_guide.md](workflow_guide.md) § provider × workflow mapping table)
 - A workflow with `requires_provider: any` passes regardless of provider (`design-only.yaml`)
 
-Combined with the skill layer (the provider resolution check in Step 0 of `pr-fix` / `pr-verify` / `i-pr`),
+Combined with the skill layer (the provider resolution check in Step 0 of `kaji-pr-fix` / `kaji-pr-verify` / `kaji-i-pr`),
 this stops forge features from being started by mistake.
 
 ## Managing the minimum GitHub CLI version (Issue #372)
@@ -213,7 +213,7 @@ PR titles also follow Conventional Commits. Because `--no-ff` merge leaves a mer
 ## Handling design documents
 
 - The in-progress design document is `draft/design/issue-XXX-*.md` (inside the worktree, committed)
-- On PASS of `/i-dev-final-check`, it is attached with `<details>` right under the NOTE block of the Issue body (reachable from the Issue even after the worktree is removed)
+- On PASS of `/kaji-i-dev-final-check`, it is attached with `<details>` right under the NOTE block of the Issue body (reachable from the Issue even after the worktree is removed)
 - Architecture decisions are persisted as ADRs in `docs/adr/` (as before)
 - When existing docs need updating, see `_shared/promote-design.md`
 - dev-small neither creates nor requires a design document (the source of truth for requirements is the Issue body and the human decisions). It does not attach or promote a design document either
@@ -221,13 +221,13 @@ PR titles also follow Conventional Commits. Because `--no-ff` merge leaves a mer
 ```mermaid
 flowchart LR
     A["draft/design/<br/>issue-XXX-*.md"] -->|in progress| B["exists in the worktree"]
-    B -->|i-dev-final-check PASS| C["attached with &lt;details&gt;<br/>right under the NOTE in the Issue body"]
+    B -->|kaji-i-dev-final-check PASS| C["attached with &lt;details&gt;<br/>right under the NOTE in the Issue body"]
     B -->|worktree removed| D["(disappears naturally)"]
 ```
 
 ## Structure of the Issue body
 
-After `/issue-start` runs, a NOTE block is added at the top of the Issue body:
+After `/kaji-issue-start` runs, a NOTE block is added at the top of the Issue body:
 
 ```markdown
 > [!NOTE]
@@ -237,7 +237,7 @@ After `/issue-start` runs, a NOTE block is added at the top of the Issue body:
 (original Issue body)
 ```
 
-After the PR is created (`/i-pr` adds the PR number):
+After the PR is created (`/kaji-i-pr` adds the PR number):
 
 ```markdown
 > [!NOTE]
@@ -246,7 +246,7 @@ After the PR is created (`/i-pr` adds the PR number):
 > **PR**: #456
 ```
 
-On PASS of `/i-dev-final-check`, the design document is attached right under the NOTE (for details, see "Issue body update protocol" in [workflow_completion_criteria.md](./workflow_completion_criteria.md)).
+On PASS of `/kaji-i-dev-final-check`, the design document is attached right under the NOTE (for details, see "Issue body update protocol" in [workflow_completion_criteria.md](./workflow_completion_criteria.md)).
 
 ## Command list
 
@@ -254,28 +254,28 @@ On PASS of `/i-dev-final-check`, the design document is attached right under the
 
 | Command | Description |
 |----------|------|
-| `/issue-create` | Create the Issue + add labels |
-| `/issue-review-ready` | Readiness review of the Issue body (gate shared by all workflows) |
-| `/issue-fix-ready` | Respond to readiness RETRY findings |
-| `/issue-start` | Build the worktree + add Worktree/Branch to the NOTE block in the Issue body |
-| `/i-dev-final-check` | Gather evidence + quality checks + attach the design document right under the NOTE + update the Issue body |
-| `/i-pr` | Tidy commits + push + create the PR |
-| `/issue-close` | PR merge + remove the worktree + safely delete branches + close the Issue + delete the Issue's temporary work directory (`tmp/kaji/<issue_id>/`) (*run by hand) |
+| `/kaji-issue-create` | Create the Issue + add labels |
+| `/kaji-issue-review-ready` | Readiness review of the Issue body (gate shared by all workflows) |
+| `/kaji-issue-fix-ready` | Respond to readiness RETRY findings |
+| `/kaji-issue-start` | Build the worktree + add Worktree/Branch to the NOTE block in the Issue body |
+| `/kaji-i-dev-final-check` | Gather evidence + quality checks + attach the design document right under the NOTE + update the Issue body |
+| `/kaji-i-pr` | Tidy commits + push + create the PR |
+| `/kaji-issue-close` | PR merge + remove the worktree + safely delete branches + close the Issue + delete the Issue's temporary work directory (`tmp/kaji/<issue_id>/`) (*run by hand) |
 
 ### Design phase
 
 | Command | Description |
 |----------|------|
-| `/issue-design` | Write the design document in `draft/design/` |
-| `/issue-review-design` | Design review (new findings allowed) |
-| `/issue-fix-design` | Fix the design |
-| `/issue-verify-design` | Re-check the design (only new findings that are regressions caused by the fix count toward the verdict. `_shared/rebuttal.md`) |
+| `/kaji-issue-design` | Write the design document in `draft/design/` |
+| `/kaji-issue-review-design` | Design review (new findings allowed) |
+| `/kaji-issue-fix-design` | Fix the design |
+| `/kaji-issue-verify-design` | Re-check the design (only new findings that are regressions caused by the fix count toward the verdict. `_shared/rebuttal.md`) |
 
 ### Implementation phase
 
 | Command | Description |
 |----------|------|
-| `/issue-implement` | Implement with TDD + `make check` |
-| `/issue-review-code` | Code review (new findings allowed) |
-| `/issue-fix-code` | Fix the code |
-| `/issue-verify-code` | Re-check the code (no new findings; regressions caused by the fix are only recorded. `_shared/rebuttal.md`) |
+| `/kaji-issue-implement` | Implement with TDD + `make check` |
+| `/kaji-issue-review-code` | Code review (new findings allowed) |
+| `/kaji-issue-fix-code` | Fix the code |
+| `/kaji-issue-verify-code` | Re-check the code (no new findings; regressions caused by the fix are only recorded. `_shared/rebuttal.md`) |

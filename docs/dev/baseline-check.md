@@ -58,7 +58,7 @@ The entrypoint uses the worktree's `.venv/bin/python` and starts pytest without 
 
 ## At the start of implement
 
-`issue-implement` validates the artifact and confirms that `measured_commit` is an ancestor of HEAD.
+`kaji-issue-implement` validates the artifact and confirms that `measured_commit` is an ancestor of HEAD.
 For `known_failures`, it passes the change scope of the design document to the following evaluation function.
 Calls with `--evaluate` / `--compare` must always pass `--worktree [worktree_dir]`
 (`KAJI_WORKTREE_DIR` is not injected into agent steps).
@@ -70,8 +70,8 @@ python -m kaji_harness.scripts.baseline_precheck --worktree [worktree_dir] \
 
 dev-small has no design document, so the scope input is as follows.
 
-- `issue-small-change-execute`: the target paths fixed as the policy before editing
-- `issue-small-change-review`: the paths of the actual diff from `git diff --name-only [git_remote]/[default_branch]...HEAD`
+- `kaji-issue-small-change-execute`: the target paths fixed as the policy before editing
+- `kaji-issue-small-change-review`: the paths of the actual diff from `git diff --name-only [git_remote]/[default_branch]...HEAD`
 
 ```bash
 python -m kaji_harness.scripts.baseline_precheck --worktree [worktree_dir] \
@@ -92,9 +92,9 @@ python -m kaji_harness.scripts.baseline_precheck --worktree [worktree_dir] --com
 ```
 
 A commit is allowed only when ruff / format / mypy all PASS and `--compare` returns
-`verdict: ok` and `regressions: []`. `issue-implement` / `issue-review-code` /
-`issue-fix-code` / `issue-verify-code` / `i-dev-final-check`, and dev-small's `issue-small-change-execute` /
-`issue-small-change-review` use the same artifact and comparison function, and do not
+`verdict: ok` and `regressions: []`. `kaji-issue-implement` / `kaji-issue-review-code` /
+`kaji-issue-fix-code` / `kaji-issue-verify-code` / `kaji-i-dev-final-check`, and dev-small's `kaji-issue-small-change-execute` /
+`kaji-issue-small-change-review` use the same artifact and comparison function, and do not
 search Issue comments, re-parse pytest text, or compare 3-tuples by hand.
 
 ## Re-measurement and resume

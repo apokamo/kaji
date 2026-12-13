@@ -1,4 +1,4 @@
-"""Workflow description contract relied on by the series-create skill.
+"""Workflow description contract relied on by the kaji-series-create skill.
 
 Medium: loads the official workflow YAML set from disk.
 """
@@ -12,7 +12,7 @@ import yaml
 
 pytestmark = pytest.mark.medium
 
-SKILL = Path(__file__).resolve().parents[1] / ".claude/skills/series-create/SKILL.md"
+SKILL = Path(__file__).resolve().parents[1] / ".claude/skills/kaji-series-create/SKILL.md"
 
 
 def test_official_workflow_descriptions_define_unique_auto_selection() -> None:

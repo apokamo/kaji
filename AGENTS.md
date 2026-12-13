@@ -25,7 +25,7 @@ belong in README.md / llms.txt, not in this file.
 
 ## Routing (kind of work → entry point)
 
-- Development work: skill lifecycle (/issue-create → … → /issue-close) → docs/dev/workflow_guide.md
+- Development work: skill lifecycle (/kaji-issue-create → … → /kaji-issue-close) → docs/dev/workflow_guide.md
 - Issue / PR operations: `kaji issue` / `kaji pr` (delegates to the `gh` CLI internally. Calling `gh` directly is also fine)
 - Documentation index: docs/README.md
 
@@ -45,28 +45,28 @@ When code navigation is needed, the official Pyright LSP plugin may be used opti
 
 ## Development Skills
 
-Skills live in `.claude/skills/`. They manage the lifecycle from `/issue-create` to `/issue-close` and the
+Skills live in `.claude/skills/`. They manage the lifecycle from `/kaji-issue-create` to `/kaji-issue-close` and the
 review convergence cycle after a PR is created.
 
 | Phase | Skill |
 |-------|-------|
-| Filing | `/issue-create` |
-| Human interview before a workflow starts (optional, started explicitly. Pick one) | `/grill-me` (terminal only) / `/show-and-grill` (shows a page of figures and tables for each question) |
-| Readiness gate | `/issue-review-ready` → (`/issue-fix-ready`) |
-| Start | `/issue-start` |
-| Design | `/issue-design` → `/issue-review-design` → (`/issue-fix-design` → `/issue-verify-design`) |
-| Implementation | `/issue-implement` → `/issue-review-code` → (`/issue-fix-code` → `/issue-verify-code`) |
-| docs-only | `/i-doc-update` → `/i-doc-review` → (`/i-doc-fix` → `/i-doc-verify`) |
-| Final check | `/i-dev-final-check` / `/i-doc-final-check` |
-| Light route (custom `dev-small`, on trial, chosen explicitly. Small fixes whose design decisions are already made) | `issue-small-change-execute` (change / fix-change) → separate session `issue-small-change-review` (review-change / verify-change) |
-| PR creation | `/i-pr` |
-| After PR review | `/pr-fix` / `/pr-verify` / `/review-cycle` |
-| Completion | `/issue-close` |
-| Incident investigation (layer 2, started by hand) | `/incident-cycle` (internally: `incident-investigate` → `incident-review` → (`incident-fix` → `incident-verify`) → `incident-report`) |
-| Starting a watched series and judging stops (repos that declare `[watch]`) | `/run-watched` (entry point for starting) / `/watch-triage` (started automatically by `kaji watch`) |
-| Sweeping follow-up and incident Issues (started by hand, always with approval) | `/maintainer-sweep` |
-| Release | `/release` |
-| Starter sync (after a Release) | `/update-starter` → separate session `/review-starter-update` → `/release-starter` |
+| Filing | `/kaji-issue-create` |
+| Human interview before a workflow starts (optional, started explicitly. Pick one) | `/kaji-grill-me` (terminal only) / `/show-and-grill` (shows a page of figures and tables for each question) |
+| Readiness gate | `/kaji-issue-review-ready` → (`/kaji-issue-fix-ready`) |
+| Start | `/kaji-issue-start` |
+| Design | `/kaji-issue-design` → `/kaji-issue-review-design` → (`/kaji-issue-fix-design` → `/kaji-issue-verify-design`) |
+| Implementation | `/kaji-issue-implement` → `/kaji-issue-review-code` → (`/kaji-issue-fix-code` → `/kaji-issue-verify-code`) |
+| docs-only | `/kaji-i-doc-update` → `/kaji-i-doc-review` → (`/kaji-i-doc-fix` → `/kaji-i-doc-verify`) |
+| Final check | `/kaji-i-dev-final-check` / `/kaji-i-doc-final-check` |
+| Light route (custom `dev-small`, on trial, chosen explicitly. Small fixes whose design decisions are already made) | `kaji-issue-small-change-execute` (change / fix-change) → separate session `kaji-issue-small-change-review` (review-change / verify-change) |
+| PR creation | `/kaji-i-pr` |
+| After PR review | `/kaji-pr-fix` / `/kaji-pr-verify` / `/kaji-review-cycle` |
+| Completion | `/kaji-issue-close` |
+| Incident investigation (layer 2, started by hand) | `/kaji-incident-cycle` (internally: `kaji-incident-investigate` → `kaji-incident-review` → (`kaji-incident-fix` → `kaji-incident-verify`) → `kaji-incident-report`) |
+| Starting a watched series and judging stops (repos that declare `[watch]`) | `/kaji-run-watched` (entry point for starting) / `/kaji-watch-triage` (started automatically by `kaji watch`) |
+| Sweeping follow-up and incident Issues (started by hand, always with approval) | `/kaji-maintainer-sweep` |
+| Release | `/kaji-release` |
+| Starter sync (after a Release) | `/kaji-update-starter` → separate session `/kaji-review-starter-update` → `/kaji-release-starter` |
 
 Details of each skill's role: [docs/dev/workflow_guide.md](docs/dev/workflow_guide.md)
 

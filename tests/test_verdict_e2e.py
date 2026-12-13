@@ -49,7 +49,7 @@ class TestRealAgentOutputFixtures:
             "| Issue | #73 |\n"
             "| PR | #75 |\n\n"
             "### 次のステップ\n\n"
-            "`/issue-close 73` でIssueをクローズしてください。\n\n"
+            "`/kaji-issue-close 73` でIssueをクローズしてください。\n\n"
             "---VERDICT---\n"
             "status: PASS\n"
             "reason: |\n"

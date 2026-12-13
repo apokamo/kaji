@@ -123,7 +123,7 @@ class SessionState:
         """worktree/branch を構造化保存する（冪等。既に保存済みなら no-op）。
 
         Issue #218: mutable label からの再合成を避けるため、
-        ``issue-start`` が確定した worktree/branch を 1 度だけ state に焼き込む。
+        ``kaji-issue-start`` が確定した worktree/branch を 1 度だけ state に焼き込む。
         """
         if self.worktree_dir is not None and self.branch_name is not None:
             return

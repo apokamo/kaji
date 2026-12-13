@@ -1,6 +1,6 @@
 # Implement by Type: bug (implementing a bug fix)
 
-The procedure for fixing an Issue of `type:bug` with `/issue-implement`.
+The procedure for fixing an Issue of `type:bug` with `/kaji-issue-implement`.
 
 ## Nature of a bug implementation
 

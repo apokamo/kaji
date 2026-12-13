@@ -32,29 +32,34 @@ def _workflow() -> Workflow:
         description="",
         execution_policy="auto",
         steps=[
-            Step(id="start", skill="issue-start", agent="claude", on={"PASS": "implement"}),
+            Step(id="start", skill="kaji-issue-start", agent="claude", on={"PASS": "implement"}),
             Step(
-                id="implement", skill="issue-implement", agent="claude", on={"PASS": "review-code"}
+                id="implement",
+                skill="kaji-issue-implement",
+                agent="claude",
+                on={"PASS": "review-code"},
             ),
             Step(
                 id="review-code",
-                skill="issue-review-code",
+                skill="kaji-issue-review-code",
                 agent="codex",
                 on={"PASS": "verify-code"},
             ),
             Step(
                 id="verify-code",
-                skill="issue-verify-code",
+                skill="kaji-issue-verify-code",
                 agent="codex",
                 resume="review-code",
                 on={"PASS": "pr"},
             ),
-            Step(id="pr", skill="i-pr", agent="claude", resume="implement", on={"PASS": "close"}),
-            Step(id="close", skill="issue-close", agent="claude", on={"PASS": "end"}),
+            Step(
+                id="pr", skill="kaji-i-pr", agent="claude", resume="implement", on={"PASS": "close"}
+            ),
+            Step(id="close", skill="kaji-issue-close", agent="claude", on={"PASS": "end"}),
             # 標準と異なる step ID から再開禁止 skill を参照する alias（一般則の検証用）。
-            Step(id="publish", skill="i-pr", agent="claude", on={"PASS": "end"}),
+            Step(id="publish", skill="kaji-i-pr", agent="claude", on={"PASS": "end"}),
             # 安全な skill が再開禁止 skill 側へ resume する組み合わせ（`resume:` 判定対象の検証用）。
-            Step(id="fix-pr-meta", skill="issue-fix-code", resume="pr", agent="claude"),
+            Step(id="fix-pr-meta", skill="kaji-issue-fix-code", resume="pr", agent="claude"),
             # exec-step: skill=None が gate に誤ヒットしないことの境界確認用。
             Step(id="baseline", exec=["true"], on={"PASS": "end"}),
         ],
@@ -232,10 +237,10 @@ def test_rate_limit_token_quota_text_is_not_treated_as_credential_leak() -> None
 @pytest.mark.parametrize(
     ("failed_step_id", "skill"),
     [
-        ("start", "issue-start"),
-        ("pr", "i-pr"),
-        ("close", "issue-close"),
-        ("publish", "i-pr"),  # 標準と異なる step ID からの alias（一般則の検証）
+        ("start", "kaji-issue-start"),
+        ("pr", "kaji-i-pr"),
+        ("close", "kaji-issue-close"),
+        ("publish", "kaji-i-pr"),  # 標準と異なる step ID からの alias（一般則の検証）
     ],
 )
 def test_non_resumable_skill_gate_blocks_regardless_of_step_id(
@@ -355,7 +360,7 @@ def test_resume_target_check_blocks_when_only_resume_target_is_non_resumable() -
     )
     d = _plan(snapshot)
     assert d.decision == "not_resumable"
-    assert any("resume_from=pr" in e and "skill=i-pr" in e for e in d.evidence)
+    assert any("resume_from=pr" in e and "skill=kaji-i-pr" in e for e in d.evidence)
 
 
 def test_resume_target_check_blocks_when_only_failed_step_is_non_resumable() -> None:
@@ -369,7 +374,7 @@ def test_resume_target_check_blocks_when_only_failed_step_is_non_resumable() -> 
     )
     d = _plan(snapshot)
     assert d.decision == "not_resumable"
-    assert any("failed_step=pr" in e and "skill=i-pr" in e for e in d.evidence)
+    assert any("failed_step=pr" in e and "skill=kaji-i-pr" in e for e in d.evidence)
 
 
 def test_resume_target_check_continues_normally_when_both_sides_are_safe() -> None:

@@ -22,7 +22,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 WF_PATH = REPO_ROOT / ".kaji" / "wf" / "official" / "incident.yaml"
 SKILLS_DIR = REPO_ROOT / ".claude" / "skills"
 AGENT_PATH = REPO_ROOT / ".claude" / "agents" / "kaji-incident-reviewer.md"
-TEMPLATE_PATH = SKILLS_DIR / "incident-investigate" / "artifact-template.md"
+TEMPLATE_PATH = SKILLS_DIR / "kaji-incident-investigate" / "artifact-template.md"
 
 EXPECTED_STEPS = {"investigate", "review", "fix", "verify", "report"}
 
@@ -59,7 +59,7 @@ class TestIncidentWorkflowStructure:
         wf = load_workflow(WF_PATH)
         assert len(wf.cycles) == 1
         cycle = wf.cycles[0]
-        assert cycle.name == "incident-review"
+        assert cycle.name == "kaji-incident-review"
         assert cycle.entry == "review"
         assert cycle.loop == ["fix", "verify"]
         assert cycle.max_iterations == 3
@@ -115,11 +115,11 @@ class TestIncidentAssetsExist:
     @pytest.mark.parametrize(
         "skill_name",
         [
-            "incident-investigate",
-            "incident-review",
-            "incident-fix",
-            "incident-verify",
-            "incident-report",
+            "kaji-incident-investigate",
+            "kaji-incident-review",
+            "kaji-incident-fix",
+            "kaji-incident-verify",
+            "kaji-incident-report",
         ],
     )
     def test_referenced_skill_exists(self, skill_name: str) -> None:

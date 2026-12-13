@@ -4,11 +4,11 @@
 
 > **⚠️ Current status: not in operation (historical)**
 >
-> kaji's release operation has moved to a **`/release` skill-based process (CI-independent / run locally by the maintainer)**. The GitHub release-please flow this document covers is **not currently used**.
+> kaji's release operation has moved to a **`/kaji-release` skill-based process (CI-independent / run locally by the maintainer)**. The GitHub release-please flow this document covers is **not currently used**.
 >
 > **`.github/workflows/release-please.yml` / `release-please-lock.yml` / `.github/release-please-config.json` / `.release-please-manifest.json` were deleted in #195**. This document is kept as reference material in case release-please-based operation is resumed in the future.
 >
-> - Current release operation: [`runbook.md`](./runbook.md) (`/release` skill-based) and [`.claude/skills/release/SKILL.md`](../../../.claude/skills/release/SKILL.md)
+> - Current release operation: [`runbook.md`](./runbook.md) (`/kaji-release` skill-based) and [`.claude/skills/kaji-release/SKILL.md`](../../../.claude/skills/kaji-release/SKILL.md)
 > - Role of this document: reference material in case release-please-based operation is resumed in the future / historical background
 >
 > The steps below are kept **exactly as the release-please operating procedure of that time**, and the references to old sections in `runbook.md` (regular release operation / pre-first-release checklist, etc.) do not exist in the current runbook. Read them with that in mind and interpret accordingly.
@@ -115,7 +115,7 @@ Do the real-environment verification before the production Release PR is generat
 
 > **Timing**: run it after Steps 1-3 are complete and **before** the first Release PR is merged.
 >
-> **historical note**: the operation of that time said "if the first Release PR is merged without running the dry-run, see runbook.md § 'Pre-first-release checklist'", but the current runbook.md has been replaced with the `/release` skill-based process and that section does not exist. If GitHub-based operation is resumed, rebuild the relevant checklist from the content of this document.
+> **historical note**: the operation of that time said "if the first Release PR is merged without running the dry-run, see runbook.md § 'Pre-first-release checklist'", but the current runbook.md has been replaced with the `/kaji-release` skill-based process and that section does not exist. If GitHub-based operation is resumed, rebuild the relevant checklist from the content of this document.
 
 ### 4-1. Preparing the verification branch
 
@@ -187,7 +187,7 @@ When the admin setup, including the dry-run, is complete, record it as release p
 
 It does not matter if Issue #153 is already closed.
 
-> **historical note**: at the time, the operation was to cross-check against runbook.md § "Pre-first-release checklist", but the current runbook is `/release` skill-based and that section does not exist. If GitHub-based operation is resumed, use the expected results table in Step 4-3 of this document as the checklist.
+> **historical note**: at the time, the operation was to cross-check against runbook.md § "Pre-first-release checklist", but the current runbook is `/kaji-release` skill-based and that section does not exist. If GitHub-based operation is resumed, use the expected results table in Step 4-3 of this document as the checklist.
 
 ## Troubleshooting
 

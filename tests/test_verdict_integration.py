@@ -423,7 +423,7 @@ class TestPreviousVerdictPropagation:
             "Result: BACK\n"
             "Reason: 設計に問題あり\n"
             "Evidence: API仕様不整合\n"
-            "Suggestion: issue-design を再実行\n"
+            "Suggestion: kaji-issue-design を再実行\n"
         )
         verdict = parse_verdict(output, VALID_STATUSES)
 
@@ -436,7 +436,7 @@ class TestPreviousVerdictPropagation:
 
         step = Step(
             id="fix-step",
-            skill="issue-fix-design",
+            skill="kaji-issue-fix-design",
             agent="claude",
             resume="fix",
             on={"PASS": "end", "BACK": "design"},
@@ -469,7 +469,7 @@ class TestSkillOutputTemplateParsing:
     """Parse verdict from output that resembles real skill output templates."""
 
     def test_issue_implement_verdict_template(self) -> None:
-        """Parse the standard issue-implement verdict format."""
+        """Parse the standard kaji-issue-implement verdict format."""
         output = (
             "## 実装完了\n\n"
             "| 項目 | 値 |\n|------|-----|\n| Issue | #77 |\n\n"
@@ -486,7 +486,7 @@ class TestSkillOutputTemplateParsing:
         assert result.status == "PASS"
 
     def test_issue_review_code_verdict_template(self) -> None:
-        """Parse the standard issue-review-code verdict format with RETRY."""
+        """Parse the standard kaji-issue-review-code verdict format with RETRY."""
         output = (
             "## コードレビュー結果\n\n"
             "### 指摘事項\n"
@@ -548,7 +548,7 @@ class TestRunnerVerdictNotFoundPropagation:
             steps=[
                 Step(
                     id="implement",
-                    skill="issue-implement",
+                    skill="kaji-issue-implement",
                     agent="claude",
                     on={"PASS": "end", "ABORT": "end"},
                 ),

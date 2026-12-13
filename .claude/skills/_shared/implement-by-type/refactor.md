@@ -1,6 +1,6 @@
 # Implement by Type: refactor (implementing a refactoring)
 
-The procedure for implementing an Issue of `type:refactor` with `/issue-implement`.
+The procedure for implementing an Issue of `type:refactor` with `/kaji-issue-implement`.
 
 ## Nature of a refactor implementation
 

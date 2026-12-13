@@ -1,6 +1,6 @@
 """Tests for Issue #218: runner backfill / override / capture of worktree state.
 
-mutable label からの再合成を防ぎ、`issue-start` 確定後の worktree/branch を
+mutable label からの再合成を防ぎ、`kaji-issue-start` 確定後の worktree/branch を
 SessionState 経由で正本として使うことを検証する。
 """
 

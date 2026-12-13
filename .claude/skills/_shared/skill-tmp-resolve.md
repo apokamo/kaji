@@ -35,7 +35,7 @@ Use an existing directory inside the repo (a worktree or the main checkout) as t
   - `kaji config default-branch | LC_ALL=C tr -cd '\000-\011\013-\037\177:' | wc -c` is not 0 (a control character
     other than LF, or `:`)
   - `kaji config default-branch | wc -l` is not 1 (there is an LF besides the trailing LF the CLI adds)
-- The manual path selects the default branch checkout with the same selection conditions as issue-close Step 2 /
+- The manual path selects the default branch checkout with the same selection conditions as kaji-issue-close Step 2 /
   Step 5.6: a name that passes `git check-ref-format "refs/heads/<name>"`; exactly one checkout in
   `git worktree list --porcelain -z` has `branch refs/heads/<name>`; its registration is not prunable; its path
   (before and after resolution) is absolute and contains no newline or `'`; it is the top level of a worktree of the
@@ -60,8 +60,8 @@ KAJI:DEFAULT_BRANCH:EOF
 DEFAULT_BRANCH=${DEFAULT_BRANCH%.}; DEFAULT_BRANCH=${DEFAULT_BRANCH%"$NL"}
 DEFAULT_BRANCH=$DEFAULT_BRANCH ISSUE_ID='[issue_id]' sh -s <<'KAJI_SKILL_TMP_EOF'
 set -eu
-# >>> kaji-select-main (identical text in issue-close Step 5.6 and _shared/skill-tmp-resolve.md)
-# Select exactly one checkout of the default branch. The selection conditions are the same as issue-close Step 2.
+# >>> kaji-select-main (identical text in kaji-issue-close Step 5.6 and _shared/skill-tmp-resolve.md)
+# Select exactly one checkout of the default branch. The selection conditions are the same as kaji-issue-close Step 2.
 # On success, put the physical path in KAJI_MAIN and return 0; on failure, put the reason in KAJI_REASON and return 1
 km_nl='
 '
@@ -173,7 +173,7 @@ fi
 case $ISSUE_ID in
   '' | *[!0123456789]*) echo "skill-tmp-resolve: issue_id is not a number: $ISSUE_ID" >&2; exit 1 ;;
 esac
-# Validate the default branch name and identify exactly one checkout of it (same selection conditions as issue-close Step 2 / Step 5.6; supports a bare layout)
+# Validate the default branch name and identify exactly one checkout of it (same selection conditions as kaji-issue-close Step 2 / Step 5.6; supports a bare layout)
 kaji_select_main || { echo "skill-tmp-resolve: $KAJI_REASON" >&2; exit 1; }
 MAIN=$KAJI_MAIN
 mkdir -p "$MAIN/tmp/kaji/$ISSUE_ID"
@@ -198,7 +198,7 @@ value in the form `"[skill_tmp_dir]/<file name>"`, with the whole path in double
   use temporary files (fetching or editing the Issue body, creating a follow-up, and so on); stop under that skill's
   failure rules. Do not fall back to a shared place such as `/tmp` (the collisions would come back)
 - **No need to delete it yourself**: the directories of both paths are under `<main checkout>/tmp/kaji/[issue_id]/`,
-  and Step 5.6 of `/issue-close` collects them after the Issue is closed. `tmp/kaji/` is hidden from git by
+  and Step 5.6 of `/kaji-issue-close` collects them after the Issue is closed. `tmp/kaji/` is hidden from git by
   `.gitignore` (content `*`)
 - `manual-XXXXXX` from a manual start does not match the runner's numbering rule `^[0-9]{4,6}$`, so it does not
   interfere with the runner's sequence numbers

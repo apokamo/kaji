@@ -153,7 +153,7 @@ labels:
 
   - name: "state:planned"
     color: "89dceb"
-    description: "series に投入済みで、まだ run が始まっていない（/run-watched・kaji watch が付与）"
+    description: "series に投入済みで、まだ run が始まっていない（/kaji-run-watched・kaji watch が付与）"
 
   - name: "state:running"
     color: "a6e3a1"
@@ -165,7 +165,7 @@ labels:
 
   - name: "state:done"
     color: "9399b2"
-    description: "close 済み（completed。issue-close・kaji watch が付与）"
+    description: "close 済み（completed。kaji-issue-close・kaji watch が付与）"
 
   - name: "state:hold"
     color: "f9e2af"
@@ -173,10 +173,10 @@ labels:
 
   - name: "state:needs-maintainer"
     color: "fab387"
-    description: "保守者の対応待ち（人・issue-close の follow-up 起票時に付与）"
+    description: "保守者の対応待ち（人・kaji-issue-close の follow-up 起票時に付与）"
 
   # ============================================================
-  # wf:* (3) — /run-watched が既定に使う workflow（name: と一致。人が起票時に任意で付与）
+  # wf:* (3) — /kaji-run-watched が既定に使う workflow（name: と一致。人が起票時に任意で付与）
   # ============================================================
 
   - name: "wf:dev"

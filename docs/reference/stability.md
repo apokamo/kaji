@@ -65,8 +65,8 @@ entry has all three parts before the release is published.
 That is the requirement, not a record that every past change was filed this
 way. Some contract changes have been listed in other sections. For example,
 v0.27.0 listed under `### Added` the shared rebuttal rules (#591): from that
-release, `i-doc-fix` requires a table of remaining findings that the review
-report format of v0.26.0 did not have, and `i-doc-verify` requires the new
+release, `kaji-i-doc-fix` requires a table of remaining findings that the review
+report format of v0.26.0 did not have, and `kaji-i-doc-verify` requires the new
 disposition table. When you upgrade, read the whole entry of each release, not
 only its `### BREAKING CHANGE` section.
 

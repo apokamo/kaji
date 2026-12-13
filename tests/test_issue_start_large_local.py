@@ -1,4 +1,4 @@
-"""Large (large_local) tests for the deterministic ``issue-start`` entry (Issue #569).
+"""Large (large_local) tests for the deterministic ``kaji-issue-start`` entry (Issue #569).
 
 実 git subprocess（ネットワーク無し）と fake provider で、1 プロセスの entry が
 context 取得 → fetch / 照合 → ``--no-track`` worktree 作成 → symlink → NOTE → 報告 → verdict を

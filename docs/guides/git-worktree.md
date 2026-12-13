@@ -151,16 +151,16 @@ A worktree is created per Issue to enable parallel development.
 
 The worktree lifecycle is managed by skills:
 
-- `/issue-start [issue-number]`: creates the worktree and the `.venv` symbolic link, and appends metadata to the Issue body.
+- `/kaji-issue-start [issue-number]`: creates the worktree and the `.venv` symbolic link, and appends metadata to the Issue body.
   The workflow's `start` step and the manual `kaji issue start [issue-number]` run the same deterministic script
   (`kaji_harness.scripts.issue_start`) in one process (no agent is started; Issue #569).
   The base is `<git_remote>/<default_branch>` right after a fetch (it checks that `FETCH_HEAD` matches the remote-tracking ref),
   and the branch is created with `--no-track`. If it stops partway, re-running the same command verifies and reuses the worktree
   already registered at the expected path / branch without resetting or deleting it, and performs only the unfinished symlink, NOTE, and report. A path / branch
   mismatch or an existing symlink pointing to a different target is an ABORT (nothing is overwritten or deleted)
-- `/pr-fix [issue-number]`: handles PR review findings in **the same worktree**
-- `/pr-verify [issue-number]`: checks how the earlier findings were addressed, and checks for regressions caused by the fix
-- `/issue-close [issue-number]`: removes the `.venv` symlink, removes the worktree, deletes the branch, merges the PR, and deletes the Issue's temporary work directory (`tmp/kaji/<issue_id>/`)
+- `/kaji-pr-fix [issue-number]`: handles PR review findings in **the same worktree**
+- `/kaji-pr-verify [issue-number]`: checks how the earlier findings were addressed, and checks for regressions caused by the fix
+- `/kaji-issue-close [issue-number]`: removes the `.venv` symlink, removes the worktree, deletes the branch, merges the PR, and deletes the Issue's temporary work directory (`tmp/kaji/<issue_id>/`)
 
 When removing a worktree by hand, the `.venv` symbolic link must be removed first (`git worktree remove` fails if there is an untracked file):
 
@@ -172,11 +172,11 @@ git branch -d feat/42
 
 ### Worktree scope rules
 
-Creating a PR is not the goal of a worktree but an intermediate checkpoint. Keep the worktree until `/issue-close` is run, and finish handling PR review findings in the same worktree.
+Creating a PR is not the goal of a worktree but an intermediate checkpoint. Keep the worktree until `/kaji-issue-close` is run, and finish handling PR review findings in the same worktree.
 
-- **Keep the worktree after the PR is created**: do not remove the worktree when `/i-pr` completes. The worktree's scope lasts until `/issue-close` is run
-- **Handle PR review findings in the same worktree**: do not switch to another worktree or to the `main` branch; run `/pr-fix` **inside the same worktree**. This keeps branch / venv / artifacts consistent
-- **Remove only via `/issue-close`**: going through `/issue-close` instead of calling `gh pr merge` directly guarantees the order: remove `.venv` symlink → remove worktree → safely delete branch
+- **Keep the worktree after the PR is created**: do not remove the worktree when `/kaji-i-pr` completes. The worktree's scope lasts until `/kaji-issue-close` is run
+- **Handle PR review findings in the same worktree**: do not switch to another worktree or to the `main` branch; run `/kaji-pr-fix` **inside the same worktree**. This keeps branch / venv / artifacts consistent
+- **Remove only via `/kaji-issue-close`**: going through `/kaji-issue-close` instead of calling `gh pr merge` directly guarantees the order: remove `.venv` symlink → remove worktree → safely delete branch
 
 ### Sharing .venv
 

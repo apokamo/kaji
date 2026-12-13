@@ -1,10 +1,10 @@
 # Critical Decision Checklist (source of truth)
 
 The source of truth, shared by the workflow skills, for separating key human decisions from AI assumptions.
-`issue-review-ready` / `issue-design` / `issue-review-design` refer to this document and do not copy its judgment
+`kaji-issue-review-ready` / `kaji-issue-design` / `kaji-issue-review-design` refer to this document and do not copy its judgment
 criteria into individual skills.
 
-`grill-me` / `show-and-grill` (a human picks one of them), which interview for requirements before a workflow starts,
+`kaji-grill-me` / `show-and-grill` (a human picks one of them), which interview for requirements before a workflow starts,
 also reuse this document's decision axes and provenance format. They do not copy this document as a fixed list of
 questions; they build the undecided branches from the Issue and the investigation results.
 
@@ -17,7 +17,7 @@ Once a workflow has started, later steps proceed, as a rule, without synchronous
 must not override, weaken, or downgrade to "reference material" the key decisions that humans made.
 When primary sources contradict each other, the AI does not pick whichever is convenient either.
 
-`issue-design` is not the place to newly decide requirements or key policies; it is **the place to refine decided
+`kaji-issue-design` is not the place to newly decide requirements or key policies; it is **the place to refine decided
 policies to an implementable level of detail**. Within the decided scope, the AI may make the implementation approach,
 test viewpoints, and the application of existing patterns concrete.
 
@@ -105,10 +105,10 @@ interpretation, do not proceed with the design.
 
 | step | Responsibility |
 |------|----------------|
-| `grill-me` / `show-and-grill` (outside the workflow, started on purpose, one of the two) | In the human-attended part, check undecided branches one question at a time, and pin the human decisions in the Issue body `## Decisions` and the grounds in a provenance comment. Does not judge readiness |
-| `issue-review-ready` | Detects undecided one-way doors and source-of-truth contradictions in the Issue body and human comments before work starts |
-| `issue-design` | Refines decided policies and records the decision provenance and AI assumptions in the design document. Stops if a one-way door surfaces during the design |
-| `issue-review-design` | Independently checks the sources in the provenance, and checks for overridden human decisions, disguised assumptions, and undecided one-way doors |
+| `kaji-grill-me` / `show-and-grill` (outside the workflow, started on purpose, one of the two) | In the human-attended part, check undecided branches one question at a time, and pin the human decisions in the Issue body `## Decisions` and the grounds in a provenance comment. Does not judge readiness |
+| `kaji-issue-review-ready` | Detects undecided one-way doors and source-of-truth contradictions in the Issue body and human comments before work starts |
+| `kaji-issue-design` | Refines decided policies and records the decision provenance and AI assumptions in the design document. Stops if a one-way door surfaces during the design |
+| `kaji-issue-review-design` | Independently checks the sources in the provenance, and checks for overridden human decisions, disguised assumptions, and undecided one-way doors |
 
 The earlier a step stops, the smaller the rework, but do not skip later checks because an earlier step passed.
 

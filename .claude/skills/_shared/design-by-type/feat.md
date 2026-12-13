@@ -1,7 +1,7 @@
 # Design by Type: feat (new feature)
 
 Structure guidelines for writing the design document of an Issue labeled `type:feature`.
-This file is dispatched from the `issue-design` skill.
+This file is dispatched from the `kaji-issue-design` skill.
 
 Write the design document in the output language: follow [_shared/output-language.md](../output-language.md).
 The section names below are English names; write them in the output language as that file says.
@@ -15,7 +15,7 @@ The section names below are English names; write them in the output language as 
 
 ## Required sections
 
-Using the design document template of `issue-design` as the base, a feat **makes the following concrete**.
+Using the design document template of `kaji-issue-design` as the base, a feat **makes the following concrete**.
 
 ### 1. Summary (1–2 sentences)
 
@@ -94,4 +94,4 @@ A feat tends to create new user-facing documents. Always assess the following:
 
 ## Handling the docs type
 
-Issues with type=docs are out of scope for this skill. Route them to `/i-doc-update`.
+Issues with type=docs are out of scope for this skill. Route them to `/kaji-i-doc-update`.

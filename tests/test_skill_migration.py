@@ -17,7 +17,7 @@ import pytest
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 # `.claude/skills/**/*.md` を再帰走査する。`*/SKILL.md` + `_shared/*.md` の限定列挙だと
-# `_shared/design-by-type/` / `_shared/implement-by-type/` / `issue-create/templates/`
+# `_shared/design-by-type/` / `_shared/implement-by-type/` / `kaji-issue-create/templates/`
 # などのサブディレクトリを取りこぼす（PR review 指摘で `<number>` 残存が見逃された事案の
 # 再発防止）。
 SKILLS_DIR = PROJECT_ROOT / ".claude" / "skills"
@@ -86,7 +86,7 @@ class TestSkillNoLegacyPlaceholders:
             r"<issue-number>",
             # `<number>` も同様に旧表記の山括弧形式（`issue-<number>-<slug>` 等の
             # template 内 path 表現）。`<issue_id>` に統一する。本パターンが
-            # 無いと `issue-create/templates/issue-feat.md` などサブディレクトリ
+            # 無いと `kaji-issue-create/templates/issue-feat.md` などサブディレクトリ
             # 配下の `<number>` が検出されない（PR review 指摘）。
             r"<number>",
             # backtick `issue-number` や bare prose `issue-number` も検出。

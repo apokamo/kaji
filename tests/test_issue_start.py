@@ -1,4 +1,4 @@
-"""Small tests for the deterministic ``issue-start`` script (Issue #569).
+"""Small tests for the deterministic ``kaji-issue-start`` script (Issue #569).
 
 - SKILL.md の複数 bash block 間でシェル変数を受け渡さない（#560 の回帰）
 - worktree / symlink / NOTE / 報告コメントの判定関数
@@ -50,7 +50,7 @@ from kaji_harness.verdict import (
 from kaji_harness.workflow import load_workflow
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
-_ISSUE_START_SKILL = _REPO_ROOT / ".claude" / "skills" / "issue-start" / "SKILL.md"
+_ISSUE_START_SKILL = _REPO_ROOT / ".claude" / "skills" / "kaji-issue-start" / "SKILL.md"
 _START_MARKER = "<!-- kaji-verdict: step=start status=PASS -->"
 
 # #569 の実 start コメント（agent が現行テンプレートで投稿した旧形式）。
@@ -75,7 +75,7 @@ cd ../kaji-fix-569
 
 ### クリーンアップ（作業完了後）
 
-作業が完了したら `/issue-close 569` を実行してください。
+作業が完了したら `/kaji-issue-close 569` を実行してください。
 
 ---VERDICT---
 status: PASS
@@ -181,7 +181,7 @@ def test_skill_does_not_carry_shell_variables_across_bash_blocks() -> None:
 def test_skill_declares_exec_script_entry() -> None:
     text = _ISSUE_START_SKILL.read_text(encoding="utf-8")
     frontmatter = yaml.safe_load(text.split("---", 2)[1])
-    assert frontmatter["name"] == "issue-start"
+    assert frontmatter["name"] == "kaji-issue-start"
     assert frontmatter["exec_script"] == "kaji_harness.scripts.issue_start"
 
 
@@ -496,7 +496,7 @@ def test_report_contains_current_template_items() -> None:
     assert "### Next steps" in body
     assert "cd ../kaji-fix-569" in body
     assert "### Cleanup (after the work is done)" in body
-    assert "`/issue-close 569`" in body
+    assert "`/kaji-issue-close 569`" in body
     assert body.rstrip("\n").endswith("---END_VERDICT---")
     assert parse_verdict(body, set(VALID_STATUSES)) == verdict
 
@@ -586,7 +586,7 @@ def test_abort_verdict_without_side_effects_says_none() -> None:
 def test_workflow_start_step_uses_exec_script_skill(rel: str, expected_on: dict[str, str]) -> None:
     data = yaml.safe_load((_REPO_ROOT / rel).read_text(encoding="utf-8"))
     start = next(step for step in data["steps"] if step["id"] == "start")
-    assert start["skill"] == "issue-start"
+    assert start["skill"] == "kaji-issue-start"
     for key in ("agent", "model", "effort"):
         assert key not in start, f"{rel}: start step must not set {key}"
     workflow = load_workflow(_REPO_ROOT / rel)

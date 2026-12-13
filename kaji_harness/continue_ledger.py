@@ -1,7 +1,7 @@
 """Shared ``continue`` send ledger of one step attempt (Issue #661).
 
 The Herdr runner (provider-error stall recovery) and ``kaji watch send-continue``
-(``/watch-triage`` の ``continue-sent``) both send ``continue`` to the same agent pane.
+(``/kaji-watch-triage`` の ``continue-sent``) both send ``continue`` to the same agent pane.
 Before sending, each sender claims one slot in ``continue-ledger.json`` of the attempt
 directory under an exclusive ``flock``, so the total number of sends per attempt never
 exceeds ``CONTINUE_MAX_SENDS`` whichever sender goes first, and a send whose outcome is

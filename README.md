@@ -186,8 +186,8 @@ Setup details are in the [Python Starter Guide](https://github.com/apokamo/kaji/
 and [TypeScript Starter Guide](https://github.com/apokamo/kaji/blob/main/docs/guides/typescript-starter.md).
 
 The `dev.yaml` example assumes that a GitHub issue already exists, required
-skills are available, selected agent CLIs are installed, and `/issue-create` has
-already been completed. The workflow runs `issue-start` itself.
+skills are available, selected agent CLIs are installed, and `/kaji-issue-create` has
+already been completed. The workflow runs `kaji-issue-start` itself.
 
 Run a workflow:
 
@@ -226,13 +226,13 @@ kaji status --json --series my-series
 kaji recover .kaji/wf/official/dev.yaml <issue-id> --retry-failed-step
 ```
 
-Use `/series-create <issue>... --id <series-id>` to generate a validated definition without
+Use `/kaji-series-create <issue>... --id <series-id>` to generate a validated definition without
 starting execution. The runner advances only after the preceding workflow exits successfully and
 the Issue is closed with reason `completed`.
 
 In a repository that declares `[watch]` in `.kaji/config.toml`, `kaji watch start` (inside a
-Herdr pane) keeps `state:*` labels in sync with run state and launches `/watch-triage` when a
-run stops; `/run-watched` creates, commits and launches a watched series from an explicit
+Herdr pane) keeps `state:*` labels in sync with run state and launches `/kaji-watch-triage` when a
+run stops; `/kaji-run-watched` creates, commits and launches a watched series from an explicit
 request. See [docs/cli-guides/watch.md](https://github.com/apokamo/kaji/blob/main/docs/cli-guides/watch.md).
 
 ### Develop kaji itself
@@ -441,14 +441,14 @@ cycles:
 
 steps:
   - id: implement
-    skill: issue-implement
+    skill: kaji-issue-implement
     agent: claude
     on:
       PASS: review-code
       ABORT: end
 
   - id: review-code
-    skill: issue-review-code
+    skill: kaji-issue-review-code
     agent: codex
     on:
       PASS: end
@@ -457,14 +457,14 @@ steps:
       ABORT: end
 
   - id: fix-code
-    skill: issue-fix-code
+    skill: kaji-issue-fix-code
     agent: claude
     on:
       PASS: verify-code
       ABORT: end
 
   - id: verify-code
-    skill: issue-verify-code
+    skill: kaji-issue-verify-code
     agent: codex
     resume: review-code
     on:

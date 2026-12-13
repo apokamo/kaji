@@ -11,10 +11,10 @@ official workflow（`.kaji/wf/official/{dev,docs}.yaml`）の `review-poll` step
   `dispatch_kind == "exec"`（= `execute_exec` に到達し `execute_script`/`execute_cli` に
   到達しない）となることを patch で検証する。
 
-Issue #247 で legacy 専用 workflow（review-cycle / review-close / full-cycle /
+Issue #247 で legacy 専用 workflow（kaji-review-cycle / review-close / full-cycle /
 full-cycle-xhigh）と、その `uv run ... review_poll_entry` exec 形は削除された。
 本ファイルは official workflow（installed `kaji` CLI 経由）のみを対象とし、
-旧来の「review-cycle 専用 workflow だけ PASS=end、他は PASS=close」という前提は持たない
+旧来の「kaji-review-cycle 専用 workflow だけ PASS=end、他は PASS=close」という前提は持たない
 （official workflow の review-poll は一律 PASS=close で close へ遷移する）。
 
 `kaji validate` は schema/skill 解決のみで dispatch 経路を検証しないため、dispatch 不変・
@@ -95,7 +95,7 @@ class TestOfficialReviewPollExecStatic:
         """on: ブロックの遷移キーは exec dispatch でも維持され、PASS は一律 close。"""
         step = _review_poll_step(path)
         assert step.on.get("PASS") == "close", (
-            f"{path.name}: PASS routing が close ではない（旧 review-cycle 専用 YAML の "
+            f"{path.name}: PASS routing が close ではない（旧 kaji-review-cycle 専用 YAML の "
             f"PASS=end 前提は廃止済み）"
         )
         assert step.on.get("RETRY") == "pr-fix", f"{path.name}: RETRY routing 喪失"

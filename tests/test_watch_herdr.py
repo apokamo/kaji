@@ -50,7 +50,7 @@ def test_triage_command_is_quoted_claude() -> None:
     command = triage_command(Path("/a b/.kaji-artifacts/_watch/events/101-aborted-1.json"))
     argv = shlex.split(command)
     assert argv[:2] == ["claude", "--dangerously-skip-permissions"]
-    assert argv[2] == "/watch-triage /a b/.kaji-artifacts/_watch/events/101-aborted-1.json"
+    assert argv[2] == "/kaji-watch-triage /a b/.kaji-artifacts/_watch/events/101-aborted-1.json"
 
 
 def test_foreground_has() -> None:

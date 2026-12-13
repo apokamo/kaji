@@ -1,4 +1,4 @@
-"""Deterministic worktree setup for the ``issue-start`` skill (Issue #569).
+"""Deterministic worktree setup for the ``kaji-issue-start`` skill (Issue #569).
 
 ``start`` step が agent に複数の Bash block を実行させていたため、block 間でシェル変数が
 失われ（#560）、agent 手書きの verdict が崩れると副作用完了後に ERROR になった（#551）。
@@ -489,7 +489,7 @@ def render_report(facts: ReportFacts, verdict: Verdict) -> str:
         "",
         "### Cleanup (after the work is done)",
         "",
-        f"When the work is done, run `/issue-close {facts.issue_id}`.",
+        f"When the work is done, run `/kaji-issue-close {facts.issue_id}`.",
         "",
         format_verdict_block(verdict),
     ]

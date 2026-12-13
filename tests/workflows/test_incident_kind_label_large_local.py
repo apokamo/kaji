@@ -1,6 +1,6 @@
 """incident-* skill の ``kind_label`` 解決手順を実 bash / python3 で実行して検証する（Issue #457）。
 
-抽出仕様: ``incident-investigate/SKILL.md`` の見出し「Resolving `kind_label`」の直後にある最初の
+抽出仕様: ``kaji-incident-investigate/SKILL.md`` の見出し「Resolving `kind_label`」の直後にある最初の
 ```bash ブロックを取り出し、末尾に ``printf '%s' "$KIND_LABEL"`` を付けて実行する。
 見出しまたはブロックが見つからなければ fail する。
 """
@@ -18,7 +18,7 @@ from kaji_harness.config import IncidentConfig
 pytestmark = [pytest.mark.large, pytest.mark.large_local]
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
-SKILL_PATH = REPO_ROOT / ".claude" / "skills" / "incident-investigate" / "SKILL.md"
+SKILL_PATH = REPO_ROOT / ".claude" / "skills" / "kaji-incident-investigate" / "SKILL.md"
 HEADING = "Resolving `kind_label`"
 
 

@@ -1,6 +1,6 @@
 """Pre-Handoff Review の機械照合（Issue #582 の M2 / M3）を skill の bash ブロックで検証する。
 
-``issue-review-code`` Step 1.4 の hard gate は ``## Pre-Handoff Review`` 見出し（M2）と経路の行（M3）を
+``kaji-issue-review-code`` Step 1.4 の hard gate は ``## Pre-Handoff Review`` 見出し（M2）と経路の行（M3）を
 ``grep`` で数え、どちらかが 0 件なら ``BACK_IMPLEMENT`` にする。経路の行は訳さない ``- **Route**:`` で書き、
 skill の英訳前に書かれた既存コメントの ``- **経路**:`` も読む。
 
@@ -22,8 +22,8 @@ from tests.test_issue_close_reviewed_sha import extract_shell_blocks
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 _SKILLS = _REPO_ROOT / ".claude" / "skills"
-_REVIEW_CODE = _SKILLS / "issue-review-code" / "SKILL.md"
-_PRE_HANDOFF = _SKILLS / "issue-implement" / "references" / "pre-handoff-review.md"
+_REVIEW_CODE = _SKILLS / "kaji-issue-review-code" / "SKILL.md"
+_PRE_HANDOFF = _SKILLS / "kaji-issue-implement" / "references" / "pre-handoff-review.md"
 _FETCH = "kaji issue view [issue_id] --comments"
 _GATE_RULE = "`PHR_COUNT == 0` or `PHR_ROUTE_COUNT == 0` → **BACK_IMPLEMENT**"
 

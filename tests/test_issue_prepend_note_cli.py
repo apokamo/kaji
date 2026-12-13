@@ -1,6 +1,6 @@
 """Tests for ``kaji issue prepend-note`` (Issue #200).
 
-``/issue-start`` Step 4 が Issue 本文先頭へ ``> [!NOTE]`` メタ情報ブロックを追記
+``/kaji-issue-start`` Step 4 が Issue 本文先頭へ ``> [!NOTE]`` メタ情報ブロックを追記
 する際、heredoc によるエージェント multi-line 合成に依存していたため、Haiku 等
 一部モデルで blockquote と本文の境界 blank line が脱落し、
 ``> **Branch**: `fix/199`## 概要`` のように本文 heading が blockquote 行へ吸着した

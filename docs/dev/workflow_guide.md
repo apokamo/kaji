@@ -114,31 +114,31 @@ A normal run also re-runs the same validation at start and does not trust a past
 member is invalid, it stops without creating a member subprocess, series state, or lock. `--dry-run` has no side
 effects on the provider API, Issues, artifacts, state, locks, or member workflow execution.
 
-Use `/series-create` to create a definition. The skill uniquely selects the standard `dev.yaml` / `docs.yaml` from the
+Use `/kaji-series-create` to create a definition. The skill uniquely selects the standard `dev.yaml` / `docs.yaml` from the
 Issue's single `type:` label and the `description` of each workflow, and adopts another workflow only when there is a
 per-member `--workflow` override. A profile such as `thorough` is not a workflow: it is written as the member's
 `profile` from `--workflow <issue>=<path>:<profile>`. After generating, it runs validation and the dry-run,
 and does not start the real run.
 
-### Starting with monitoring (`/run-watched`, `/watch-triage`; Issue #543)
+### Starting with monitoring (`/kaji-run-watched`, `/kaji-watch-triage`; Issue #543)
 
 In a repo that declares `[watch]`, when the maintainer asks in a Herdr pane to "run #101, #102 in series with dev",
-`/run-watched` uses a deterministic script (`run_watched plan` / `execute`) to generate and validate the series YAML,
+`/kaji-run-watched` uses a deterministic script (`run_watched plan` / `execute`) to generate and validate the series YAML,
 commit / push it to main, add `state:planned`, start `kaji run-series` in the `kaji-series-<id>` tab, and run
-`kaji watch start`. When `kaji watch` detects a stop (`aborted` / `pane_idle` / `log_stall`), `/watch-triage` starts in
+`kaji watch start`. When `kaji watch` detects a stop (`aborted` / `pane_idle` / `log_stall`), `/kaji-watch-triage` starts in
 the `watch-triage-<issue>` tab. The 5 defined kinds of stop (transient errors, usage limits, dialogs inside the repo,
 questions of classes 1 and 2, and failures caused by the environment; Issue #545) are recovered without approval, within
 limits; anything else is reported to the Issue with its cause and handed to the maintainer. Recovery outside the list is
 done only after the maintainer approves it. Details: [docs/cli-guides/watch.md](../cli-guides/watch.md)
 
-### Sweeping follow-ups and incidents (`/maintainer-sweep`; Issue #546)
+### Sweeping follow-ups and incidents (`/kaji-maintainer-sweep`; Issue #546)
 
-The maintainer starts `/maintainer-sweep` by hand, outside a workflow. A deterministic script
+The maintainer starts `/kaji-maintainer-sweep` by hand, outside a workflow. A deterministic script
 (`python -m kaji_harness.scripts.maintainer_sweep collect` / `table` / `apply`) collects every open follow-up Issue
 (the `<!-- kaji-follow-up-parent: ... -->` marker) and every open incident Issue (`[incident].kind_label`), decides
 `## When it can be checked` ([workflow_completion_criteria.md § Check timing formats](./workflow_completion_criteria.md#check-timing-formats)),
 and validates the judgements. The skill reads only the follow-ups whose time has come and judges them by reading
-(it never investigates incidents; it proposes `/incident-cycle`, a close with grounds, or a consolidation).
+(it never investigates incidents; it proposes `/kaji-incident-cycle`, a close with grounds, or a consolidation).
 The maintainer sees one table with the op list and every comment body, and approves it once. Only then `apply`
 writes in a fixed order (evidence comment → item checks → close → `state:done` in a `[watch]` repo; for incidents,
 grounds comment → label change → close, or target comment → close as not planned), checks `updated_at` and the
@@ -153,10 +153,10 @@ The provider type that each builtin workflow requires. When `kaji run` starts, i
 
 | Workflow | Ownership | `requires_provider` | Last step | Notes |
 |----------|----------|---------------------|-----------|------|
-| `official/dev.yaml` | official | `github` | `issue-close` | Forge required. Includes review-poll → close |
-| `official/docs.yaml` | official | `github` | `issue-close` | Forge required. docs-only |
+| `official/dev.yaml` | official | `github` | `kaji-issue-close` | Forge required. Includes review-poll → close |
+| `official/docs.yaml` | official | `github` | `kaji-issue-close` | Forge required. docs-only |
 | `official/incident.yaml` | official | `github` | `report` | Failure triage layer 2, not normal operation (started by hand). Investigation → review → fix → verification → final proposal. Ends in a "proposal" and has no close step (§ Layer 2: investigation and proposals) |
-| `custom/dev/dev-small.yaml` | custom | `github` | `issue-close` | Forge required. For small fixes whose design decisions are already made (on trial). Not covered by kaji's pytest regression tests |
+| `custom/dev/dev-small.yaml` | custom | `github` | `kaji-issue-close` | Forge required. For small fixes whose design decisions are already made (on trial). Not covered by kaji's pytest regression tests |
 | `custom/operations/starter-sync.yaml` | custom | `github` | `release-starter` | Managed starter sync, not normal operation (started by hand). Ends in publish and has no close step. Not covered by kaji's pytest regression tests |
 
 Adding `requires_provider` to custom workflows is recommended (see [workflow-authoring.md](workflow-authoring.md)
@@ -173,12 +173,12 @@ The sequence of steps from review onward is the same in all of these, so canonic
 
 | Purpose | Command | close runs |
 |------|---------|-----------|
-| Only the review → fix → verify loop (stops before close) | `kaji run .kaji/wf/official/dev.yaml <id> --from review-poll --before close` | ❌ (manual `/issue-close`) |
+| Only the review → fix → verify loop (stops before close) | `kaji run .kaji/wf/official/dev.yaml <id> --from review-poll --before close` | ❌ (manual `/kaji-issue-close`) |
 | Fully automatic from review to close | `kaji run .kaji/wf/official/dev.yaml <id> --from review-poll` | ✅ (automatic) |
 | Stop at PR creation (do not enter review) | `kaji run .kaji/wf/official/dev.yaml <id> --before review-poll` | ❌ |
-| `/review-cycle <id>` | Slash command wrapper that runs the review → fix → verify loop with one command (internally starts `dev.yaml --from review-poll --before close`). After it ends, it prints guidance to run `/issue-close` | ❌ (manual) |
+| `/kaji-review-cycle <id>` | Slash command wrapper that runs the review → fix → verify loop with one command (internally starts `dev.yaml --from review-poll --before close`). After it ends, it prints guidance to run `/kaji-issue-close` | ❌ (manual) |
 
-> **review-poll prerequisites**: `official/dev.yaml` / `official/docs.yaml` and the custom dev-small are designed on the assumption of a GitHub environment where the auto-review of `chatgpt-codex-connector[bot]` (id `199175422`) runs. `requires_provider: github` is fixed. When the auto-review does not run because of insufficient credits or similar, `review-poll` returns `BACK_FALLBACK` after `NO_REACTION_TIMEOUT_SEC` (60s) and falls back to the existing `review` skill (active review by a codex agent). review-poll returns `PASS` only for the combination of completion for the current head shown by the bot's review summary comment (`completed` with no findings in `codex-review-state:v1`) and a subsequent `+1`; a `+1` alone is not an approval. A `security_review` that the bot has returned since 2026-11 with `completed` and `has_any_findings: null` is accepted as having no findings only when it is for the head and there is neither an unresolved head bot thread nor an Issue comment other than the bot's summary (Issue #557); any other null becomes `BACK_FALLBACK`. When a state exists but cannot be parsed, it returns `BACK_FALLBACK` without waiting. If the `code_review` / `security_review` for the current head (full SHA match) is `failed` (the bot could not complete the review), it returns `BACK_FALLBACK` without waiting even if `eyes` remains (`RETRY` for `completed` with findings takes precedence; Issue #572). A summary with no state does not lead to PASS / RETRY; it becomes `BACK_FALLBACK` (60s) or `ABORT` (1800s after `eyes` is observed) through the existing timeouts. On `PASS`, it saves structured evidence `review-poll-evidence.json` holding the PR number, the 40-character head SHA, and the IDs of the approval signals in the step attempt, and `issue-close` checks it against the current PR and then merges with `--match-head-commit`. For details, see [`.claude/skills/review-poll/SKILL.md`](../../.claude/skills/review-poll/SKILL.md) and [`.claude/skills/issue-close/SKILL.md`](../../.claude/skills/issue-close/SKILL.md).
+> **review-poll prerequisites**: `official/dev.yaml` / `official/docs.yaml` and the custom dev-small are designed on the assumption of a GitHub environment where the auto-review of `chatgpt-codex-connector[bot]` (id `199175422`) runs. `requires_provider: github` is fixed. When the auto-review does not run because of insufficient credits or similar, `review-poll` returns `BACK_FALLBACK` after `NO_REACTION_TIMEOUT_SEC` (60s) and falls back to the existing `kaji-review` skill (active review by a codex agent). review-poll returns `PASS` only for the combination of completion for the current head shown by the bot's review summary comment (`completed` with no findings in `codex-review-state:v1`) and a subsequent `+1`; a `+1` alone is not an approval. A `security_review` that the bot has returned since 2026-11 with `completed` and `has_any_findings: null` is accepted as having no findings only when it is for the head and there is neither an unresolved head bot thread nor an Issue comment other than the bot's summary (Issue #557); any other null becomes `BACK_FALLBACK`. When a state exists but cannot be parsed, it returns `BACK_FALLBACK` without waiting. If the `code_review` / `security_review` for the current head (full SHA match) is `failed` (the bot could not complete the review), it returns `BACK_FALLBACK` without waiting even if `eyes` remains (`RETRY` for `completed` with findings takes precedence; Issue #572). A summary with no state does not lead to PASS / RETRY; it becomes `BACK_FALLBACK` (60s) or `ABORT` (1800s after `eyes` is observed) through the existing timeouts. On `PASS`, it saves structured evidence `review-poll-evidence.json` holding the PR number, the 40-character head SHA, and the IDs of the approval signals in the step attempt, and `kaji-issue-close` checks it against the current PR and then merges with `--match-head-commit`. For details, see [`.claude/skills/kaji-review-poll/SKILL.md`](../../.claude/skills/kaji-review-poll/SKILL.md) and [`.claude/skills/kaji-issue-close/SKILL.md`](../../.claude/skills/kaji-issue-close/SKILL.md).
 
 ## Starting midway, stopping midway, single-step runs (`--from` / `--before` / `--step` / `--reset-cycle`)
 
@@ -193,7 +193,7 @@ kaji run .kaji/wf/official/docs.yaml 247             # docs-only
 
 # Starting midway, stopping midway, single-step runs
 kaji run .kaji/wf/official/dev.yaml 247 --from review-poll               # from PR review to close (equivalent to the old review-close)
-kaji run .kaji/wf/official/dev.yaml 247 --from review-poll --before close # PR review loop only, stops before close (equivalent to the old review-cycle)
+kaji run .kaji/wf/official/dev.yaml 247 --from review-poll --before close # PR review loop only, stops before close (equivalent to the old kaji-review-cycle)
 kaji run .kaji/wf/official/dev.yaml 247 --step review-code               # single-step run
 kaji run .kaji/wf/official/dev.yaml 247 --before review-poll             # stop at PR creation
 ```
@@ -293,11 +293,11 @@ LLM), layer 2 provides the added value of an LLM (readable summary, pointing out
 proposals). It is **started by hand with a human gate**; there is no automatic start or automatic promotion
 (because the "conditions for moving to automation" of EPIC #303 are not yet resolved).
 
-- **Starting**: `/incident-cycle <incident_issue_id>` (slash wrapper) or
+- **Starting**: `/kaji-incident-cycle <incident_issue_id>` (slash wrapper) or
   `kaji run .kaji/wf/official/incident.yaml <incident_issue_id>`. `requires_provider: github`.
 - **workflow**: `.kaji/wf/official/incident.yaml`. The step layout is investigate (investigation and proposal role, opus) →
   review (execution-based reviewer role; Codex, using a different model from the proposal role. Because Codex
-  cannot start subagents, it runs on route B of `incident-review` (main-session self-review)) → cycle `incident-review`
+  cannot start subagents, it runs on route B of `kaji-incident-review` (main-session self-review)) → cycle `kaji-incident-review`
   (`loop: [fix, verify]` / `max_iterations: 3` / `on_exhaust: ABORT`) → report (final proposal).
 - **The investigation conclusion and the review verdict are separate axes** (#303 decision D): the investigation
   conclusion has 6 values: `internal-bug` / `upstream` / `environment` / `transient` / `duplicate` / `INCONCLUSIVE`.
@@ -313,8 +313,8 @@ proposals). It is **started by hand with a human gate**; there is no automatic s
   [incident-labels.md](./incident-labels.md) § Investigation flow and disposition decisions (layer 2).
 - **Recovering from cycle exhaust**: when the review cycle ABORTs on reaching `max_iterations` (3), a human checks the
   artifact and then resumes with `kaji run .kaji/wf/official/incident.yaml <id> --from review --reset-cycle`.
-- Skills: `incident-investigate` / `incident-review` / `incident-fix` / `incident-verify` /
-  `incident-report` / `incident-cycle`, and the execution-based reviewer agent `kaji-incident-reviewer`.
+- Skills: `kaji-incident-investigate` / `kaji-incident-review` / `kaji-incident-fix` / `kaji-incident-verify` /
+  `kaji-incident-report` / `kaji-incident-cycle`, and the execution-based reviewer agent `kaji-incident-reviewer`.
 
 ### Auto recovery (opt-in)
 
@@ -347,7 +347,7 @@ In the following cases it does not resume; it leaves the next action in the tria
   valve would effectively bypass the limit on retries, so it is only presented as a candidate next action for a human)
 - Defects in config / workflow definition / workdir / resume session → `not_resumable`
 - Missing worktree / branch mismatch / provider resolution failure / signs of auth, secret, or permission problems /
-  side-effect skills (`issue-start` / `i-pr` / `issue-close`; steps that run these are covered regardless of the
+  side-effect skills (`kaji-issue-start` / `kaji-i-pr` / `kaji-issue-close`; steps that run these are covered regardless of the
   step ID, and always become `not_resumable`, taking precedence over the cause classification and the `auto_recover`
   setting) → `not_resumable`
   (if it stopped at `start`, re-run `kaji issue start <issue_id>` in the main checkout. It verifies and reuses the
@@ -401,13 +401,13 @@ For details, see the [Interactive Terminal Runner guide](../cli-guides/interacti
 The workflow for Issues that involve code changes. Design → design review → deterministic baseline → implementation → code review →
 final check → PR → review-poll → close. To proceed carefully, run it with the `thorough` profile
 (§ Profiles; formerly the custom `dev-thorough.yaml`).
-For the `BACK` family that the final check (`i-dev-final-check` / `i-doc-final-check`) uses to send back to an earlier
+For the `BACK` family that the final check (`kaji-i-dev-final-check` / `kaji-i-doc-final-check`) uses to send back to an earlier
 phase, from the 2nd time on the reason is limited to the 3 in [`_shared/rebuttal.md`](../../.claude/skills/_shared/rebuttal.md) § 6 (unmet completion criteria, findings from the previous round that are not closed, regressions caused by the latest fix). The final-check's own `RETRY` is not counted.
 For the assignment of each step, see [§ Model assignment rules](#model-assignment-rules).
 
 `official/dev.yaml` (with any profile)
 runs the shared
-`baseline-precheck` script step once, right after the design is approved. For the artifact and the known-failure policy, see
+`kaji-baseline-precheck` script step once, right after the design is approved. For the artifact and the known-failure policy, see
 [baseline-check.md](baseline-check.md).
 
 Right before each hand-off (`design → review-design` / `implement → review-code`), a **pre-handoff review** is inserted (capability-based: Claude Code uses the `kaji-code-reviewer` subagent, Codex / Antigravity use a main-session self-check). For details, see [development_workflow.md § Pre-Handoff Review](development_workflow.md#pre-handoff-review).
@@ -429,8 +429,8 @@ review-ready → start → baseline (script step) → change → review-change �
 
 | step | skill | Role |
 |------|-------|------|
-| `change` / `fix-change` | `issue-small-change-execute` | Short policy → baseline scope evaluation → implementation, tests, docs → diff check → required verification before commit → commit → report |
-| `review-change` / `verify-change` | `issue-small-change-review` | In a context separate from the implementation session, checks the actual diff against the acceptance conditions, runs quality verification itself, updates completion criteria to `[x]`, checks PR prerequisites, and decides |
+| `change` / `fix-change` | `kaji-issue-small-change-execute` | Short policy → baseline scope evaluation → implementation, tests, docs → diff check → required verification before commit → commit → report |
+| `review-change` / `verify-change` | `kaji-issue-small-change-review` | In a context separate from the implementation session, checks the actual diff against the acceptance conditions, runs quality verification itself, updates completion criteria to `[x]`, checks PR prerequisites, and decides |
 
 - It has no separate phases for a design document, design review, Pre-Handoff Review, or final-check. The source of
   truth for requirements is the Issue body and the decisions made by humans; no design document is required. The policy
@@ -446,9 +446,9 @@ review-ready → start → baseline (script step) → change → review-change �
   Both the pre-commit side (`change` / `fix-change`) and the review side (`review-change` / `verify-change`) run quality verification:
   for `clean`, `make check`; for `known_failures`, all non-pytest gates PASS and `--compare` gives `verdict: ok` and `regressions: []`.
 - The completion criteria checkboxes are set to `[x]` only for confirmed items, when `review-change` / `verify-change` PASS.
-  `### Post-workflow checks` is left as the target of the follow-up transfer by `issue-close`.
-- PR creation, PR review, and close use the same `i-pr` / `review-poll` (fallback `review`) / `pr-fix` / `pr-verify` /
-  `issue-close` as the standard dev. Only when there is a dev-small review PASS marker does `review` evaluate against the
+  `### Post-workflow checks` is left as the target of the follow-up transfer by `kaji-issue-close`.
+- PR creation, PR review, and close use the same `kaji-i-pr` / `kaji-review-poll` (fallback `kaji-review`) / `kaji-pr-fix` / `kaji-pr-verify` /
+  `kaji-issue-close` as the standard dev. Only when there is a dev-small review PASS marker does `kaji-review` evaluate against the
   Issue's decisions and completion criteria instead of a design document.
 
 ### dev-small applicability conditions
@@ -465,7 +465,7 @@ The choice is made not by the number of lines or files in the diff but by the si
 An "item that dev-small cannot satisfy" means a completion criterion whose evidence of fulfillment, or whose definition
 of the fulfilled scope, presupposes artifacts of a phase that dev-small does not have
 (design document, design review result, Pre-Handoff Review report, final-check report).
-This covers items from the issue-create template (`issue-feat.md`) such as "create the design document" and "write tests (cover S/M/L following the design document's test strategy)",
+This covers items from the kaji-issue-create template (`issue-feat.md`) such as "create the design document" and "write tests (cover S/M/L following the design document's test strategy)",
 and items whose scope is defined by the design document, such as "update affected documents (see the design document's 'affected documents' section)".
 Items that can be checked against the actual diff or by dev-small's own verification, such as "`make check` passes", "add tests for ...", or "sync specific docs", do not count.
 Items that are hard to judge are decided in favor of ABORT.
@@ -558,7 +558,7 @@ a starting point, with no obligation to follow them. However, § When changing a
    the price per token but on the cost per completed item ("Compare on cost per completed task, not per token").
 3. **The `default` profile uses `gpt-6.3-astra` for `check-strong` and `gpt-6.1-sol` for `check-standard`. Routine steps (pr / close) use medium**
    (`codex / gpt-6.1-terra` or `claude / sonnet`). start is an exec_script step that does not start an agent
-   (`issue-start` → `kaji_harness.scripts.issue_start`; Issue #569) and has no model.
+   (`kaji-issue-start` → `kaji_harness.scripts.issue_start`; Issue #569) and has no model.
 4. **Set an explicit timeout for long steps**: with `default_timeout` (2400 seconds) in `.kaji/config.toml`, some runs of
    opus / high implement do not fit (measured average 21.8 minutes, maximum 46.4 minutes). implement uses 6000 seconds (so that
    the `thorough` profile fits; Issue #612) and fix-code 3600 seconds. Timeouts are not part of profiles.

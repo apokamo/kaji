@@ -6,7 +6,7 @@ description: |
 execution_policy: auto
 
 cycles:
-  review-cycle:
+  kaji-review-cycle:
     entry: review
     loop: [fix, verify]
     max_iterations: 3

@@ -197,7 +197,7 @@ def _single_step_workflow() -> Workflow:
         steps=[
             Step(
                 id="implement",
-                skill="issue-implement",
+                skill="kaji-issue-implement",
                 agent="claude",
                 on={"PASS": "end", "RETRY": "end", "ABORT": "end", "BACK": "end"},
             ),
@@ -213,7 +213,7 @@ def _cycle_workflow() -> Workflow:
         steps=[
             Step(
                 id="implement",
-                skill="issue-implement",
+                skill="kaji-issue-implement",
                 agent="claude",
                 on={"PASS": "review", "ABORT": "end"},
             ),
@@ -225,14 +225,14 @@ def _cycle_workflow() -> Workflow:
             ),
             Step(
                 id="fix",
-                skill="issue-fix-code",
+                skill="kaji-issue-fix-code",
                 agent="claude",
                 resume="implement",
                 on={"PASS": "verify", "ABORT": "end"},
             ),
             Step(
                 id="verify",
-                skill="issue-verify-code",
+                skill="kaji-issue-verify-code",
                 agent="codex",
                 on={"PASS": "end", "RETRY": "fix", "ABORT": "end"},
             ),

@@ -2,7 +2,7 @@
 
 [日本語版](implement-quickref.ja.md)
 
-The minimum discipline and pointers to the source of truth that `/issue-implement` reads at start.
+The minimum discipline and pointers to the source of truth that `/kaji-issue-implement` reads at start.
 Do not duplicate the details, exceptions, or thresholds of rules here; read the corresponding source-of-truth section when it becomes necessary.
 
 ## Minimum discipline to keep from the start
@@ -28,8 +28,8 @@ Do not duplicate the details, exceptions, or thresholds of rules here; read the 
 | Staged evidence for completion criteria | `docs/dev/workflow_completion_criteria.md` § Evidence duties of each step | Step 7.5 |
 | workflow transitions and per-type differences | `docs/dev/development_workflow.md` § Flow / § Differences by type | Only when a transition decision is needed |
 | Unrelated problems | `.claude/skills/_shared/report-unrelated-issues.md` | When found |
-| Review before handoff | `.claude/skills/issue-implement/references/pre-handoff-review.md` | Step 8.5, after commit |
-| Implementation completion report | `.claude/skills/issue-implement/templates/implement-report.md` | Right before Step 9 |
+| Review before handoff | `.claude/skills/kaji-issue-implement/references/pre-handoff-review.md` | Step 8.5, after commit |
+| Implementation completion report | `.claude/skills/kaji-issue-implement/templates/implement-report.md` | Right before Step 9 |
 
 ## Partial Read procedure
 

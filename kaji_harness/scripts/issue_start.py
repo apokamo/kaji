@@ -1,4 +1,4 @@
-"""Entry module for the ``issue-start`` skill (exec_script dispatch / ``kaji issue start``).
+"""Entry module for the ``kaji-issue-start`` skill (exec_script dispatch / ``kaji issue start``).
 
 workflow の ``start`` step は harness が ``python -m kaji_harness.scripts.issue_start`` として
 起動し（skill frontmatter ``exec_script``）、手動実行は ``kaji issue start <issue_id>`` が同じ
