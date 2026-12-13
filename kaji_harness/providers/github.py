@@ -456,6 +456,60 @@ class GitHubProvider:
                 )
         return out
 
+    def list_labels_all(self) -> list[Label]:
+        """repo のラベルを件数の上限なく全件返す（``gh api --paginate --slurp``、Issue #584）。
+
+        ``list_labels()`` は 200 件で打ち切るため、不足ラベルの判定にはこちらを使う。
+
+        Raises:
+            GitHubProviderError: ``gh`` が無い・失敗した・不正な JSON を返した。
+        """
+        raw = self._gh_json_slurp(f"repos/{self.repo}/labels?per_page=100")
+        out: list[Label] = []
+        for entry in raw:
+            if not isinstance(entry, dict) or not isinstance(entry.get("name"), str):
+                raise GitHubProviderError("gh api returned a label without a name")
+            out.append(
+                Label(
+                    name=str(entry["name"]),
+                    description=str(entry.get("description", "") or ""),
+                    color=str(entry.get("color", "") or ""),
+                )
+            )
+        return out
+
+    def create_label(self, name: str, color: str, description: str) -> bool:
+        """ラベルを 1 つ作る（``gh label create``、``--force`` なし、Issue #584）。
+
+        既存ラベルの名前・色・説明は変えない。
+
+        Returns:
+            作成したら ``True``。同名のラベルが既にあった（取得と作成の間に他者が作った）なら
+            ``False``。
+
+        Raises:
+            GitHubProviderError: 作成に失敗した（権限不足・未認証・通信失敗など）。
+        """
+        proc = self._run_gh(
+            "label",
+            "create",
+            name,
+            "--repo",
+            self.repo,
+            "--color",
+            color,
+            "--description",
+            description,
+        )
+        if proc.returncode == 0:
+            return True
+        message = (proc.stderr or "").strip() or (proc.stdout or "").strip()
+        if "already exists" in message.lower():
+            return False
+        raise GitHubProviderError(
+            f"gh label create {name!r} failed (exit {proc.returncode}): {message}"
+        )
+
     # -------- Incident search (Issue #304) ----------
 
     def search_issues_all(self, *, labels: list[str], state: str = "all") -> list[Issue]:

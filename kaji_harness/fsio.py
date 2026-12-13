@@ -106,8 +106,10 @@ def _create_unique_temp(path: Path) -> tuple[int, str]:
     raise OSError(f"could not create a unique temporary file next to {path}")
 
 
-def atomic_publish_new(path: Path, content: str) -> PublishOutcome:
-    """完成した内容を、上書きせず 1 回の操作で ``path`` に公開する。
+def atomic_publish_new_bytes(path: Path, data: bytes) -> PublishOutcome:
+    """完成したバイト列を、上書きせず 1 回の操作で ``path`` に公開する（Issue #584）。
+
+    ``atomic_publish_new`` のバイト列版。同梱資材のようにバイト単位でそのまま置く内容に使う。
 
     同じディレクトリに一意名の一時ファイル（``.<name>.<random>.tmp``、権限は umask に従う）を
     作り、write → fsync → ``os.link(tmp, path)`` → 一時ファイルの unlink の順に行う。``os.link`` は宛先が
@@ -120,7 +122,7 @@ def atomic_publish_new(path: Path, content: str) -> PublishOutcome:
 
     Args:
         path: 公開先。親ディレクトリは存在している必要がある。
-        content: UTF-8 で書き込む完成済みの内容。
+        data: 書き込む完成済みのバイト列。
 
     Returns:
         公開結果。
@@ -133,7 +135,7 @@ def atomic_publish_new(path: Path, content: str) -> PublishOutcome:
     fd, tmp_name = _create_unique_temp(path)
     try:
         try:
-            _write_all(fd, content.encode("utf-8"))
+            _write_all(fd, data)
             os.fsync(fd)
         finally:
             os.close(fd)
@@ -148,3 +150,23 @@ def atomic_publish_new(path: Path, content: str) -> PublishOutcome:
     except OSError as exc:
         return PublishOutcome(path=path, cleanup_error=exc)
     return PublishOutcome(path=path)
+
+
+def atomic_publish_new(path: Path, content: str) -> PublishOutcome:
+    """完成した内容を、上書きせず 1 回の操作で ``path`` に公開する。
+
+    UTF-8 に符号化して ``atomic_publish_new_bytes`` と同じ手順で公開する（同じディレクトリの
+    一意名の一時ファイルに write → fsync → ``os.link`` → 一時ファイルの unlink）。
+
+    Args:
+        path: 公開先。親ディレクトリは存在している必要がある。
+        content: UTF-8 で書き込む完成済みの内容。
+
+    Returns:
+        公開結果。
+
+    Raises:
+        FileExistsError: ``path`` が既に存在する。
+        OSError: link 前の一時ファイル作成・書き込み・fsync・link に失敗した。
+    """
+    return atomic_publish_new_bytes(path, content.encode("utf-8"))

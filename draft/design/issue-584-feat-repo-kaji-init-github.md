@@ -88,7 +88,7 @@ kaji init [--profile NAME] [--remote NAME] [--setup-labels] [--dry-run]
 | `.kaji/.gitignore` | `config.local.toml` | しない（設定） |
 | `.kaji-artifacts/.gitignore` | `*` と `!.gitignore`（run の成果物と、worktree 内に作られる `.kaji-artifacts/baseline/` を Git から隠す） | しない（設定） |
 | `.kaji/manifest.json` | 下記 | —（manifest 自身） |
-| `.kaji/config.toml` | `[paths]`（`artifacts_dir = ".kaji-artifacts"`、`skill_dir = ".claude/skills"`）、`[provider]` / `[provider.github]`（`repo`・`default_branch`・`git_remote`）、同梱のプロファイル雛形 | しない（設定） |
+| `.kaji/config.toml` | `[paths]`（`artifacts_dir = ".kaji-artifacts"`、`skill_dir = ".claude/skills"`）、`[execution]`（`default_timeout = 2400`。`KajiConfig` が必須とするため。kaji 自身の設定と同じ値）、`[provider]` / `[provider.github]`（`repo`・`default_branch`・`git_remote`）、同梱のプロファイル雛形 | しない（設定） |
 
 - 全ファイル（同梱資材、2 つの `.gitignore`、`.kaji/manifest.json`、`.kaji/config.toml`）を `fsio.atomic_publish_new` と同じ手順で公開する: 同じディレクトリの一意名の一時ファイル（`.<name>.<random>.tmp`）に完成した内容を書いて fsync し、`os.link(tmp, path)` で公開し、一時ファイルを消す。`os.link` は宛先が既にあれば失敗するので上書きせず、link が成功するまで最終パスは存在しない。link 前の失敗では一時ファイルを消して最終パスを作らない。同梱資材はバイト列なので、同じ手順のバイト列版を `fsio` に足す（既存の `atomic_publish_new` は文字列版のまま）
 - 末端の新規作成に `fsio.atomic_write_new` は使わない（最終パスを先に作ってから書くため、書き込み途中の失敗で未完成の最終パスが残る）
