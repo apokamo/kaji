@@ -535,7 +535,7 @@ custom は利用者が自由に作る場所なので、本節の原則と基準�
 2. **Claude の非定型 step は opus**: Opus 5.5 は公式に "For long-running agentic coding and knowledge work" と
    位置づけられている。kaji では implement の失敗が review → fix → verify の周回に直結するため、
    トークン単価ではなく完了 1 件あたりのコストで判断する（"Compare on cost per completed task, not per token"）。
-3. **`default` の検査は `check-strong` が `gpt-6.3-astra`、`check-standard` が `gpt-6.1-sol`。定型 step（pr / close）は medium**
+3. **検査は `default` が `gpt-6.1-sol`、`thorough` が `gpt-6.3-astra`。定型 step（pr / close）は medium**
    （`codex / gpt-6.1-terra` または `claude / sonnet`）。start は agent を起動しない exec_script step
    （`issue-start` → `kaji_harness.scripts.issue_start`。Issue #569）で、model を持たない。
 4. **長い step は timeout を明示する**: `.kaji/config.toml` の `default_timeout`（2400 秒）では opus / high の
@@ -550,21 +550,21 @@ agent を持たない exec_script の step。
 
 | step | tier | `default` | `thorough`（参考） |
 |------|------|-----------|--------------------|
-| review-ready | `check-strong` | codex / gpt-6.3-astra / medium | codex / gpt-6-astra / high |
+| review-ready | `check-strong` | codex / gpt-6.1-sol / high | codex / gpt-6.3-astra / medium |
 | fix-ready | `create-strong` | claude / opus / high | claude / opus / xhigh |
 | design | `create-strong` | claude / opus / high | claude / opus / xhigh |
-| review-design | `check-strong` | codex / gpt-6.3-astra / medium | codex / gpt-6-astra / high |
-| fix-design | `create-standard` | claude / opus / medium | claude / opus / xhigh |
-| verify-design | `check-standard` | codex / gpt-6.1-sol / medium | codex / gpt-6-astra / medium |
+| review-design | `check-strong` | codex / gpt-6.1-sol / high | codex / gpt-6.3-astra / medium |
+| fix-design | `create-standard` | claude / opus / medium | claude / opus / high |
+| verify-design | `check-standard` | codex / gpt-6.1-sol / medium | codex / gpt-6.3-astra / medium |
 | implement | `create-strong` | claude / opus / high（6000s） | claude / opus / xhigh（6000s） |
-| review-code | `check-strong` | codex / gpt-6.3-astra / medium | codex / gpt-6-astra / high |
+| review-code | `check-strong` | codex / gpt-6.1-sol / high | codex / gpt-6.3-astra / medium |
 | fix-code | `create-strong` | claude / opus / high（3600s） | claude / opus / xhigh（3600s） |
-| verify-code | `check-strong` | codex / gpt-6.3-astra / medium | codex / gpt-6-astra / high |
-| final-check | `check-standard` | codex / gpt-6.1-sol / medium | codex / gpt-6-astra / medium |
+| verify-code | `check-strong` | codex / gpt-6.1-sol / high | codex / gpt-6.3-astra / medium |
+| final-check | `check-standard` | codex / gpt-6.1-sol / medium | codex / gpt-6.3-astra / medium |
 | pr / close | `routine` | codex / gpt-6.1-terra / medium | codex / gpt-6.1-terra / medium |
-| review | `check-strong` | codex / gpt-6.3-astra / medium | codex / gpt-6-astra / high |
+| review | `check-strong` | codex / gpt-6.1-sol / high | codex / gpt-6.3-astra / medium |
 | pr-fix | `create-strong` | claude / opus / high | claude / opus / xhigh |
-| pr-verify | `check-standard` | codex / gpt-6.1-sol / medium | codex / gpt-6-astra / medium |
+| pr-verify | `check-standard` | codex / gpt-6.1-sol / medium | codex / gpt-6.3-astra / medium |
 
 `official/docs.yaml` は doc-update / doc-review / doc-fix / doc-verify を design 系 4 step に対応させる。
 ただし doc-fix は成果物そのものを直す step なので `create-strong` とする。定型 step（pr / close）は `routine`。
