@@ -123,12 +123,19 @@ If the working tree was dirty in Step 2, the results would not correspond to HEA
 (this is never PASS. The next verify-change runs them on HEAD).
 
 1. Scope evaluation: pass each path of `git diff --name-only [git_remote]/[default_branch]...HEAD` to `--scope`, one flag per path. Always pass `--worktree`.
+   Run the evaluator with the Python interpreter of the installed `kaji` command (the interpreter on the first line of its launcher),
+   which is the interpreter the agentless baseline step used. Do not use the shell's `python`: when kaji is installed in an isolated
+   environment (for example `uv tool install`), that `python` cannot import `kaji_harness`.
 
    ```bash
    cd [worktree_dir] && \
-     python -m kaji_harness.scripts.baseline_precheck --worktree [worktree_dir] \
+     KAJI_PY=$(sed -n '1s/^#![[:space:]]*//p' "$(readlink -f "$(command -v kaji)")") && \
+     "$KAJI_PY" -m kaji_harness.scripts.baseline_precheck --worktree [worktree_dir] \
        --evaluate --scope <path1> --scope <path2>
    ```
+
+   If `kaji` is not on `PATH`, the first line of its launcher does not name a Python interpreter, or that interpreter cannot import
+   `kaji_harness`, the evaluation cannot run: return ABORT with the command and its error (do not skip it and do not substitute another `python`).
 
    `missing_baseline` / `stale_baseline` / `blocked` / `invalid`, or `known_failures` with `stop: true` or a semantic relation → ABORT.
    `clean` / `not_applicable` (no known-failure allowance) / unrelated `known_failures` → continue.

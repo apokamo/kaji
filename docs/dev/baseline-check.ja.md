@@ -82,9 +82,14 @@ entrypoint は worktree の `.venv/bin/python` を使い、shell を介さず py
 確認する。`known_failures` の場合、設計書の変更 scope を次の評価関数へ渡す。
 `--evaluate` / `--compare` の呼び出しでは `--worktree [worktree_dir]` を必ず渡す
 （agent step には `KAJI_WORKTREE_DIR` が注入されない）。
+これらの呼び出しは、インストール済みの `kaji` コマンドの Python interpreter（launcher の 1 行目にある
+interpreter）で実行する。agent を起動しない baseline step が使った interpreter と同じである。kaji を隔離環境
+（例: `uv tool install`）に入れている場合、shell の `python` は `kaji_harness` を import できない。interpreter を
+解決できない、または `kaji_harness` を import できない場合、agent は呼び出しを省略せず ABORT を返す。
 
 ```bash
-python -m kaji_harness.scripts.baseline_precheck --worktree [worktree_dir] \
+KAJI_PY=$(sed -n '1s/^#![[:space:]]*//p' "$(readlink -f "$(command -v kaji)")")
+"$KAJI_PY" -m kaji_harness.scripts.baseline_precheck --worktree [worktree_dir] \
   --evaluate --scope kaji_harness/example.py --scope tests/test_example.py
 ```
 
@@ -94,7 +99,8 @@ dev-small では設計書を持たないため、scope の入力は次のとお�
 - `kaji-issue-small-change-review`: `git diff --name-only [git_remote]/[default_branch]...HEAD` の実 diff の path
 
 ```bash
-python -m kaji_harness.scripts.baseline_precheck --worktree [worktree_dir] \
+KAJI_PY=$(sed -n '1s/^#![[:space:]]*//p' "$(readlink -f "$(command -v kaji)")")
+"$KAJI_PY" -m kaji_harness.scripts.baseline_precheck --worktree [worktree_dir] \
   --evaluate --scope kaji_harness/example.py --scope tests/test_example.py
 ```
 
@@ -110,7 +116,8 @@ artifact が `clean`（または `not_applicable`）の場合は通常どおり 
 非 pytest gate を全対象へ実行した上で、pytest を次の比較へ置換する。
 
 ```bash
-python -m kaji_harness.scripts.baseline_precheck --worktree [worktree_dir] --compare
+KAJI_PY=$(sed -n '1s/^#![[:space:]]*//p' "$(readlink -f "$(command -v kaji)")")
+"$KAJI_PY" -m kaji_harness.scripts.baseline_precheck --worktree [worktree_dir] --compare
 ```
 
 コミットを許可するのは、ruff / format / mypy が全 PASS し、`--compare` が

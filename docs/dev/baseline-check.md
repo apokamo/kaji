@@ -85,9 +85,14 @@ The entrypoint uses the worktree's `.venv/bin/python` and starts pytest without 
 For `known_failures`, it passes the change scope of the design document to the following evaluation function.
 Calls with `--evaluate` / `--compare` must always pass `--worktree [worktree_dir]`
 (`KAJI_WORKTREE_DIR` is not injected into agent steps).
+Run these calls with the Python interpreter of the installed `kaji` command (the interpreter on the first line of
+its launcher), which is the interpreter the agentless baseline step used. The shell's `python` cannot import
+`kaji_harness` when kaji is installed in an isolated environment (for example `uv tool install`). If the interpreter
+cannot be resolved or cannot import `kaji_harness`, the agent returns ABORT instead of skipping the call.
 
 ```bash
-python -m kaji_harness.scripts.baseline_precheck --worktree [worktree_dir] \
+KAJI_PY=$(sed -n '1s/^#![[:space:]]*//p' "$(readlink -f "$(command -v kaji)")")
+"$KAJI_PY" -m kaji_harness.scripts.baseline_precheck --worktree [worktree_dir] \
   --evaluate --scope kaji_harness/example.py --scope tests/test_example.py
 ```
 
@@ -97,7 +102,8 @@ dev-small has no design document, so the scope input is as follows.
 - `kaji-issue-small-change-review`: the paths of the actual diff from `git diff --name-only [git_remote]/[default_branch]...HEAD`
 
 ```bash
-python -m kaji_harness.scripts.baseline_precheck --worktree [worktree_dir] \
+KAJI_PY=$(sed -n '1s/^#![[:space:]]*//p' "$(readlink -f "$(command -v kaji)")")
+"$KAJI_PY" -m kaji_harness.scripts.baseline_precheck --worktree [worktree_dir] \
   --evaluate --scope kaji_harness/example.py --scope tests/test_example.py
 ```
 
@@ -114,7 +120,8 @@ category of its Development procedures, and the skills find it through
 non-pytest gates on all targets, and then replace pytest with the following comparison.
 
 ```bash
-python -m kaji_harness.scripts.baseline_precheck --worktree [worktree_dir] --compare
+KAJI_PY=$(sed -n '1s/^#![[:space:]]*//p' "$(readlink -f "$(command -v kaji)")")
+"$KAJI_PY" -m kaji_harness.scripts.baseline_precheck --worktree [worktree_dir] --compare
 ```
 
 A commit is allowed only when ruff / format / mypy all PASS and `--compare` returns

@@ -116,12 +116,21 @@ Show the Issue decisions you based it on.
 ### Step 4: baseline scope evaluation (once)
 
 Repeat `--scope` for each path to change, and always pass `--worktree`.
+Run the evaluator with the Python interpreter of the installed `kaji` command (the interpreter on the first line of its launcher),
+which is the interpreter the agentless baseline step used. Do not use the shell's `python`: when kaji is installed in an isolated
+environment (for example `uv tool install`), that `python` cannot import `kaji_harness`, and the repository's development environment
+does not contain kaji either.
 
 ```bash
 cd [worktree_dir] && \
-  python -m kaji_harness.scripts.baseline_precheck --worktree [worktree_dir] \
+  KAJI_PY=$(sed -n '1s/^#![[:space:]]*//p' "$(readlink -f "$(command -v kaji)")") && \
+  "$KAJI_PY" -m kaji_harness.scripts.baseline_precheck --worktree [worktree_dir] \
     --evaluate --scope <path1> --scope <path2>
 ```
+
+If `kaji` is not on `PATH`, the first line of its launcher does not name a Python interpreter, or that interpreter cannot import
+`kaji_harness`, the evaluation cannot run: return ABORT with the command and its error. Do not skip the evaluation and do not
+substitute another `python`.
 
 - `verdict` is `missing_baseline` / `stale_baseline`, or `baseline_status` is `blocked` / `invalid` → ABORT
 - `stop: true` in `known_failures`, or a known failure semantically related to the change target even with `stop: false` → ABORT
