@@ -40,7 +40,7 @@ language = "ja"
 [profiles.default.tiers]
 create-strong   = { agent = "claude", model = "opus",        effort = "high" }
 create-standard = { agent = "claude", model = "opus",        effort = "medium" }
-check-strong    = { agent = "codex",  model = "gpt-6.3-astra", effort = "medium" }
+check-strong    = { agent = "codex",  model = "gpt-6.1-sol", effort = "high" }
 check-standard  = { agent = "codex",  model = "gpt-6.1-sol", effort = "medium" }
 routine         = { agent = "codex",  model = "gpt-6.1-terra", effort = "medium" }
 
@@ -61,9 +61,9 @@ routine         = { agent = "codex", model = "gpt-6.1-terra", effort = "medium" 
 # 旧 dev-thorough（品質優先）
 [profiles.thorough.tiers]
 create-strong   = { agent = "claude", model = "opus",        effort = "xhigh" }
-create-standard = { agent = "claude", model = "opus",        effort = "xhigh" }
-check-strong    = { agent = "codex",  model = "gpt-6-astra", effort = "high" }
-check-standard  = { agent = "codex",  model = "gpt-6-astra", effort = "medium" }
+create-standard = { agent = "claude", model = "opus",        effort = "high" }
+check-strong    = { agent = "codex",  model = "gpt-6.3-astra", effort = "medium" }
+check-standard  = { agent = "codex",  model = "gpt-6.3-astra", effort = "medium" }
 routine         = { agent = "codex",  model = "gpt-6.1-terra", effort = "medium" }
 
 # 旧 dev-thorough-codex（品質優先で作る側と確かめる側を入れ替え）

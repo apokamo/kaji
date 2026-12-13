@@ -556,7 +556,7 @@ a starting point, with no obligation to follow them. However, § When changing a
 2. **Non-routine Claude steps use opus**: Opus 5.5 is officially positioned as "For long-running agentic coding and knowledge work".
    In kaji, a failure in implement leads directly to rounds of review → fix → verify, so the judgment is based not on
    the price per token but on the cost per completed item ("Compare on cost per completed task, not per token").
-3. **The `default` profile uses `gpt-6.3-astra` for `check-strong` and `gpt-6.1-sol` for `check-standard`. Routine steps (pr / close) use medium**
+3. **Codex checks use `gpt-6.1-sol` in `default` and `gpt-6.3-astra` in `thorough`. Routine steps (pr / close) use medium**
    (`codex / gpt-6.1-terra` or `claude / sonnet`). start is an exec_script step that does not start an agent
    (`issue-start` → `kaji_harness.scripts.issue_start`; Issue #569) and has no model.
 4. **Set an explicit timeout for long steps**: with `default_timeout` (2400 seconds) in `.kaji/config.toml`, some runs of
@@ -571,21 +571,21 @@ Each agent step declares a tier; the values below are what the `default` profile
 
 | step | tier | `default` | `thorough` (reference) |
 |------|------|-----------|------------------------|
-| review-ready | `check-strong` | codex / gpt-6.3-astra / medium | codex / gpt-6-astra / high |
+| review-ready | `check-strong` | codex / gpt-6.1-sol / high | codex / gpt-6.3-astra / medium |
 | fix-ready | `create-strong` | claude / opus / high | claude / opus / xhigh |
 | design | `create-strong` | claude / opus / high | claude / opus / xhigh |
-| review-design | `check-strong` | codex / gpt-6.3-astra / medium | codex / gpt-6-astra / high |
-| fix-design | `create-standard` | claude / opus / medium | claude / opus / xhigh |
-| verify-design | `check-standard` | codex / gpt-6.1-sol / medium | codex / gpt-6-astra / medium |
+| review-design | `check-strong` | codex / gpt-6.1-sol / high | codex / gpt-6.3-astra / medium |
+| fix-design | `create-standard` | claude / opus / medium | claude / opus / high |
+| verify-design | `check-standard` | codex / gpt-6.1-sol / medium | codex / gpt-6.3-astra / medium |
 | implement | `create-strong` | claude / opus / high (6000s) | claude / opus / xhigh (6000s) |
-| review-code | `check-strong` | codex / gpt-6.3-astra / medium | codex / gpt-6-astra / high |
+| review-code | `check-strong` | codex / gpt-6.1-sol / high | codex / gpt-6.3-astra / medium |
 | fix-code | `create-strong` | claude / opus / high (3600s) | claude / opus / xhigh (3600s) |
-| verify-code | `check-strong` | codex / gpt-6.3-astra / medium | codex / gpt-6-astra / high |
-| final-check | `check-standard` | codex / gpt-6.1-sol / medium | codex / gpt-6-astra / medium |
+| verify-code | `check-strong` | codex / gpt-6.1-sol / high | codex / gpt-6.3-astra / medium |
+| final-check | `check-standard` | codex / gpt-6.1-sol / medium | codex / gpt-6.3-astra / medium |
 | pr / close | `routine` | codex / gpt-6.1-terra / medium | codex / gpt-6.1-terra / medium |
-| review | `check-strong` | codex / gpt-6.3-astra / medium | codex / gpt-6-astra / high |
+| review | `check-strong` | codex / gpt-6.1-sol / high | codex / gpt-6.3-astra / medium |
 | pr-fix | `create-strong` | claude / opus / high | claude / opus / xhigh |
-| pr-verify | `check-standard` | codex / gpt-6.1-sol / medium | codex / gpt-6-astra / medium |
+| pr-verify | `check-standard` | codex / gpt-6.1-sol / medium | codex / gpt-6.3-astra / medium |
 
 `official/docs.yaml` maps doc-update / doc-review / doc-fix / doc-verify to the 4 design steps.
 However, doc-fix is a step that fixes the artifact itself, so it uses `create-strong`. Routine steps (pr / close) use `routine`.
