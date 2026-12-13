@@ -237,7 +237,14 @@ skill が読み込みを指示する文書は手順の一部で、導入先で�
    上記の基準で全参照を分類して決め、未分類が残ればビルドと `make check` が止まる。
 2. **書き換え**: 正本は書き換えない（kaji repo では従来どおり `docs/` を辿る）。ビルド時に `plan_bundle` が、同梱する Markdown の
    `bundle` 文書への参照（相対リンクと本文のパス）を導入先の `.kaji/docs/…` への参照に、`reference` 文書への参照を版固定 URL に
-   決定的に変換する。変換規則は `docs/` で始まるパス文字列と、相対リンクの解決先が `docs/` 下になるものだけを対象にする。
+   決定的に変換する。本文のパス文字列の変換は `docs/` で始まるものだけを対象にする。
+   相対リンクは、同梱する全 Markdown について一律に**再計算**する: (1) リンク元の正本パスからリンク先を正本の repo 相対パスに解決し
+   （`..` の正規化、アンカーは分離して保持）、(2) その正本パスを導入先パスに写す（正本→導入先の対応は `plan_bundle` が全ファイルについて持つ。
+   `docs/<x>` → `.kaji/docs/<x>`、`.claude/skills/<x>`・`.claude/agents/<x>`・`.kaji/wf/official/<x>` は同じパス）、
+   (3) リンク元の導入先パスからの相対パスを作り直し、アンカーを付け直す。写像先が無いもの（同梱しない資材）は `reference` なら版固定 URL、
+   それ以外は `broken_reference`。この規則により、移設される文書から `docs/` 外の同梱資材へのリンク（例: `docs/dev/shared_skill_rules.md:32` の
+   `../../.claude/skills/_shared/rebuttal.md` は、導入先 `.kaji/docs/dev/shared_skill_rules.md` から `../../../.claude/skills/_shared/rebuttal.md`）も
+   導入先で正しく解決する。導入先パスが正本と同じで相対関係も変わらないリンクは結果的に元の文字列のまま（バイト一致を保つ）。
    同梱する `bundle` 文書自身にも同じ変換をかける。
 3. **正本との差分の意味**: 変換を受けないファイルは正本とバイト一致、変換を受けるファイルは「正本 + 決定的な変換」の結果と一致する
    ことを検査する（`plan_bundle` が唯一の生成元）。
@@ -255,7 +262,7 @@ skill が読み込みを指示する文書は手順の一部で、導入先で�
 - sdist には正本ではなく生成済みの配布データを入れる（sdist の release tree に `write_bundle`）。sdist から作る wheel は
   それをそのまま使う。
 - `scripts/verify-packaging.sh`（`make verify-packaging`）を拡張する: 一時ディレクトリで sdist と、ソースツリーから直接の wheel、
-  sdist から作った wheel をビルドし、別々の一時 venv に `--no-deps` で入れる。repo 外の cwd から `python -I` で
+  sdist から作った wheel をビルドし、別々の一時 venv に依存込みで入れる（`make verify-packaging` は通常の取得、Large テストは `--offline`）。repo 外の cwd から `python -I` で
   `load_bundle()` を呼び、`index.json` とファイルの実体が互いに一致し、`plan_bundle(repo_root)` の結果とも一致することを確かめる。
 - `.github/workflows/publish-pypi.yml` の `uv build --no-sources` の後に、同じ確認スクリプトを dist に対して実行する（CI での検出）。
 
@@ -305,6 +312,7 @@ skill が読み込みを指示する文書は手順の一部で、導入先で�
 - allowlist の読み込みと検証（`DistributionAllowlist`）: 未知のキー、`schema` 不一致、名前の形式違反で `AllowlistError`
   （`DistributionError` と `HarnessError` のサブクラスであること、元の `ValidationError` を保持すること）。include と exclude の重複、
   `[forbidden]` との重なり、`[docs]` 区分の重複の判定。
+- 相対リンクの再計算: 正本パス→導入先パスの写像を与えたとき、`docs/dev/shared_skill_rules.md` の `../../.claude/skills/_shared/rebuttal.md#x` が `../../../.claude/skills/_shared/rebuttal.md#x` になる、skill から `docs/` へのリンクが `.kaji/docs/` 向きになる、写像で相対関係が変わらないリンクは不変、写像先の無い非 `reference` のリンクは `broken_reference`。
 - `docs/` 参照の抽出（Markdown リンクと本文のパス）と変換: `bundle` → `.kaji/docs/…` の相対リンク・パス、`reference` → `blob/v<版>/` の URL、
   `destination`・`placeholder` は不変。変換が決定的で、変換対象外の文字列を変えないこと。
 - Markdown 相対リンクとパス参照の抽出と、導入先パスでの解決（`..` の正規化、アンカーの除去、絶対 URL の無視）。
@@ -324,7 +332,7 @@ skill が読み込みを指示する文書は手順の一部で、導入先で�
 - 実 repo の allowlist で `[docs]` 区分が全参照を覆い、ビルド時に workflow から抽出した `skill:` 参照が既存の workflow ローダーで
   読んだ結果と一致する。
 - kaji の docs が無い導入先での必須文書の解決: `tmp_path` の空の git repo に配布データの全ファイルを導入先パスで置く（kaji の `docs/` は置かない）。
-  同梱する全 Markdown について、相対リンクと本文の `.kaji/docs/…` パスがすべて導入先で実在するファイルに解決し、`bundle` 区分の文書を
+  同梱する全 Markdown について、相対リンク（アンカー付きを含む）と本文の `.kaji/docs/…` パスがすべて導入先で実在するファイルに解決し（`.kaji/docs/dev/shared_skill_rules.md` → `.claude/skills/_shared/rebuttal.md`、`.kaji/docs/dev/workflow_completion_criteria.md` → `.claude/skills/` 下の資材のような、移設文書から `docs/` 外へのリンクを含む）、`bundle` 区分の文書を
   指す `docs/…` の参照が 1 つも残らないことを確かめる。`kaji-issue-implement/SKILL.md` が最初に読む quickref と、quickref が指す文書が
   `.kaji/docs/` に存在し、その中身が同じ版の正本（＋変換）と一致することも確かめる。`reference` の URL がすべて `blob/v<kaji の版>/` であること。
   agent は起動しない。
