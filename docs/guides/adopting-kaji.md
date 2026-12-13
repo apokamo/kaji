@@ -58,8 +58,8 @@ prints the result with the next steps.
 
 ### What `kaji init` creates
 
-Every file is new; `kaji init` never overwrites or deletes a file, and leaves files it does not manage alone
-(your `README.md`, `AGENTS.md`, root `.gitignore`, and so on).
+`kaji init` creates new shared files and leaves your `README.md`, `AGENTS.md`, and root `.gitignore` alone.
+If you already have a personal configuration, only the profile setting can change.
 
 | Path | Content | Shared (commit it) |
 |---|---|---|
@@ -70,12 +70,12 @@ Every file is new; `kaji init` never overwrites or deletes a file, and leaves fi
 | `.agents/skills/<name>` | Relative symbolic links to `../../.claude/skills/<name>`, so Codex finds the skills | yes |
 | `.kaji/.gitignore` | Ignores `config.local.toml` | yes |
 | `.kaji-artifacts/.gitignore` | Ignores everything under `.kaji-artifacts/` except itself (run artifacts, the baseline) | yes |
-| `.kaji/manifest.json` | The list of the files and links above with their hashes, for later updates | yes |
-| `.kaji/config.toml` | Shared configuration, including `[paths]`, `[provider.github]`, and the bundled profiles. Written last | yes |
+| `.kaji/manifest.json` | Bundled version, file paths with SHA-256 hashes, and link paths with their targets. Excludes configuration, both ignore files, and your own documents | yes |
+| `.kaji/config.toml` | Shared configuration, including `[paths]`, `[provider.github]`, and the bundled profiles. Written after all other shared files | yes |
 | `.kaji/config.local.toml` | Your personal setting: only `[execution] profile` | no (ignored) |
 
-`.kaji/config.toml` is written last on purpose: if the install fails halfway, there is no `config.toml`, and the
-next run reports a partial install instead of treating the repository as adopted. For the content of each file,
+`.kaji/config.toml` is the last shared file written. If writing the shared files fails partway through, the
+next run detects a partial install. The personal profile is saved afterward. For the content of each file,
 see the [configuration reference](../reference/configuration.md#files-written-by-kaji-init).
 
 ## Commit and push the shared files before the first run
@@ -195,7 +195,10 @@ categories:
 | 0 | Success, including declined or skipped labels | as planned |
 | 1 | Stopped: partial install or name conflict (including an invalid parent such as a `.kaji` that is a file or a link, or a missing link); `.kaji/manifest.json` is invalid (for example empty `files` / `links`) | nothing |
 | 2 | Not inside a git repository; no GitHub remote; invalid `--remote` / `--profile` (in an adopted repository, also a `--remote` that points to another repository than `provider.github.repo`); no terminal and the remote or profile cannot be chosen; `.kaji/config.local.toml` is not valid TOML, defines `[profiles]`, is tracked by Git, is a symbolic link, or (adopted repository) is not ignored | nothing |
-| 3 | No bundled assets (an editable install) or damaged ones while the repository has no `.kaji/manifest.json`; a file write failed; the ignore check after writing failed; the post-install validation failed | nothing for missing or damaged assets; for a write failure, the files written so far and how to recover are printed (`config.toml` is never left behind) |
+| 3 | Missing or damaged bundled assets when the repository has no `.kaji/manifest.json` | nothing |
+| 3 | Writing shared files failed | Earlier files remain. Follow the recovery instructions above. No new `.kaji/config.toml` was published |
+| 3 | The Git ignore check or personal profile write failed | Shared files remain. Fix the reported problem and rerun `kaji init` |
+| 3 | Post-install validation failed | Installed files and any labels already created remain |
 | 3 | The approved label creation failed | the local install is kept; retry with `kaji init --setup-labels` |
 
 Every non-zero exit prints what is missing and the next command to run. An adopted repository (one with
