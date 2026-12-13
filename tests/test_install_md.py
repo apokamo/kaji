@@ -157,6 +157,28 @@ def test_staging_guard_runs_before_every_shared_git_add(heading: str) -> None:
         assert guard in commands[:add], (heading, guard)
 
 
+_COMMIT_GATE = "<commit gate>"
+_ADOPT_COMMIT = 'git commit -m "chore: adopt kaji"'
+
+
+@pytest.mark.parametrize("heading", ["Review and commit", "Non-interactive example"])
+def test_commit_gate_runs_after_staging_and_before_the_adoption_commit(heading: str) -> None:
+    """The resolved ``commit`` gate runs before the adoption commit (PR #681 review Finding 1)."""
+    commands = [c for c in _commands(_section(heading)) if c]
+    gate = commands.index(_COMMIT_GATE)
+    assert commands.index(_SHARED_STAGING) < gate < commands.index(_ADOPT_COMMIT), heading
+
+
+def test_commit_gate_stops_on_failure_and_is_skipped_only_by_an_explicit_exemption() -> None:
+    prose = " ".join(_section("Review and commit").split())
+    assert "run the `commit` gate" in prose
+    assert "exits non-zero or changes any file, stop" in prose
+    assert "do not commit" in prose
+    assert "explicitly exempt" in prose
+    gate = " ".join(_section("procedure gate").split())
+    assert "section 8 runs it before the commit" in gate
+
+
 def test_every_issue_create_example_sets_one_type_label() -> None:
     creates = [line for line in _code_lines() if line.startswith("kaji issue create")]
     assert len(creates) == 2

@@ -55,7 +55,7 @@ kaji リポジトリのルートに、導入前の AI が単体で読める英�
 5. **Preview and initialize**: `kaji init --dry-run` の結果を利用者に示し、`kaji init --profile <name>` を実行する。ラベル作成は承認後に `--setup-labels` を付ける
 6. **Development procedures (only when needed)**: `kaji doctor` の `agents-md` が WARN、または調査で test / commit の手順を AGENTS.md（なければ CLAUDE.md）から辿れない場合に限り `/kaji-onboard` を推奨する。整備済みなら飛ばす
 7. **Check with `kaji doctor`, then the procedure gate**: NG があれば `next:` の案内に従い、直してから次へ進む。doctor の成功（WARN だけなら終了コード 0、`agents-md` は AGENTS.md の有無しか見ない）は必須手順の解決を意味しないため、続けて「手順ゲート」（下記）を判定する
-8. **Review and commit the changes**: `git status` と差分を示し、承認後に commit、さらに承認後に push する。staging は「共有資材」と「承認された利用者文書の変更」を分けて行う（下記「staging の規則」。adopting-kaji.md「Commit and push the shared files before the first run」へリンク）
+8. **Review and commit the changes**: `git status` と差分を示し、staging 後に段階 7 で解決した `commit` ゲートを実行してから、承認後に commit、さらに承認後に push する。staging は「共有資材」と「承認された利用者文書の変更」を分けて行う（下記「staging の規則」。adopting-kaji.md「Commit and push the shared files before the first run」へリンク）
 9. **Create the first Issue**: `/kaji-issue-create`（または `kaji issue create`）。作成前に本文を示して承認を得る。作成された Issue 番号を記録し、段階 10 に渡す
 10. **Run the first workflow**: 承認後に `kaji run .kaji/wf/official/dev.yaml <issue-id>`（`<issue-id>` は段階 9 で作成した番号）
 11. **Approval points**: 外部変更の一覧表（GitHub ラベル作成、AGENTS.md 等の文書変更、commit、push、Issue 作成、`kaji run` の開始）
@@ -78,6 +78,7 @@ kaji リポジトリのルートに、導入前の AI が単体で読める英�
 - 承認された利用者文書の変更: `/kaji-onboard` が報告した「変更したファイル」の一覧（例: 新規の `AGENTS.md`、参照行を足した `CLAUDE.md`）のうち、存在し `git status --porcelain` に現れるものだけを個別に追加する。一覧が空（変更なし・全辞退・onboarding 不要）なら何も追加しない
 - `git add -A` や `git add .` で無関係な変更を一括 staging しない。存在しないパスを固定で並べない
 - commit 前に `git diff --cached --stat` を示し、承認を得る
+- commit 前の品質ゲート: staging の後、commit の直前に、手順ゲートで解決した `commit` コマンドを repo のルートで実行する。非 0 終了またはファイルが変わったら停止し、出力と `git status` を利用者に示して commit しない。repo の文書がこの種の commit を明示的に免除している場合だけ省略し、免除の文言と出典を利用者に示す（`_shared/project-procedures.md`「Before every commit」と同じ規則。PR #681 review Finding 1）。手順ゲートの表には「`commit` コマンドを記録し、段階 8 で実行する」を書く
 
 リンクはすべて `https://github.com/apokamo/kaji/blob/main/...` の絶対 URL にする（AI が raw テキストとして読んでも辿れる。README.md と同じ書き方）。
 
@@ -252,7 +253,7 @@ user ──"follow INSTALL.md"──▶ AI
 
 - `check_agents_md`: AGENTS.md なしで WARN、`next:` が `kaji-onboard` を案内し、4 区分の名前と adopting-kaji.md を含む。CLAUDE.md のみのときは理由に CLAUDE.md の扱いが残る。AGENTS.md ありで OK（`tests/test_doctor.py` を更新）
 - `/kaji-onboard` の契約（新規 `tests/test_onboard_skill.py`、`tests/test_maintainer_sweep_skill.py` と同じ型）: frontmatter の `name` が `kaji-onboard`。`_shared/project-procedures.md` と `_shared/output-language.md` を参照する。承認前に書かない・辞退時は変更なし・commit / push をしない・必須区分が resolved なら変更なしで終える・`conflict` と `unknown` で利用者に尋ねる・ビルド / CI 設定と独自 skill を変更しない、の各規則が記されている。終了報告に「必須手順の最終状態（test / commit の resolved / unresolved）」「変更したファイルの一覧」「未解決時に commit・Issue 作成・初回 run に進まない旨」を含め、任意区分の未定義を停止理由にしない規則が記されている。INSTALL.md を相対パスで参照しない
-- INSTALL.md の手順ゲートと staging（同 `tests/test_install_md.py`）: 段階 8 より前に test / commit の解決を確かめる手順ゲートがあり、未解決時に commit・push・Issue 作成・`kaji run` に進まず再開条件を示すこと、CLAUDE.md から解決済みなら WARN だけでは止まらないことが記されている。非対話例の `git add` が `AGENTS.md` / `CLAUDE.md` を固定で並べず、`-A` / `.` を使わない。共有資材の staging が `.kaji .claude .agents .kaji-artifacts/.gitignore` に限られる
+- INSTALL.md の手順ゲートと staging（同 `tests/test_install_md.py`）: 段階 8 より前に test / commit の解決を確かめる手順ゲートがあり、未解決時に commit・push・Issue 作成・`kaji run` に進まず再開条件を示すこと、CLAUDE.md から解決済みなら WARN だけでは止まらないことが記されている。非対話例の `git add` が `AGENTS.md` / `CLAUDE.md` を固定で並べず、`-A` / `.` を使わない。共有資材の staging が `.kaji .claude .agents .kaji-artifacts/.gitignore` に限られる。段階 8 と非対話例で `commit` ゲート（`<commit gate>`）が staging の後・`git commit` の前にあり、失敗またはファイル変更で停止し、明示的な免除がある場合だけ省略すると記されている
 - INSTALL.md の契約（新規 `tests/test_install_md.py`）: ルートに存在し英語である。コードブロック中の `kaji ...` 行がすべて `create_parser()` で解析できる（存在しない引数を案内しない）。`uv tool install kaji`、`kaji init --dry-run`、`kaji init --profile`、`kaji doctor`、`kaji run .kaji/wf/official/dev.yaml` と `kaji-onboard` を含む。承認箇所の節にラベル・commit・push・Issue・`kaji run` がある。plugin のインストールを指示しない。リンクは絶対 URL
 - allowlist: `kaji-onboard` が `[skills] include` にあり、`check_sources(REPO_ROOT)` が空（既存の `test_check_sources_is_clean` が分類漏れ・壊れた参照を検出する。明示の assert を追加）
 

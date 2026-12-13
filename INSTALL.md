@@ -144,7 +144,7 @@ section 6; otherwise use your survey from section 2.
 
 | `test` and `commit` | Next |
 |---|---|
-| Both resolve from `AGENTS.md` (or from `CLAUDE.md` when there is no `AGENTS.md`) | Go on to section 8. When they resolve from `CLAUDE.md`, a `WARN` on `agents-md` alone does not stop you; tell the developer what it means |
+| Both resolve from `AGENTS.md` (or from `CLAUDE.md` when there is no `AGENTS.md`) | Note the `commit` command: section 8 runs it before the commit. Go on to section 8. When they resolve from `CLAUDE.md`, a `WARN` on `agents-md` alone does not stop you; tell the developer what it means |
 | Either is unresolved (no answer, no choice, a declined proposal, or onboarding declined) | Stop |
 
 If `test` or `commit` is unresolved, stop here: do not commit, push, create an Issue, or start
@@ -169,6 +169,12 @@ either check exits non-zero, stop and show the developer `git status`; do not st
 If nothing is staged (`git diff --cached --stat` prints nothing, for example after joining an
 adopted repository), skip the commit and the push and go on to section 9.
 
+After staging, run the `commit` gate: the command you noted at the procedure gate (section 7), in
+the repository root, as the repository requires before every commit. If it exits non-zero or changes
+any file, stop: show its output and `git status` to the developer, and do not commit. Skip the gate
+only when the repository's documents explicitly exempt this kind of commit (for example "may be
+skipped for commits that contain only markdown"); tell the developer the exemption and its source.
+
 ```bash
 git diff --cached --quiet                                 # exit 1: the index is not empty; stop
 git diff --quiet -- .kaji .claude .agents .kaji-artifacts # exit 1: changes kaji did not make; stop
@@ -177,6 +183,7 @@ for f in $CHANGED_USER_DOCS; do                  # files kaji-onboard reported a
   [ -n "$(git status --porcelain -- "$f")" ] && git add -- "$f"
 done
 git diff --cached --stat                         # show to the developer
+<commit gate>                                    # the resolved commit command; non-zero or files changed: stop
 git commit -m "chore: adopt kaji"                # approval: commit
 git push                                         # approval: push
 ```
@@ -243,6 +250,7 @@ for f in $CHANGED_USER_DOCS; do                    # files kaji-onboard reported
   [ -n "$(git status --porcelain -- "$f")" ] && git add -- "$f"
 done
 git diff --cached --stat                           # show to the developer
+<commit gate>                                      # the resolved commit command; non-zero or files changed: stop
 git commit -m "chore: adopt kaji"                  # approval: commit
 git push                                           # approval: push
 kaji issue create --title "<title>" --body-file issue.md --label "type:feature"   # approval: creates an Issue; note its number
