@@ -6,6 +6,63 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.30.0] - 2026-12-13
+
+### Added
+
+- **`/maintainer-sweep` sweeps follow-up and incident Issues with
+  approval** (#546). The maintainer starts it by hand outside a workflow. A
+  deterministic script (`python -m kaji_harness.scripts.maintainer_sweep
+  collect` / `table` / `apply`) collects every open follow-up Issue and every
+  open incident Issue, decides whether each follow-up can be checked yet, and
+  validates the judgements. The maintainer sees one table with the op list and
+  every comment body and approves it once; only then `apply` writes in a fixed
+  order (evidence comment → item checks → close → `state:done`; for incidents,
+  grounds comment → label change → close), checks `updated_at` and the body
+  hash right before each write, and records each op so a stopped run resumes
+  only the remaining ops. There is no way to write without approval.
+- **`kaji watch send-continue`** (#661). Sends `continue` + Enter to a step
+  pane only after claiming a slot in the attempt's shared
+  `continue-ledger.json`, the same ledger the runner uses for its
+  provider-error resends. Exit 6 means the ledger refused the claim and
+  nothing was sent. `/watch-triage` now sends `continue` through it.
+- **`/watch-triage` never approves a dangerous-operation or permission
+  screen** (#656). On such a screen it does not approve, does not refuse to
+  recover automatically either, and hands the run to the maintainer without
+  stopping it. A contract test pins the rule.
+
+### Fixed
+
+- **The Herdr runner recovers a Claude agent stopped at a provider error**
+  (#661). When `terminal.log` has not grown for 120 seconds and the screen is
+  the `❯ Resend your message to try again` prompt after an `API Error` line
+  (Claude only, pane ownership and `agent_status` `idle` / `done` checked),
+  the runner resends `continue` up to 3 times per attempt (shared with
+  `/watch-triage`). If the agent does not resume, the step ends early with a
+  transient `CLIExecutionError` (triaged as `dispatch_failure`, recoverable
+  candidate) instead of waiting for the step timeout. `pane-metadata.json`
+  gets `provider_stall`.
+- **Herdr preflight diagnoses a stale `HERDR_PANE_ID`** (#659). A
+  `pane_not_found` from `herdr pane current` now names the ID, the likely
+  cause (a stale ID inherited from a long-lived process such as Codex's
+  shared app-server daemon) and the workarounds, and creates no pane. When the
+  pane exists but kaji does not run under it, kaji logs a warning. The
+  `herdr-kaji-launch` skill checks that the caller pane exists before
+  splitting.
+- **The terminal recorder docs match the `recording` state's real meaning**
+  (#648). ADR 007, the CLI guide (en/ja) and the recorder docstring now say
+  that `terminal.log.state` stays `recording` when the Herdr pane is closed
+  from outside. Runtime behavior and state values are unchanged.
+
+### Changed / Docs / Internal
+
+- The Python Starter guide (en/ja) and the starter-sync runbook match the
+  published `kaji-v0.29.0` snapshot (#650).
+- The incident label guide and workflow guide (en/ja) describe closing an
+  incident after handing the fix or further investigation to another Issue,
+  and limit `resolved` to a permanent fix (#653).
+- `starter-fix` is a managed label in `.github/labels.yml` (#645).
+
 ## [0.29.0] - 2026-12-12
 
 ### Added
