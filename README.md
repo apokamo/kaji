@@ -58,6 +58,18 @@ session, and a review loop that reached its iteration limit also needs
 
 ## Quick start
 
+The shortest path: ask your AI agent (Claude Code, Codex, ...) in the root of your repository:
+
+```text
+Install kaji in this repository by following https://github.com/apokamo/kaji/blob/main/INSTALL.md
+```
+
+[INSTALL.md](https://github.com/apokamo/kaji/blob/main/INSTALL.md) walks the agent from a read-only survey
+through `uv tool install kaji`, `kaji init`, `kaji doctor`, and your first Issue to the first `kaji run`,
+asking for your approval before every external change. It keeps your `AGENTS.md`, `CLAUDE.md`, and custom
+skills, and proposes procedure lines (with the bundled `/kaji-onboard` skill) only when your repository
+does not document them yet. The steps below do the same by hand.
+
 ### Prerequisites
 
 - Python 3.11 or newer
@@ -65,7 +77,7 @@ session, and a review loop that reached its iteration limit also needs
 - Claude Code, Codex, or Antigravity CLI (`agy`) installed for the agents you want to run
 - `gh` 2.50.0 or newer, authenticated, if you use GitHub-backed issue and PR operations
 - [Herdr](https://herdr.dev/) 0.8.2 or newer if you use the interactive terminal runner
-- A target repository with kaji skills under `.claude/skills/`
+- A git repository with a remote on `github.com`. `kaji init` puts the kaji skills under `.claude/skills/`
 
 If you run Claude Code, note that kaji's agent instructions live in `AGENTS.md` (there is no root
 `CLAUDE.md`). Claude Code reads `AGENTS.md` only under these conditions:
@@ -135,36 +147,25 @@ runs the workflow. `which -a kaji` lists the `kaji` executables on your PATH.
 
 ### Configure your repository
 
-In the repository where you want to run kaji, add `.kaji/config.toml`.
-The default workflow below, `.kaji/wf/official/dev.yaml`, is GitHub-backed because it
-opens PRs, polls review state, and closes issues.
+In the repository where you want to run kaji, preview and run `kaji init`. It writes `.kaji/config.toml`,
+the official workflows under `.kaji/wf/official/`, and the skills under `.claude/skills/` (linked from
+`.agents/skills/` for Codex), and asks for your profile (`default`, `claude-only`, or `codex-only`):
 
-```toml
-[paths]
-artifacts_dir = ".kaji-artifacts"
-skill_dir = ".claude/skills"
-worktree_prefix = "kaji"
-
-[execution]
-default_timeout = 1800
-agent_runner = "headless"
-interactive_terminal_close_on_verdict = true
-
-[provider]
-type = "github"
-
-[provider.github]
-repo = "<owner>/<name>"
-default_branch = "main"
-git_remote = "origin"
+```bash
+kaji init --dry-run
+kaji init
+kaji doctor
 ```
+
+Then commit and push the shared files before the first run. `kaji doctor` shows what is still missing
+and how to fix it. If your repository does not document its test and commit procedures in `AGENTS.md`
+yet, the bundled `/kaji-onboard` skill proposes the lines from your existing files.
+See [Adopting kaji in an existing GitHub repository](https://github.com/apokamo/kaji/blob/main/docs/guides/adopting-kaji.md)
+for the options, the labels, and joining a team.
 
 For the full `.kaji/config.toml` reference, including overlays and all
 available keys, see
 [Configuration Reference](https://github.com/apokamo/kaji/blob/main/docs/reference/configuration.md).
-
-Skills live under `.claude/skills/`. Other agent-specific skill directories can
-point to the same canonical skill files with symlinks.
 
 ### Run a workflow
 

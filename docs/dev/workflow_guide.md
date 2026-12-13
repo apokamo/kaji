@@ -146,6 +146,18 @@ body hash right before writing, and records each op so that a stopped run resume
 There is no way to write without approval. Checks that need a real run are listed as human tasks; the next sweep
 reads the maintainer's evidence comment.
 
+### Onboarding an existing repository (`/kaji-onboard`, `INSTALL.md`; Issue #672)
+
+For repositories that adopt kaji, not for kaji's own development. A developer asks an AI agent to follow the root
+[INSTALL.md](../../INSTALL.md): a read-only survey, `uv tool install kaji`, `kaji init`, `kaji doctor`, a procedure
+gate, commit and push, the first Issue, and the first `kaji run`, with the developer's approval before every external
+change. Only when the repository's `test` / `commit` procedures cannot be read from `AGENTS.md` (or `CLAUDE.md`), the
+agent recommends `/kaji-onboard`, a bundled skill started by hand outside a workflow. It classifies the four categories
+of [project-procedures.md](../../.claude/skills/_shared/project-procedures.md), proposes the smallest `AGENTS.md`
+lines with sources and diffs, writes only approved changes, and never commits. If `test` or `commit` stays unresolved,
+INSTALL.md stops before the commit, the Issue, and the first run. Details:
+[adopting-kaji.md § Adopting kaji with an AI agent](../guides/adopting-kaji.md#adopting-kaji-with-an-ai-agent)
+
 ## provider × workflow mapping table
 
 The provider type that each builtin workflow requires. When `kaji run` starts, it is matched against

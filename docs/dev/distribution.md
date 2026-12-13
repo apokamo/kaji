@@ -69,7 +69,9 @@ Typical changes:
 
 - A new skill: add it to `[skills] include` or to one exclude group. If it is used by an official workflow, include it.
 - A skill that starts mentioning a kaji document: add the path to `[docs]`.
-- A new onboarding skill: add it to `[skills] include` when it is added.
+- An onboarding skill: add it to `[skills] include`. `kaji-onboard` (Issue #672) is included; it links
+  `docs/guides/adopting-kaji.md`, which is in the `reference` group. The root `INSTALL.md` is read before kaji is
+  installed and is not shipped.
 
 ## Checks
 

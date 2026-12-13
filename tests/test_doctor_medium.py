@@ -33,7 +33,7 @@ from kaji_harness.config import (
 )
 from kaji_harness.distribution import load_bundle_from
 from kaji_harness.distribution._builder import plan_bundle, read_kaji_version, write_bundle
-from kaji_harness.doctor import DoctorContext, Status
+from kaji_harness.doctor import CheckResult, DoctorContext, Status
 from kaji_harness.doctor import checks as doctor_checks
 from kaji_harness.doctor import proc as doctor_proc
 from kaji_harness.models import Step, Workflow
@@ -895,3 +895,32 @@ class TestScriptDispatchedAgents:
             [workflow], ProfileSelection(name=None, source="none"), self._config(tmp_path), tmp_path
         )
         assert agents == {"claude", "codex"}
+
+
+class TestAgentsMdGuidance:
+    """``agents-md`` points at ``/kaji-onboard`` only through its ``next:`` line (Issue #672)."""
+
+    def _check(self, root: Path) -> CheckResult:
+        return doctor_checks.check_agents_md(DoctorContext(cwd=root, root=root))
+
+    def test_missing_agents_md_recommends_kaji_onboard(self, tmp_path: Path) -> None:
+        result = self._check(tmp_path)
+        assert result.status is Status.WARN
+        assert result.reason == "AGENTS.md not found"
+        (step,) = result.next_steps
+        assert "/kaji-onboard" in step
+        assert "develop / test / commit / worktree" in step
+        assert "docs/guides/adopting-kaji.md" in step
+
+    def test_claude_md_only_keeps_the_fallback_reason(self, tmp_path: Path) -> None:
+        (tmp_path / "CLAUDE.md").write_text("# Rules\n", encoding="utf-8")
+        result = self._check(tmp_path)
+        assert result.status is Status.WARN
+        assert result.reason == "AGENTS.md not found (skills use CLAUDE.md until then)"
+        assert "/kaji-onboard" in result.next_steps[0]
+
+    def test_agents_md_is_ok(self, tmp_path: Path) -> None:
+        (tmp_path / "AGENTS.md").write_text("# Agents\n", encoding="utf-8")
+        result = self._check(tmp_path)
+        assert result.status is Status.OK
+        assert result.next_steps == ()

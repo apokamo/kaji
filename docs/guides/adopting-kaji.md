@@ -110,7 +110,7 @@ kaji doctor: /path/to/repo
 [NG]   labels       cannot check: prerequisite gh-auth is NG
        next: fix gh-auth, then run kaji doctor again
 [WARN] agents-md    AGENTS.md not found
-       next: add AGENTS.md with develop / test / commit / worktree procedures (see docs/guides/adopting-kaji.md)
+       next: run the kaji-onboard skill (/kaji-onboard) to propose develop / test / commit / worktree procedures from your existing files (see docs/guides/adopting-kaji.md)
 ...
 Summary: 7 OK, 1 WARN, 3 NG
 ```
@@ -132,11 +132,55 @@ runs. A network failure or a timeout (30 seconds per `gh` call, 10 seconds per `
 | `manifest` | the files and links recorded in `.kaji/manifest.json` are in place; edited files and another kaji version are `WARN`; no manifest (starter) is `OK` | restore from Git |
 | `agents` | the agent CLIs of the selected profile are on `PATH` (other profiles are not required; steps run by an `exec_script` skill do not need their agent) | install the CLI or `kaji init --profile <name>` |
 | `uncommitted` | the shared files are committed (`WARN` otherwise) | `git add` and commit, then push |
-| `agents-md` | `AGENTS.md` exists at the repository root (`WARN` otherwise) | add `AGENTS.md` with the develop / test / commit / worktree procedures |
+| `agents-md` | `AGENTS.md` exists at the repository root (`WARN` otherwise; with only `CLAUDE.md`, skills read `CLAUDE.md` until then). It does not judge the content | run `/kaji-onboard` to propose the develop / test / commit / worktree lines from your existing files, or add them to `AGENTS.md` yourself |
 
 `kaji doctor` never prints secrets: tokens, remote URLs (only `owner/repo`), `gh` output, and the messages of
 configuration or validation errors are not shown. Only paths, error class names, TOML line and column, and
 profile names appear; run the suggested command (for example `kaji validate`) on your own terminal for details.
+
+## Adopting kaji with an AI agent
+
+Instead of running the steps above yourself, you can ask an AI agent (Claude Code, Codex, ...) in the root of your
+repository:
+
+```text
+Install kaji in this repository by following https://github.com/apokamo/kaji/blob/main/INSTALL.md
+```
+
+[INSTALL.md](https://github.com/apokamo/kaji/blob/main/INSTALL.md) is self-contained (no plugin, no kaji skill needed
+beforehand). The agent surveys the repository read-only, installs kaji, previews and runs `kaji init`, checks with
+`kaji doctor`, and then commits, pushes, creates the first Issue, and starts the first `kaji run`. It asks for your
+approval before each external change: creating labels, changing `AGENTS.md` / `CLAUDE.md` or other documents,
+commit, push, Issue creation, and `kaji run` (which starts agents and may cost money).
+
+kaji skills read four procedure categories from `AGENTS.md`, or from `CLAUDE.md` when there is no `AGENTS.md`:
+
+| Category | Required | What it gives |
+|---|---|---|
+| `develop` | no | conventions to read before writing code, environment activation |
+| `test` | yes | an executable command that runs the tests |
+| `commit` | yes | the gate command that must pass before every commit |
+| `worktree` | no | preparation after a worktree is created (installing dependencies, ...) |
+
+The rules are in `.claude/skills/_shared/project-procedures.md` (installed by `kaji init`).
+
+- **Already documented**: nothing is changed. A repository whose `test` and `commit` resolve from `CLAUDE.md` keeps
+  the `agents-md` `WARN` of `kaji doctor`, and that does not block the first run.
+- **Not documented**: the agent recommends the bundled `/kaji-onboard` skill. It reads your Makefile,
+  `package.json`, `pyproject.toml`, CI, and documents, and proposes the smallest `AGENTS.md` lines with their sources
+  and a diff. When the sources disagree or say nothing, it asks you and never invents a command. It writes only what
+  you approve, never changes build or CI settings or your custom skills, and never commits. With only `CLAUDE.md`,
+  it proposes a short `AGENTS.md` that links to the sections of `CLAUDE.md` instead of copying them.
+- **Procedure gate**: if `test` or `commit` is still unresolved (no answer, or you declined), the agent stops before
+  the commit, the Issue, and the first run, and tells you how to resume.
+
+A repository adopted with a kaji version that has no `kaji-onboard` can add the lines by hand, one per category, for
+example:
+
+```markdown
+- test: `make test`
+- commit: before every commit run `make check`
+```
 
 ## Joining a team
 

@@ -50,6 +50,8 @@ include = [
     "kaji-incident-verify",
     "kaji-incident-report",
     "kaji-incident-cycle",
+    # onboarding an existing repository (started by hand after kaji init)
+    "kaji-onboard",
     # filing, requirements interview, PR review
     "kaji-issue-create",
     "kaji-grill-me",
@@ -101,6 +103,7 @@ bundle = [
 # Rewritten to the version-pinned GitHub URL (https://github.com/apokamo/kaji/blob/v<version>/...).
 reference = [
     "docs/ARCHITECTURE.md",
+    "docs/guides/adopting-kaji.md",
     "docs/adr/005-artifact-primary-verdict.md",
     "docs/adr/008-no-backward-compat-layer.md",
     "docs/adr/013-verdict-comment-publication.md",
