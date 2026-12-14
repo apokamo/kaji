@@ -55,7 +55,8 @@ In a terminal, `kaji init` asks for what it cannot decide on its own:
   [GitHub labels](#github-labels)
 
 At the end it validates every official workflow against every profile (the same check as `kaji validate`) and
-prints the result with the next steps.
+prints the result with the next steps. Workflows are read only as regular files inside the repository: a workflow
+that is a symbolic link is reported as a validation error and not read.
 
 ### What `kaji init` creates
 
@@ -396,15 +397,23 @@ with your configuration (including a `.kaji/config.toml` that cannot be read, fo
 `kaji update` exits 3 and keeps the old manifest: fix `.kaji/config.toml` and run it again (only the manifest is left
 to write), or undo the update with Git.
 
+The validation reads every `.kaji/wf/official/*.yaml`, including workflows that kaji does not ship, and reads them only
+as regular files inside the repository. If one of them (or `.kaji/wf/official` itself) is a symbolic link,
+`kaji update` stops before writing anything and exits 1 (also with `--dry-run`): replace it with a regular file or move
+it out of `.kaji/wf/official`, then run it again. If a workflow becomes a link or cannot be read (for example it is not
+UTF-8) after you approve, the validation reports its path and `kaji update` exits 3 as above. If the installed kaji
+changes while you answer the prompt, so a bundled file no longer has the SHA-256 in the plan, `kaji update` writes
+nothing for it and exits 3; run it again.
+
 ### Exit codes of `kaji update`
 
 | Code | When | Written |
 |---|---|---|
 | 0 | Updated; already up to date; declined at the prompt; a dry run without conflicts | only when updated |
-| 1 | One or more conflicts (also with `--dry-run`); `.kaji` is not a directory; `.kaji/manifest.json` is missing, not a regular file, invalid (including a path with a NUL character), lists a path twice, or lists a path outside the managed areas; `.kaji/config.toml` is not a regular file | nothing |
+| 1 | One or more conflicts (also with `--dry-run`); `.kaji` is not a directory; `.kaji/manifest.json` is missing, not a regular file, invalid (including a path with a NUL character), lists a path twice, or lists a path outside the managed areas; `.kaji/config.toml` is not a regular file; a `.kaji/wf/official/*.yaml` that kaji does not manage, or `.kaji/wf/official` itself, is a symbolic link (or not a regular file or directory) | nothing |
 | 2 | Not inside a git repository; no terminal and no `--yes` (the plan is still printed) | nothing |
 | 3 | Missing or damaged bundled assets (an editable install has none; the bundled index lists a path twice or does not make a valid manifest); the repository cannot be inspected, or `.kaji` or the manifest stopped being a regular directory or file, before anything was written | nothing |
-| 3 | A write failed partway, the repository cannot be inspected after the writes, a file, `.kaji`, or the manifest changed after the plan, or the updated workflows do not validate | applied paths remain; the manifest keeps the previous version |
+| 3 | A write failed partway, the repository cannot be inspected after the writes, a file, `.kaji`, the manifest, or a bundled file changed after the plan, or the updated workflows do not validate (including a workflow that is a link or not UTF-8) | applied paths remain; the manifest keeps the previous version |
 
 ## Related documents
 

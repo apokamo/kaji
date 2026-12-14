@@ -75,16 +75,18 @@ kaji update [--dry-run] [--yes]
 
 **副作用**（`--dry-run` でなく、衝突がなく、承認された場合だけ）:
 
-1. 追加: `fsio.atomic_publish_new_bytes`（一時ファイル → fsync → `os.link` → 一時ファイルの unlink。既存なら失敗し上書きしない）。ディレクトリはリンクをたどらずに作る（`repo_init.shared._ensure_dirs` と同じ）。結果は 2 つに分けて扱う:
+1. 追加: 同梱資材から読んだバイト列の sha256 が計画時の値（同梱 index の値で、manifest に記録する値）と一致することを確かめてから（不一致なら計画後に同梱資材が変わったとして適用途中の失敗。親ディレクトリも作らない）、`fsio.atomic_publish_new_bytes`（一時ファイル → fsync → `os.link` → 一時ファイルの unlink。既存なら失敗し上書きしない）。ディレクトリはリンクをたどらずに作る（`repo_init.shared._ensure_dirs` と同じ）。結果は 2 つに分けて扱う:
    - **公開前の失敗**（一時ファイルの作成・書き込み・fsync・`os.link` の `OSError`。最終パスは作られず、一時ファイルは fsio が消す）: 適用途中の失敗（exit 3、下記）
    - **公開後の後処理失敗**（`os.link` は成功し、一時ファイルの unlink だけが失敗。`PublishOutcome.cleanup_error` に入り例外にならない）: そのパスは**適用済み**として扱い、適用を続ける。`cleanup_error.filename`（残った一時ファイル `.<name>.<random>.tmp` のパス）を警告として集め、終了時に標準エラーへ「`warning: published <path> but could not remove its temporary file <tmp>: <error>`」と「`  next: remove it before committing: rm <tmp>`」を出す。終了コードと manifest の扱いは警告が無い場合と同じ（他に失敗が無ければ manifest を書いて 0）。一時ファイルは S に含まれないので、再実行の分類（変更なし）に影響しない。適用途中の失敗（exit 3）で止まった場合も、それまでの警告を同じ形で出す
-2. 更新: `fsio.atomic_replace_existing`（一意名の一時ファイル → fsync → 権限を合わせて `os.replace`）
+2. 更新: 追加と同じく計画時の sha256 と一致するバイト列だけを `fsio.atomic_replace_existing`（一意名の一時ファイル → fsync → 権限を合わせて `os.replace`）
 3. 削除: `os.unlink`。削除で空になった親ディレクトリは、管理領域の root（下記）の手前まで `os.rmdir` する（空でなければ残す）
 4. リンクの追加・削除: `os.symlink` / `os.unlink`
-5. 全プロファイルで公式 workflow を検証（`kaji init` の導入後検証と同じ。`kaji validate` 相当）
+5. 全プロファイルで公式 workflow を検証（`kaji init` の導入後検証と同じ。`kaji validate` 相当）。検証対象は `.kaji/wf/official/*.yaml` のすべて（manifest・同梱資材に無いものを含む）で、通常ファイルとしてだけ読む: 直前に `lstat` で通常ファイルかを確かめ、`O_NOFOLLOW` で開く。対象がリンク・通常ファイル以外、または `.kaji/wf/official` やその親がリンク・ディレクトリ以外なら読まずに検証エラーとする。UTF-8 でない workflow も検証エラー（対象パスを示す）
 6. 検証が通ったときだけ `.kaji/manifest.json` を `render_manifest(bundle_manifest(新配布物))` で置き換える（`atomic_replace_existing`）
 
 各書き込みの直前に、そのパスが計画時の状態（更新・削除は旧の sha256 / リンク先、追加は不在）のままかを再確認し、違えば適用失敗として扱う。承認後の適用前・検証前・manifest 置換前には、`.kaji` が通常ディレクトリで manifest が通常ファイルのままかを `lstat` で再確認する（`check_kaji_dir`）。内容の比較だけでは、`.kaji` が同じ内容の repo 外ディレクトリへのリンクに替わったことを検出できないため。違えば 3 で止め、repo 外を読まず書かない。
+
+計画の直後（衝突の判定と同時）に、検証対象のうち管理対象でないパス（`.kaji/wf/official/*.yaml` で manifest にも同梱資材にも無いもの）と `.kaji/wf/official` の祖先を `lstat` で検査する（`find_unreadable_workflows`）。リンク・通常ファイル以外があれば、検証で repo 外を読むことになるため、`--dry-run` を含めて 1 で止め、何も書かない。管理対象のパスのリンクは分類表の種別違いの衝突になる。
 
 新配布物の manifest は、ツリーに触れる前に組み立てて検査する（`check_bundle_manifest`: 同梱 index のファイル・skill の重複、スキーマ違反、`check_manifest_entries` の問題）。壊れていれば kaji の再インストールを案内して 3、ツリーは無変更。
 
@@ -95,9 +97,9 @@ kaji update [--dry-run] [--yes]
 | コード | 条件 | 書き込み |
 |---|---|---|
 | 0 | 適用成功 / 既に最新（全パスが変更なしで manifest もバイト一致）/ 対話で辞退 / 衝突のない `--dry-run` | 適用成功時のみ |
-| 1 | 衝突が 1 件以上（`--dry-run` を含む）。`.kaji` が通常ディレクトリでない、manifest が無い・通常ファイルでない・壊れている（NUL を含むパス・リンク先を含む）・管理領域外のパスを含む、`.kaji/config.toml` が通常ファイルでない | なし |
+| 1 | 衝突が 1 件以上（`--dry-run` を含む）。`.kaji` が通常ディレクトリでない、manifest が無い・通常ファイルでない・壊れている（NUL を含むパス・リンク先を含む）・管理領域外のパスを含む、`.kaji/config.toml` が通常ファイルでない、検証対象の `.kaji/wf/official/*.yaml`（管理対象外）や `.kaji/wf/official` の祖先がリンク・通常のファイル/ディレクトリでない | なし |
 | 2 | git repo の外、非対話で `--yes` なし（予定は表示する） | なし |
-| 3 | 同梱資材が無い（editable install）・壊れている（同梱 index から作る manifest が壊れている場合を含む）、repo を検査できない、承認後に `.kaji`・manifest の種別が変わった、適用途中の I/O 失敗・再確認の不一致、適用後の検証失敗（設定を読めない・UTF-8 でない場合を含む）、manifest の置換失敗 | 同梱資材の問題と適用前の種別変化はなし。適用後の失敗は書けた分が残り、manifest は旧のまま。適用済みの一覧と Git による復旧手順を表示する |
+| 3 | 同梱資材が無い（editable install）・壊れている（同梱 index から作る manifest が壊れている場合を含む）、repo を検査できない、承認後に `.kaji`・manifest の種別が変わった、適用途中の I/O 失敗・再確認の不一致（計画後に同梱資材の内容が変わり計画時の sha256 と一致しない場合を含む）、適用後の検証失敗（設定・workflow を読めない・UTF-8 でない、承認後に検証対象がリンクに替わった場合を含む）、manifest の置換失敗 | 同梱資材の問題と適用前の種別変化はなし。適用後の失敗は書けた分が残り、manifest は旧のまま。適用済みの一覧と Git による復旧手順を表示する |
 
 ### 使用例
 
@@ -134,7 +136,8 @@ kaji doctor                   # manifest の版が実行中の kaji と一致す
 | 衝突 | 1。分類ごとの一覧と対処。ガイドの節へのリンク |
 | 適用途中の失敗 | 3。失敗したパスと原因、適用済みのパス一覧、復旧手順（下記） |
 | 追加の公開後に一時ファイルだけを消せない | 失敗にしない（公開済みとして続行）。警告と `rm <tmp>` の案内を出し、終了コード・manifest は他の結果で決まる（副作用 1） |
-| 検証失敗 | 3。エラー一覧。manifest は旧のまま。「設定移行はしない。`.kaji/config.toml` を直して `kaji update` を再実行、または Git で戻す」 |
+| 検証失敗 | 3。エラー一覧（対象パス付き）。manifest は旧のまま。「エラーに示したパスを直す（設定移行はしない。プロファイルのエラーは `.kaji/config.toml` を直す。リンクの workflow は通常ファイルに戻し、kaji が配布しない workflow は `.kaji/wf/official` の外へ移す）。その後 `kaji update` を再実行、または Git で戻す」 |
+| 検証対象の workflow（管理対象外）がリンク・通常ファイル以外 | 1（`--dry-run` を含む）。対象パスと種別、「通常ファイルに置き換えるか `.kaji/wf/official` の外へ移して再実行」を案内。何も読まず書かない |
 
 途中失敗の復旧手順（標準エラーと英語ガイド）:
 

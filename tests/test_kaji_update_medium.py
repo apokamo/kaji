@@ -21,11 +21,12 @@ from pathlib import Path
 import pytest
 
 from kaji_harness import fsio
+from kaji_harness.commands import install_validation
 from kaji_harness.commands import update as update_command
 from kaji_harness.commands.init import InitEnvironment, InitOptions, run_init
 from kaji_harness.commands.main import main
 from kaji_harness.commands.update import UpdateEnvironment, UpdateOptions, run_update
-from kaji_harness.distribution import Bundle, load_bundle_from
+from kaji_harness.distribution import Bundle, load_bundle_from, storage_path_for
 from kaji_harness.distribution._builder import PlannedFile, plan_bundle, write_bundle
 from kaji_harness.doctor.checks import check_manifest
 from kaji_harness.doctor.model import Status
@@ -49,6 +50,9 @@ OLD_FILE = f".claude/skills/{OLD_SKILL}/SKILL.md"
 OLD_NESTED = f".claude/skills/{OLD_SKILL}/references/notes.md"
 OLD_LINK = f".agents/skills/{OLD_SKILL}"
 MANIFEST = ".kaji/manifest.json"
+WORKFLOW_DIR = ".kaji/wf/official"
+WORKFLOW = f"{WORKFLOW_DIR}/dev.yaml"
+EXTRA_WORKFLOW = f"{WORKFLOW_DIR}/extra.yaml"
 V1_CHANGED_SUFFIX = b"\n<!-- v1 wording -->\n"
 
 
@@ -878,6 +882,30 @@ class TestValidation:
         assert "applied: 0 paths" in out and "manifest: wrote" in out
         _assert_v2(repo, v2)
 
+    def test_workflow_that_is_not_utf8_is_a_failed_validation(
+        self, repo: Path, v2_data: Path, v2: Bundle, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        # review-code Finding 2: 不正な UTF-8 の workflow は例外を漏らさず検証失敗（3）として案内する
+        extra = repo / EXTRA_WORKFLOW
+        extra.write_bytes(b"\xff")
+        manifest_before = (repo / MANIFEST).read_bytes()
+        assert run_update(UpdateOptions(yes=True), _env(repo, v2_data)) == 3
+        err = capsys.readouterr().err
+        assert "validation: FAILED" in err
+        assert f"  - {EXTRA_WORKFLOW}: not UTF-8 text" in err
+        assert "fix the paths named in the errors above" in err
+        assert "does not migrate settings" in err
+        applied = err.split("applied before the failure (", 1)[1]
+        for path in (NEW_FILE, CHANGED, OLD_FILE, NEW_LINK, OLD_LINK):
+            assert f"    {path}\n" in applied, path
+        assert "git restore -- <paths>" in err and "when-kaji-update-stops-partway" in err
+        assert (repo / MANIFEST).read_bytes() == manifest_before
+        extra.unlink()
+        assert run_update(UpdateOptions(yes=True), _env(repo, v2_data)) == 0
+        out = capsys.readouterr().out
+        assert "applied: 0 paths" in out and "manifest: wrote" in out
+        _assert_v2(repo, v2)
+
 
 class TestKajiDirChangedAfterThePlan:
     """``.kaji`` is replaced by a link to a directory outside the repository after the plan.
@@ -947,3 +975,141 @@ class TestKajiDirChangedAfterThePlan:
         moved.rename(repo / ".kaji")
         assert run_update(UpdateOptions(yes=True), _env(repo, v2_data)) == 0
         _assert_v2(repo, v2)
+
+
+class TestWorkflowLinks:
+    """review-code Finding 1: the validation never reads a workflow through a link."""
+
+    @pytest.mark.parametrize("dry_run", [True, False])
+    def test_link_present_at_plan_time_writes_nothing(
+        self,
+        repo: Path,
+        v2_data: Path,
+        v2: Bundle,
+        outside_project_tmp_path: Path,
+        capsys: pytest.CaptureFixture[str],
+        dry_run: bool,
+    ) -> None:
+        external = outside_project_tmp_path / "external.yaml"
+        external.write_bytes((repo / WORKFLOW).read_bytes())
+        os.symlink(external, repo / EXTRA_WORKFLOW)
+        before = _snapshot(repo)
+        options = UpdateOptions(dry_run=dry_run, yes=not dry_run)
+        assert run_update(options, _env(repo, v2_data)) == 1
+        captured = capsys.readouterr()
+        assert f"  {EXTRA_WORKFLOW} (is a symbolic link, not a regular file)" in captured.err
+        assert "cannot be validated without following a link; nothing was changed" in captured.err
+        assert "replace each path above with a regular file inside the repository" in captured.err
+        assert "validation:" not in captured.out
+        assert _snapshot(repo) == before
+        (repo / EXTRA_WORKFLOW).unlink()
+        assert run_update(UpdateOptions(yes=True), _env(repo, v2_data)) == 0
+        _assert_v2(repo, v2)
+
+    @pytest.mark.parametrize("swap", ["workflow", "workflow directory"])
+    def test_link_made_at_the_prompt_is_not_read(
+        self,
+        repo: Path,
+        v2_data: Path,
+        v2: Bundle,
+        outside_project_tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+        swap: str,
+    ) -> None:
+        outside = outside_project_tmp_path / "outside"
+        outside.mkdir()
+        workflow = repo / WORKFLOW
+        official = repo / WORKFLOW_DIR
+        installed = workflow.read_bytes()
+        at_swap: dict[str, dict[str, tuple[str, str]]] = {}
+
+        def ask(prompt: str) -> str:
+            # 承認待ちの間に、同じ内容の repo 外ファイル・ディレクトリへのリンクに差し替える
+            if swap == "workflow":
+                (outside / "dev.yaml").write_bytes(installed)
+                workflow.unlink()
+                os.symlink(outside / "dev.yaml", workflow)
+            else:
+                official.rename(outside / "official")
+                os.symlink(outside / "official", official)
+            at_swap["outside"] = _snapshot(outside)
+            return "y"
+
+        read: list[str] = []
+        real_read = install_validation._read_workflow_text
+
+        def spy(path: Path) -> str:
+            read.append(os.path.realpath(path))
+            return real_read(path)
+
+        monkeypatch.setattr(install_validation, "_read_workflow_text", spy)
+        env = UpdateEnvironment(
+            cwd=repo, interactive=True, ask=ask, load_bundle=lambda: load_bundle_from(v2_data)
+        )
+        manifest_before = (repo / MANIFEST).read_bytes()
+        assert run_update(UpdateOptions(), env) == 3
+        err = capsys.readouterr().err
+        linked = WORKFLOW if swap == "workflow" else WORKFLOW_DIR
+        assert f"  - {linked}" in err and "is a symbolic link" in err
+        assert "kaji does not read workflows through links" in err
+        assert "applied before the failure" in err and f"    {CHANGED}\n" in err
+        assert "git restore -- <paths>" in err and "when-kaji-update-stops-partway" in err
+        assert (repo / MANIFEST).read_bytes() == manifest_before
+        assert not any(path.startswith(str(outside.resolve())) for path in read), read
+        assert _snapshot(outside) == at_swap["outside"]
+        if swap == "workflow":
+            workflow.unlink()
+            workflow.write_bytes(installed)
+        else:
+            official.unlink()
+            (outside / "official").rename(official)
+        assert run_update(UpdateOptions(yes=True), _env(repo, v2_data)) == 0
+        _assert_v2(repo, v2)
+
+
+class TestBundleChangedAfterThePlan:
+    """review-code Finding 3: only bytes that match the planned sha256 are written."""
+
+    @pytest.mark.parametrize("rel", [NEW_FILE, CHANGED])
+    def test_bundle_changed_at_the_prompt_is_not_written(
+        self,
+        repo: Path,
+        v2_data: Path,
+        outside_project_tmp_path: Path,
+        capsys: pytest.CaptureFixture[str],
+        rel: str,
+    ) -> None:
+        # module scope の v2_data は変えず、写しの配布データを承認待ちの間に書き換える
+        data = outside_project_tmp_path / "bundle-copy" / "data"
+        shutil.copytree(v2_data, data)
+        stored = data / storage_path_for(rel)
+        original = stored.read_bytes()
+        before = _state(repo / rel)
+        manifest_before = (repo / MANIFEST).read_bytes()
+
+        def ask(prompt: str) -> str:
+            stored.write_bytes(original + b"\nchanged at the prompt\n")
+            return "y"
+
+        env = UpdateEnvironment(
+            cwd=repo, interactive=True, ask=ask, load_bundle=lambda: load_bundle_from(data)
+        )
+        assert run_update(UpdateOptions(), env) == 3
+        err = capsys.readouterr().err
+        assert f"failed to update {rel}" in err
+        assert "the bundled file changed after the plan was made" in err
+        assert "applied before the failure" in err
+        assert "git restore -- <paths>" in err and "when-kaji-update-stops-partway" in err
+        assert _state(repo / rel) == before
+        if rel == NEW_FILE:
+            assert not (repo / NEW_FILE).parent.exists()
+        assert (repo / MANIFEST).read_bytes() == manifest_before
+        assert _tmp_files(repo) == []
+        stored.write_bytes(original)
+        restored = load_bundle_from(data)
+        assert (
+            run_update(UpdateOptions(yes=True), _env(repo, v2_data, load_bundle=lambda: restored))
+            == 0
+        )
+        _assert_v2(repo, restored)

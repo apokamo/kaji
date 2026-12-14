@@ -382,6 +382,27 @@ class _Changed(Exception):
     """書き込み直前の再確認で、計画時の状態と違った。"""
 
 
+def _planned_bytes(entry: PathPlan, contents: dict[str, BundledFile]) -> bytes:
+    """同梱資材から ``entry`` の内容を読み、計画時の sha256（``entry.new``）と一致するときだけ返す。
+
+    計画後（承認待ちの間など）に同梱資材が変わると、manifest に記録する sha256 と違う内容を
+    書いてしまうため、書くバイト列そのものを照合する。
+
+    Raises:
+        _Changed: 計画時の sha256 と一致しない。
+        OSError: 読み出せない。
+    """
+    data = contents[entry.path].read_bytes()
+    actual = hashlib.sha256(data).hexdigest()
+    if actual != entry.new:
+        raise _Changed(
+            f"the bundled file changed after the plan was made (sha256 {actual}, planned "
+            f"{entry.new}); if kaji was not upgraded meanwhile, reinstall it "
+            "(uv tool install --reinstall kaji)"
+        )
+    return data
+
+
 def _prune_empty_dirs(root: Path, rel: str) -> None:
     """削除で空になった親ディレクトリを、管理領域の root の手前まで消す（空でなければ残す）。"""
     stop = _managed_root(rel)
@@ -434,12 +455,14 @@ def _apply_one(
     parent = entry.path.rpartition("/")[0]
     if entry.action is UpdateAction.ADD:
         _expect_unchanged(root, entry, Observation(ObservedKind.ABSENT))
-        _ensure_dirs(root, parent)
         if entry.kind == "link":
             assert entry.new is not None
+            _ensure_dirs(root, parent)
             os.symlink(entry.new, target)
             return
-        outcome = atomic_publish_new_bytes(target, contents[entry.path].read_bytes())
+        data = _planned_bytes(entry, contents)
+        _ensure_dirs(root, parent)
+        outcome = atomic_publish_new_bytes(target, data)
         error = outcome.cleanup_error
         if error is not None:
             leftover = Path(error.filename) if error.filename else None
@@ -457,7 +480,7 @@ def _apply_one(
             os.unlink(target)
             os.symlink(entry.new, target)
             return
-        atomic_replace_existing(target, contents[entry.path].read_bytes())
+        atomic_replace_existing(target, _planned_bytes(entry, contents))
         return
     os.unlink(target)
     _prune_empty_dirs(root, entry.path)

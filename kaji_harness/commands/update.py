@@ -46,7 +46,7 @@ from ..repo_init import (
     toplevel,
 )
 from .exit_codes import EXIT_ABORT, EXIT_INVALID_INPUT, EXIT_OK, EXIT_RUNTIME_ERROR
-from .install_validation import validate_installed
+from .install_validation import NOT_READ, find_unreadable_workflows, validate_installed
 
 GUIDE = "docs/guides/adopting-kaji.md"
 CONFLICT_GUIDE = f"{GUIDE}#resolving-update-conflicts"
@@ -63,6 +63,11 @@ _UNDO_WITH_GIT = (
     "or undo with Git: compare the applied paths with `git status` and `git diff`, restore only "
     "the updated or removed tracked paths with `git restore -- <paths>`, and delete only the "
     f"untracked files you confirmed this run added (see {RECOVERY_GUIDE})"
+)
+_FIX_UNREADABLE_WORKFLOWS = (
+    f"kaji update validates every *.yaml in {OFFICIAL_WORKFLOW_DIR} and {NOT_READ}: replace each "
+    "path above with a regular file inside the repository, or move it out of "
+    f"{OFFICIAL_WORKFLOW_DIR} (kaji does not ship it), then rerun kaji update"
 )
 _RESTORE_KAJI_DIR = (
     f"make {_KAJI_DIR} a regular directory inside the repository again (see `git status`; "
@@ -166,8 +171,12 @@ def _run(options: UpdateOptions, env: UpdateEnvironment) -> int:
         raise _fail(EXIT_RUNTIME_ERROR, f"cannot inspect the repository: {exc}") from exc
 
     _print_plan(plan)
-    if plan.conflicts:
-        _print_conflicts(plan.conflicts)
+    unreadable = _unreadable_workflows(root, plan)
+    if plan.conflicts or unreadable:
+        if plan.conflicts:
+            _print_conflicts(plan.conflicts)
+        if unreadable:
+            _print_unreadable_workflows(unreadable)
         return EXIT_ABORT
     if plan.is_noop:
         print("already up to date: nothing to change")
@@ -306,6 +315,19 @@ def _load_bundle(env: UpdateEnvironment) -> Bundle:
     return bundle
 
 
+def _unreadable_workflows(root: Path, plan: UpdatePlan) -> list[tuple[str, str]]:
+    """Validation targets that are not regular files inside the repository (checked before writing).
+
+    Managed paths are left to the plan: a link there is already a conflict (wrong kind).
+    """
+    managed = {entry.path for entry in plan.entries}
+    try:
+        found = find_unreadable_workflows(root, OFFICIAL_WORKFLOW_DIR)
+    except OSError as exc:
+        raise _fail(EXIT_RUNTIME_ERROR, f"cannot inspect the repository: {exc}") from exc
+    return [(path, what) for path, what in found if path not in managed]
+
+
 def _kaji_dir_problem(root: Path) -> str | None:
     try:
         return check_kaji_dir(root)
@@ -385,8 +407,10 @@ def _apply(root: Path, plan: UpdatePlan, bundle: Bundle) -> None:
         raise _stopped_partway(
             "the updated workflows do not validate with every profile",
             report.applied,
-            f"kaji update does not migrate settings: fix {CONFIG_PATH} (see the errors above), "
-            "then rerun kaji update (only the manifest is left to write)",
+            f"fix the paths named in the errors above (kaji update does not migrate settings: fix "
+            f"{CONFIG_PATH} for profile errors; replace a workflow that is a link with a regular "
+            f"file, or move a workflow kaji does not ship out of {OFFICIAL_WORKFLOW_DIR}), then "
+            "rerun kaji update (only the manifest is left to write)",
         )
     try:
         replace_manifest(root, plan)
@@ -456,6 +480,18 @@ def _print_conflicts(conflicts: Sequence[PathPlan]) -> None:
         print(_conflict_line(entry), file=sys.stderr)
     for step in _conflict_steps(conflicts):
         print(f"  next: {step}", file=sys.stderr)
+    print(f"  guide: {CONFLICT_GUIDE}", file=sys.stderr)
+
+
+def _print_unreadable_workflows(unreadable: Sequence[tuple[str, str]]) -> None:
+    print(
+        f"kaji update: {len(unreadable)} paths in {OFFICIAL_WORKFLOW_DIR} cannot be validated "
+        "without following a link; nothing was changed",
+        file=sys.stderr,
+    )
+    for path, what in unreadable:
+        print(f"  {path} ({what})", file=sys.stderr)
+    print(f"  next: {_FIX_UNREADABLE_WORKFLOWS}", file=sys.stderr)
     print(f"  guide: {CONFLICT_GUIDE}", file=sys.stderr)
 
 
