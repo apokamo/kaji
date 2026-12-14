@@ -6,7 +6,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-### Changed
+## [0.32.0] - 2026-12-15
+
+### Changed / Docs / Internal
 
 - **Design and code reviews separate the required outcome from the means, and
   fixes stay proportionate to the finding** (#696). A new shared rule,
@@ -27,6 +29,17 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   at medium effort in `default` and high effort in `thorough`. New installations
   receive the updated `default` mapping. Existing repositories keep their own
   tier mappings when they run `kaji update`.
+- A new RFC, `docs/rfc/review-proportionality.md`, examines excessive demands
+  and rebuttals in AI reviews: evidence for blocking findings, separating the
+  review threshold from the fix scope, and cumulative scope (#683).
+- `/kaji-release` Step 4: when fixing a `make check` failure needs a code
+  change, the fix is recorded in an Issue and goes through a dev workflow and a
+  reviewed PR before the release continues; `--dry-run` stops at the failure.
+  The CHANGELOG test for the #669 BREAKING entry now searches only inside each
+  `### BREAKING CHANGE` subsection (#688).
+- The PTY recorder Ctrl+C test writes its marker with `os.write`, so a SIGINT
+  during a buffered write no longer fails the test with a reentrant
+  `RuntimeError` (#692).
 
 ## [0.31.0] - 2026-12-14
 
