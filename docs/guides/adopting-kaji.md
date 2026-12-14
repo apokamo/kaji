@@ -349,8 +349,17 @@ nothing. A repository without `.kaji/manifest.json` (for example one made from t
 - **occupied**: move your own file away; kaji adds its file there.
 - **wrong kind** / **invalid parent**: put back what kaji installed (a regular file, the skill link, or a real
   directory inside the repository).
-- **edited**: you changed a file that kaji wants to update or retire. The listing shows the SHA-256 that the manifest
-  recorded. Keep your edits in Git and go back to the distributed version by hand:
+- **edited** (a link): you re-pointed an `.agents/skills/<name>` link. The listing shows where it links now and the
+  target kaji installed (`kaji installed a link to <target>`). A link has no content to merge, so put the installed
+  link back:
+  1. Note where your link points now if you still need it (`readlink <path>`).
+  2. Check that `<path>` is a symbolic link (`test -L <path>`), then replace it with the link kaji installed:
+     `rm <path> && ln -s <installed target> <path>`. `rm` removes only the link, not the directory it points to.
+  3. Run `kaji update --dry-run` to confirm there is no conflict, then `kaji update`.
+  4. If you still need your own link, create it again afterwards. For a skill that kaji still ships, give it another
+     name under `.agents/skills/`, so the next update does not stop on it.
+- **edited** (a file): you changed a file that kaji wants to update or retire. The listing shows the SHA-256 that the
+  manifest recorded. Keep your edits in Git and go back to the distributed version by hand:
   1. Commit your edits and note the commit ID. Do not go on while the path has uncommitted changes.
   2. Run `kaji update --dry-run` to see the conflicts. For each `edited` path, find the distributed version with
      `git log -- <path>`: the revision `<rev>` whose `git show <rev>:<path>` has the recorded SHA-256. Do not restore
@@ -365,9 +374,12 @@ nothing. A repository without `.kaji/manifest.json` (for example one made from t
 
 ### When `kaji update` stops partway
 
-If a write fails (for example a full disk) or a file changes between the plan and the write, `kaji update` exits 3.
-It prints the path that failed, the cause, and the paths applied before the failure. `.kaji/manifest.json` keeps the
-previous version, so the update does not count as done.
+If a write fails (for example a full disk), a file changes between the plan and the write, or `.kaji` or
+`.kaji/manifest.json` stops being a regular directory or file inside the repository (for example `.kaji` is replaced
+by a link while you answer the prompt), `kaji update` exits 3. It prints the path that failed, the cause, and the
+paths applied before the failure, also when the validation or the manifest write fails. `.kaji/manifest.json` keeps
+the previous version, so the update does not count as done. `kaji update` never reads or writes the manifest
+through a link.
 
 1. Fix the cause and run `kaji update` again. Applied paths now count as unchanged ("same as bundled now", or
    retired and already gone), so only the rest is applied and the manifest is written at the end. A file you changed
@@ -380,18 +392,19 @@ previous version, so the update does not count as done.
 
 If an added file was published but its temporary file (`.<name>.<random>.tmp`) could not be removed, `kaji update`
 does not fail; it prints a warning and `rm <tmp>` to run before committing. If the updated workflows do not validate
-with your configuration, `kaji update` exits 3 and keeps the old manifest: fix `.kaji/config.toml` and run it again
-(only the manifest is left to write), or undo the update with Git.
+with your configuration (including a `.kaji/config.toml` that cannot be read, for example because it is not UTF-8),
+`kaji update` exits 3 and keeps the old manifest: fix `.kaji/config.toml` and run it again (only the manifest is left
+to write), or undo the update with Git.
 
 ### Exit codes of `kaji update`
 
 | Code | When | Written |
 |---|---|---|
 | 0 | Updated; already up to date; declined at the prompt; a dry run without conflicts | only when updated |
-| 1 | One or more conflicts (also with `--dry-run`); `.kaji` is not a directory; `.kaji/manifest.json` is missing, not a regular file, invalid, lists a path twice, or lists a path outside the managed areas; `.kaji/config.toml` is not a regular file | nothing |
+| 1 | One or more conflicts (also with `--dry-run`); `.kaji` is not a directory; `.kaji/manifest.json` is missing, not a regular file, invalid (including a path with a NUL character), lists a path twice, or lists a path outside the managed areas; `.kaji/config.toml` is not a regular file | nothing |
 | 2 | Not inside a git repository; no terminal and no `--yes` (the plan is still printed) | nothing |
-| 3 | Missing or damaged bundled assets (an editable install has none); the repository cannot be inspected | nothing |
-| 3 | A write failed partway, a file changed after the plan, or the updated workflows do not validate | applied paths remain; the manifest keeps the previous version |
+| 3 | Missing or damaged bundled assets (an editable install has none; the bundled index lists a path twice or does not make a valid manifest); the repository cannot be inspected; `.kaji` or the manifest stopped being a regular directory or file before anything was written | nothing |
+| 3 | A write failed partway, a file, `.kaji`, or the manifest changed after the plan, or the updated workflows do not validate | applied paths remain; the manifest keeps the previous version |
 
 ## Related documents
 

@@ -35,7 +35,9 @@ from ..repo_init import (
     UpdateApplyError,
     UpdatePlan,
     apply_update,
+    check_bundle_manifest,
     check_bundle_paths,
+    check_kaji_dir,
     check_manifest_entries,
     load_installed_bundle,
     parse_manifest,
@@ -56,6 +58,21 @@ _RESTORE_MANIFEST = (
 _RESTORE_MANIFEST_REV = (
     f"restore it from Git: find the last good version with `git log -- {MANIFEST_PATH}`, "
     f"then `git checkout <rev> -- {MANIFEST_PATH}`, and rerun kaji update"
+)
+_UNDO_WITH_GIT = (
+    "or undo with Git: compare the applied paths with `git status` and `git diff`, restore only "
+    "the updated or removed tracked paths with `git restore -- <paths>`, and delete only the "
+    f"untracked files you confirmed this run added (see {RECOVERY_GUIDE})"
+)
+_RESTORE_KAJI_DIR = (
+    f"make {_KAJI_DIR} a regular directory inside the repository again (see `git status`; "
+    "kaji update does not read or write through a link), then rerun kaji update"
+)
+_EDITED_LINK_STEP = (
+    "edited (link): note where your link points now (shown above) if you still need it, put back "
+    "the link kaji installed (`rm <path> && ln -s <installed target> <path>`), rerun kaji update, "
+    "then re-create your link if you still need it (under another name for a skill kaji still "
+    "ships, so the next update does not stop on it)"
 )
 _CONFLICT_STEPS: dict[ConflictReason, str] = {
     ConflictReason.EDITED: (
@@ -168,6 +185,13 @@ def _run(options: UpdateOptions, env: UpdateEnvironment) -> int:
         if not _confirm(env):
             print("kaji update: declined; nothing was changed")
             return EXIT_OK
+    problem = _kaji_dir_problem(root)
+    if problem is not None:
+        raise _fail(
+            EXIT_RUNTIME_ERROR,
+            f"{problem} after the plan was made; nothing was changed",
+            _RESTORE_KAJI_DIR,
+        )
     _apply(root, plan, bundle)
     _print_next_steps()
     return EXIT_OK
@@ -271,7 +295,22 @@ def _load_bundle(env: UpdateEnvironment) -> Bundle:
             f"{'; '.join(problems[:5])}",
             "reinstall kaji (uv tool install --reinstall kaji); report it if it persists",
         )
+    problems = check_bundle_manifest(bundle)
+    if problems:
+        raise _fail(
+            EXIT_RUNTIME_ERROR,
+            f"the bundled assets are broken and do not make a valid {MANIFEST_PATH} (kaji bug); "
+            f"nothing was changed: {'; '.join(problems[:5])}",
+            "reinstall kaji (uv tool install --reinstall kaji); report it if it persists",
+        )
     return bundle
+
+
+def _kaji_dir_problem(root: Path) -> str | None:
+    try:
+        return check_kaji_dir(root)
+    except OSError as exc:
+        raise _fail(EXIT_RUNTIME_ERROR, f"cannot inspect the repository: {exc}") from exc
 
 
 # ---------------------------------------------------------------- apply
@@ -295,45 +334,57 @@ def _print_warnings(warnings: Sequence[CleanupWarning]) -> None:
         print(f"  next: remove it before committing: rm {warning.tmp}", file=sys.stderr)
 
 
+def _stopped_partway(cause: str, applied: Sequence[str], fix: str) -> _Stop:
+    """Report a failure after writing started: the cause, the applied paths, and how to recover."""
+    print(f"kaji update: {cause}", file=sys.stderr)
+    print(f"  applied before the failure ({len(applied)}):", file=sys.stderr)
+    for path in applied:
+        print(f"    {path}", file=sys.stderr)
+    return _fail(
+        EXIT_RUNTIME_ERROR,
+        f"the update stopped partway; {MANIFEST_PATH} was not changed",
+        fix,
+        _UNDO_WITH_GIT,
+    )
+
+
 def _apply(root: Path, plan: UpdatePlan, bundle: Bundle) -> None:
     try:
         report = apply_update(root, plan, bundle)
     except UpdateApplyError as exc:
         _print_warnings(exc.warnings)
-        print(f"kaji update: {exc}", file=sys.stderr)
-        print(f"  applied before the failure ({len(exc.applied)}):", file=sys.stderr)
-        for path in exc.applied:
-            print(f"    {path}", file=sys.stderr)
-        raise _fail(
-            EXIT_RUNTIME_ERROR,
-            f"the update stopped partway; {MANIFEST_PATH} was not changed",
+        raise _stopped_partway(
+            str(exc),
+            exc.applied,
             "fix the cause, then rerun kaji update (applied paths now count as unchanged, so "
             "only the rest is applied)",
-            "or undo with Git: compare the applied paths with `git status` and `git diff`, restore "
-            "only the updated or removed tracked paths with `git restore -- <paths>`, and delete "
-            f"only the untracked files you confirmed this run added (see {RECOVERY_GUIDE})",
         ) from exc
     _print_warnings(report.warnings)
     print(f"applied: {len(report.applied)} paths")
+    problem = _kaji_dir_problem(root)
+    if problem is not None:
+        raise _stopped_partway(
+            f"{problem} after the plan was made; the workflows were not validated",
+            report.applied,
+            _RESTORE_KAJI_DIR,
+        )
     errors = validate_installed(root, OFFICIAL_WORKFLOW_DIR)
     if errors:
         print("validation: FAILED", file=sys.stderr)
         for error in errors:
             print(f"  - {error}", file=sys.stderr)
-        raise _fail(
-            EXIT_RUNTIME_ERROR,
-            f"the updated workflows do not validate with every profile; {MANIFEST_PATH} was "
-            "not changed",
+        raise _stopped_partway(
+            "the updated workflows do not validate with every profile",
+            report.applied,
             f"kaji update does not migrate settings: fix {CONFIG_PATH} (see the errors above), "
-            "then rerun kaji update",
-            f"or undo the update with Git (see {RECOVERY_GUIDE})",
+            "then rerun kaji update (only the manifest is left to write)",
         )
     try:
         replace_manifest(root, plan)
     except UpdateApplyError as exc:
-        raise _fail(
-            EXIT_RUNTIME_ERROR,
-            f"{exc}; the other files are already updated",
+        raise _stopped_partway(
+            f"{exc}; the other paths are already applied",
+            report.applied,
             "fix the cause, then rerun kaji update (only the manifest is left to write)",
         ) from exc
     print(f"manifest: wrote {MANIFEST_PATH} (kaji {plan.new_version})")
@@ -365,9 +416,25 @@ def _print_plan(plan: UpdatePlan) -> None:
 def _conflict_line(entry: PathPlan) -> str:
     assert entry.reason is not None
     detail = entry.detail
-    if entry.reason is ConflictReason.EDITED and entry.kind == "file":
-        detail = f"{detail}; recorded sha256 {entry.old}"
+    if entry.reason is ConflictReason.EDITED:
+        if entry.kind == "file":
+            detail = f"{detail}; recorded sha256 {entry.old}"
+        else:
+            detail = f"{detail}; kaji installed a link to {entry.old}"
     return f"  {entry.reason}: {entry.path} ({detail})"
+
+
+def _conflict_steps(conflicts: Sequence[PathPlan]) -> list[str]:
+    steps: list[str] = []
+    for reason in ConflictReason:
+        kinds = {entry.kind for entry in conflicts if entry.reason is reason}
+        if reason is ConflictReason.EDITED and "link" in kinds:
+            if "file" in kinds:
+                steps.append(_CONFLICT_STEPS[reason])
+            steps.append(_EDITED_LINK_STEP)
+        elif kinds:
+            steps.append(_CONFLICT_STEPS[reason])
+    return steps
 
 
 def _print_conflicts(conflicts: Sequence[PathPlan]) -> None:
@@ -378,9 +445,8 @@ def _print_conflicts(conflicts: Sequence[PathPlan]) -> None:
     )
     for entry in conflicts:
         print(_conflict_line(entry), file=sys.stderr)
-    for reason in ConflictReason:
-        if any(entry.reason is reason for entry in conflicts):
-            print(f"  next: {_CONFLICT_STEPS[reason]}", file=sys.stderr)
+    for step in _conflict_steps(conflicts):
+        print(f"  next: {step}", file=sys.stderr)
     print(f"  guide: {CONFLICT_GUIDE}", file=sys.stderr)
 
 

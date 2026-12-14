@@ -10,7 +10,9 @@ from __future__ import annotations
 import dataclasses
 import errno
 import hashlib
+import json
 import os
+import shutil
 import stat
 import subprocess
 from collections.abc import Callable
@@ -358,6 +360,27 @@ class TestConflicts:
         assert run_update(UpdateOptions(yes=True), _env(repo, v2_data)) == 1
         assert f"recorded sha256 {recorded}" in capsys.readouterr().err
 
+    @pytest.mark.parametrize("link", [OLD_LINK, ".agents/skills/kaji-issue-close"])
+    def test_edited_link_shows_both_targets_and_how_to_put_it_back(
+        self, repo: Path, v2_data: Path, v2: Bundle, link: str, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        installed = os.readlink(repo / link)
+        mine = "../../.claude/skills/my-own"
+        (repo / link).unlink()
+        os.symlink(mine, repo / link)
+        before = _snapshot(repo)
+        assert run_update(UpdateOptions(yes=True), _env(repo, v2_data)) == 1
+        err = capsys.readouterr().err
+        assert f"edited: {link} (links to {mine}; kaji installed a link to {installed})" in err
+        assert "next: edited (link):" in err and "ln -s <installed target> <path>" in err
+        assert "sha256" not in err
+        assert _snapshot(repo) == before
+        # the steps the CLI prints: put back the installed link, then rerun
+        (repo / link).unlink()
+        os.symlink(installed, repo / link)
+        assert run_update(UpdateOptions(yes=True), _env(repo, v2_data)) == 0
+        _assert_v2(repo, v2)
+
 
 def _rewrite_manifest(repo: Path, edit: Callable[[str], str]) -> None:
     path = repo / MANIFEST
@@ -366,7 +389,16 @@ def _rewrite_manifest(repo: Path, edit: Callable[[str], str]) -> None:
 
 class TestManifestProblems:
     @pytest.mark.parametrize(
-        "case", ["missing", "broken json", "schema", "outside path", "kaji is a link"]
+        "case",
+        [
+            "missing",
+            "broken json",
+            "schema",
+            "outside path",
+            "kaji is a link",
+            "nul in a path",
+            "nul in a link target",
+        ],
     )
     def test_unusable_manifest_writes_nothing(
         self,
@@ -389,6 +421,17 @@ class TestManifestProblems:
                     f'"path": "{CHANGED}"', '"path": "README.md"'
                 ),
             )
+        elif case == "nul in a path":
+            _rewrite_manifest(
+                repo,
+                lambda text: text.replace(f'"path": "{CHANGED}"', f'"path": "{CHANGED}\\u0000"'),
+            )
+        elif case == "nul in a link target":
+            target = f"../../.claude/skills/{OLD_SKILL}"
+            _rewrite_manifest(
+                repo,
+                lambda text: text.replace(f'"target": "{target}"', f'"target": "{target}\\u0000"'),
+            )
         else:
             moved = outside_project_tmp_path / "kaji-dir"
             (repo / ".kaji").rename(moved)
@@ -401,6 +444,12 @@ class TestManifestProblems:
             assert "README.md is outside" in err
             assert "git log -- .kaji/manifest.json" in err
         elif case in ("broken json", "schema"):
+            assert "git checkout -- .kaji/manifest.json" in err
+        elif case == "nul in a path":
+            assert "files." in err and "not a repository-relative path" in err
+            assert "git checkout -- .kaji/manifest.json" in err
+        elif case == "nul in a link target":
+            assert "links." in err and "not a relative link target" in err
             assert "git checkout -- .kaji/manifest.json" in err
         assert _snapshot(repo) == before
 
@@ -449,6 +498,35 @@ class TestBundleProblems:
         before = _snapshot(repo)
         assert run_update(UpdateOptions(yes=True), _env(repo, v2_data, load_bundle=load)) == 3
         assert "uv tool install" in capsys.readouterr().err
+        assert _snapshot(repo) == before
+
+    @pytest.mark.parametrize("damage", ["file listed twice", "skill listed twice", "no skills"])
+    def test_index_that_does_not_make_a_valid_manifest_writes_nothing(
+        self,
+        repo: Path,
+        v2_data: Path,
+        tmp_path: Path,
+        damage: str,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        data = tmp_path / "data"
+        shutil.copytree(v2_data, data)
+        index_path = data / "index.json"
+        index = json.loads(index_path.read_text(encoding="utf-8"))
+        if damage == "file listed twice":
+            index["files"].append(index["files"][0])
+        elif damage == "skill listed twice":
+            index["skills"].append(index["skills"][0])
+        else:
+            index["skills"] = []
+        index_path.write_text(json.dumps(index), encoding="utf-8")
+        before = _snapshot(repo)
+        env = _env(repo, v2_data, load_bundle=lambda: load_bundle_from(data))
+        env.ask = _never_ask
+        assert run_update(UpdateOptions(yes=True), env) == 3
+        err = capsys.readouterr().err
+        assert "do not make a valid .kaji/manifest.json" in err and "nothing was changed" in err
+        assert "uv tool install --reinstall kaji" in err
         assert _snapshot(repo) == before
 
 
@@ -579,7 +657,13 @@ class TestFailurePartway:
         with monkeypatch.context() as patch:
             _Fault(patch, repo / MANIFEST, op)
             assert run_update(UpdateOptions(yes=True), _env(repo, v2_data)) == 3
-        assert "only the manifest is left" in capsys.readouterr().err
+        err = capsys.readouterr().err
+        assert "failed to update .kaji/manifest.json" in err
+        assert "only the manifest is left" in err
+        applied = err.split("applied before the failure (", 1)[1]
+        for path in (NEW_FILE, CHANGED, OLD_FILE, NEW_LINK, OLD_LINK):
+            assert f"    {path}\n" in applied, path
+        assert "git restore -- <paths>" in err and "when-kaji-update-stops-partway" in err
         assert (repo / MANIFEST).read_bytes() == manifest_before
         assert _tmp_files(repo) == []
         assert run_update(UpdateOptions(yes=True), _env(repo, v2_data)) == 0
@@ -708,4 +792,94 @@ class TestValidation:
         assert run_update(UpdateOptions(yes=True), _env(repo, v2_data)) == 0
         out = capsys.readouterr().out
         assert "applied: 0 paths" in out and "manifest: wrote" in out
+        _assert_v2(repo, v2)
+
+    def test_unreadable_config_is_a_failed_validation(
+        self, repo: Path, v2_data: Path, v2: Bundle, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        config = repo / ".kaji" / "config.toml"
+        original = config.read_bytes()
+        config.write_bytes(b"\xff")
+        manifest_before = (repo / MANIFEST).read_bytes()
+        assert run_update(UpdateOptions(yes=True), _env(repo, v2_data)) == 3
+        err = capsys.readouterr().err
+        assert "validation: FAILED" in err and "cannot read the configuration" in err
+        assert "does not migrate settings" in err and "applied before the failure" in err
+        assert "git restore -- <paths>" in err and "when-kaji-update-stops-partway" in err
+        assert (repo / MANIFEST).read_bytes() == manifest_before
+        assert config.read_bytes() == b"\xff"
+        config.write_bytes(original)
+        assert run_update(UpdateOptions(yes=True), _env(repo, v2_data)) == 0
+        out = capsys.readouterr().out
+        assert "applied: 0 paths" in out and "manifest: wrote" in out
+        _assert_v2(repo, v2)
+
+
+class TestKajiDirChangedAfterThePlan:
+    """``.kaji`` is replaced by a link to a directory outside the repository after the plan.
+
+    The content behind the link is the same, so only a kind check notices it (review Finding 1).
+    Nothing outside the repository may be read for the validation or written.
+    """
+
+    @pytest.mark.parametrize("stage", ["at the prompt", "after applying", "after validating"])
+    def test_nothing_outside_is_written(
+        self,
+        repo: Path,
+        v2_data: Path,
+        v2: Bundle,
+        outside_project_tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+        stage: str,
+    ) -> None:
+        moved = outside_project_tmp_path / "kaji-moved"
+        outside: dict[str, dict[str, tuple[str, str]]] = {}
+
+        def swap() -> None:
+            (repo / ".kaji").rename(moved)
+            os.symlink(moved, repo / ".kaji")
+            outside["at swap"] = _snapshot(moved)
+
+        if stage == "at the prompt":
+
+            def ask(prompt: str) -> str:
+                swap()
+                return "y"
+
+            env = UpdateEnvironment(
+                cwd=repo, interactive=True, ask=ask, load_bundle=lambda: load_bundle_from(v2_data)
+            )
+            options = UpdateOptions()
+        else:
+            env = _env(repo, v2_data)
+            options = UpdateOptions(yes=True)
+            name = "apply_update" if stage == "after applying" else "validate_installed"
+            real = getattr(update_command, name)
+
+            def then_swap(*args: object, **kwargs: object) -> object:
+                result = real(*args, **kwargs)
+                swap()
+                return result
+
+            monkeypatch.setattr(update_command, name, then_swap)
+        changed_before = (repo / CHANGED).read_bytes()
+        assert run_update(options, env) == 3
+        captured = capsys.readouterr()
+        assert ".kaji is now a symbolic link" in captured.err
+        assert "after the plan was made" in captured.err
+        assert _snapshot(moved) == outside["at swap"]
+        if stage == "at the prompt":
+            assert "nothing was changed" in captured.err
+            assert (repo / CHANGED).read_bytes() == changed_before
+        else:
+            assert "applied before the failure" in captured.err
+            assert f"    {CHANGED}\n" in captured.err
+            assert "git restore -- <paths>" in captured.err
+        if stage == "after applying":
+            assert "validation:" not in captured.out
+        monkeypatch.undo()
+        (repo / ".kaji").unlink()
+        moved.rename(repo / ".kaji")
+        assert run_update(UpdateOptions(yes=True), _env(repo, v2_data)) == 0
         _assert_v2(repo, v2)

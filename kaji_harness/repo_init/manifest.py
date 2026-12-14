@@ -25,8 +25,8 @@ def is_official_workflow(path: str) -> bool:
 
 
 def _check_repo_path(value: str) -> str:
-    """正規化済みの repo 相対パス（絶対パス・``..``・``.``・空の要素・``\\`` を拒む）。"""
-    if value.startswith("/") or "\\" in value:
+    """正規化済みの repo 相対パス（絶対パス・``..``・``.``・空の要素・``\\``・NUL を拒む）。"""
+    if value.startswith("/") or "\\" in value or "\0" in value:
         raise ValueError(f"not a repository-relative path: {value!r}")
     if any(part in ("", ".", "..") for part in value.split("/")):
         raise ValueError(f"not a normalized repository-relative path: {value!r}")
@@ -34,8 +34,8 @@ def _check_repo_path(value: str) -> str:
 
 
 def _check_link_target(value: str) -> str:
-    """相対リンク先（絶対パス・空の要素を拒む。``..`` は親へ上がるために許す）。"""
-    if not value or value.startswith("/") or "\\" in value:
+    """相対リンク先（絶対パス・空の要素・NUL を拒む。``..`` は親へ上がるために許す）。"""
+    if not value or value.startswith("/") or "\\" in value or "\0" in value:
         raise ValueError(f"not a relative link target: {value!r}")
     if any(part in ("", ".") for part in value.split("/")):
         raise ValueError(f"not a normalized relative link target: {value!r}")

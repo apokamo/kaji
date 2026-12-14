@@ -6,6 +6,7 @@ import hashlib
 from pathlib import Path, PurePosixPath
 
 import pytest
+from pydantic import ValidationError
 
 from kaji_harness.commands.parser import create_parser
 from kaji_harness.distribution import Bundle, BundledFile
@@ -17,6 +18,7 @@ from kaji_harness.repo_init import (
     UpdateAction,
     UpdatePlan,
     bundle_manifest,
+    check_bundle_manifest,
     check_bundle_paths,
     check_manifest_entries,
     classify_entry,
@@ -242,6 +244,55 @@ class TestCheckBundlePaths:
         bundle = _bundle("0.2.0", {WF: b"x", ".github/workflows/ci.yml": b"y"}, ())
         problems = check_bundle_paths(bundle)
         assert problems and ".github/workflows/ci.yml" in problems[0]
+
+
+class TestCheckBundleManifest:
+    """The manifest built from the bundle is checked before anything is written (review Finding 2)."""
+
+    FILES = {WF: b"x", ".claude/skills/kaji-x/SKILL.md": b"y"}
+
+    def test_valid_bundle_has_no_problems(self) -> None:
+        assert check_bundle_manifest(_bundle("0.2.0", self.FILES, ("kaji-x",))) == []
+
+    def test_a_file_listed_twice_is_reported(self) -> None:
+        bundle = _bundle("0.2.0", self.FILES, ("kaji-x",))
+        twice = Bundle(
+            kaji_version=bundle.kaji_version,
+            skills=bundle.skills,
+            _files=(*bundle.files(), bundle.files()[0]),
+            _data=Path("/nonexistent"),
+        )
+        problems = check_bundle_manifest(twice)
+        assert len(problems) == 1
+        assert ".claude/skills/kaji-x/SKILL.md" in problems[0] and "more than once" in problems[0]
+
+    def test_a_skill_listed_twice_is_reported(self) -> None:
+        problems = check_bundle_manifest(_bundle("0.2.0", self.FILES, ("kaji-x", "kaji-x")))
+        assert len(problems) == 1 and "skill kaji-x" in problems[0]
+
+    def test_no_skills_does_not_make_a_valid_manifest(self) -> None:
+        problems = check_bundle_manifest(_bundle("0.2.0", self.FILES, ()))
+        assert len(problems) == 1 and "manifest built from the bundle is invalid" in problems[0]
+
+    def test_no_official_workflow_does_not_make_a_valid_manifest(self) -> None:
+        files = {".claude/skills/kaji-x/SKILL.md": b"y"}
+        problems = check_bundle_manifest(_bundle("0.2.0", files, ("kaji-x",)))
+        assert len(problems) == 1 and "official workflow" in problems[0]
+
+
+class TestManifestRejectsNul:
+    """A NUL character in a recorded path or link target is a broken manifest (review Finding 6)."""
+
+    @pytest.mark.parametrize("path", [f"{WF}\0", ".claude/skills/kaji-x/\0SKILL.md"])
+    def test_file_path(self, path: str) -> None:
+        with pytest.raises(ValidationError, match="not a repository-relative path"):
+            ManifestFile(path=path, sha256=OLD)
+
+    def test_link_path_and_target(self) -> None:
+        with pytest.raises(ValidationError, match="not a repository-relative path"):
+            ManifestLink(path=f"{LINK}\0", target=LINK_TARGET)
+        with pytest.raises(ValidationError, match="not a relative link target"):
+            ManifestLink(path=LINK, target=f"{LINK_TARGET}\0")
 
 
 def _plan(entries: tuple[PathPlan, ...], *, manifest_text: str, current: str) -> UpdatePlan:

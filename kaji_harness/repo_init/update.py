@@ -18,10 +18,12 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Literal
 
+from pydantic import ValidationError
+
 from kaji_harness.distribution import Bundle, BundledFile
 from kaji_harness.fsio import atomic_publish_new_bytes, atomic_replace_existing
 
-from .manifest import MANIFEST_PATH, RepoManifest, render_manifest
+from .manifest import MANIFEST_PATH, ManifestError, RepoManifest, parse_manifest, render_manifest
 from .shared import SKILL_DIR, SKILL_LINK_DIR, _ensure_dirs, bundle_manifest, skill_link
 from .state import _bad_parent, _kind_name
 
@@ -182,6 +184,33 @@ def check_bundle_paths(bundle: Bundle) -> list[str]:
         link = skill_link(name)
         if not is_managed_link(link.path, link.target):
             problems.append(f"skill name {name!r} does not make a valid skill link")
+    return problems
+
+
+def check_bundle_manifest(bundle: Bundle) -> list[str]:
+    """同梱資材から書く manifest を適用前に作り、壊れていないかを検査する（kaji 側の不具合の検出）。
+
+    同梱 index のパスの重複・スキーマ違反（skill が 0 件など）・読み戻せない内容を列挙する。
+    1 件でもあれば、書いた manifest が次回の ``kaji update`` で壊れているとみなされるため、
+    ツリーに触れる前に止める。
+    """
+    problems: list[str] = []
+    for label, names in (
+        ("file", [f.path.as_posix() for f in bundle.files()]),
+        ("skill", list(bundle.skills)),
+    ):
+        seen: set[str] = set()
+        for name in names:
+            if name in seen:
+                problems.append(f"{label} {name} is listed more than once in the bundle index")
+            seen.add(name)
+    if problems:
+        return problems
+    try:
+        text = new_manifest_text(bundle)
+        problems.extend(check_manifest_entries(parse_manifest(text)))
+    except (ValidationError, ManifestError) as exc:
+        problems.append(f"the manifest built from the bundle is invalid: {exc}")
     return problems
 
 
@@ -434,14 +463,45 @@ def _apply_one(
     _prune_empty_dirs(root, entry.path)
 
 
-def replace_manifest(root: Path, plan: UpdatePlan) -> None:
-    """``.kaji/manifest.json`` を新しい内容に置き換える（計画時の内容のままであること）。
+def check_kaji_dir(root: Path) -> str | None:
+    """``.kaji`` が通常ディレクトリで、manifest が通常ファイルのままかを ``lstat`` で確かめる。
+
+    計画後に ``.kaji`` が repo 外を指すリンクへ替わると、内容の比較だけでは気付かずに repo 外の
+    設定を読み、manifest を書いてしまう。読み書きの直前に種別を再確認するために使う。
+
+    Returns:
+        問題の説明（問題が無ければ ``None``）。
 
     Raises:
-        UpdateApplyError: manifest が計画時から変わった、または置き換えに失敗した。
+        OSError: パスを検査できない。
+    """
+    kaji_dir, _, name = MANIFEST_PATH.rpartition("/")
+    try:
+        kaji_mode = os.lstat(root / kaji_dir).st_mode
+    except FileNotFoundError:
+        return f"{kaji_dir} is now missing"
+    if not stat.S_ISDIR(kaji_mode):
+        return f"{kaji_dir} is now {_kind_name(kaji_mode)}, not a directory"
+    try:
+        mode = os.lstat(root / kaji_dir / name).st_mode
+    except FileNotFoundError:
+        return f"{MANIFEST_PATH} is now missing"
+    if not stat.S_ISREG(mode):
+        return f"{MANIFEST_PATH} is now {_kind_name(mode)}, not a regular file"
+    return None
+
+
+def replace_manifest(root: Path, plan: UpdatePlan) -> None:
+    """``.kaji/manifest.json`` を新しい内容に置き換える（計画時の種別と内容のままであること）。
+
+    Raises:
+        UpdateApplyError: manifest か ``.kaji`` が計画時から変わった、または置き換えに失敗した。
     """
     path = root / MANIFEST_PATH
     try:
+        problem = check_kaji_dir(root)
+        if problem is not None:
+            raise _Changed(f"it changed after the plan was made ({problem})")
         current = path.read_bytes().decode("utf-8")
         if current != plan.current_manifest_text:
             raise _Changed("it changed after the plan was made")
@@ -462,7 +522,9 @@ __all__ = [
     "UpdateApplyError",
     "UpdatePlan",
     "apply_update",
+    "check_bundle_manifest",
     "check_bundle_paths",
+    "check_kaji_dir",
     "check_manifest_entries",
     "classify_entry",
     "is_managed_file",
