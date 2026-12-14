@@ -32,7 +32,7 @@ fix は例示された手段をそのまま実装しやすい。反論条件 4 �
 
 | 案 | 内容 | 判断 |
 |----|------|------|
-| A. `_shared/rebuttal.md` に節を追加 | 正本に B1・F・条件 4 の例を書き足す | 不採用。`rebuttal.md` は 6 skill 以外に doc / incident / PR / ready / small-change / final-check / 再入側など 20 以上の skill が参照しており（後述の影響調査）、追記は Issue のスコープ外の利用先の振る舞いを変える。§1.2 の「minimum fix required」や §2〜§5 の意味を変えずに範囲を限定する書き方は可能だが、読み手ごとに「自分に適用されるか」を判断させることになり、完了条件「共有規則の他の利用先に影響がない」を検証しにくい |
+| A. `_shared/rebuttal.md` に節を追加 | 正本に B1・F・条件 4 の例を書き足す | 不採用。`rebuttal.md` は 6 skill 以外に doc / incident / PR / ready / small-change / final-check / 再入側など 18 の skill が参照しており（`git grep -l 'rebuttal\.md' -- '.claude/skills/*/SKILL.md'` の 24 件から対象 6 件を除いた数。後述の影響調査）、追記は Issue のスコープ外の利用先の振る舞いを変える。§1.2 の「minimum fix required」や §2〜§5 の意味を変えずに範囲を限定する書き方は可能だが、読み手ごとに「自分に適用されるか」を判断させることになり、完了条件「共有規則の他の利用先に影響がない」を検証しにくい |
 | B. 6 skill の本文へ個別に記載 | 各 SKILL.md に同じ規則を書く | 不採用。6 箇所に同じ定義が重複し、`rebuttal.md` の「skill は定義を複製せず参照する」慣行に反する。将来 RFC の評価結果で変更するときに食い違いやすい |
 | **C. 新しい共有規則を作り 6 skill だけが参照（採用）** | `_shared/review-proportionality.md` に定義と例を置き、6 skill の該当手順から参照する | 採用。参照元を 6 skill に限定でき、テストで集合を固定できる。`_shared` は配布 allowlist で丸ごと同梱されるため配布先でも参照できる。`rebuttal.md` は無変更 |
 
@@ -55,7 +55,7 @@ skill はエージェント向け手順書であり、ここでの「インタ�
 |--------|------|------|
 | review-* | 残件表 `| ID | Summary | Basis | Origin |` | 列は同じ。Summary に「必要な結果」と「理由」を書く。契約が手段を指定するときだけその手段を必須に含める。反例は証拠の一例として Summary か Basis に添え、合格条件を反例の解消に限定しない。任意の実装例は残件表ではなく本文（Findings / Should Fix）に書く |
 | fix-* | 処置表 `| Finding | Disposition | Reason | Evidence |` | 列は同じ。`Agree` の Reason に、書き込み先・永続状態・依存先・再試行などの責務を追加したときだけ「省くと満たせない要件」または「残るリスク」を短く添える。不要な機構を削除したときは「削除後に要件をどこで満たすか」を添える。全件の代替案一覧や新しい欄は作らない |
-| verify-* | 処置表の判定、残件表、判定外の観察 | 判定値と回帰の扱い（設計検証は `RETRY`、コード検証は判定外に記録して最終確認へ）は同じ。判定の根拠の書き方と、同じ原因の別経路・追加責務の確認を加える。`Unresolved / remains` の行の Summary は「未達の結果」として書く |
+| verify-* | 処置表の判定、残件表、判定外の観察 | 判定値と回帰の扱い（設計検証は `RETRY`、コード検証は判定外に記録して最終確認へ）は同じ。判定の根拠の書き方と、同じ原因の別経路・追加責務の確認を加える。`Unresolved / remains` の行の Summary は「未達の結果」として書く。結果を満たした修正への任意の簡素化提案は、既存の「Observations outside the verdict」に種別 `Suggestion on the fix` として記し、回帰・無関係な発見と区別する（欄・判定値は増やさない） |
 
 ### 使用例
 
@@ -113,6 +113,7 @@ verify が判定する例:
    - 任意の実装例は本文（Findings の説明、Should Fix）に分ける
    - Basis のパスと版、ID、Origin、引き継ぎ規則は `rebuttal.md` §1.2 のまま
    - verify が `Unresolved / remains` / `Rebuttal rejected / remains` / `Partially accepted` の行に書く「求める最小限の修正」は、未達の結果として書く（同じ書き方を verify 側にも適用）
+   - review-design Step 1.5 の早期 return（一次資料・出典の不足による `RETRY`）の残件表にも同じ書き方を適用する。手段（一次資料・出典の追記）は契約で決まっているが、fix は残件表だけを読むため、Summary に「どの判断・設計上の主張の根拠を検証できないか」（必要な結果: その根拠をレビュアーが検証できること）と理由（どの判断が出典なしで決められているか）を書く。不足項目の一般的な列挙だけにしない
 3. **Scope of an agreed fix (fix side)** — F
    - `Agree` した行ごとに、着手前に削除・既存処理の再利用・局所修正で足りるかを検討する
    - 書き込み先、永続状態、依存先、再試行など責務を追加するときは、既存の Reason 欄に「省くと満たせない要件」または「残るリスク」を短く示す。不要な機構を削除するときは、削除後に要件をどこで満たすかを示す
@@ -129,6 +130,7 @@ verify が判定する例:
    - `Agree` 行: 必要な結果を満たすかで判定する。例示と異なる手段でも満たせば `Fixed`
    - 対象の指摘と差分の範囲で、同じ原因の別経路が残っていないかを確かめる。残れば元の指摘の結果が未達なので `Unresolved / remains`（新たな `Regression` ではない）
    - 差分が追加した責務に処置表の根拠があるかを確かめる。根拠がない・より単純な案があるだけなら判定は変えず（結果を満たせば `Fixed`）、有用な場合だけ判定外の観察に記す
+   - 判定外の観察は既存の「Observations outside the verdict」欄に書き、種別を 3 つに分ける: `Regression caused by the fix`（`Regression N`、Must Fix 相当）、`Suggestion on the fix`（今回の修正に関係するが結果を満たしており、差し戻し理由にならない任意の提案）、`Unrelated discovery`（前回の指摘とも修正とも無関係）。`Suggestion on the fix` は回帰として扱わず、`kaji-i-dev-final-check` に回帰として引き継がない。欄の構成と判定値は変えない（verify-code は既存の Kind 列の値、verify-design は既存の Discovery 列の先頭に種別を書く）
    - 今回の差分が Must Fix 相当の契約違反や故障経路を新たに生んだら `Regression N`（`rebuttal.md` §5 どおり: 設計検証は判定に含め `RETRY`、コード検証は判定外に記録し `kaji-i-dev-final-check` へ渡す）
    - 行数・周回数・説明の短さだけで差し戻さない
    - `Rebuttal` 行の条件 4 は、上記 3 項目の比較が成り立つか、証拠・代替案・残存リスクを独立に照合する（`rebuttal.md` §4 の 3 観点の具体化）
@@ -139,22 +141,22 @@ verify が判定する例:
    | 例 | 処置 | 期待判定 |
    |----|------|----------|
    | 別解の受理: 失敗時の自動コピーが外部に書ける。修正は自動コピーを廃止し、編集を版管理で保全して中断する手順に置換 | `Agree` | `Fixed`（外部書き込みの経路がなく、編集の回収手段が残る。廃止した機構専用のテストは求めない） |
-   | 反論の受理: 最初の構文エラーで停止する仕様の CLI に全エラーの一括報告を必須とする指摘 | `Rebuttal` 条件 4（証拠・代替・残存リスクつき） | `Rebuttal accepted / finding withdrawn`（境界の推測が誤った後続診断と復帰処理を生む。一括診断が契約なら使えない） |
-   | 反論の却下: 確認後に変わったファイルも上書きする。契約は変更の保護。反論は I/O 増加を理由に警告で代替 | `Rebuttal` 条件 4 | `Rebuttal rejected / remains`（警告では保護要件を満たせない。残件は「再確認で変更を検出したら書き込まない」） |
+   | 反論の受理: 入力が無効なら最初のエラーの位置と理由を表示して停止する仕様の CLI に、全エラーの一括報告を必須とする指摘。対象は対話的に与える小さな入力 | `Rebuttal` 条件 4。**証拠**: 最初の構文エラーで停止する仕様の該当箇所と、閉じ引用符がないと次のレコード境界を判別できない入力例。**代替**: 表示された先頭の位置と理由を直して再実行する既存手順。**残存リスク**: 独立した誤りの数だけ再実行が必要になること | `Rebuttal accepted / finding withdrawn`。**便益**は再実行回数の削減だけ。**保守負担・新たな故障**は、境界の推測が誤ったときの誤った後続診断と、そこから復帰する処理の追加。**許容根拠**は、入力が小さく、再実行が副作用なしで結果を変えないこと。一括診断が契約に含まれる、または再実行に副作用がある場合はこの判断を使えない |
+   | 反論の却下: 確認後に内容が変わったファイルも上書きする。契約は再確認して変更を保護すること | `Rebuttal` 条件 4。**証拠**: 再読込で I/O が一回増えること。**代替**: 実行中の編集を避けるよう警告する。**残存リスク**: 確認後に別のプロセスが保存した編集を失うこと | `Rebuttal rejected / remains`。残るリスクは契約が保護を求める損失そのもので許容できず、警告では保護要件を満たせない。I/O 一回の削減は損失を正当化しない。残件は「再確認で変更を検出したら書き込まない」 |
    | 同じ原因の未解消: 直上の親だけを検査し、上位の祖先リンクから外部へ書ける | `Agree` | `Unresolved / remains`（元の結果が未達。新たな回帰ではない） |
-   | 簡素化提案: 一種類の失敗理由を表示する要件に、将来用の選択設定と形式ごとの登録処理を追加。契約違反・誤動作なし | `Agree` | `Fixed`。二重管理の保守負担は判定外の観察に記す |
+   | 簡素化提案: 一種類の失敗理由を表示する要件に、将来用の選択設定と形式ごとの登録処理を追加。契約違反・誤動作なし | `Agree` | `Fixed`。二重管理の保守負担は判定外の観察に種別 `Suggestion on the fix` で記す（回帰・無関係な発見とせず、差し戻し理由にしない） |
    | 回帰: 読み取り失敗の報告に未要求のローカル永続保存を追加し、保存禁止の入力まで記録する | `Agree` | 元の指摘は `Fixed` の可否を別に判定し、保存禁止違反は `Regression N`（設計検証は `RETRY`、コード検証は判定外に記録して最終確認へ） |
 
 ### 2. 6 skill の変更（各 1〜数行の参照と、テンプレートの文言）
 
 | skill | 変更箇所 | 内容 |
 |-------|----------|------|
-| `kaji-issue-review-design` | Common rules、Step 3 の結果テンプレート（`## Findings (Must Fix)` と `## Remaining items`）、Step 1.5 の早期 return は対象外（一次資料の追加要求で手段が契約上決まっているため） | Common rules に新ファイルへの参照を追加。残件表のコメントと Summary の placeholder を「必要な結果と理由（契約が指定する手段のみ必須）」に変え、任意の実装例は Findings 本文か Should Fix に書くと明記 |
+| `kaji-issue-review-design` | Common rules、Step 3 の結果テンプレート（`## Findings (Must Fix)` と `## Remaining items`）、Step 1.5 の早期 return の残件表 | Common rules に新ファイルへの参照を追加。残件表のコメントと Summary の placeholder を「必要な結果と理由（契約が指定する手段のみ必須）」に変え、任意の実装例は Findings 本文か Should Fix に書くと明記。早期 return の残件表の Summary placeholder も「根拠を検証できない判断・主張と、その理由」を書く形に変える（手段の指定はそのまま） |
 | `kaji-issue-review-code` | Common rules、Step 3 の結果テンプレート | 同上 |
 | `kaji-issue-fix-design` | Common rules、Step 2「Build the Disposition table」 | `Agree` 行の対応範囲の検討（§3）と、要求自体を退けるときの条件 4 の比較（§4）を参照する箇条書きを追加 |
 | `kaji-issue-fix-code` | Common rules、Step 2「Decide how to respond」、Step 3 の「Fix the code」 | 同上。Step 3 で「`Agree` 行は必要な結果を満たす最小の変更を選ぶ」を明記 |
-| `kaji-issue-verify-design` | Common rules、Step 2.1、Step 2.2、Step 3 テンプレートの残件表 placeholder | §5 の確認（別解・同じ原因の別経路・追加責務・累積比較）を参照。回帰の扱い（判定に含める）は変えない。残件表 Summary を「未達の結果」に |
-| `kaji-issue-verify-code` | Common rules、Step 2.1、Step 2.2、Step 3 テンプレートの残件表 placeholder | 同上。回帰の扱い（記録のみ・最終確認へ）は変えない |
+| `kaji-issue-verify-design` | Common rules、Step 2.1、Step 2.2、Step 2.3、Step 3 テンプレートの残件表 placeholder と「Observations outside the verdict」 | §5 の確認（別解・同じ原因の別経路・追加責務・累積比較）を参照。回帰の扱い（判定に含める）は変えない。残件表 Summary を「未達の結果」に。判定外欄の注記を「無関係な発見のみ」から 3 種別（回帰は判定に含めるため表には書かず、`Suggestion on the fix` と `Unrelated discovery`）に改め、Discovery 列の先頭に種別を書く例を加える。列は変えない |
+| `kaji-issue-verify-code` | Common rules、Step 2.1、Step 2.2、Step 2.3、Step 3 テンプレートの残件表 placeholder と「Observations outside the verdict」 | 同上。回帰の扱い（記録のみ・最終確認へ）は変えない。既存の Kind 列に `Suggestion on the fix` の行の例を加え、注記で「最終確認が判断するのは `Regression caused by the fix` の行」と明記する。列は変えない |
 
 ### 3. 関連文書
 
@@ -198,9 +200,10 @@ verify が判定する例:
 - **F**: 削除・再利用・局所修正の検討、責務追加時に既存の Reason 欄へ書くこと、全件の代替案一覧と新しい欄を求めないことの記述がある
 - **条件 4**: 便益・保守負担と新たな故障・残存リスクの許容範囲の 3 項目、複雑さや時間だけの反論と必須の保護・テストを落とす反論を認めない記述、人の判断が必要な場合に停止する記述がある
 - **verify**: 修正前後 SHA を基準にすること、同じ原因の別経路は `Unresolved / remains`、単純な案があるだけなら `Fixed` と判定外、今回の差分の Must Fix 相当は `Regression`、累積比較の発動条件と省略、閉じた残件を再開しないことの記述がある
+- **条件 4 の例の具体性**: 受理例・却下例の行がそれぞれ Evidence・Alternative・Remaining risk の具体的な内容を持ち、受理例は便益・保守負担と新たな故障・許容根拠（小さな入力、副作用のない再実行）と、その判断を使えない条件を、却下例はリスクを許容できない理由を持つ
 - **例の網羅**: Examples 表に `Fixed`（別解）、`Rebuttal accepted / finding withdrawn`、`Rebuttal rejected / remains`、`Unresolved / remains`（同じ原因）、判定外の提案、`Regression` の 6 行の期待判定がある
 - **参照元の限定（他の利用先に影響がないこと）**: `.claude/skills/*/SKILL.md` と `_shared/*.md` のうち新ファイルを参照するものの集合が、6 skill とちょうど一致する
-- **6 skill の配線**: review 2 skill の残件表テンプレートが required outcome を求め、任意の実装例を本文に分ける記述を持つ。fix 2 skill の Step 2 が新ファイルを参照し、処置表の見出しが `| Finding | Disposition | Reason | Evidence |` のまま（新しい列がない）。verify 2 skill の Step 2 が新ファイルを参照する
+- **6 skill の配線**: review 2 skill の残件表テンプレートが required outcome を求め、任意の実装例を本文に分ける記述を持つ。fix 2 skill の Step 2 が新ファイルを参照し、処置表の見出しが `| Finding | Disposition | Reason | Evidence |` のまま（新しい列がない）。verify 2 skill の Step 2 が新ファイルを参照する。review-design Step 1.5 の早期 return の残件表 placeholder が、根拠を検証できない判断・主張と理由を求める。verify 2 skill の「Observations outside the verdict」が `Suggestion on the fix` を `Regression caused by the fix` と `Unrelated discovery` から区別し、verify-code の表の列が `| ID / discovery | Kind | Basis | Recommended action |`、verify-design の表の列が `| Discovery | Severity | Recommended action |` のまま
 - **既存契約の維持**: 既存の `tests/test_skill_rebuttal.py`（6 節・用語・回帰表・verify の回帰規則）と `tests/test_skill_rebuttal_markers.py` が無変更で通る。`rebuttal.md` を差分に含めない
 - **配布先に不適切な表現がない**: 新ファイルが `#<数字>` の Issue 番号と未登録の `docs/rfc/` パスを含まない
 - 既存の `tests/test_skill_language.py`（仮名の不在）、`tests/test_skill_migration.py`（旧語の不在）が新ファイルを含めて通る
