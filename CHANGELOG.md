@@ -6,6 +6,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- The official dev workflow now assigns `verify-design` to `check-strong`, matching
+  `verify-code`. In kaji's own profiles, `check-strong` uses Codex `gpt-6.3-astra`
+  at medium effort in `default` and high effort in `thorough`. New installations
+  receive the updated `default` mapping. Existing repositories keep their own
+  tier mappings when they run `kaji update`.
+
 ## [0.31.0] - 2026-12-14
 
 ### BREAKING CHANGE

@@ -297,7 +297,7 @@ tracked `.kaji/config.toml`; `[profiles]` in `.kaji/config.local.toml` is a `Con
 ```toml
 [profiles.default.tiers]
 create-strong   = { agent = "claude", model = "opus",        effort = "high" }
-check-strong    = { agent = "codex",  model = "gpt-6.1-sol", effort = "high" }
+check-strong    = { agent = "codex",  model = "gpt-6.3-astra", effort = "medium" }
 routine         = { agent = "codex",  model = "gpt-6.1-terra", effort = "medium" }
 
 [profiles.claude-only.tiers]
