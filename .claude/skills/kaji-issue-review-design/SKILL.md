@@ -68,6 +68,7 @@ Read the following documents with the Read tool before starting work.
 
 - [_shared/report-unrelated-issues.md](../_shared/report-unrelated-issues.md) — rules for reporting unrelated problems found during the work
 - [_shared/rebuttal.md](../_shared/rebuttal.md) — format of the Remaining items table to include in a `RETRY` report (§ 1.2)
+- [_shared/review-proportionality.md](../_shared/review-proportionality.md) — how to write each Must Fix row of the Remaining items: the required outcome and its reason, a means only when the contract specifies it, optional implementation examples in the body (§ 2)
 - [_shared/critical-decision-checklist.md](../_shared/critical-decision-checklist.md) — source of truth for the classification of human key decisions, AI assumptions, and one-way doors, and for the stop conditions. Always load it before the review
 
 ## Procedure
@@ -158,7 +159,7 @@ To run the design review, add the following to the design document:
 
 | ID | Summary | Basis | Origin |
 |----|---------|-------|--------|
-| Finding 1 | Add primary sources (Primary Sources) and Key decision provenance to the design document (state the missing items concretely) | (Path and commit SHA of the design document) | `Initial` |
+| Finding 1 | (The decision or design claim whose basis cannot be verified) — add its primary sources (Primary Sources) and Key decision provenance so the reviewer can verify that basis (reason: which decision is made without a source; not only a generic list of missing items) | (Path and commit SHA of the design document) | `Initial` |
 
 ## Verdict
 
@@ -338,14 +339,15 @@ kaji issue comment [issue_id] --commit \
 - [ ] **Finding 1 — item**: content of the finding
   - (Missing requirements, logical contradictions, unclear interfaces, etc.)
   - **Relation to primary sources**: (if applicable)
+  - (Optional implementation examples go here or under Suggestions, not in the Remaining items)
 
 ## Remaining items
 
-<!-- Always include this for Changes Requested (RETRY). Make each Must Fix item one `Finding N` row; the next fixing side takes only this table as input (_shared/rebuttal.md § 1.2) -->
+<!-- Always include this for Changes Requested (RETRY). Make each Must Fix item one `Finding N` row; the next fixing side takes only this table as input (_shared/rebuttal.md § 1.2). Write the Summary as _shared/review-proportionality.md § 2 says -->
 
 | ID | Summary | Basis | Origin |
 |----|---------|-------|--------|
-| Finding 1 | (Requested fix) | (Section/line of the design document and commit SHA) | `Initial` |
+| Finding 1 | (The required outcome and its reason; a means is required only when the contract specifies it. A counterexample is one piece of evidence, not the whole pass condition) | (Section/line of the design document and commit SHA) | `Initial` |
 
 ## Suggestions (Should Fix)
 

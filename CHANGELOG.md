@@ -6,6 +6,23 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- **Design and code reviews separate the required outcome from the means, and
+  fixes stay proportionate to the finding** (#696). A new shared rule,
+  `.claude/skills/_shared/review-proportionality.md`, is used only by
+  `kaji-issue-{review,fix,verify}-{design,code}`. The review writes the required
+  outcome and its reason in each Must Fix row of the Remaining items and makes a
+  means required only when the contract specifies it; the fix first checks
+  whether deletion, reuse, or a local fix is enough and states the reason for an
+  added responsibility in the existing Reason column; rebuttal condition 4
+  compares benefit, maintenance cost and new failures, and the acceptable
+  remaining risk; the verify accepts an alternative fix that meets the outcome
+  as `Fixed`, keeps another path with the same cause `Unresolved / remains`, and
+  records optional simplifications as `Suggestion on the fix` outside the
+  verdict. `_shared/rebuttal.md`, the verdict values, the table columns, and
+  the handling of regressions are unchanged.
+
 ## [0.31.0] - 2026-12-14
 
 ### BREAKING CHANGE

@@ -176,6 +176,6 @@ Git から編集を回収でき、中断時の状態を伝えられるなら、�
 
 ## 採用する場合の範囲
 
-- 先行候補は設計・コードの review での B1 の記載例、fix での簡素化と反論の例、verify での別解と累積した責務の確認例。B2 による判断基準の変更は別途決定する。共通部分を `.claude/skills/_shared/rebuttal.md` に置くかは、既存の他の利用先に影響するため別途判断する。
+- 先行候補は設計・コードの review での B1 の記載例、fix での簡素化と反論の例、verify での別解と累積した責務の確認例。B2 による判断基準の変更は別途決定する。共通部分を `.claude/skills/_shared/rebuttal.md` に置くかは、既存の他の利用先に影響するため別途判断する。B1・F と条件 4 の例の先行試行（#696）では、設計・コードの review / fix / verify の 6 skill だけが参照する[共有規則](../../.claude/skills/_shared/review-proportionality.md)に置き、`rebuttal.md` は変えない。
 - 実装は別 Issue で扱い、対象 skill の契約テストと [共有規則](../dev/shared_skill_rules.md)、[ワークフローガイド](../dev/workflow_guide.md)、下流への配布範囲を確認する。未決事項は評価事例の選定、判断が割れた場合の裁定担当、他のレビューへの展開範囲。
 - 先行する B1 と F は [dev の遷移](../../.kaji/wf/official/dev.yaml)、CLI、設定、判定値、残件表の列、周回上限、品質ゲートを変えない。今回の変更は RFC と文書索引に限る。利用者向け導入ガイドや運用規則の更新は採用判断まで不要。

@@ -35,6 +35,7 @@ New findings on the verifying side are limited to regressions caused by the fix,
 (only `kaji-issue-verify-code` limits itself to recording and reporting them). Discoveries unrelated to both the previous findings and the fix do not count toward the verdict and are only reported.
 However, the full review and the HEAD-time checks of `verify-change`, and the re-review by `kaji-issue-review-ready` after fix-ready, do not narrow their scope.
 For the final checks (`kaji-i-dev-final-check` / `kaji-i-doc-final-check`), a `BACK`-family verdict from the second run on must have one of the 3 reasons in `rebuttal.md` § 6.
+The six design and code skills (`kaji-issue-review-*` / `kaji-issue-fix-*` / `kaji-issue-verify-*` for design and code) also follow [`_shared/review-proportionality.md`](../../.claude/skills/_shared/review-proportionality.md): the review writes the required outcome and its reason for each Must Fix item, the fix keeps an agreed fix proportionate, and the verify accepts an alternative fix that meets the outcome. Other skills do not use it, and it does not change `rebuttal.md`.
 
 ## Shared reference documents
 
@@ -43,6 +44,7 @@ For the final checks (`kaji-i-dev-final-check` / `kaji-i-doc-final-check`), a `B
 | Worktree path resolution | `.claude/skills/_shared/worktree-resolve.md` | Get the worktree path from the NOTE block in the Issue body |
 | Reporting unrelated problems | `.claude/skills/_shared/report-unrelated-issues.md` | Procedure for reporting unrelated problems found during work |
 | Rebutting review findings | `.claude/skills/_shared/rebuttal.md` | Rules for the disposition table, when a rebuttal is allowed, result categories, regressions caused by the fix, and send-backs from the final check |
+| Required outcomes and proportionate fixes | `.claude/skills/_shared/review-proportionality.md` | Used only by the design and code review / fix / verify skills: the required outcome and reason of a Must Fix item, the scope of an agreed fix, the three-item comparison for rebuttal condition 4, and verifying an alternative fix, another path with the same cause, and added responsibilities |
 | Design document promotion | `.claude/skills/_shared/promote-design.md` | Procedure for promoting a draft design document to permanent documentation |
 | Critical decisions and provenance | `.claude/skills/_shared/critical-decision-checklist.md` | Classification of human decisions / AI assumptions / one-way doors and the stop conditions |
 
