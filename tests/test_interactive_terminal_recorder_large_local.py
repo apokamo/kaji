@@ -75,9 +75,15 @@ FAKE_AGENT = textwrap.dedent(
         report()
         time.sleep(5)
     elif mode == "sigint":
+        # The handler can run while the main flow is still inside out.write/flush of
+        # READY; touching the same BufferedWriter then raises a reentrant RuntimeError
+        # (#689). Write the fixed marker straight to fd 1 and exit 130 only when every
+        # byte was written, so a short write (exit 3) or OSError stays visible.
         def on_int(*_a):
-            out.write("GOT-SIGINT\\n")
-            out.flush()
+            marker = b"GOT-SIGINT\\n"
+            written = os.write(1, marker)
+            if written != len(marker):
+                sys.exit(3)
             sys.exit(130)
         signal.signal(signal.SIGINT, on_int)
         out.write("READY\\n")
