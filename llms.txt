@@ -86,6 +86,14 @@ kaji init --profile <default|claude-only|codex-only>
 kaji doctor
 ```
 
+After `uv tool upgrade kaji`, update the copied workflows and skills in each
+adopted repository (only unedited files change; any conflict writes nothing):
+
+```bash
+kaji update --dry-run
+kaji update --yes
+```
+
 `kaji init` installs the official workflows, skills, and `.kaji/config.toml`;
 `kaji doctor` diagnoses the setup without side effects. When the repository does
 not document its develop / test / commit / worktree procedures in `AGENTS.md`,

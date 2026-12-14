@@ -52,6 +52,7 @@ def create_parser() -> argparse.ArgumentParser:
     _register_verdict(subparsers)
     _register_init(subparsers)
     _register_doctor(subparsers)
+    _register_update(subparsers)
     return parser
 
 
@@ -167,6 +168,61 @@ def _register_doctor(
         description=_DOCTOR_DESCRIPTION,
         epilog=_DOCTOR_EPILOG,
         formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+
+
+_UPDATE_DESCRIPTION = """\
+Update the official workflows, skills, agent definitions, kaji docs, and Codex
+skill links that kaji init copied, to the version bundled with this kaji.
+
+kaji update compares .kaji/manifest.json (what was distributed), the working
+tree, and the bundled assets. It updates or removes only files you have not
+edited, and adds new files only where nothing exists yet. If any path conflicts
+(edited, deleted, occupied, wrong kind, invalid parent), nothing is written.
+.kaji/manifest.json is rewritten last, only after everything succeeded.
+
+It never touches .kaji/config.toml, .kaji/config.local.toml, the .gitignore
+files, your own skills and documents, or GitHub labels. Run it after upgrading
+the CLI (uv tool upgrade kaji), with the managed files committed.
+"""
+
+_UPDATE_EPILOG = """\
+exit status:
+  0  updated, already up to date, declined, or a dry run without conflicts
+  1  conflicts, or a missing or broken manifest (nothing was written)
+  2  outside a git repository, or no terminal without --yes
+  3  no or broken bundled assets, or the update failed partway
+     (the manifest is unchanged; fix the cause and rerun kaji update)
+
+examples:
+  kaji update --dry-run                show the plan only
+  kaji update                          show the plan and ask before applying
+  kaji update --yes                    apply without asking (AI agents, scripts)
+
+guide: docs/guides/adopting-kaji.md#updating-kajis-assets
+"""
+
+
+def _register_update(
+    subparsers: argparse._SubParsersAction[argparse.ArgumentParser],
+) -> None:
+    """Register ``kaji update`` (Issue #673)."""
+    p = subparsers.add_parser(
+        "update",
+        help="Update the official assets kaji init copied, keeping your edits",
+        description=_UPDATE_DESCRIPTION,
+        epilog=_UPDATE_EPILOG,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    p.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Show the additions, updates, removals, and conflicts only; write and ask nothing",
+    )
+    p.add_argument(
+        "--yes",
+        action="store_true",
+        help="Apply without asking (the only way to apply without a terminal)",
     )
 
 

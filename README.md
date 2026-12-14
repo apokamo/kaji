@@ -145,6 +145,17 @@ PATH. An older global `kaji` then fails, for example with
 global `kaji` at the same version as, or a newer version than, the `kaji` that
 runs the workflow. `which -a kaji` lists the `kaji` executables on your PATH.
 
+Upgrading the CLI does not change the workflows and skills that `kaji init`
+copied into your repositories. In each repository, commit your work, then bring
+them up to the new version with `kaji update`. It updates only the files you
+have not edited and writes nothing when any path conflicts
+([Updating kaji's assets](https://github.com/apokamo/kaji/blob/main/docs/guides/adopting-kaji.md#updating-kajis-assets)):
+
+```bash
+kaji update --dry-run    # see the additions, updates, removals, and conflicts
+kaji update              # apply after confirming (kaji update --yes without a terminal)
+```
+
 ### Configure your repository
 
 In the repository where you want to run kaji, preview and run `kaji init`. It writes `.kaji/config.toml`,

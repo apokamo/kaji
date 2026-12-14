@@ -85,6 +85,22 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **`kaji update` brings the official assets that `kaji init` copied up to the
+  installed kaji, keeping your edits** (#673). It compares
+  `.kaji/manifest.json` (the previous distribution), the working tree, and the
+  bundled assets: unedited workflows, skills, agent definitions, kaji docs, and
+  `.agents/skills/<name>` links are updated or removed when retired, new ones
+  are added where nothing exists, and files that already match are not
+  rewritten. Any conflict (edited, deleted, occupied, wrong kind, invalid
+  parent), a missing or broken manifest, or a manifest path outside the managed
+  areas stops the whole update before anything is written (exit 1).
+  `--dry-run` shows the plan; applying asks on a terminal, and `--yes` is the
+  only way to apply without one. The manifest is rewritten last, only after the
+  writes and the workflow validation succeeded, so a rerun after a failure
+  applies only the rest. Settings, your own skills and documents, and GitHub
+  labels are never touched. `kaji doctor` now suggests `kaji update --dry-run`
+  when the manifest records another kaji version. Guide:
+  `docs/guides/adopting-kaji.md` § Updating kaji's assets.
 - **The wheel and sdist ship the official workflows, skills, and an
   initialization-only profile template** (#670). The build selects
   `.kaji/wf/official/*.yaml`, the official dev / docs / incident skills, the

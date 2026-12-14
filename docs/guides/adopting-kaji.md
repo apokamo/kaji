@@ -11,7 +11,8 @@ the shared configuration, your personal profile, and the GitHub labels the skill
 | Adopted (by `kaji init`, or created from a kaji starter) | Leaves every shared file as it is and sets only your personal profile (joining a team) |
 | Anything else (a partial install, or files in the way) | Stops before writing anything and lists the paths (see [When `kaji init` stops](#when-kaji-init-stops)) |
 
-kaji never commits or pushes for you.
+kaji never commits or pushes for you. To bring the copied workflows and skills up to a newer kaji later, use
+`kaji update` (see [Updating kaji's assets](#updating-kajis-assets)).
 
 ## Prerequisites
 
@@ -129,7 +130,7 @@ runs. A network failure or a timeout (30 seconds per `gh` call, 10 seconds per `
 | `gh-auth` | the stored token can be read without a refresh and can read the repository | `gh auth login`; for an expired token run `gh auth refresh` yourself |
 | `labels` | the 8 `type:*` labels and the 3 `[incident]` labels exist in the repository kaji uses | `kaji init --setup-labels` |
 | `workflows` | every `.kaji/wf/official/*.yaml` passes the `kaji validate` checks for every profile (skills, Codex links, tiers) | `kaji validate <workflow>` |
-| `manifest` | the files and links recorded in `.kaji/manifest.json` are in place; edited files and another kaji version are `WARN`; no manifest (starter) is `OK` | restore from Git |
+| `manifest` | the files and links recorded in `.kaji/manifest.json` are in place; edited files and another kaji version are `WARN`; no manifest (starter) is `OK` | restore from Git; for another kaji version, `kaji update --dry-run` |
 | `agents` | the agent CLIs of the selected profile are on `PATH` (other profiles are not required; steps run by an `exec_script` skill do not need their agent) | install the CLI or `kaji init --profile <name>` |
 | `uncommitted` | the shared files are committed (`WARN` otherwise) | `git add` and commit, then push |
 | `agents-md` | `AGENTS.md` exists at the repository root (`WARN` otherwise; with only `CLAUDE.md`, skills read `CLAUDE.md` until then). It does not judge the content | run `/kaji-onboard` to propose the develop / test / commit / worktree lines from your existing files, or add them to `AGENTS.md` yourself |
@@ -198,7 +199,8 @@ every other line, comment, and key. If a profile is already set, it is kept unle
 counts as unset.
 
 Editing the shared files (for example a skill) does not stop `kaji init` in an adopted repository.
-`.kaji/manifest.json` is written only on the first install; later runs read it and never rewrite it.
+`kaji init` writes `.kaji/manifest.json` only on the first install; later runs read it and never rewrite it.
+Only a successful `kaji update` rewrites it.
 
 ## Non-interactive use (AI agents, scripts)
 
@@ -293,6 +295,103 @@ categories:
 
 Every non-zero exit prints what is missing and the next command to run. An adopted repository (one with
 `.kaji/manifest.json`) does not read the bundled assets, so setting your profile works even with an editable install.
+
+## Updating kaji's assets
+
+`uv tool upgrade kaji` updates only the CLI. The workflows, skills, agent definitions, kaji docs, and Codex skill links
+that `kaji init` copied into the repository stay at the old version until you run `kaji update`:
+
+```bash
+uv tool upgrade kaji          # the CLI
+cd my-repo
+git status                    # commit the managed files first, so Git can undo anything
+kaji update --dry-run         # additions, updates, removals, and conflicts; writes nothing
+kaji update                   # shows the same plan and asks [y/N] on a terminal
+kaji update --yes             # AI agents and scripts: the only way to apply without a terminal
+git diff                      # review, then commit
+git add .kaji .claude .agents && git commit -m "chore: update kaji assets"
+kaji doctor                   # the manifest line no longer reports another kaji version
+```
+
+`kaji update` compares three things for every managed path: what `.kaji/manifest.json` recorded (the previous
+distribution), what is in the working tree, and what the installed kaji bundles. It changes only what you have not
+edited:
+
+| Recorded | Bundled now | In the working tree | Result |
+|---|---|---|---|
+| yes | yes | same as bundled now | unchanged (nothing is written) |
+| yes | yes | same as recorded | update |
+| yes | no | same as recorded | remove (the asset was retired); directories left empty are removed too |
+| yes | no | missing | unchanged |
+| no | yes | missing | add |
+| no | yes | same as bundled now | unchanged |
+| yes | yes | missing | conflict: deleted |
+| yes | yes or no | different from both | conflict: edited |
+| no | yes | something else is there | conflict: occupied |
+| any | any | a directory or link where a file belongs (or the reverse) | conflict: wrong kind |
+| any | any | a parent such as `.claude/skills` is a file or a link | conflict: invalid parent |
+
+Managed paths are only under `.kaji/wf/official/`, `.claude/skills/`, `.claude/agents/`, and `.kaji/docs/`, plus the
+`.agents/skills/<name>` links. `kaji update` never writes `.kaji/config.toml`, `.kaji/config.local.toml`, the
+`.gitignore` files, your own skills and documents, or GitHub labels. It does not migrate settings, merge edits, or
+overwrite by force. New skills may use new labels: run `kaji init --setup-labels` to create the missing ones.
+
+If there is even one conflict, `kaji update` writes nothing and exits 1 (also with `--dry-run`). After a successful
+update, `.kaji/manifest.json` is rewritten last; running `kaji update` again prints "already up to date" and writes
+nothing. A repository without `.kaji/manifest.json` (for example one made from the starter) is not updated by
+`kaji update`.
+
+### Resolving update conflicts
+
+`kaji update` lists each conflict with its category and path on stderr. Resolve them, then run it again:
+
+- **deleted**: restore the file (`git checkout -- <path>`).
+- **occupied**: move your own file away; kaji adds its file there.
+- **wrong kind** / **invalid parent**: put back what kaji installed (a regular file, the skill link, or a real
+  directory inside the repository).
+- **edited**: you changed a file that kaji wants to update or retire. The listing shows the SHA-256 that the manifest
+  recorded. Keep your edits in Git and go back to the distributed version by hand:
+  1. Commit your edits and note the commit ID. Do not go on while the path has uncommitted changes.
+  2. Run `kaji update --dry-run` to see the conflicts. For each `edited` path, find the distributed version with
+     `git log -- <path>`: the revision `<rev>` whose `git show <rev>:<path>` has the recorded SHA-256. Do not restore
+     anything until you have found every one.
+  3. Check that the path is a regular file and that every parent inside the repository is a regular directory. If you
+     are not sure, or there is a link, stop. Restore each path with `git restore --source=<rev> --worktree -- <path>`.
+  4. Run `kaji update --dry-run` again to confirm there is no conflict, then `kaji update`. If you decline or it fails,
+     stop there and check the working tree with the recovery steps below. Your edits stay in the commit of step 1.
+  5. After the update, compare the distributed version with your commit
+     (`git diff <rev> <saved-commit> -- <path>`) and re-apply only the changes you still need on top of the new
+     version. Files that kaji retired are not brought back.
+
+### When `kaji update` stops partway
+
+If a write fails (for example a full disk) or a file changes between the plan and the write, `kaji update` exits 3.
+It prints the path that failed, the cause, and the paths applied before the failure. `.kaji/manifest.json` keeps the
+previous version, so the update does not count as done.
+
+1. Fix the cause and run `kaji update` again. Applied paths now count as unchanged ("same as bundled now", or
+   retired and already gone), so only the rest is applied and the manifest is written at the end. A file you changed
+   in the meantime is reported as a conflict instead of being overwritten.
+2. To undo with Git instead, compare the list of applied paths with `git status` and the diff. If a parent is a link
+   or you cannot tell kaji's changes from other edits, stop and do not touch them. Restore only the updated or removed
+   tracked paths with `git restore -- <paths>`, and delete only the untracked files you confirmed this run added. If
+   you restored paths to the distributed version while resolving conflicts, check the difference against your saved
+   commit and restore them one by one.
+
+If an added file was published but its temporary file (`.<name>.<random>.tmp`) could not be removed, `kaji update`
+does not fail; it prints a warning and `rm <tmp>` to run before committing. If the updated workflows do not validate
+with your configuration, `kaji update` exits 3 and keeps the old manifest: fix `.kaji/config.toml` and run it again
+(only the manifest is left to write), or undo the update with Git.
+
+### Exit codes of `kaji update`
+
+| Code | When | Written |
+|---|---|---|
+| 0 | Updated; already up to date; declined at the prompt; a dry run without conflicts | only when updated |
+| 1 | One or more conflicts (also with `--dry-run`); `.kaji` is not a directory; `.kaji/manifest.json` is missing, not a regular file, invalid, lists a path twice, or lists a path outside the managed areas; `.kaji/config.toml` is not a regular file | nothing |
+| 2 | Not inside a git repository; no terminal and no `--yes` (the plan is still printed) | nothing |
+| 3 | Missing or damaged bundled assets (an editable install has none); the repository cannot be inspected | nothing |
+| 3 | A write failed partway, a file changed after the plan, or the updated workflows do not validate | applied paths remain; the manifest keeps the previous version |
 
 ## Related documents
 
