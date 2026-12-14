@@ -6,6 +6,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.31.0] - 2026-12-14
+
 ### BREAKING CHANGE
 
 - **Every official skill is renamed with a `kaji-` prefix, and skills take the
@@ -101,6 +103,40 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   labels are never touched. `kaji doctor` now suggests `kaji update --dry-run`
   when the manifest records another kaji version. Guide:
   `docs/guides/adopting-kaji.md` § Updating kaji's assets.
+- **`kaji init` adopts kaji in an existing GitHub repository** (#584). The
+  first time, it installs the bundled official workflows, skills, agent
+  definitions and `.agents/skills` links, `.kaji/config.toml` (GitHub
+  repository guessed from the git remote, bundled profiles),
+  `.kaji/manifest.json` and two `.gitignore` files, saves your profile in the
+  untracked `.kaji/config.local.toml`, and offers to create the missing GitHub
+  labels. In a repository where kaji is already adopted (a team member's clone,
+  or one made from the starter) it keeps the shared files and only sets your
+  profile. It never overwrites or deletes files: if kaji is partly installed or
+  a file is in the way, it lists the paths and stops before writing anything.
+  `--dry-run` shows the local and GitHub changes only; without a terminal,
+  `--profile` (and `--remote` when remotes disagree) are required and labels
+  are created only with `--setup-labels`. It never commits or pushes. Guide:
+  `docs/guides/adopting-kaji.md`.
+- **`kaji doctor` shows whether a repository is ready for kaji and how to fix
+  it, without changing anything** (#671). It checks Git, the GitHub remote,
+  `gh` (2.50.0 or newer) and its authentication, the required labels, the
+  official workflows and skills for every profile, the configuration, the
+  agent CLIs of your profile, uncommitted shared files and `AGENTS.md`, and
+  prints OK / WARN / NG with the reason and the next step. It writes no files,
+  changes nothing on GitHub, never prints secrets, and runs external commands
+  with a time limit. Exit 0 means no NG; exit 1 means at least one NG
+  (including outside a repository, broken settings and network failures).
+- **`INSTALL.md` and the bundled `/kaji-onboard` skill let an AI agent adopt
+  kaji in an existing repository** (#672). `INSTALL.md` is self-contained: the
+  agent surveys the repository read-only, installs kaji, previews and runs
+  `kaji init`, checks with `kaji doctor`, then commits, pushes, creates the
+  first Issue and starts the first `kaji run`, asking for approval before each
+  external change. When `AGENTS.md` / `CLAUDE.md` do not give the `test` /
+  `commit` procedures, `/kaji-onboard` reads the Makefile, `package.json`,
+  `pyproject.toml`, CI and documents and proposes the smallest `AGENTS.md`
+  lines with their sources and a diff; it asks instead of inventing a command,
+  writes only what you approve, and never commits. Guide:
+  `docs/guides/adopting-kaji.md` § Adopting kaji with an AI agent.
 - **The wheel and sdist ship the official workflows, skills, and an
   initialization-only profile template** (#670). The build selects
   `.kaji/wf/official/*.yaml`, the official dev / docs / incident skills, the
@@ -120,6 +156,17 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   workflow check that the sdist and the wheels ship identical assets. The build
   now also requires `pydantic>=2` (`[build-system] requires`). See
   `docs/dev/distribution.md`.
+
+### Changed
+
+- **Codex model assignments of kaji's profiles** (#674). Every `routine` tier
+  that used `gpt-6-luna` (`default`, `codex-only`, `thorough`,
+  `thorough-swapped`) now uses Codex `gpt-6.1-terra` / `medium`. In
+  `thorough`, `check-strong` and `check-standard` now use Codex
+  `gpt-6.3-astra` / `medium` and `create-standard` uses Claude Opus / `high`.
+  The profile template shipped in the wheel (#670) carries the new `default` /
+  `codex-only` values. The workflow guides and the configuration reference
+  follow.
 
 ## [0.30.0] - 2026-12-13
 
