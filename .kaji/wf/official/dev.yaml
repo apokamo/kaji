@@ -92,7 +92,7 @@ steps:
 
   - id: verify-design
     skill: kaji-issue-verify-design
-    tier: check-standard
+    tier: check-strong
     on:
       PASS: baseline
       RETRY: fix-design

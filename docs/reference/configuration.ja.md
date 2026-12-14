@@ -206,7 +206,7 @@ workflow の step が宣言する `tier` から、実行する agent・model・e
 ```toml
 [profiles.default.tiers]
 create-strong   = { agent = "claude", model = "opus",        effort = "high" }
-check-strong    = { agent = "codex",  model = "gpt-6.1-sol", effort = "high" }
+check-strong    = { agent = "codex",  model = "gpt-6.3-astra", effort = "medium" }
 routine         = { agent = "codex",  model = "gpt-6.1-terra", effort = "medium" }
 
 [profiles.claude-only.tiers]
