@@ -79,6 +79,7 @@ Before starting work, resolve the `develop` and `test` procedures of the reposit
 
 - [_shared/rebuttal.md](../_shared/rebuttal.md) — Disposition table, judging rebuttals, result categories, handling of regressions caused by the fix (source of truth)
 - [_shared/report-unrelated-issues.md](../_shared/report-unrelated-issues.md) — rules for reporting unrelated issues found during the work (§ Use on the verifying side)
+- [_shared/review-proportionality.md](../_shared/review-proportionality.md) — judging an alternative fix, another path with the same cause, added responsibilities, the kinds of observations outside the verdict, and the conditional cumulative comparison (§ 5)
 
 ## Procedure
 
@@ -121,8 +122,13 @@ For each row (ID) of the Remaining items, judge the row of the Disposition table
 (logic, technology, trade-off), and record it with a result category (`Fixed` / `Unresolved / remains` / `Rebuttal accepted / finding withdrawn` /
 `Rebuttal rejected / remains` / `Partially accepted`). Judge child IDs (`Finding N.1` etc.) one child at a time.
 
-- `Agree` rows: does the fix meet the intent of the finding?
-- `Rebuttal` rows: check the claimed condition and the evidence, alternative, and remaining risk. Do not ignore the rebuttal
+- `Agree` rows: does the fix meet the required outcome of the finding?
+- `Rebuttal` rows: check the claimed condition and the evidence, alternative, and remaining risk. Do not ignore the rebuttal.
+  Under condition 4, check the three-item comparison independently ([_shared/review-proportionality.md](../_shared/review-proportionality.md) § 4)
+- Apply [_shared/review-proportionality.md](../_shared/review-proportionality.md) § 5: a fix whose means differs from the example is `Fixed` when it meets the outcome; another path with the
+  same cause that remains within the finding and the diff makes the row `Unresolved / remains` (not a `Regression N`); an
+  added responsibility without a reason, or a simpler option, does not change the result and may be recorded as a
+  `Suggestion on the fix`. Run the Cumulative comparison only under the condition in § 5; the judgment stays based on the current diff
 
 #### 2.2 Regressions caused by the fix (record and report only)
 
@@ -130,10 +136,13 @@ Record defects equivalent to `Must Fix` that the fix diff newly brought in as **
 **only record and report them**, and do not include them in the verdict (do not put them in the Remaining items either). In "Observations outside the verdict" of the report, write which row of the
 Disposition table brought it in, with the path and version. `/kaji-i-dev-final-check` reads it and decides whether it touches the Completion criteria or the quality gates.
 
-#### 2.3 Unrelated new discoveries
+#### 2.3 Suggestions on the fix and unrelated new discoveries
 
-Do **not include in the decision** discoveries that relate neither to the previous findings nor to the fixes; only report them following
+Do **not include in the decision** an optional suggestion on a fix that meets the required outcome (`Suggestion on the fix`,
+[_shared/review-proportionality.md](../_shared/review-proportionality.md) § 5) or discoveries that relate neither to the previous findings nor to the fixes (`Unrelated discovery`); record them
+under "Observations outside the verdict" with their kind. Report unrelated discoveries following
 [_shared/report-unrelated-issues.md](../_shared/report-unrelated-issues.md) § Use on the verifying side.
+A `Suggestion on the fix` is not a regression, and `/kaji-i-dev-final-check` does not take it as one.
 
 ### Step 3: Comment the confirmation result
 
@@ -160,15 +169,18 @@ kaji issue comment [issue_id] --commit \
 
 | ID | Summary | Basis | Origin |
 |----|---------|-------|--------|
-| Finding 3 | (minimal fix requested) | (path and version) | `Unresolved / remains` |
+| Finding 3 | (minimal fix requested, written as the outcome not met yet) | (path and version) | `Unresolved / remains` |
 
 ## Observations outside the verdict (for reference)
 
-> **Note**: the following does not affect this decision. It records regressions caused by the fix (`Regression N`) and discoveries that relate neither to the previous findings nor to the fixes.
+> **Note**: the following does not affect this decision. It records regressions caused by the fix (`Regression N`), optional suggestions on a fix that meets
+> the required outcome (`Suggestion on the fix`; not a reason for a send-back), and discoveries that relate neither to the previous findings nor to the fixes.
+> `kaji-i-dev-final-check` judges only the `Regression caused by the fix` rows.
 
 | ID / discovery | Kind | Basis | Recommended action |
 |----------------|------|-------|--------------------|
 | Regression 1: (the defect) | Regression caused by the fix | (row of the Disposition table, path and version) | Decide in kaji-i-dev-final-check |
+| (the suggestion) | Suggestion on the fix | (row of the Disposition table, path and version) | Optional / consider in the future |
 | (summary of the issue) | Unrelated discovery | (path) | File a separate Issue / consider in the future |
 
 ## Decision

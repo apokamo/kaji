@@ -65,6 +65,7 @@ Before starting work, resolve the `develop` and `test` procedures of the reposit
 
 - [_shared/report-unrelated-issues.md](../_shared/report-unrelated-issues.md) — rules for reporting unrelated issues found during the work
 - [_shared/rebuttal.md](../_shared/rebuttal.md) — the format of the Remaining items included in a `RETRY` report (§ 1.2)
+- [_shared/review-proportionality.md](../_shared/review-proportionality.md) — how to write each Must Fix row of the Remaining items: the required outcome and its reason, a means only when the contract specifies it, optional implementation examples in the body (§ 2)
 
 ## Procedure
 
@@ -262,15 +263,16 @@ Target type: `type:___`
 ## Findings (Must Fix)
 
 - [ ] **Finding 1 — file name:line**: concrete finding
+  - (Optional implementation examples go here or under Improvement suggestions, not in the Remaining items)
 - [ ] ...
 
 ## Remaining items
 
-<!-- Always include this for Changes Requested (RETRY). Make each Must Fix item one `Finding N` row; the next fix step takes only this table as input (_shared/rebuttal.md § 1.2) -->
+<!-- Always include this for Changes Requested (RETRY). Make each Must Fix item one `Finding N` row; the next fix step takes only this table as input (_shared/rebuttal.md § 1.2). Write the Summary as _shared/review-proportionality.md § 2 says -->
 
 | ID | Summary | Basis | Origin |
 |----|---------|-------|--------|
-| Finding 1 | (fix requested) | (path:line and commit SHA) | `Initial` |
+| Finding 1 | (The required outcome and its reason; a means is required only when the contract specifies it. A counterexample is one piece of evidence, not the whole pass condition) | (path:line and commit SHA) | `Initial` |
 
 ## Improvement suggestions (Should Fix)
 

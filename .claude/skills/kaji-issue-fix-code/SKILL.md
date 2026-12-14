@@ -62,6 +62,7 @@ Before starting work, resolve the `develop` and `test` procedures of the reposit
 
 - [_shared/report-unrelated-issues.md](../_shared/report-unrelated-issues.md) — rules for reporting unrelated issues found during the work
 - [_shared/rebuttal.md](../_shared/rebuttal.md) — Disposition table, conditions for a Rebuttal, handing over the Remaining items (source of truth for handling rebuttals)
+- [_shared/review-proportionality.md](../_shared/review-proportionality.md) — how far an `Agree` fix goes and how a Rebuttal under condition 4 compares benefit, cost, and remaining risk (§ 3, § 4)
 
 ## Procedure
 
@@ -118,12 +119,15 @@ Decide `Agree` or `Rebuttal` **one at a time** for each row of the Remaining ite
 - Format of the Disposition table, versions, splitting into child IDs: § 1.1 / § 1.2
 - When a Rebuttal is allowed: § 2 (do not rebut when no condition applies)
 - What to write in a `Rebuttal` row: § 3
+- For each `Agree` row, check first whether deletion, reuse of existing handling, or a local fix is enough, and state in the Reason the requirement or remaining risk behind any added responsibility: [_shared/review-proportionality.md](../_shared/review-proportionality.md) § 3
+- Resolving the finding with a means different from its example is `Agree`, not a `Rebuttal`. Rebut only to reject the request itself; for condition 4, compare the three items of [_shared/review-proportionality.md](../_shared/review-proportionality.md) § 4
 - For findings that need a human decision (including an undecided one-way door), do not rebut; return `ABORT`
 
 ### Step 3: Make the fixes
 
 1. **Fix the code**:
-   Fix the code only for `Agree` rows. Do not fix `Rebuttal` rows
+   Fix the code only for `Agree` rows. Do not fix `Rebuttal` rows. For each `Agree` row, choose the smallest change that meets the required outcome
+   while keeping the contract, safety, and the required tests ([_shared/review-proportionality.md](../_shared/review-proportionality.md) § 3)
 
 2. **Quality check (required before committing)**:
 
@@ -177,7 +181,7 @@ Thank you for the review. We considered and handled the findings as follows.
 
 | Finding | Disposition | Reason | Evidence |
 |---------|-------------|--------|----------|
-| Finding 1: (summary) | Agree | (why it is fixed) | (path:line, commit SHA) |
+| Finding 1: (summary) | Agree | (why it is fixed; for an added responsibility, the requirement it meets or the risk that remains) | (path:line, commit SHA) |
 | Finding 2: (summary) | Rebuttal | Condition N | Evidence: … Alternative: … Remaining risk: … |
 
 ## Quality check results
