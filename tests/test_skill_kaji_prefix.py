@@ -492,18 +492,65 @@ def test_no_old_slash_commands_in_harness_literals() -> None:
     assert hits == [], "old slash commands remain in kaji_harness:\n" + "\n".join(hits)
 
 
-def _breaking_669_section() -> str:
-    """Return the CHANGELOG section that holds the #669 BREAKING entry.
+def _find_breaking_669_section(text: str) -> str:
+    """Return the CHANGELOG version section that holds the #669 BREAKING entry.
 
-    The entry starts under ``## [Unreleased]`` and moves to a version section at release
-    time, so the section is found by its content, not by its heading.
+    The entry moves from the unreleased section to a version section at release time, so
+    the section is found by its content, not by its heading. ``(#669)`` counts only inside
+    the section's ``### BREAKING CHANGE`` subsection, so a mention under ``### Changed`` of a
+    newer version does not match.
     """
-    text = (PROJECT_ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
-    sections = text.split("\n## [")[1:]
-    for section in sections:
-        if "### BREAKING CHANGE" in section and "(#669)" in section:
-            return "## [" + section
-    return ""
+    for body in text.split("\n## [")[1:]:
+        subsections = body.split("\n### ")[1:]
+        breaking = [s for s in subsections if s.startswith("BREAKING CHANGE\n")]
+        if any("(#669)" in s for s in breaking):
+            return "## [" + body
+    pytest.fail("CHANGELOG.md has no BREAKING CHANGE entry for #669 in any version section")
+
+
+def _breaking_669_section() -> str:
+    return _find_breaking_669_section((PROJECT_ROOT / "CHANGELOG.md").read_text(encoding="utf-8"))
+
+
+#: A newer version holds another Issue's BREAKING entry and mentions #669 only under Changed;
+#: the #669 BREAKING entry is in the older version (review of #688, finding 1).
+_CHANGELOG_WITH_LATER_MENTION = """# Changelog
+
+## [0.40.0] - 2027-01-01
+
+### BREAKING CHANGE
+
+- **Something else breaks** (#999).
+
+### Changed
+
+- Follow-up wording for the renamed skills (#669).
+
+## [0.31.0] - 2026-12-14
+
+### BREAKING CHANGE
+
+- **Every official skill is renamed** (#669).
+
+### Added
+
+- Something new (#673).
+"""
+
+
+@pytest.mark.small
+class TestFindBreaking669Section:
+    """The #669 entry is looked up inside ``### BREAKING CHANGE`` only (Issue #688)."""
+
+    def test_mention_outside_breaking_in_a_newer_version_is_skipped(self) -> None:
+        section = _find_breaking_669_section(_CHANGELOG_WITH_LATER_MENTION)
+        assert section.startswith("## [0.31.0] - 2026-12-14")
+        assert "**Every official skill is renamed** (#669)." in section
+
+    def test_missing_entry_fails_with_the_cause(self) -> None:
+        text = _CHANGELOG_WITH_LATER_MENTION.replace("renamed** (#669)", "renamed**")
+        with pytest.raises(pytest.fail.Exception, match="no BREAKING CHANGE entry for #669"):
+            _find_breaking_669_section(text)
 
 
 @pytest.mark.medium

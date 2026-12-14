@@ -177,6 +177,47 @@ source .venv/bin/activate && make check
 
 If `make check` fails, **stop without going on to Step 5**. Show the cause to the user and discuss how to fix it.
 
+#### When the fix needs a code change
+
+When fixing the failure needs a change to code or tests (not only to `CHANGELOG.md`, `pyproject.toml` or
+`uv.lock` of this release), fix it **inside the release through a fix PR**, and continue the release after the PR
+is reviewed and merged. Do not commit the fix to main, and do not merge a branch into main locally without a PR.
+The direct push of the release commit in Step 6 does not change.
+
+On the `--dry-run` path, do not take this route: stop at this point and show the user the failing tests and
+that the fix needs a code change. No commit or tag exists yet, so the only state left is the uncommitted release
+changes. Do not create the Issue, push, create a PR or merge from the dry run. Starting the fix work needs a separate, explicit instruction from the user (for example a normal
+`/kaji-release` run, or the user starting the fix Issue themselves).
+
+1. Leave the release changes (`CHANGELOG.md`, `pyproject.toml`, `uv.lock`) uncommitted in the main checkout
+2. Record the failure in a new Issue (`/kaji-issue-create`): the failing tests and their output, the release
+   version, and that it was found in this Step 4. This Issue is where the fix is recorded. Below, `<fix Issue>`
+   is the number of this Issue (not the PR number); every skill and workflow below takes it
+3. Run the fix Issue through an existing dev workflow up to just before close, so that the reviews the PR review
+   relies on (a design document, or a dev-small review PASS) exist:
+   - standard dev: `kaji run .kaji/wf/official/dev.yaml <fix Issue> --before close`
+   - dev-small, only when the fix meets the
+     [dev-small applicability conditions](../../../docs/dev/workflow_guide.md) and the user chose it explicitly:
+     `kaji run .kaji/wf/custom/dev/dev-small.yaml <fix Issue> --before close`
+
+   The workflow covers the worktree, the implementation and its review, the `commit` gate, the PR (`/kaji-i-pr`)
+   and the PR review (`review-poll`, falling back to `/kaji-review <fix Issue>`; findings go through
+   `/kaji-pr-fix <fix Issue>` → `/kaji-pr-verify <fix Issue>`). If it stops with ABORT, stop the release and
+   discuss it with the user
+4. Before merging, check the failing tests with the release changes applied in the fix worktree, then remove them
+   again so that the worktree is clean:
+   `git -C <main checkout> diff -- CHANGELOG.md pyproject.toml uv.lock | git apply` →
+   run the tests → `git -C <main checkout> diff -- CHANGELOG.md pyproject.toml uv.lock | git apply -R`.
+   If they still fail, do not merge; stop and discuss it with the user
+5. Merge it with `--no-ff` (`/kaji-issue-close <fix Issue>`)
+6. In the main checkout, take in the merge with the release changes still uncommitted:
+   `git fetch "$GITHUB_REMOTE" && git merge --ff-only "$GITHUB_REMOTE/main"`.
+   If the merge touched the release files and git refuses, stop and discuss it with the user
+7. The merged commit is part of this release. If it needs a CHANGELOG entry, add it to the version section;
+   if it is a `feat` / `fix` / BREAKING change, check the Step 2 bump again. Show the user the changed
+   `CHANGELOG.md` diff and wait for approval again
+8. Run Step 4 again from `uv lock`, and go on to Step 5 only after `make check` passes
+
 ### Step 5: Commit and tag
 
 ```bash
@@ -312,6 +353,8 @@ Even if a starter is `PENDING` or fails, do not roll back the published kaji tag
 
 Run Step 1 → 5, and **skip** Step 6 (push), Step 7 (Release page), and Step 7.5 (PyPI publish workflow check).
 A dry run does not push the tag or create the GitHub Release, so the PyPI publish workflow does not start either.
+If Step 4 finds a failure whose fix needs a code change, the dry run stops there and does not take the fix PR
+route (see "When the fix needs a code change" in Step 4).
 
 At the end of a dry run, the skill must always show:
 
@@ -421,6 +464,7 @@ git push "$GITHUB_REMOTE" main
 - Do not create a commit while the working tree is dirty
 - Never run `git push --force` / a force push of a tag from the skill
 - Do not go on to Step 5 or later without `make check` passing
+- Do not put a code fix on main without a reviewed PR during a release (Step 4 § When the fix needs a code change)
 - Do not skip the user approval points (Step 2 version / Step 3 CHANGELOG) on your own
 - On failure, stop and guide the user (no automatic retry / automatic rollback; the skill may run the commit/tag rollback after user approval)
 
