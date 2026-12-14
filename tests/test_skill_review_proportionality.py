@@ -154,6 +154,22 @@ def test_rule_condition_4_compares_three_items(rule: str) -> None:
 
 
 @pytest.mark.medium
+def test_rule_rebuttal_keeps_all_four_conditions(rule: str) -> None:
+    """要求自体を退ける反論を「結果自体が不要」に限定せず、rebuttal.md §2 の条件 1・2 も使える。"""
+    section = _flat(_section(rule, "## 4. Rejecting the request itself", "\n## "))
+    assert "the finding needs no change" in section
+    assert "Any of the four conditions of [rebuttal.md](rebuttal.md) § 2" in section
+    assert "does not require claiming that the required outcome itself is unneeded" in section
+    # 必須の保護は必要なまま、既存処理が満たしていれば反論できる（条件 1・2）
+    assert "required protection is still needed" in section
+    assert "condition 1 or condition 2" in section
+    # 別解で実在の問題を解消する場合は Agree のまま
+    assert "stays `Agree`" in section
+    # 反論を「必要な結果が不要」と主張する場合に限定する書き方へ戻っていない
+    assert "claim that the required outcome is not needed" not in section
+
+
+@pytest.mark.medium
 def test_rule_verify_side(rule: str) -> None:
     section = _flat(_section(rule, "## 5. Verifying the fix", "\n## "))
     assert "git diff <pre-fix SHA>..<post-fix SHA>" in section
@@ -177,6 +193,20 @@ def test_rule_verify_side(rule: str) -> None:
     assert "cumulative comparison skipped" in section
     assert "judgment stays based on the current diff" in section
     assert "Closed items are not reopened" in section
+
+
+@pytest.mark.medium
+def test_rule_cumulative_comparison_trigger(rule: str) -> None:
+    """累積比較は、入力の Regression 行の Basis から回帰の修正が同じ箇所に次の回帰を生んだと追える場合だけ行う。"""
+    section = _flat(_section(rule, "## 5. Verifying the fix", "\n## "))
+    begin = section.index("**Cumulative comparison (conditional)**")
+    end = section.find(" - ", begin)
+    item = section[begin : end if end != -1 else len(section)]
+    trigger = item[: item.index("If you can identify")]
+    assert "only when the Basis of a `Regression N` row in the input Remaining items" in trigger
+    assert "a fix for a regression introduced the next regression in the same place" in trigger
+    # 発動条件を外して全件の修正に広げる書き方を許さない
+    assert "every fix" not in item
 
 
 @pytest.mark.medium
@@ -293,7 +323,7 @@ def test_verify_skill_step2_applies_rule(name: str) -> None:
     step2 = _flat(_section(_skill(name), "### Step 2:", "\n### Step 3:"))
     assert f"[{_REF}](../{_REF}) § 5" in step2
     assert "same cause" in step2
-    assert "Cumulative comparison" in step2
+    assert "Run the Cumulative comparison only under the condition in § 5" in step2
     assert "`Suggestion on the fix`" in step2
 
 

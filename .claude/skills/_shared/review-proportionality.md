@@ -72,8 +72,13 @@ Example of Disposition table rows:
 ## 4. Rejecting the request itself
 
 Use the Rebuttal procedure of [rebuttal.md](rebuttal.md) § 2 and § 3 only when you reject the request itself, that is,
-when you claim that the required outcome is not needed. For condition 4 (the cost or side effects of the fix outweigh
-the benefit), compare these three in the `Rebuttal` row:
+when you claim that the finding needs no change. Any of the four conditions of [rebuttal.md](rebuttal.md) § 2 can
+support this claim, and it does not require claiming that the required outcome itself is unneeded. For example, a
+required protection is still needed, but the finding missed existing handling that already meets it on every path the
+finding concerns (condition 1 or condition 2), so no change is made. Resolving a real problem with a means different
+from the example stays `Agree` (§ 3).
+
+For condition 4 (the cost or side effects of the fix outweigh the benefit), compare these three in the `Rebuttal` row:
 
 - **Benefit**: what the requested fix additionally prevents
 - **Maintenance cost and new failures**: what must be maintained in addition, and which failures the fix adds
