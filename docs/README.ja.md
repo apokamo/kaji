@@ -93,3 +93,4 @@ kaji のドキュメント一覧。[Diataxis フレームワーク](https://diat
 | ドキュメント | 概要 |
 |-------------|------|
 | [GitHub ラベル標準化](rfc/github-labels-standardization.md) | `type:` プレフィックス体系 |
+| [AI レビューで修正を必須とする根拠と、過剰な要求への反論](rfc/review-proportionality.md) | 判断方法と評価手順の提案 |
