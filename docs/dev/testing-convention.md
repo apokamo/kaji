@@ -86,6 +86,21 @@ Tests that are committed to the repo and keep running from now on. Add them when
 - The same kind of regression could recur with future changes
 - They add a new regression signal that existing gates cannot detect
 
+#### Tests that check CHANGELOG entries
+
+A test that checks an entry of `CHANGELOG.md` (for example the three elements of a BREAKING
+entry, ADR 008 decision 2) must find its section by the entry's content, such as the Issue
+number, not by a fixed heading such as `## [Unreleased]` or `## [X.Y.Z]`. The release moves
+the Unreleased entries into a version section (`/kaji-release` Step 3), so a test pinned to a
+heading always fails in the release's quality check.
+
+- Look for the content inside the subsection that should hold it (for example `(#669)` inside
+  `### BREAKING CHANGE`), so a mention of the same Issue under `### Changed` of a newer version
+  does not match
+- When the entry is not found, fail with a message that names the missing entry
+- Add a test with a CHANGELOG-shaped input string for the lookup itself
+  (example: `TestFindBreaking669Section` in `tests/test_skill_kaji_prefix.py`)
+
 ### Change-specific temporary verification
 
 Verification that is needed to confirm the validity of this change but has little value as a permanent part of the repo. Examples:

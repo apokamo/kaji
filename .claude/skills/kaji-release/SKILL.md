@@ -177,6 +177,31 @@ source .venv/bin/activate && make check
 
 If `make check` fails, **stop without going on to Step 5**. Show the cause to the user and discuss how to fix it.
 
+#### When the fix needs a code change
+
+When fixing the failure needs a change to code or tests (not only to `CHANGELOG.md`, `pyproject.toml` or
+`uv.lock` of this release), fix it **inside the release through a fix PR**, and continue the release after the PR
+is reviewed and merged. Do not commit the fix to main, and do not merge a branch into main locally without a PR.
+The direct push of the release commit in Step 6 does not change.
+
+1. Leave the release changes (`CHANGELOG.md`, `pyproject.toml`, `uv.lock`) uncommitted in the main checkout
+2. Record the failure in a new Issue (`/kaji-issue-create`): the failing tests and their output, the release
+   version, and that it was found in this Step 4. This Issue is where the fix is recorded
+3. Fix it in a worktree for that Issue (`/kaji-issue-start`), and pass the repository's `commit` gate there.
+   Also check the failing tests with the release changes applied, then remove them before committing:
+   `git -C <main checkout> diff -- CHANGELOG.md pyproject.toml uv.lock | git apply` →
+   run the tests → `git -C <main checkout> diff -- CHANGELOG.md pyproject.toml uv.lock | git apply -R`
+4. Create the PR (`/kaji-i-pr`), and have it reviewed in a session separate from the one that made the fix
+   (`/kaji-review <PR>`; findings go through `/kaji-pr-fix` → `/kaji-pr-verify`)
+5. Merge it with `--no-ff` (`/kaji-issue-close`)
+6. In the main checkout, take in the merge with the release changes still uncommitted:
+   `git fetch "$GITHUB_REMOTE" && git merge --ff-only "$GITHUB_REMOTE/main"`.
+   If the merge touched the release files and git refuses, stop and discuss it with the user
+7. The merged commit is part of this release. If it needs a CHANGELOG entry, add it to the version section;
+   if it is a `feat` / `fix` / BREAKING change, check the Step 2 bump again. Show the user the changed
+   `CHANGELOG.md` diff and wait for approval again
+8. Run Step 4 again from `uv lock`, and go on to Step 5 only after `make check` passes
+
 ### Step 5: Commit and tag
 
 ```bash
@@ -421,6 +446,7 @@ git push "$GITHUB_REMOTE" main
 - Do not create a commit while the working tree is dirty
 - Never run `git push --force` / a force push of a tag from the skill
 - Do not go on to Step 5 or later without `make check` passing
+- Do not put a code fix on main without a reviewed PR during a release (Step 4 § When the fix needs a code change)
 - Do not skip the user approval points (Step 2 version / Step 3 CHANGELOG) on your own
 - On failure, stop and guide the user (no automatic retry / automatic rollback; the skill may run the commit/tag rollback after user approval)
 
