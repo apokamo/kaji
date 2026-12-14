@@ -361,7 +361,16 @@ def _apply(root: Path, plan: UpdatePlan, bundle: Bundle) -> None:
         ) from exc
     _print_warnings(report.warnings)
     print(f"applied: {len(report.applied)} paths")
-    problem = _kaji_dir_problem(root)
+    try:
+        problem = check_kaji_dir(root)
+    except OSError as exc:
+        # 書き込み後の失敗なので、適用前の _kaji_dir_problem と違い適用済み一覧と復旧手順を出す
+        raise _stopped_partway(
+            f"cannot inspect the repository: {exc}; the workflows were not validated",
+            report.applied,
+            "fix the cause, then rerun kaji update (applied paths now count as unchanged, so "
+            "only the manifest is left to write)",
+        ) from exc
     if problem is not None:
         raise _stopped_partway(
             f"{problem} after the plan was made; the workflows were not validated",

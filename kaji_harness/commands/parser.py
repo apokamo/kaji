@@ -206,13 +206,18 @@ guide: docs/guides/adopting-kaji.md#updating-kajis-assets
 def _register_update(
     subparsers: argparse._SubParsersAction[argparse.ArgumentParser],
 ) -> None:
-    """Register ``kaji update`` (Issue #673)."""
+    """Register ``kaji update`` (Issue #673).
+
+    Abbreviated options are rejected: applying without a terminal needs the full ``--yes``
+    (``--y`` or ``--ye`` must not approve writes).
+    """
     p = subparsers.add_parser(
         "update",
         help="Update the official assets kaji init copied, keeping your edits",
         description=_UPDATE_DESCRIPTION,
         epilog=_UPDATE_EPILOG,
         formatter_class=argparse.RawDescriptionHelpFormatter,
+        allow_abbrev=False,
     )
     p.add_argument(
         "--dry-run",

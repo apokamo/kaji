@@ -307,7 +307,7 @@ cd my-repo
 git status                    # commit the managed files first, so Git can undo anything
 kaji update --dry-run         # additions, updates, removals, and conflicts; writes nothing
 kaji update                   # shows the same plan and asks [y/N] on a terminal
-kaji update --yes             # AI agents and scripts: the only way to apply without a terminal
+kaji update --yes             # AI agents and scripts: the only way to apply without a terminal (in full; --y is rejected)
 git diff                      # review, then commit
 git add .kaji .claude .agents && git commit -m "chore: update kaji assets"
 kaji doctor                   # the manifest line no longer reports another kaji version
@@ -377,9 +377,9 @@ nothing. A repository without `.kaji/manifest.json` (for example one made from t
 If a write fails (for example a full disk), a file changes between the plan and the write, or `.kaji` or
 `.kaji/manifest.json` stops being a regular directory or file inside the repository (for example `.kaji` is replaced
 by a link while you answer the prompt), `kaji update` exits 3. It prints the path that failed, the cause, and the
-paths applied before the failure, also when the validation or the manifest write fails. `.kaji/manifest.json` keeps
-the previous version, so the update does not count as done. `kaji update` never reads or writes the manifest
-through a link.
+paths applied before the failure, also when the repository cannot be inspected after the writes, or the validation
+or the manifest write fails. `.kaji/manifest.json` keeps the previous version, so the update does not count as done.
+`kaji update` never reads or writes the manifest through a link.
 
 1. Fix the cause and run `kaji update` again. Applied paths now count as unchanged ("same as bundled now", or
    retired and already gone), so only the rest is applied and the manifest is written at the end. A file you changed
@@ -403,8 +403,8 @@ to write), or undo the update with Git.
 | 0 | Updated; already up to date; declined at the prompt; a dry run without conflicts | only when updated |
 | 1 | One or more conflicts (also with `--dry-run`); `.kaji` is not a directory; `.kaji/manifest.json` is missing, not a regular file, invalid (including a path with a NUL character), lists a path twice, or lists a path outside the managed areas; `.kaji/config.toml` is not a regular file | nothing |
 | 2 | Not inside a git repository; no terminal and no `--yes` (the plan is still printed) | nothing |
-| 3 | Missing or damaged bundled assets (an editable install has none; the bundled index lists a path twice or does not make a valid manifest); the repository cannot be inspected; `.kaji` or the manifest stopped being a regular directory or file before anything was written | nothing |
-| 3 | A write failed partway, a file, `.kaji`, or the manifest changed after the plan, or the updated workflows do not validate | applied paths remain; the manifest keeps the previous version |
+| 3 | Missing or damaged bundled assets (an editable install has none; the bundled index lists a path twice or does not make a valid manifest); the repository cannot be inspected, or `.kaji` or the manifest stopped being a regular directory or file, before anything was written | nothing |
+| 3 | A write failed partway, the repository cannot be inspected after the writes, a file, `.kaji`, or the manifest changed after the plan, or the updated workflows do not validate | applied paths remain; the manifest keeps the previous version |
 
 ## Related documents
 

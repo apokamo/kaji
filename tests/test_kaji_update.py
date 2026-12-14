@@ -348,3 +348,13 @@ class TestParser:
     def test_flags(self, argv: list[str], expected: tuple[bool, bool]) -> None:
         args = create_parser().parse_args(argv)
         assert (args.dry_run, args.yes) == expected
+
+    @pytest.mark.parametrize("flag", ["--y", "--ye", "--dry", "--dry-r"])
+    def test_abbreviated_flags_are_rejected(
+        self, flag: str, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        # 承認は完全な --yes だけ（Issue 重要判断 2）。argparse の省略形で承認されないこと
+        with pytest.raises(SystemExit) as exc_info:
+            create_parser().parse_args(["update", flag])
+        assert exc_info.value.code == 2
+        assert f"unrecognized arguments: {flag}" in capsys.readouterr().err

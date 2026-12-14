@@ -23,6 +23,7 @@ import pytest
 from kaji_harness import fsio
 from kaji_harness.commands import update as update_command
 from kaji_harness.commands.init import InitEnvironment, InitOptions, run_init
+from kaji_harness.commands.main import main
 from kaji_harness.commands.update import UpdateEnvironment, UpdateOptions, run_update
 from kaji_harness.distribution import Bundle, load_bundle_from
 from kaji_harness.distribution._builder import PlannedFile, plan_bundle, write_bundle
@@ -250,6 +251,29 @@ class TestApply:
         assert "kaji update --yes" in captured.err
         assert _snapshot(repo) == before
         assert run_update(UpdateOptions(yes=True), env) == 0
+        _assert_v2(repo, v2)
+
+    def test_only_the_full_yes_flag_approves(
+        self,
+        repo: Path,
+        v2_data: Path,
+        v2: Bundle,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        # 非対話の承認は明示の --yes だけ（Issue 重要判断 2、final-check Finding 1）。
+        # コマンドラインの解析から cmd_update まで通し、省略形では何も書かないことを確かめる
+        env = _env(repo, v2_data)
+        env.ask = _never_ask
+        monkeypatch.setattr(update_command, "UpdateEnvironment", lambda: env)
+        before = _snapshot(repo)
+        for flag in ("--y", "--ye"):
+            with pytest.raises(SystemExit) as exc_info:
+                main(["update", flag])
+            assert exc_info.value.code == 2
+            assert f"unrecognized arguments: {flag}" in capsys.readouterr().err
+            assert _snapshot(repo) == before
+        assert main(["update", "--yes"]) == 0
         _assert_v2(repo, v2)
 
     @pytest.mark.parametrize("yes", [False, True])
@@ -771,6 +795,46 @@ class TestFailurePartway:
         assert f"warning: published {NEW_FILE}" in err
         assert "applied before the failure" in err and NEW_FILE in err
         assert f"failed to update {CHANGED}" in err
+
+    def test_inspection_failure_after_applying_shows_how_to_recover(
+        self,
+        repo: Path,
+        v2_data: Path,
+        v2: Bundle,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        # final-check Regression 1: 適用後の .kaji の再確認が OSError で失敗しても、
+        # 適用済み一覧・再実行・Git による復旧の案内を出し、manifest は旧のままにする
+        real = update_command.check_kaji_dir
+        calls: list[int] = []
+
+        def fail_after_applying(root: Path) -> str | None:
+            calls.append(1)
+            if len(calls) == 1:  # 適用前の再確認は通す
+                return real(root)
+            raise OSError("lstat failed")
+
+        manifest_before = (repo / MANIFEST).read_bytes()
+        with monkeypatch.context() as patch:
+            patch.setattr(update_command, "check_kaji_dir", fail_after_applying)
+            assert run_update(UpdateOptions(yes=True), _env(repo, v2_data)) == 3
+        assert len(calls) == 2
+        captured = capsys.readouterr()
+        err = captured.err
+        assert "cannot inspect the repository: lstat failed" in err
+        applied = err.split("applied before the failure (", 1)[1]
+        for path in (NEW_FILE, CHANGED, OLD_FILE, NEW_LINK, OLD_LINK):
+            assert f"    {path}\n" in applied, path
+        assert "the update stopped partway" in err
+        assert "rerun kaji update" in err
+        assert "git restore -- <paths>" in err and "when-kaji-update-stops-partway" in err
+        assert "validation:" not in captured.out
+        assert (repo / MANIFEST).read_bytes() == manifest_before
+        assert run_update(UpdateOptions(yes=True), _env(repo, v2_data)) == 0
+        out = capsys.readouterr().out
+        assert "applied: 0 paths" in out and "manifest: wrote" in out
+        _assert_v2(repo, v2)
 
 
 class TestValidation:
