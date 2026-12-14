@@ -64,6 +64,7 @@ Read the following documents with the Read tool before starting the work.
 
 - [_shared/report-unrelated-issues.md](../_shared/report-unrelated-issues.md) — rules for reporting unrelated problems found during the work
 - [_shared/rebuttal.md](../_shared/rebuttal.md) — Disposition table, conditions for a Rebuttal, and handing over Remaining items (the source of truth for handling Rebuttals)
+- [_shared/review-proportionality.md](../_shared/review-proportionality.md) — how far an `Agree` fix goes and how a Rebuttal under condition 4 compares benefit, cost, and remaining risk (§ 3, § 4)
 
 ## Procedure
 
@@ -157,6 +158,8 @@ For each row of the Remaining items, decide `Agree` or `Rebuttal`, and build the
 - Format of the Disposition table, versions, and splitting into child IDs: § 1.1 / § 1.2
 - Conditions under which a Rebuttal is allowed: § 2 (do not rebut when no condition applies)
 - What to write in a `Rebuttal` row: § 3
+- For each `Agree` row, check first whether deletion, reuse of existing handling, or a local fix is enough, and state in the Reason the requirement or remaining risk behind any added responsibility: [_shared/review-proportionality.md](../_shared/review-proportionality.md) § 3
+- Resolving the finding with a means different from its example is `Agree`, not a `Rebuttal`. Rebut only to reject the request itself; for condition 4, compare the three items of [_shared/review-proportionality.md](../_shared/review-proportionality.md) § 4
 - A finding that needs a human decision (including an undecided one-way door) is not rebutted; return it as `ABORT`
 
 ### Step 3: Update the design document
@@ -196,7 +199,7 @@ kaji issue comment [issue_id] --commit \
 
 | Finding | Disposition | Reason | Evidence |
 |---------|-------------|--------|----------|
-| Finding 1: (summary) | Agree | (why it is fixed) | (changed section of the design document, commit SHA) |
+| Finding 1: (summary) | Agree | (why it is fixed; for an added responsibility, the requirement it meets or the risk that remains) | (changed section of the design document, commit SHA) |
 | Finding 2: (summary) | Rebuttal | Condition N | Evidence: … Alternative: … Remaining risk: … |
 
 ## Next step

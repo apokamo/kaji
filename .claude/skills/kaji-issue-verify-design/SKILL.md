@@ -81,6 +81,7 @@ Read the following documents with the Read tool before starting the work.
 
 - [_shared/rebuttal.md](../_shared/rebuttal.md) — Disposition table, judging Rebuttals, result categories, and handling regressions caused by the fix (source of truth)
 - [_shared/report-unrelated-issues.md](../_shared/report-unrelated-issues.md) — rules for reporting unrelated problems found during the work (§ Use on the verifying side)
+- [_shared/review-proportionality.md](../_shared/review-proportionality.md) — judging an alternative fix, another path with the same cause, added responsibilities, the kinds of observations outside the verdict, and the conditional cumulative comparison (§ 5)
 
 ## Procedure
 
@@ -113,19 +114,26 @@ For each row (ID) of the Remaining items, judge the row of the Disposition table
 (logic, technical, trade-off), and record a result category (`Fixed` / `Unresolved / remains` / `Rebuttal accepted / finding withdrawn` /
 `Rebuttal rejected / remains` / `Partially accepted`). Judge child IDs (`Finding N.1`, etc.) one by one.
 
-- `Agree` rows: whether the fix meets the intent of the finding. When asked to add primary sources, whether "References (primary sources)" has
+- `Agree` rows: whether the fix meets the required outcome of the finding. When asked to add primary sources, whether "References (primary sources)" has
   verifiable URLs/paths (whether the content of the primary sources is valid is checked by the next `/kaji-issue-review-design`)
-- `Rebuttal` rows: check the claimed condition, the evidence, the alternative, and the remaining risk. Do not ignore a Rebuttal
+- `Rebuttal` rows: check the claimed condition, the evidence, the alternative, and the remaining risk. Do not ignore a Rebuttal.
+  Under condition 4, check the three-item comparison independently ([_shared/review-proportionality.md](../_shared/review-proportionality.md) § 4)
+- Apply [_shared/review-proportionality.md](../_shared/review-proportionality.md) § 5: a fix whose means differs from the example is `Fixed` when it meets the outcome; another path with the
+  same cause that remains within the finding and the diff makes the row `Unresolved / remains` (not a `Regression N`); an
+  added responsibility without a reason, or a simpler option, does not change the result and may be recorded as a
+  `Suggestion on the fix`. Run the Cumulative comparison only under the condition in § 5; the judgment stays based on the current diff
 
 #### 2.2 Check for regressions caused by the fix (included in the verdict)
 
 Record a `Must Fix`-level defect newly brought in by the fix diff as a **regression caused by the fix**, separately from the original findings, with the number
 `Regression N`, and **include it in the judgment** (`RETRY`). `Should Fix`-level issues in the places the fix changed are kept in the report but are not a reason for a send-back.
 
-#### 2.3 Unrelated new discoveries
+#### 2.3 Suggestions on the fix and unrelated new discoveries
 
-Discoveries unrelated to both the previous findings and the fix are **not included in the verdict**;
-only report them, following [_shared/report-unrelated-issues.md](../_shared/report-unrelated-issues.md) § Use on the verifying side.
+An optional suggestion on a fix that meets the required outcome (`Suggestion on the fix`, [_shared/review-proportionality.md](../_shared/review-proportionality.md) § 5) and discoveries
+unrelated to both the previous findings and the fix (`Unrelated discovery`) are **not included in the verdict**; record them
+under "Observations outside the verdict". Report unrelated discoveries following
+[_shared/report-unrelated-issues.md](../_shared/report-unrelated-issues.md) § Use on the verifying side.
 
 ### Step 3: Comment the verification result
 
@@ -153,16 +161,19 @@ kaji issue comment [issue_id] --commit \
 
 | ID | Summary | Basis | Origin |
 |----|---------|-------|--------|
-| Finding 3 | (the minimum fix required) | (path and version) | `Rebuttal rejected / remains` |
+| Finding 3 | (the minimum fix required, written as the outcome not met yet) | (path and version) | `Rebuttal rejected / remains` |
 | Regression 1 | (the defect) | (Disposition table row, path and version) | `Regression` |
 
 ## Observations outside the verdict (for reference)
 
-> **Note**: the following are discoveries unrelated to both the previous findings and the fix; they do not affect this judgment.
+> **Note**: the following do not affect this judgment. Regressions caused by the fix are included in the judgment above, so they are not listed here.
+> Start the Discovery column with the kind: `Suggestion on the fix` (an optional suggestion on a fix that meets the required outcome; not a reason for a send-back)
+> or `Unrelated discovery` (unrelated to both the previous findings and the fix).
 
 | Discovery | Severity | Recommended action |
 |-----------|----------|--------------------|
-| (summary of the problem) | High/Medium/Low | File a separate Issue / handle in the next phase / consider in the future |
+| Suggestion on the fix: (the suggestion and the Disposition table row) | Low | Optional / consider in the future |
+| Unrelated discovery: (summary of the problem) | High/Medium/Low | File a separate Issue / handle in the next phase / consider in the future |
 
 ## Judgment
 
