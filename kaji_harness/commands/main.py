@@ -20,6 +20,7 @@ from .run import cmd_run
 from .series import cmd_run_series, cmd_validate_series
 from .starter import cmd_starter_release_plan, cmd_starter_task_plan, cmd_starter_tracking_plan
 from .status import cmd_status
+from .update import cmd_update
 from .validate import cmd_validate
 from .verdict import cmd_verdict_publish
 from .watch import cmd_watch
@@ -34,6 +35,8 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_init(args)
     if args.command == "doctor":
         return cmd_doctor(args)
+    if args.command == "update":
+        return cmd_update(args)
     if args.command == "recover":
         return cmd_recover(args)
     if args.command == "run":

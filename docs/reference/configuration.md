@@ -82,8 +82,13 @@ repository's own files:
   sha256 of the bundled index. `links` lists the `.agents/skills/<name>` symbolic links and their targets.
 - Configuration (`config.toml`, `config.local.toml`, the two `.gitignore` files) and the repository's own documents
   (`README.md`, `AGENTS.md`, `docs/`, ...) are not recorded.
-- It is tracked in Git and written only on the first install. Later runs of `kaji init` read it to recognize an
-  adopted repository and never rewrite it, so editing a managed file does not change it. Unknown keys are rejected,
+- It is tracked in Git. `kaji init` writes it only on the first install; later runs of `kaji init` read it to
+  recognize an adopted repository and never rewrite it, so editing a managed file does not change it. `kaji update`
+  rewrites it (same `schema: 1`, new `kaji_version`, `files`, and `links`) only after it has applied the bundled
+  assets of the installed kaji and validated the workflows
+  ([Updating kaji's assets](../guides/adopting-kaji.md#updating-kajis-assets)). `kaji update` also refuses a manifest
+  that lists a path twice or a path outside the managed areas (`.kaji/wf/official/`, `.claude/skills/`,
+  `.claude/agents/`, `.kaji/docs/`, and the `.agents/skills/<name>` links). Unknown keys are rejected,
   and so are an empty `files` or `links` list and a `files` list without an official workflow
   (`.kaji/wf/official/*.yaml`): `kaji init` stops (exit 1) and asks you to restore the file from Git.
 - `kaji init` reads it only when `.kaji` is a real directory. If `.kaji` is a regular file or a symbolic link,

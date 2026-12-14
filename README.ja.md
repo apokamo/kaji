@@ -131,6 +131,16 @@ globalの `kaji` が古いと、`invalid choice: 'verdict'` などで失敗し�
 globalの `kaji` は、workflowを実行する `kaji` と同じ版以上にそろえてください。
 PATH上の `kaji` は `which -a kaji` で一覧できます。
 
+CLIを更新しても、`kaji init` が各リポジトリにコピーしたworkflowやskillは変わりません。
+リポジトリごとに作業をcommitしてから、`kaji update` で新しい版にそろえます。
+編集していないファイルだけを更新し、衝突が1つでもあれば何も書きません
+（[Updating kaji's assets](https://github.com/apokamo/kaji/blob/main/docs/guides/adopting-kaji.md#updating-kajis-assets)）。
+
+```bash
+kaji update --dry-run    # 追加・更新・削除・衝突を確認する
+kaji update              # 確認してから適用する（端末が無い場合は kaji update --yes）
+```
+
 ### 対象リポジトリを設定する
 
 kajiを実行したいリポジトリに `.kaji/config.toml` を追加します。

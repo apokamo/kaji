@@ -27,16 +27,20 @@ install has no data (`BundleUnavailableError`); there is no fallback to the repo
 `kaji run`, and resumes never import `kaji_harness.distribution`, so the profile template is never used implicitly
 ([ADR 014](../adr/014-workflow-step-tier-profiles.md) revision).
 
-`kaji init` ([Adopting kaji](../guides/adopting-kaji.md)) is the only reader of the bundled data: only
-`kaji_harness/repo_init/` imports `kaji_harness.distribution`, and only `kaji_harness/commands/init.py` and
-`kaji_harness/doctor/` import `repo_init/` (fixed by `tests/test_layer_imports.py`). `kaji doctor` uses only the pure
+`kaji init` and `kaji update` ([Adopting kaji](../guides/adopting-kaji.md)) are the only readers of the bundled
+data: only `kaji_harness/repo_init/` imports `kaji_harness.distribution`, and only `kaji_harness/commands/init.py`,
+`kaji_harness/commands/update.py`, and `kaji_harness/doctor/` import `repo_init/` (fixed by
+`tests/test_layer_imports.py`). `kaji doctor` uses only the pure
 parts (required labels, the manifest model, remote URL parsing), imports neither `kaji_harness.distribution` nor
 `repo_init.shared`, and never reads the bundled data; it compares a repository with its own `.kaji/manifest.json`. On the first install it writes every bundled file to its
 installed path, creates the `.agents/skills/<name>` links listed in `skills`, and records the files (path and sha256,
 as in `index.json`) and the links in `.kaji/manifest.json`
 ([configuration reference](../reference/configuration.md#files-written-by-kaji-init)). In a repository that already
 has `.kaji/manifest.json`, `kaji init` does not read the bundled data, so an editable install can still set a
-personal profile there.
+personal profile there. `kaji update` (#673) compares `.kaji/manifest.json`, the working tree, and the bundled data,
+updates or removes only unedited managed paths, adds new ones where nothing exists, and rewrites the manifest last
+([Updating kaji's assets](../guides/adopting-kaji.md#updating-kajis-assets)). It needs the bundled data, so an
+editable install stops with exit 3.
 
 ## Selecting assets (editing the allowlist)
 

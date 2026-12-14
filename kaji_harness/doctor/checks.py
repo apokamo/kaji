@@ -605,7 +605,7 @@ def check_manifest(ctx: DoctorContext) -> CheckResult:
         notes.append(
             f"the manifest records {recorded_text} but kaji {ctx.running_version} is running"
         )
-        next_steps.append(f"see {ADOPTING_GUIDE} for distributed files from another version")
+        next_steps.append("see what kaji update would change: kaji update --dry-run")
     if notes:
         return _warn("manifest", "; ".join(notes), *next_steps)
     return _ok(

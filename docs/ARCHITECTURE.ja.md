@@ -156,9 +156,11 @@ facade の `__all__` に必要最小限のシンボルだけを載せる。priva
 機械的に強制する。規則の全文は [ADR 009](adr/009-module-boundary-private-import.md) を参照。
 
 `distribution/` は application に分類するが葉である: import するのは `errors.py`・pydantic・標準ライブラリだけ
-（`setup.py` のビルドフックが隔離ビルド環境で import する）で、ほかの module からは import されない。
-そのため設定・プロファイル・workflow・preflight・実行・再開は、同梱の初期化専用プロファイル雛形を読めない
-（ADR 014 の改訂）。両方向を `tests/test_layer_imports.py` で固定する。選び方の手順: [dev/distribution.ja.md](dev/distribution.ja.md)。
+（`setup.py` のビルドフックが隔離ビルド環境で import する）。これを import するのは `repo_init/`（application）だけで、
+`repo_init/` を import するのは `commands/init.py`・`commands/update.py`・`doctor/` だけ（`doctor/` は純粋な
+`labels` / `manifest` / `remotes` だけを使い、`distribution/` も `repo_init.shared` も import しない）。
+そのため設定・プロファイル・workflow・preflight・実行・再開・`kaji doctor` は、同梱の初期化専用プロファイル雛形を読めない
+（ADR 014 の改訂）。読めるのは `kaji init` だけ（`kaji update` は同梱ファイルと skill 名だけを読み、プロファイル雛形は読まない）。両方向を `tests/test_layer_imports.py` で固定する。選び方の手順: [dev/distribution.ja.md](dev/distribution.ja.md)。
 
 ### 失敗リカバリの層構造（Issue #288）
 

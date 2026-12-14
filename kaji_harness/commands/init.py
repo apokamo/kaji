@@ -25,16 +25,11 @@ from ..errors import (
     BundleUnavailableError,
     ConfigLoadError,
     ConfigNotFoundError,
-    WorkflowValidationError,
 )
 from ..fsio import atomic_publish_new, atomic_replace_existing
-from ..preflight import preflight_workflow
 from ..profiles import (
     Profile,
-    ProfileSelection,
-    apply_profile,
     parse_profiles,
-    prefix_profile_errors,
 )
 from ..providers.github import GitHubProvider
 from ..repo_init import (
@@ -79,8 +74,8 @@ from ..repo_init import (
     toplevel,
     write_shared,
 )
-from ..workflow import load_workflow
 from .exit_codes import EXIT_ABORT, EXIT_INVALID_INPUT, EXIT_OK, EXIT_RUNTIME_ERROR
+from .install_validation import validate_installed
 
 _ABSENT_LIST_LIMIT = 20
 _KAJI_DIR = ".kaji"
@@ -236,7 +231,7 @@ def _run(options: InitOptions, env: InitEnvironment) -> int:
 
     _print_summary(fresh, state, shared, local_plan)
     label_code = _apply_labels(root, env, shared, labels, approve)
-    errors = _validate_installed(root)
+    errors = validate_installed(root, OFFICIAL_WORKFLOW_DIR)
     if errors:
         print("validation: FAILED", file=sys.stderr)
         for error in errors:
@@ -716,45 +711,6 @@ def _write_shared_files(root: Path, bundle: Bundle, config_text: str) -> None:
             "(kaji init bug or an unusual Git setup); the personal profile was not written",
             "check `git check-ignore -v .kaji/config.local.toml`, then rerun kaji init",
         )
-
-
-def _validate_installed(root: Path) -> list[str]:
-    """Check every official workflow with every profile, like ``kaji validate``."""
-    try:
-        config = KajiConfig.discover(root)
-    except (ConfigLoadError, ConfigNotFoundError) as exc:
-        return [str(exc)]
-    errors: list[str] = []
-    workflows = sorted((root / OFFICIAL_WORKFLOW_DIR).glob("*.yaml"))
-    print("validation:")
-    if not workflows:
-        print(f"  ✗ no official workflows in {OFFICIAL_WORKFLOW_DIR}")
-        return [f"no official workflows found in {OFFICIAL_WORKFLOW_DIR}"]
-    for path in workflows:
-        rel = path.relative_to(root).as_posix()
-        file_errors: list[str] = []
-        try:
-            workflow = load_workflow(path)
-            for name in config.profiles:
-                selection = ProfileSelection(name=name, source="config")
-                try:
-                    resolved = apply_profile(workflow, selection, config.profiles)
-                except WorkflowValidationError as exc:
-                    file_errors.extend(exc.errors)
-                    continue
-                result = preflight_workflow(
-                    resolved, project_root=root, skill_dir=config.paths.skill_dir
-                )
-                file_errors.extend(prefix_profile_errors(result.errors, name))
-        except (WorkflowValidationError, OSError) as exc:
-            messages = exc.errors if isinstance(exc, WorkflowValidationError) else [str(exc)]
-            file_errors.extend(messages)
-        if file_errors:
-            print(f"  ✗ {rel}")
-            errors.extend(f"{rel}: {error}" for error in file_errors)
-        else:
-            print(f"  ✓ {rel} (profiles: {', '.join(config.profiles)})")
-    return errors
 
 
 # ---------------------------------------------------------------- output
