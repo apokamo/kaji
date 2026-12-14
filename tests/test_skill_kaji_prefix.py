@@ -492,11 +492,18 @@ def test_no_old_slash_commands_in_harness_literals() -> None:
     assert hits == [], "old slash commands remain in kaji_harness:\n" + "\n".join(hits)
 
 
-def _unreleased_section() -> str:
+def _breaking_669_section() -> str:
+    """Return the CHANGELOG section that holds the #669 BREAKING entry.
+
+    The entry starts under ``## [Unreleased]`` and moves to a version section at release
+    time, so the section is found by its content, not by its heading.
+    """
     text = (PROJECT_ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
-    start = text.index("## [Unreleased]")
-    end = text.index("\n## [", start + 1)
-    return text[start:end]
+    sections = text.split("\n## [")[1:]
+    for section in sections:
+        if "### BREAKING CHANGE" in section and "(#669)" in section:
+            return "## [" + section
+    return ""
 
 
 @pytest.mark.medium
@@ -504,12 +511,12 @@ class TestChangelogBreaking:
     """The BREAKING entry carries the three elements of ADR 008 decision 2 (Issue #669)."""
 
     def test_breaking_entry_exists(self) -> None:
-        section = _unreleased_section()
+        section = _breaking_669_section()
         assert "### BREAKING CHANGE" in section
         assert "(#669)" in section
 
     def test_contract_impact_and_application_are_written(self) -> None:
-        section = _unreleased_section()
+        section = _breaking_669_section()
         for needle in (
             "What breaks",
             "How to tell if you are affected",
@@ -523,7 +530,7 @@ class TestChangelogBreaking:
 
     def test_impact_commands_match_the_tested_expressions(self) -> None:
         """The published commands are the same expressions that the Small tests pin."""
-        section = _unreleased_section()
+        section = _breaking_669_section()
         assert f'git grep -nE "{SPECIFIC_OLD_NAME_PATTERN}"' in section
         assert "for n in " + " ".join(OLD_SKILL_NAMES) + " review release; do" in section
         # The Python pattern already escapes the double quote for the shell; escape the backticks.
