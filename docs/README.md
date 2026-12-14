@@ -94,3 +94,4 @@ See [docs/adr/](adr/).
 | Document | Summary |
 |-------------|------|
 | [GitHub label standardization](rfc/github-labels-standardization.md) | The `type:` prefix scheme |
+| [Proportionate AI review](rfc/review-proportionality.md) | Proposal for deciding which findings require a fix and evaluating rebuttals (Japanese) |
