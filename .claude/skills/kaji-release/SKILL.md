@@ -184,16 +184,32 @@ When fixing the failure needs a change to code or tests (not only to `CHANGELOG.
 is reviewed and merged. Do not commit the fix to main, and do not merge a branch into main locally without a PR.
 The direct push of the release commit in Step 6 does not change.
 
+On the `--dry-run` path, do not take this route: stop at this point and show the user the failing tests and
+that the fix needs a code change. No commit or tag exists yet, so the only state left is the uncommitted release
+changes. Do not create the Issue, push, create a PR or merge from the dry run. Starting the fix work needs a separate, explicit instruction from the user (for example a normal
+`/kaji-release` run, or the user starting the fix Issue themselves).
+
 1. Leave the release changes (`CHANGELOG.md`, `pyproject.toml`, `uv.lock`) uncommitted in the main checkout
 2. Record the failure in a new Issue (`/kaji-issue-create`): the failing tests and their output, the release
-   version, and that it was found in this Step 4. This Issue is where the fix is recorded
-3. Fix it in a worktree for that Issue (`/kaji-issue-start`), and pass the repository's `commit` gate there.
-   Also check the failing tests with the release changes applied, then remove them before committing:
+   version, and that it was found in this Step 4. This Issue is where the fix is recorded. Below, `<fix Issue>`
+   is the number of this Issue (not the PR number); every skill and workflow below takes it
+3. Run the fix Issue through an existing dev workflow up to just before close, so that the reviews the PR review
+   relies on (a design document, or a dev-small review PASS) exist:
+   - standard dev: `kaji run .kaji/wf/official/dev.yaml <fix Issue> --before close`
+   - dev-small, only when the fix meets the
+     [dev-small applicability conditions](../../../docs/dev/workflow_guide.md) and the user chose it explicitly:
+     `kaji run .kaji/wf/custom/dev/dev-small.yaml <fix Issue> --before close`
+
+   The workflow covers the worktree, the implementation and its review, the `commit` gate, the PR (`/kaji-i-pr`)
+   and the PR review (`review-poll`, falling back to `/kaji-review <fix Issue>`; findings go through
+   `/kaji-pr-fix <fix Issue>` → `/kaji-pr-verify <fix Issue>`). If it stops with ABORT, stop the release and
+   discuss it with the user
+4. Before merging, check the failing tests with the release changes applied in the fix worktree, then remove them
+   again so that the worktree is clean:
    `git -C <main checkout> diff -- CHANGELOG.md pyproject.toml uv.lock | git apply` →
-   run the tests → `git -C <main checkout> diff -- CHANGELOG.md pyproject.toml uv.lock | git apply -R`
-4. Create the PR (`/kaji-i-pr`), and have it reviewed in a session separate from the one that made the fix
-   (`/kaji-review <PR>`; findings go through `/kaji-pr-fix` → `/kaji-pr-verify`)
-5. Merge it with `--no-ff` (`/kaji-issue-close`)
+   run the tests → `git -C <main checkout> diff -- CHANGELOG.md pyproject.toml uv.lock | git apply -R`.
+   If they still fail, do not merge; stop and discuss it with the user
+5. Merge it with `--no-ff` (`/kaji-issue-close <fix Issue>`)
 6. In the main checkout, take in the merge with the release changes still uncommitted:
    `git fetch "$GITHUB_REMOTE" && git merge --ff-only "$GITHUB_REMOTE/main"`.
    If the merge touched the release files and git refuses, stop and discuss it with the user
@@ -337,6 +353,8 @@ Even if a starter is `PENDING` or fails, do not roll back the published kaji tag
 
 Run Step 1 → 5, and **skip** Step 6 (push), Step 7 (Release page), and Step 7.5 (PyPI publish workflow check).
 A dry run does not push the tag or create the GitHub Release, so the PyPI publish workflow does not start either.
+If Step 4 finds a failure whose fix needs a code change, the dry run stops there and does not take the fix PR
+route (see "When the fix needs a code change" in Step 4).
 
 At the end of a dry run, the skill must always show:
 
