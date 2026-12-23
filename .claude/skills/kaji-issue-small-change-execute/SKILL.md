@@ -100,7 +100,7 @@ If any of the following is not met, ABORT as out of scope (source of truth: [wor
 - It can be undone with a normal revert
 - The Completion criteria, excluding `### Post-workflow checks`, contain no item dev-small cannot satisfy
   (items that assume artifacts of phases dev-small does not have, such as creating a design document, conforming to a design document, or a design review.
-  Examples: items from the kaji-issue-create template such as "create the design document" and "cover S/M/L following the test strategy of the design document".
+  Examples: items from earlier kaji-issue-create templates such as "create the design document" and "cover S/M/L following the test strategy of the design document".
   Source of truth for the criteria: [workflow_guide.md § dev-small applicability conditions](../../../docs/dev/workflow_guide.md))
 
 If the Completion criteria contain an item dev-small cannot satisfy, ABORT as out of scope **before implementing** (without going on to Step 3 or later).

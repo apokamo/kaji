@@ -104,8 +104,8 @@ Besides the body skeleton, each template lists type-specific checkpoints (e.g. u
   `Decision / Policy / Source (reference to the human decision) / Open items`; if there is nothing to decide, write
   `- None` and the evidence for that check. The source of truth for the decision axes is
   [`_shared/critical-decision-checklist.md`](../_shared/critical-decision-checklist.md)
-- Write the outcomes specific to the Issue in `## Completion criteria`. Beyond what the template for the type contains, do not add
-  the common steps or checks that the workflow and skills already require (a review step giving PASS, the pre-commit gate, etc.).
+- Write the outcomes specific to the Issue in `## Completion criteria`. Do not add the common steps or checks that the
+  workflow and skills already require (writing a design document, a review step giving PASS, the pre-commit gate, etc.).
   Keep a check that the requester explicitly asked for in addition. The source of truth is
   [`workflow_completion_criteria.md` § What to write in the completion criteria](../../../docs/dev/workflow_completion_criteria.md#what-to-write-in-the-completion-criteria)
 - Put `### Post-workflow checks` at the end of `## Completion criteria`. Move here only the checks after merge,
