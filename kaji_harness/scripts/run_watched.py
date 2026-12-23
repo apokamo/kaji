@@ -260,7 +260,7 @@ class Receipts(_Strict):
     launch_intent: bool = False
     series_pane: str | None = None
     watch: str | None = None
-    #: この draft の起動元 workspace（最初の ``execute`` で確定し、以後は変えない。#627 D7）
+    #: この draft の起動先 workspace（最初の ``execute`` で確定し、以後は変えない。#627 D7）
     herdr_workspace_id: str | None = None
 
 
@@ -678,7 +678,7 @@ class ExecuteDeps:
     """``execute`` の依存（テストは fake を注入する）。
 
     Attributes:
-        preflight: 前提の検証（``check_watch_preconditions(require_herdr=True)``）。
+        preflight: 前提の検証（``check_watch_preconditions``）。
         provider: GitHub provider。
         herdr: Herdr の client。
         artifacts_dir: artifacts の root。
@@ -690,7 +690,7 @@ class ExecuteDeps:
         watch_start: ``kaji watch start`` 相当（出力する 1 行を返す）。
         kaji_prefix: 動いている kaji を起動する argv の先頭部分（``kaji_command_prefix()``。
             Issue #590）。validate と launch はこれにサブコマンド以降を足す。
-        herdr_workspace: 呼び出し元の pane の workspace（``HERDR_WORKSPACE_ID``。#627）。
+        herdr_workspace: 起動先の workspace（``[execution] herdr_workspace`` から解決した ID。#705）。
     """
 
     preflight: Callable[[], None]
@@ -934,18 +934,21 @@ class _Executor:
         self.done.append("push")
 
     def check_origin(self) -> str:
-        """draft の起動元を確定し、別 workspace からの再実行を副作用の前に拒否する（#627 D7）。"""
+        """draft の起動先を確定し、起動先を変えた再実行を副作用の前に拒否する（#627 D7・#705）。"""
         workspace = self.deps.herdr_workspace
         if not workspace:
             raise self.fail(
-                2, "run_watched execute requires HERDR_WORKSPACE_ID of the calling pane"
+                2, "run_watched execute requires the workspace of [execution] herdr_workspace"
             )
         recorded = self.receipts.herdr_workspace_id
         if recorded is not None and recorded != workspace:
             raise self.fail(
                 2,
-                f"draft {self.draft.draft_id} was started from workspace {recorded}; "
-                f"run execute from a pane in {recorded}",
+                f"draft {self.draft.draft_id} was started in workspace {recorded}, but "
+                f"[execution] herdr_workspace now resolves to {workspace}. Run "
+                f"`herdr workspace list`, set herdr_workspace back to the label of {recorded} in "
+                f"{self.deps.repo_root / '.kaji' / 'config.local.toml'}, and re-run execute with "
+                "the same draft",
             )
         if recorded is None:
             self.receipts.herdr_workspace_id = workspace
@@ -1151,7 +1154,7 @@ def main(argv: list[str] | None = None) -> int:
             return code
         # 段 1 より前に解決する（失敗しても YAML・commit・label・タブ・receipt を作らない。Issue #590）
         kaji_prefix = kaji_command_prefix()
-        context = check_watch_preconditions(config, require_herdr=True)
+        context = check_watch_preconditions(config, require_herdr=True, workspace_from="config")
         herdr = CliHerdrClient(context.herdr_bin or "herdr")
         github = config.provider.github if config.provider is not None else None
 

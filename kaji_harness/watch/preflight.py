@@ -9,10 +9,11 @@ from __future__ import annotations
 import os
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from typing import Literal
 
 from ..config import KajiConfig, WatchConfig
-from ..errors import CLINotFoundError, WatchPreconditionError
-from ..interactive_terminal_herdr import resolve_herdr_cli
+from ..errors import CLIExecutionError, CLINotFoundError, WatchPreconditionError
+from ..interactive_terminal_herdr import HerdrWorkspace, list_workspaces, resolve_herdr_cli
 from ..providers import IssueProvider, get_provider
 from .constants import CONTRACT_LABELS
 
@@ -28,7 +29,8 @@ class WatchContext:
         repo: provider の repo（``owner/name``）。
         herdr_bin: 解決した ``herdr``（Herdr を要求も観測もしなかった、または観測で満たさなかった場合は ``None``）。
         herdr_pane_id: 呼び出し元の pane（同上）。
-        herdr_workspace_id: 呼び出し元の pane の workspace（同上。#627）。
+        herdr_workspace_id: 起動先の workspace（同上）。``[execution] herdr_workspace`` から解決した
+            ID（#705）か、呼び出し元の pane の workspace（#627）。``workspace_from`` で決まる。
     """
 
     config: KajiConfig
@@ -44,15 +46,16 @@ def check_herdr(
     env: Mapping[str, str] | None = None,
     resolver: Callable[[], str] = resolve_herdr_cli,
     *,
-    require_workspace: bool = True,
+    caller_workspace: Literal["require", "observe", "ignore"] = "require",
 ) -> tuple[str, str, str | None]:
     """Herdr の前提（``HERDR_ENV=1``・``HERDR_PANE_ID``・``HERDR_WORKSPACE_ID``・``herdr``）を検証する。
 
     Args:
         env: 環境変数（テスト用）。
         resolver: ``herdr`` の解決（テスト用）。
-        require_workspace: ``HERDR_WORKSPACE_ID`` を必須にするか（書き込みを行う入口。読み取りの
-            観測では偽にして、無ければ ``None`` を返す）。
+        caller_workspace: ``HERDR_WORKSPACE_ID`` の扱い。``require`` は必須（呼び出し元の
+            workspace を使う書き込みの入口）、``observe`` は無ければ ``None``（読み取りの観測）、
+            ``ignore`` は読まずに ``None``（設定から起動先を決める入口。#705）。
 
     Returns:
         ``(herdr の実行パス, 呼び出し元の pane_id, 呼び出し元の workspace_id)``。
@@ -66,8 +69,10 @@ def check_herdr(
         raise WatchPreconditionError(
             "herdr", "kaji watch must run inside a Herdr pane (HERDR_ENV=1 and HERDR_PANE_ID)"
         )
-    workspace = environ.get("HERDR_WORKSPACE_ID") or None
-    if workspace is None and require_workspace:
+    workspace: str | None = None
+    if caller_workspace != "ignore":
+        workspace = environ.get("HERDR_WORKSPACE_ID") or None
+    if workspace is None and caller_workspace == "require":
         raise WatchPreconditionError(
             "herdr", "kaji watch requires HERDR_WORKSPACE_ID of the calling Herdr pane"
         )
@@ -78,14 +83,74 @@ def check_herdr(
     return herdr, environ["HERDR_PANE_ID"], workspace
 
 
+def resolve_configured_workspace(
+    config: KajiConfig,
+    herdr: str,
+    lister: Callable[[str], list[HerdrWorkspace]] = list_workspaces,
+) -> str:
+    """``[execution] herdr_workspace`` の表示名を workspace ID に解決する（読み取りのみ。#705）。
+
+    ``label`` が完全一致する workspace がちょうど 1 件のときだけ、その ID を返す。ID・番号としての
+    解釈、部分一致、環境変数やフォーカスへのフォールバックはしない。
+
+    Args:
+        config: 読み込んだ config。
+        herdr: 解決した ``herdr``。
+        lister: workspace の一覧の取得（テスト用）。
+
+    Returns:
+        起動先の workspace ID。
+
+    Raises:
+        WatchPreconditionError: 未設定、または ID が一意に決まらない場合（``reason="workspace"``）。
+    """
+    name = config.execution.herdr_workspace
+    local_path = config.repo_root / ".kaji" / "config.local.toml"
+    if name is None:
+        raise WatchPreconditionError(
+            "workspace",
+            "[execution] herdr_workspace is not set. Run `herdr workspace list`, then add "
+            f'herdr_workspace = "<label>" under [execution] in {local_path}',
+        )
+    tracked = config.execution.herdr_workspace_source == "config"
+    path = config.repo_root / ".kaji" / "config.toml" if tracked else local_path
+    setting = f"[execution] herdr_workspace = {name!r} ({path})"
+    try:
+        workspaces = lister(herdr)
+    except (CLIExecutionError, OSError, UnicodeDecodeError) as exc:
+        detail = exc.stderr if isinstance(exc, CLIExecutionError) else str(exc)
+        raise WatchPreconditionError(
+            "workspace",
+            f"cannot resolve {setting}: `herdr workspace list` failed: {detail.strip()}. "
+            "Run `herdr workspace list` to check Herdr",
+        ) from exc
+    matches = [item.workspace_id for item in workspaces if item.label == name]
+    if not matches:
+        labels = ", ".join(repr(item.label) for item in workspaces) or "none"
+        raise WatchPreconditionError(
+            "workspace",
+            f"{setting} matches no Herdr workspace (labels: {labels}). "
+            "Run `herdr workspace list` and set the exact label",
+        )
+    if len(matches) > 1:
+        raise WatchPreconditionError(
+            "workspace",
+            f"{setting} matches {len(matches)} Herdr workspaces ({', '.join(matches)}). "
+            "Run `herdr workspace list` and rename one of them so that the label is unique",
+        )
+    return matches[0]
+
+
 def check_watch_preconditions(
     config: KajiConfig,
     *,
     require_herdr: bool,
     probe_herdr: bool = False,
+    workspace_from: Literal["caller", "config"] = "caller",
     provider: IssueProvider | None = None,
     env: Mapping[str, str] | None = None,
     herdr_resolver: Callable[[], str] = resolve_herdr_cli,
+    workspace_lister: Callable[[str], list[HerdrWorkspace]] = list_workspaces,
 ) -> WatchContext:
     """``[watch]`` の宣言・github provider・Herdr・契約の 6 ラベルを順に検証する。
 
@@ -94,9 +159,14 @@ def check_watch_preconditions(
         require_herdr: Herdr の前提を求めるか（書き込みを行う入口）。
         probe_herdr: ``require_herdr`` が偽のとき、Herdr の前提を満たしていれば解決する
             （読み取りの入口。満たさなくてもエラーにせず ``None`` のままにする）。
+        workspace_from: ``require_herdr`` が真のときの起動先の決め方。``config`` は新しく起動先を
+            決める入口（``watch start``・通常の ``watch once``・``run_watched execute``）で、
+            ``[execution] herdr_workspace`` だけを使い ``HERDR_WORKSPACE_ID`` を見ない（#705）。
+            ``caller`` は呼び出し元の pane の workspace。
         provider: 注入する provider（省略時は ``get_provider``）。
         env: 環境変数（テスト用）。
         herdr_resolver: ``herdr`` の解決（テスト用）。
+        workspace_lister: workspace の一覧の取得（テスト用）。
 
     Returns:
         前提を満たした実行文脈。
@@ -114,11 +184,16 @@ def check_watch_preconditions(
     herdr_pane: str | None = None
     herdr_workspace: str | None = None
     if require_herdr:
-        herdr_bin, herdr_pane, herdr_workspace = check_herdr(env, herdr_resolver)
+        from_config = workspace_from == "config"
+        herdr_bin, herdr_pane, herdr_workspace = check_herdr(
+            env, herdr_resolver, caller_workspace="ignore" if from_config else "require"
+        )
+        if from_config:
+            herdr_workspace = resolve_configured_workspace(config, herdr_bin, workspace_lister)
     elif probe_herdr:
         try:
             herdr_bin, herdr_pane, herdr_workspace = check_herdr(
-                env, herdr_resolver, require_workspace=False
+                env, herdr_resolver, caller_workspace="observe"
             )
         except WatchPreconditionError:
             herdr_bin, herdr_pane, herdr_workspace = None, None, None

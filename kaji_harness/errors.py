@@ -461,10 +461,11 @@ class TrackingBodyError(HarnessError):
 
 
 class WatchPreconditionError(HarnessError):
-    """``kaji watch`` 系の前提（``[watch]``・provider・ラベル・Herdr）を満たさない（Issue #543）。
+    """``kaji watch`` 系の前提（``[watch]``・provider・ラベル・Herdr・起動先）を満たさない（Issue #543）。
 
     Attributes:
-        reason: 違反の種類（``not_declared`` / ``provider`` / ``herdr`` / ``labels``）。
+        reason: 違反の種類（``not_declared`` / ``provider`` / ``herdr`` / ``labels`` など）。
+            ``workspace`` は ``[execution] herdr_workspace`` から起動先を決められない（#705）。
     """
 
     def __init__(self, reason: str, message: str) -> None:

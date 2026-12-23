@@ -159,7 +159,7 @@ class Env:
     watch_calls: int = 0
     preflight_error: Exception | None = None
     commands: list[list[str]] = field(default_factory=list)
-    #: 呼び出し元の pane の workspace（HERDR_WORKSPACE_ID。#627）
+    #: 起動先の workspace（[execution] herdr_workspace から解決した ID。#705）
     workspace: str | None = "wA"
 
     def deps(self) -> ExecuteDeps:
@@ -1063,7 +1063,9 @@ def test_rerun_from_other_workspace_is_rejected_before_side_effects(env: Env) ->
     with pytest.raises(RunWatchedError) as exc:
         run_execute(env.deps(), draft_id)
     assert exc.value.exit_code == 2
-    assert "started from workspace wA" in str(exc.value)
+    message = str(exc.value)
+    assert "started in workspace wA" in message and "wB" in message
+    assert "herdr_workspace" in message and "herdr workspace list" in message
     assert load_draft(env.artifacts, draft_id).receipts.model_dump() == receipts_before
     assert env.remote_head() == remote_before
     assert env.provider.add_calls == labels_before

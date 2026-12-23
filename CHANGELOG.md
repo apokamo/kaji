@@ -6,6 +6,31 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### BREAKING CHANGE
+
+- **Starting a watched series or `kaji watch` requires
+  `[execution] herdr_workspace`** (#705). `run_watched execute`
+  (`/kaji-run-watched`), `kaji watch start` and `kaji watch once` (without
+  `--dry-run`) start in the Herdr workspace whose `label` is exactly the
+  configured name. The workspace no longer comes from the inherited
+  `HERDR_WORKSPACE_ID`, which could be the ID of another project (for example
+  through a shared agent daemon).
+  - What breaks: these three commands exit 2, before any side effect, when the
+    setting is missing or invalid, when no workspace or more than one has that
+    label, or when `herdr workspace list` fails or returns an invalid response.
+    There is no fallback to the environment or the focused workspace, and no CLI
+    option. Re-running a draft after the setting changed to another workspace
+    also exits 2. Running watch loops, recorded events, triage, `watch retry`
+    and the read-only commands are unchanged.
+  - How to tell if you are affected: you declare `[watch]` and start series or
+    monitoring with these commands, and
+    `grep -n herdr_workspace .kaji/config.local.toml .kaji/config.toml` prints
+    nothing. Repositories that do not use them need no change.
+  - How to adapt: run `herdr workspace list`, and add
+    `herdr_workspace = "<label>"` under `[execution]` in
+    `.kaji/config.local.toml` of the checkout that runs the commands before the
+    next start. If two workspaces share the label, rename one of them.
+
 ## [0.32.0] - 2026-12-15
 
 ### Changed / Docs / Internal
