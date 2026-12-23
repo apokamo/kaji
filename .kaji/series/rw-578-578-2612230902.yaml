@@ -1,0 +1,6 @@
+id: rw-578-578-2612230902
+strategy: sequential
+members:
+- issue: 578
+  workflow: .kaji/wf/custom/smoke/smoke-578-watch.yaml
+on_failure: stop
