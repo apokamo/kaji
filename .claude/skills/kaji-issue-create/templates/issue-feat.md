@@ -38,12 +38,11 @@ If mixing cannot be avoided, state the reason in this section.
 
 ## Completion criteria
 
-- [ ] (A condition that can be judged objectively. e.g. `kaji run` returns the expected output)
-- [ ] (e.g. the target command works correctly)
-- [ ] Design document written (`draft/design/issue-<issue_id>-<slug>.md`)
-- [ ] Tests written (cover S/M/L following the test strategy in the design document)
-- [ ] Affected documents updated (see the "Affected documents" section of the design document)
-- [ ] The pre-commit quality gate (the `commit` procedure of the repository's AGENTS.md / CLAUDE.md) passes
+(What the user can observe after the change, and what must not happen. Replace the examples with the outcomes of this Issue)
+
+- [ ] (e.g. `<command> --format json` prints the same items as the table output, as a JSON array)
+- [ ] (e.g. An unknown `--format` value exits with a non-zero code, names the accepted values, and writes no file)
+- [ ] (e.g. Without `--format`, the output is the same as before)
 
 ### Post-workflow checks
 
@@ -63,7 +62,10 @@ To meet **common aspects 1-7, 14, 15 + feat-specific aspects 8-9** of `kaji-issu
 1. **Target area** (common aspects 2, 7): name the target module / directory / file path
 2. **Use case / user story** (feat aspect 8): at least one story in the form "As a [Role], I want to [Action] so that [Goal]", or bullets for "who / in what situation / wants to do what / how it helps". An abstract "add a new feature" is not enough
 3. **Scope boundary declaration** (feat aspect 9): a statement that explicitly excludes mixing in bug fixes / refactoring / docs-only changes. Fill in the "Scope boundary" section above
-4. **Judgeable completion criteria** (common aspect 4): a form that can be judged by CLI or by eye, such as "... is shown" or "... is included in the response"
+4. **Outcomes in the completion criteria** (common aspect 4): write the behavior the user can observe for a given operation and the side effects that must not occur, in a form that can be judged by CLI or by eye, such as "... is shown" or "... is included in the response"
+   - Do not list the steps and checks common to all Issues (writing a design document, tests that follow it, updating the affected documents, the whole existing test suite passing, the pre-commit gate). The workflow that runs the Issue requires the ones that apply to it
+   - Keep what the requester explicitly asked for in addition, such as a design document, a specific test, or a compatibility condition. When a test or a verification tool is itself what changes, its expected behavior is an outcome, even if the wording has a command name or `PASS`
+   - Source of truth: [`workflow_completion_criteria.md` § What to write in the completion criteria](../../../../docs/dev/workflow_completion_criteria.md#what-to-write-in-the-completion-criteria)
 5. **Explicit primary sources** (common aspect 5): the existing Issues / logs / document paths behind the current problem
 6. **Alternatives considered**: the evidence that the existing features cannot serve instead (asked in depth by `kaji-issue-review-design`)
 7. **Separating post-workflow checks** (common aspect 14): move to the final subsection only the checks after merge, real-environment rollout, or an external response, which do not give the same result independent of the environment when the workflow is retried (RETRY). If there are such checks, replace `- None` with concrete `- [ ]` items

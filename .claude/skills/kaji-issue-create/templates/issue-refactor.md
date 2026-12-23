@@ -36,12 +36,11 @@ Set quantitative or qualitative targets that map one to one to the current probl
 
 ## Completion criteria
 
-- [ ] The design document records the baseline measurement
-- [ ] Re-measurement after the change meets the improvement metrics
-- [ ] All existing tests PASS (proof that behavior does not change)
-- [ ] Safety-net tests are added as needed
-- [ ] The public interface does not change (if it does, the design document approves it)
-- [ ] The pre-commit quality gate (the `commit` procedure of the repository's AGENTS.md / CLAUDE.md) passes
+(The measurable target, and the public interface and behavior to keep. Replace the examples with the outcomes of this Issue)
+
+- [ ] (e.g. `import-linter` reports 0 circular dependencies in `src/<package>/<module>`; 3 when the Issue was filed)
+- [ ] (e.g. The names, arguments, and return values of the functions exported by `<module>` do not change)
+- [ ] (e.g. The output and exit codes of `<command>` do not change)
 
 ### Post-workflow checks
 
@@ -67,7 +66,11 @@ Set quantitative or qualitative targets that map one to one to the current probl
 2. **Improvement metrics are fixed, quantitatively or qualitatively**: in a form usable to judge completion
 3. **Explicit target scope**: the target module / directory / file path and a "no mixing" declaration
 4. **Behavior absolutely does not change**: not even a word of "while we're at it" is allowed
-5. **Separating post-workflow checks** (common aspect 14): move to the final subsection only the checks after merge, real-environment rollout, or an external response, which do not give the same result independent of the environment when the workflow is retried (RETRY). If there are such checks, replace `- None` with concrete `- [ ]` items
+5. **Outcomes in the completion criteria** (common aspect 4): write the improvement metrics with how to measure them, and name the public interface and behavior to keep. If a public interface changes, write which one and how
+   - Do not list the steps and checks common to all refactor Issues (recording the baseline in a design document, adding safety-net tests, all existing tests passing, the pre-commit gate). The workflow that runs the Issue requires the ones that apply to it
+   - Keep what the requester explicitly asked for in addition, such as a design document, a specific test, or a compatibility condition. When a test or a verification tool is itself what is refactored, the behavior it must keep is an outcome, even if the wording has a command name or `PASS`
+   - Source of truth: [`workflow_completion_criteria.md` § What to write in the completion criteria](../../../../docs/dev/workflow_completion_criteria.md#what-to-write-in-the-completion-criteria)
+6. **Separating post-workflow checks** (common aspect 14): move to the final subsection only the checks after merge, real-environment rollout, or an external response, which do not give the same result independent of the environment when the workflow is retried (RETRY). If there are such checks, replace `- None` with concrete `- [ ]` items
    - When you write post-workflow checks, add the subheading `#### When it can be checked` after the check items and write when the check can be done in the format of the source of truth [`workflow_completion_criteria.md` § Check timing formats](../../../../docs/dev/workflow_completion_criteria.md#check-timing-formats). If there is nothing to wait for, write `- 即時` (e.g. `- release: v0.25.0 の後`, `- close: #123 の close の後`)
 
 **Hints for filling it in**

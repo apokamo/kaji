@@ -478,7 +478,7 @@ The choice is made not by the number of lines or files in the diff but by the si
 An "item that dev-small cannot satisfy" means a completion criterion whose evidence of fulfillment, or whose definition
 of the fulfilled scope, presupposes artifacts of a phase that dev-small does not have
 (design document, design review result, Pre-Handoff Review report, final-check report).
-This covers items from the kaji-issue-create template (`issue-feat.md`) such as "create the design document" and "write tests (cover S/M/L following the design document's test strategy)",
+This covers items from earlier versions of the kaji-issue-create template (`issue-feat.md`) such as "create the design document" and "write tests (cover S/M/L following the design document's test strategy)",
 and items whose scope is defined by the design document, such as "update affected documents (see the design document's 'affected documents' section)".
 Items that can be checked against the actual diff or by dev-small's own verification, such as "`make check` passes", "add tests for ...", or "sync specific docs", do not count.
 Items that are hard to judge are decided in favor of ABORT.
