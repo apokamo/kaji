@@ -63,7 +63,7 @@ Before drafting the body, check that the following is available. If something is
 | 1 | Complete structure | Material for the three sections Summary, Purpose, and Completion criteria |
 | 2 | Concrete summary | "What" and "where": target module / directory / file path, target document path |
 | 3 | Grounded purpose | Background and motivation: the concrete problem in existing code / documents / operations |
-| 4 | Verifiable completion criteria | Conditions that can be judged objectively (CLI results, file existence, tests passing, docs consistency, etc.) |
+| 4 | Verifiable completion criteria | Conditions that can be judged objectively (what the reader or user can decide or do, observable behavior, CLI results, file existence, etc.) |
 | 5 | Explicit primary sources | One of: external URL, `docs/` path, related Issue/PR number, log, CLI output |
 | 6 | Consistency between statements | Summary, Purpose, and Completion criteria do not contradict each other |
 | 7 | Inferable work scope | dev: target files / directories / tech stack. docs-only: target document paths or area |
@@ -72,7 +72,7 @@ Before drafting the body, check that the following is available. If something is
 
 **Hints for strengthening**:
 - For a motivation that stops at "I want to ...", add one sentence on **which part of the current state is the problem**
-- Replace subjective words such as "improve" or "optimize" with measurable conditions (e.g. "runs within X seconds", "Y is shown", "the pre-commit gate passes")
+- Replace subjective words such as "improve" or "optimize" with measurable conditions (e.g. "runs within X seconds", "Y is shown", "from the procedure, the reader can decide whether to go on to the initial setup or the reconfiguration")
 - Do not state guesses ("apparently", "should be") as facts. Do not put anything you cannot confirm into the Issue; confirm the facts first
 
 ### Step 3: Write the Issue body (Read and apply the template for the type)
@@ -104,6 +104,10 @@ Besides the body skeleton, each template lists type-specific checkpoints (e.g. u
   `Decision / Policy / Source (reference to the human decision) / Open items`; if there is nothing to decide, write
   `- None` and the evidence for that check. The source of truth for the decision axes is
   [`_shared/critical-decision-checklist.md`](../_shared/critical-decision-checklist.md)
+- Write the outcomes specific to the Issue in `## Completion criteria`. Beyond what the template for the type contains, do not add
+  the common steps or checks that the workflow and skills already require (a review step giving PASS, the pre-commit gate, etc.).
+  Keep a check that the requester explicitly asked for in addition. The source of truth is
+  [`workflow_completion_criteria.md` § What to write in the completion criteria](../../../docs/dev/workflow_completion_criteria.md#what-to-write-in-the-completion-criteria)
 - Put `### Post-workflow checks` at the end of `## Completion criteria`. Move here only the checks after merge,
   real-environment rollout, or an external response, which do not give the same result independent of the
   environment when the workflow is retried (RETRY)

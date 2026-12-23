@@ -71,6 +71,11 @@ Through the harness, `issue_ref` is injected into the prompt automatically (form
 | 14 | **Judgeable within the workflow** | The normal completion criteria mix in checks that cannot be reproduced independent of the environment by retrying the workflow (RETRY), such as after merge, after real-environment rollout, or after an external response; or the post-workflow checks are not the final subsection of `## Completion criteria` |
 | 15 | **Key decisions ready to start** | A one-way door is not decided by a human, the designation or priority of the source of truth is contradictory, or the work scope or public contract cannot be fixed unless the AI makes a human's decision |
 
+For aspect 4, judge whether the outcome is clear, and ask for a concrete one when it is not. Do not return `RETRY` only because
+the completion criteria do not list the common steps or checks (a review step giving PASS, the pre-commit gate, the link check, etc.);
+the workflow and skills require them anyway. A fixed checkbox from an earlier template is not a reason for `RETRY` either. The source of truth is
+[`workflow_completion_criteria.md` § What to write in the completion criteria](../../../docs/dev/workflow_completion_criteria.md#what-to-write-in-the-completion-criteria).
+
 The source of truth for the classification in aspect 14 is
 [`docs/dev/workflow_completion_criteria.md`](../../../docs/dev/workflow_completion_criteria.md)
 § [Separating in-workflow completion criteria from post-workflow checks](../../../docs/dev/workflow_completion_criteria.md#separating-in-workflow-completion-criteria-from-post-workflow-checks).
@@ -244,7 +249,7 @@ Treat findings from re-reviewing the whole body as normal `Finding N`.
 1. **Complete structure**: check that the three sections `## Summary`, `## Purpose`, and `## Completion criteria` exist and are not empty
 2. **Concrete summary**: check that "what" and "where" can be identified
 3. **Grounded purpose**: check that the background and motivation are written concretely
-4. **Verifiable completion criteria**: check that each condition can be judged objectively
+4. **Verifiable completion criteria**: check that each condition can be judged objectively (missing common steps or checks alone is not a finding)
 5. **Explicit primary sources**: check that statements given as facts have evidence (see above for acceptable evidence)
 6. **Contradictions between statements**: check the consistency between sections
 7. **Inferable work scope**: check that there is material to judge what the work targets (see above for acceptable material)
