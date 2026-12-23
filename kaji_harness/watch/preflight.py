@@ -46,16 +46,16 @@ def check_herdr(
     env: Mapping[str, str] | None = None,
     resolver: Callable[[], str] = resolve_herdr_cli,
     *,
-    require_workspace: bool = True,
+    caller_workspace: Literal["require", "observe", "ignore"] = "require",
 ) -> tuple[str, str, str | None]:
     """Herdr の前提（``HERDR_ENV=1``・``HERDR_PANE_ID``・``HERDR_WORKSPACE_ID``・``herdr``）を検証する。
 
     Args:
         env: 環境変数（テスト用）。
         resolver: ``herdr`` の解決（テスト用）。
-        require_workspace: ``HERDR_WORKSPACE_ID`` を必須にするか（呼び出し元の workspace を使う
-            書き込みの入口。読み取りの観測と、設定から起動先を決める入口（#705）では偽にして、
-            無ければ ``None`` を返す）。
+        caller_workspace: ``HERDR_WORKSPACE_ID`` の扱い。``require`` は必須（呼び出し元の
+            workspace を使う書き込みの入口）、``observe`` は無ければ ``None``（読み取りの観測）、
+            ``ignore`` は読まずに ``None``（設定から起動先を決める入口。#705）。
 
     Returns:
         ``(herdr の実行パス, 呼び出し元の pane_id, 呼び出し元の workspace_id)``。
@@ -69,8 +69,10 @@ def check_herdr(
         raise WatchPreconditionError(
             "herdr", "kaji watch must run inside a Herdr pane (HERDR_ENV=1 and HERDR_PANE_ID)"
         )
-    workspace = environ.get("HERDR_WORKSPACE_ID") or None
-    if workspace is None and require_workspace:
+    workspace: str | None = None
+    if caller_workspace != "ignore":
+        workspace = environ.get("HERDR_WORKSPACE_ID") or None
+    if workspace is None and caller_workspace == "require":
         raise WatchPreconditionError(
             "herdr", "kaji watch requires HERDR_WORKSPACE_ID of the calling Herdr pane"
         )
@@ -184,14 +186,14 @@ def check_watch_preconditions(
     if require_herdr:
         from_config = workspace_from == "config"
         herdr_bin, herdr_pane, herdr_workspace = check_herdr(
-            env, herdr_resolver, require_workspace=not from_config
+            env, herdr_resolver, caller_workspace="ignore" if from_config else "require"
         )
         if from_config:
             herdr_workspace = resolve_configured_workspace(config, herdr_bin, workspace_lister)
     elif probe_herdr:
         try:
             herdr_bin, herdr_pane, herdr_workspace = check_herdr(
-                env, herdr_resolver, require_workspace=False
+                env, herdr_resolver, caller_workspace="observe"
             )
         except WatchPreconditionError:
             herdr_bin, herdr_pane, herdr_workspace = None, None, None

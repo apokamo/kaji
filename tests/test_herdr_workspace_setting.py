@@ -8,9 +8,9 @@ from __future__ import annotations
 
 import json
 import subprocess
-from collections.abc import Callable
+from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import pytest
 
@@ -27,7 +27,7 @@ from kaji_harness.watch import preflight, service
 from kaji_harness.watch.constants import CONTRACT_LABELS
 from kaji_harness.watch.models import WatchEventFile
 from kaji_harness.watch.preflight import check_watch_preconditions, resolve_configured_workspace
-from kaji_harness.watch.store import WatchStore
+from kaji_harness.watch.store import ORIGIN_FILE, WatchStore
 from tests.fake_herdr_cli import (
     FAKE_HERDR,
     created_workspaces,
@@ -273,6 +273,45 @@ def test_preconditions_config_mode_ignores_inherited_workspace(
     )
     assert context.herdr_workspace_id == "w1"
     assert context.herdr_pane_id == "p_1"
+
+
+class _RecordingEnv(Mapping[str, str]):
+    """読まれたキーを記録する環境変数（``get`` と ``in`` も ``__getitem__`` を通る）。"""
+
+    def __init__(self, values: dict[str, str]) -> None:
+        self._values = values
+        self.read: set[str] = set()
+
+    def __getitem__(self, key: str) -> str:
+        self.read.add(key)
+        return self._values[key]
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(self._values)
+
+    def __len__(self) -> int:
+        return len(self._values)
+
+
+@pytest.mark.medium
+@pytest.mark.parametrize(("workspace_from", "reads"), [("config", False), ("caller", True)])
+def test_preconditions_read_inherited_workspace_only_in_caller_mode(
+    tmp_path: Path, workspace_from: Literal["caller", "config"], reads: bool
+) -> None:
+    root = _repo(tmp_path)
+    set_herdr_workspace(root, '"kaji"')
+    env = _RecordingEnv({"HERDR_ENV": "1", "HERDR_PANE_ID": "p_1", "HERDR_WORKSPACE_ID": "wGV"})
+    context = check_watch_preconditions(
+        _load(root),
+        require_herdr=True,
+        workspace_from=workspace_from,
+        provider=_LabelProvider(),  # type: ignore[arg-type]
+        env=env,
+        herdr_resolver=lambda: "/usr/bin/herdr",
+        workspace_lister=_workspaces(("kaji", "w1"), ("charcuterie", "wGV")),
+    )
+    assert context.herdr_workspace_id == ("wGV" if reads else "w1")
+    assert ("HERDR_WORKSPACE_ID" in env.read) is reads
 
 
 # ---------------------------------------------------------------------------
@@ -543,6 +582,30 @@ def test_watch_start_while_running_keeps_its_origin(
     assert created_workspaces(herdr_log) == []
     origin = holder.load_origin()
     assert origin is not None and origin.herdr_workspace_id == "wGV"
+
+
+@pytest.mark.medium
+def test_watch_once_while_running_keeps_its_files(
+    repo: Path, herdr_log: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    set_herdr_workspace(repo, '"kaji"')
+    holder = WatchStore(_artifacts(repo))
+    holder.acquire_lock("wGV:p9")
+    holder.save_origin("wGV", "wGV:p9")
+
+    def snapshot() -> dict[Path, bytes]:
+        root = _artifacts(repo) / "_watch"
+        return {path: path.read_bytes() for path in root.rglob("*") if path.is_file()}
+
+    before = snapshot()
+    assert any(path.name == ORIGIN_FILE for path in before)
+    try:
+        assert main(["watch", "once", "--workdir", str(repo)]) == 2
+        assert snapshot() == before
+    finally:
+        holder.release_lock()
+    assert "watch is running" in capsys.readouterr().err
+    assert created_workspaces(herdr_log) == []
 
 
 # ---------------------------------------------------------------------------
