@@ -146,11 +146,13 @@ Check the review approval as follows.
 
 - Take the latest comment whose body line 1 is a verdict marker with `step=doc-review` or `step=doc-verify`. It must be `PASS`.
   A `doc-verify` PASS after a `doc-review` RETRY is an approval: do not ask for another `doc-review`.
-- Check that the approval covers the current change: no commit after the approved version changes the documents under review.
-  Take the approved version from the approval comment (for `doc-verify`, the post-fix SHA). If the comment names no version,
-  check that no commit on the branch is later than the comment.
-- If the approval is missing, is not `PASS`, or cannot be tied to the current change, do not return `PASS`. Return `BACK`.
-  A missing approval counts as a completion criterion that is not met yet (reason 1 of `_shared/rebuttal.md` § 6), also when the Issue body has no checkbox for it.
+- Identify the approved version: the commit whose content the review actually read. Take it from the approval comment (for `doc-verify`,
+  the post-fix SHA). If the comment names no version, use another existing record that shows the commit the review read, such as the log of
+  that review run. The time the comment was posted does not identify it: the documents may have changed after the review read the
+  diff and before it posted `PASS`.
+- Check that the approval covers the current change: `git diff <approved version>..HEAD` has no change in the documents under review.
+- If the approval is missing or is not `PASS`, the approved version cannot be identified, or the documents changed after that version, do not return `PASS`. Return `BACK`.
+  An unmet approval requirement counts as a completion criterion that is not met yet (reason 1 of `_shared/rebuttal.md` § 6), also when the Issue body has no checkbox for it.
 - If the Issue body has the fixed review checkbox of an earlier template (it names `/kaji-i-doc-review` or its former name without the `kaji-` prefix), check it off with this approval,
   as [§ Review approval in the docs workflow](../../../docs/dev/workflow_completion_criteria.md#review-approval-in-the-docs-workflow) describes.
 

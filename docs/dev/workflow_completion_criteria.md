@@ -70,7 +70,7 @@ the re-check after a fix (`doc-verify`) both lead to the final check.
 | `doc-review` RETRY → `doc-fix` → `doc-verify` PASS | Met. The initial RETRY stays in the history: do not rewrite it as PASS, and do not ask for the initial review again |
 | Fixed, but the re-check has not been run | Not met |
 | The latest `doc-review` / `doc-verify` is not PASS | Not met |
-| No approval can be tied to the current change (no record, or the documents changed after the approval) | Not met |
+| No approval can be tied to the current change (no record of the approval or of the version the review read, or the documents changed after that version, even if before the PASS was posted) | Not met |
 
 Issues filed from earlier templates may have a fixed checkbox that names only the initial review:
 
