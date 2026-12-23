@@ -43,7 +43,7 @@ Issue: #705
 | 段階 | 検査 | 失敗時 |
 |---|---|---|
 | 設定の読み込み | 文字列か、空・空白だけでないか | `ConfigLoadError`（値を定義したファイルを示す）。ローカルが不正でも追跡設定の値には戻さない |
-| 対象操作の開始時 | 設定があるか、`label` が完全一致（大文字小文字を区別）する workspace がちょうど 1 件か | `WatchPreconditionError` → exit 2 |
+| 対象操作の開始時 | 設定があるか、`label` が完全一致（大文字小文字を区別）する workspace がちょうど 1 件か、一覧の `workspace_id` がすべて有効（空・空白だけでない文字列）か | `WatchPreconditionError` → exit 2 |
 
 ID・番号としての解釈、部分一致、推測はしない。CLI 引数は追加しない。
 
@@ -106,10 +106,11 @@ herdr_workspace = "<label>" under [execution] in .kaji/config.local.toml
 | 一致する `label` がない | 設定値と、一覧にある `label` |
 | 同じ `label` が 2 件以上 | 一致した workspace ID。どちらかの改名を案内する |
 | 一覧の取得失敗（非ゼロ終了・タイムアウト・起動できない） | Herdr のエラー内容 |
-| 不正な応答（JSON でない・型違い・`label` か `workspace_id` を持たない要素がある） | 応答を読めないこと |
+| 不正な応答（JSON でない・型違い・`label` か `workspace_id` を持たない要素がある・`workspace_id` が空か空白だけの要素がある） | 応答のどこが不正か |
 | draft に記録した ID と解決した ID が違う | 両方の ID、draft ID、続行する方法（下記） |
 
 - 不正な要素は読み飛ばさず、一覧全体をエラーにする。読み飛ばすと同名の重複を見落とし、「1 件」と誤判定しうるため。
+- 名前が 1 件に一致しても、`workspace_id` が空・空白だけなら解決成功としない。Herdr の schema は空文字を禁じておらず、そのまま渡すと、通常の `once` が lock を取って起動元を記録せずに監視を実行したり、`execute` が空白だけの ID を draft に保存したりするため。`label` が空の要素は設定値と一致しえないので、エラーにしない。
 - draft の不一致では、記録済みの workspace の `label` に設定を戻して同じ draft を再実行するよう案内する。現在の「その workspace の pane から実行する」という案内は、呼び出し元を使わなくなるので置き換える。
 - 解決後に workspace が閉じた場合は、既存の起動失敗処理（`execute`・`start` は exit 3）に任せる。別の場所では再試行しない。
 
@@ -140,16 +141,16 @@ herdr_workspace = "<label>" under [execution] in .kaji/config.local.toml
 ## 方針
 
 1. **設定**: `ExecutionConfig` に `herdr_workspace` と `herdr_workspace_source`（`config` / `config.local`）を足す。`profile` / `profile_source` と同じ形で、エラーに設定ファイルを示すために使う。
-2. **一覧の取得**: `interactive_terminal_herdr.list_workspaces` を追加する。`herdr workspace list` を実行し、応答を Pydantic で検証して `label` と `workspace_id` を返す。既存の `HerdrClient` Protocol には足さない（使うのは前提の検証だけで、解決した `herdr` のパスで足りる）。
+2. **一覧の取得**: `interactive_terminal_herdr.list_workspaces` を追加する。`herdr workspace list` を実行し、応答を Pydantic で検証して `label` と `workspace_id` を返す。`workspace_id` が空・空白だけの要素もここで拒否するので、後段の 3 操作に個別の検査は足さない。既存の `HerdrClient` Protocol には足さない（使うのは前提の検証だけで、解決した `herdr` のパスで足りる）。
 3. **解決**: `preflight.py` に、設定と一覧から ID を 1 つ返す関数を置く。Herdr のエラーは `WatchPreconditionError("workspace", ...)` に変換する。
 4. **切り替え**: `check_watch_preconditions` に、起動先を「呼び出し元」（既定・現行どおり）と「設定」のどちらで決めるかの引数を足す。「設定」では `HERDR_WORKSPACE_ID` を要求も参照もしない。結果は既存の `WatchContext.herdr_workspace_id` に入るので、`service.start`・`service.once`・`_Executor` はそのまま使える。
 
-検証の順序は次のとおり。解決までは Git・GitHub・`_watch/`・タブに書き込まない。
+検証の順序は次のとおり。解決までは Git・GitHub・`_watch/`（lock ファイルを含む）・タブに書き込まない。
 
 ```text
 設定の読み込み（不正値はここで停止）
 → [watch] の宣言 → provider → Herdr 内か
-→ herdr_workspace の有無 → herdr workspace list → 完全一致 1 件
+→ herdr_workspace の有無 → herdr workspace list → 応答の検証（空の ID を含む）→ 完全一致 1 件
 → GitHub のラベル（読み取り）
 → [execute] draft の記録と照合（不一致なら変更前に停止）→ 起動先を記録 → 段 0 以降
 → [start]   lock の確認 → タブの再利用または作成
@@ -165,7 +166,7 @@ herdr_workspace = "<label>" under [execution] in .kaji/config.local.toml
 | 上書き順・完全一致・exit 2 | Issue「仕様」のとおり | Issue の記載（起票時の具体化）。既存契約と照合済み: `_parse_execution` のキー単位の上書き、`docs/cli-guides/watch.md` の exit 2（前提の違反） | 矛盾なし |
 | 不正値を検出する時点 | 設定の読み込み時に、全コマンドで拒否する | AI の仮定。根拠: `[execution]` の既存キーはすべて読み込み時に検証し、`profile` も同じ。Issue が影響なしと定めるのは「未設定」の場合。確認先: review-design、review-code | エラーに `herdr workspace list` の案内を含める |
 | 監視が動作中の `watch start` で設定がない場合 | exit 2 | AI の仮定。根拠: 適用範囲の表が `watch start` を「設定必須」とし、既存の前提検証も lock の確認より前にある。確認先: review-design、review-code | 設定があれば従来どおり exit 0 |
-| 不正な要素を含む一覧 | 全体をエラーにする | AI の仮定。根拠: Issue「不正応答で一意な ID を確定できない場合は止める」と、Herdr の schema で両フィールドが必須であること。確認先: review-code | 読み飛ばさない |
+| 不正な要素を含む一覧 | 全体をエラーにする | AI の仮定。根拠: Issue「不正応答で一意な ID を確定できない場合は止める」と、Herdr の schema で両フィールドが必須であること。空・空白だけの `workspace_id` も、起動先を確定できないので不正に含める。確認先: review-code | 読み飛ばさない |
 | エラーの種類名（`workspace`）と文言 | 新しい `reason` を 1 つ足す | AI の仮定（内部の名前で、後から安く直せる）。確認先: review-code | 終了コードは増やさない |
 
 未決定の one-way door はない。公開契約の非互換は、1 件目の人の決定に含まれる。
@@ -181,7 +182,7 @@ herdr_workspace = "<label>" under [execution] in .kaji/config.local.toml
 - 設定値の検証: 未設定は `None`。型違い・空・空白だけは拒否。前後に空白がある値はそのまま保持する。
 - 名前の解決: 1 件一致、0 件、同名複数、大文字小文字の違い、部分一致、ID や番号と同じ文字列。最後の 4 つは一致として扱わない。
 - 各エラーの文言に、設定ファイル・キー・原因・`herdr workspace list` が含まれる。
-- 一覧の応答の検証: 正常、`workspaces` がない、型違い、`label` または `workspace_id` を欠く要素。
+- 一覧の応答の検証: 正常、`workspaces` がない、型違い、`label` または `workspace_id` を欠く要素、`workspace_id` が空・空白だけの要素（一致する要素と、それ以外の要素の両方）。
 
 ### Medium テスト
 
@@ -189,9 +190,9 @@ herdr_workspace = "<label>" under [execution] in .kaji/config.local.toml
 - 前提の検証: 設定が `kaji`、一覧が `kaji → w1`、環境変数とフォーカスが `wGV` でも `w1` になる。環境変数がなくても同じ。「呼び出し元」のモードは現行どおり。
 - `run_watched execute` を CLI の入口から実行する。
   - 成功: シリーズと監視のタブが `w1` に作られ、draft・各 Issue・ループへの引数が `w1` になる。
-  - 解決失敗（未設定・0 件・複数・取得失敗・不正応答）: exit 2。YAML・commit・push・ラベル・draft の記録・`origins/`・タブがどれも変わらない。
+  - 解決失敗（未設定・0 件・複数・取得失敗・不正応答・一致した要素の ID が空または空白だけ）: exit 2。YAML・commit・push・ラベル・draft の記録・`origins/`・タブがどれも変わらない。
   - 記録済み draft の不一致: exit 2 で、変更は一切ない。同じ ID なら再開できる。
-- `watch start` / `once`: 動作中の監視の `origin.json` を変えない。未設定なら lock も記録も作らない。
+- `watch start` / `once`: 動作中の監視の `origin.json` を変えない。未設定の場合と、一致した要素の ID が空・空白だけの場合は、設定ファイル・キー・原因・確認方法を示して exit 2 で止まり、lock ファイル・記録・タブを作らず、監視の 1 周も実行しない。
 - 対象外の操作（`plan`・`status`・`events`・`record`・`once --dry-run`・`retry`・`send-continue`・内部ループ）: 未設定で従来どおり動き、`herdr workspace list` を呼ばない。
 - 既存の `tests/test_watch_workspace_origin.py` の triage・retry のテストは、期待値を変えずに通す。
 
@@ -243,7 +244,7 @@ herdr_workspace = "<label>" under [execution] in .kaji/config.local.toml
 |---|---|---|
 | Issue #705 | https://github.com/apokamo/kaji/issues/705 | 「新規に起動先を決めるときは設定必須。環境変数へのフォールバックも公開CLIによる上書きも設けない」 |
 | Herdr 0.9.5 の実出力 | `herdr workspace list`（2026-12-24 に実行） | `{"result":{"type":"workspace_list","workspaces":[{"focused":true,"label":"kaji","number":1,"workspace_id":"w1",...},{"focused":false,"label":"charcuterie","workspace_id":"wGV",...}]}}`。名前から ID を引ける |
-| Herdr 0.9.5 の API schema | `herdr api schema --json` の `WorkspaceInfo` | `required` に `workspace_id` と `label` を含み、型はどちらも `string`。`label` の一意性は定めていないので、重複の検査が必要 |
+| Herdr 0.9.5 の API schema | `herdr api schema --json` の `WorkspaceInfo` | `required` に `workspace_id` と `label` を含み、型はどちらも `string`。`label` の一意性は定めていないので、重複の検査が必要。`workspace_id` に最小長の指定がないので、空の検査も必要 |
 | Herdr 同梱の説明 | `herdr --skill` | "Other commands may use the UI-focused pane, which can belong to the user or another client." フォーカスに依存しない根拠 |
 | 現行の前提検証 | `kaji_harness/watch/preflight.py`（`check_herdr`、`check_watch_preconditions`） | 起動先を `environ.get("HERDR_WORKSPACE_ID")` から決めている |
 | 現行の起動先の記録 | `kaji_harness/scripts/run_watched.py`（`check_origin`、`record_member_origins`）、`kaji_harness/watch/service.py`（`start`、`once`） | draft の照合は副作用の前にあり、`WatchContext` の ID を使う |
