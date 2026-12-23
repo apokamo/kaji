@@ -36,21 +36,25 @@ def cmd_watch(args: argparse.Namespace) -> int:
     """Execute the ``watch`` subcommand.
 
     Returns:
-        0 = 正常、2 = 引数の誤り・config / ``[watch]`` / ラベルがない・Herdr の外での書き込み、
+        0 = 正常、2 = 引数の誤り・config / ``[watch]`` / ラベルがない・Herdr の外での書き込み・
+        ``[execution] herdr_workspace`` から起動先を決められない（#705）、
         3 = 予期しないエラー（``send-continue`` の送信が ``failed`` / ``uncertain`` を含む）、
         5 = 自動復旧の上限（追記していない）、6 = 送信台帳が ``continue`` を拒否（送っていない。#661）。
     """
     action: str = args.watch_command
     dry_run = bool(getattr(args, "dry_run", False))
-    require_herdr = action in {"start", "retry", "send-continue"} or (
-        action == "once" and not dry_run
-    )
+    # 新しく起動先を決める入口だけが設定を使う。retry は event の記録を使う（#705）
+    starts_watch = action == "start" or (action == "once" and not dry_run)
+    require_herdr = starts_watch or action in {"retry", "send-continue"}
     # 読み取りの入口（status・once --dry-run）は Herdr の中なら pane を観測する（外でも動く）
     probe_herdr = action == "status" or (action == "once" and dry_run)
     try:
         config = KajiConfig.discover(start_dir=Path(args.workdir).resolve())
         context = check_watch_preconditions(
-            config, require_herdr=require_herdr, probe_herdr=probe_herdr
+            config,
+            require_herdr=require_herdr,
+            probe_herdr=probe_herdr,
+            workspace_from="config" if starts_watch else "caller",
         )
     except (ConfigNotFoundError, ConfigLoadError, WatchPreconditionError) as exc:
         print(f"Error: {exc}", file=sys.stderr)

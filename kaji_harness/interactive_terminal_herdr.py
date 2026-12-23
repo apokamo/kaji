@@ -23,7 +23,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal, NoReturn, cast
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from . import continue_ledger, interactive_terminal_recorder
 from .agents import AGENT_CAPABILITIES
@@ -146,6 +146,35 @@ class _HerdrErrorResponseEnvelope(BaseModel):
     model_config = ConfigDict(extra="ignore", strict=True)
 
     error: _HerdrErrorDetail
+
+
+class HerdrWorkspace(BaseModel):
+    """One element of ``herdr workspace list`` (Issue #705).
+
+    ``label`` may be empty (it can never equal a configured name). ``workspace_id`` must not be
+    blank: Herdr's schema allows it, but a tab cannot be created there.
+    """
+
+    model_config = ConfigDict(extra="ignore", frozen=True, strict=True)
+
+    label: str
+    workspace_id: str
+
+    @field_validator("workspace_id")
+    @classmethod
+    def _require_nonblank_id(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("must not be empty or blank")
+        return value
+
+
+class _HerdrWorkspaceList(BaseModel):
+    """Validated result of ``herdr workspace list`` (Issue #705)."""
+
+    model_config = ConfigDict(extra="ignore", strict=True)
+
+    type: Literal["workspace_list"]
+    workspaces: list[HerdrWorkspace]
 
 
 class UntrackedSessionEntry(BaseModel):
@@ -2436,6 +2465,27 @@ def list_tabs(herdr: str) -> list[dict[str, object]]:
     if not isinstance(tabs, list):
         raise CLIExecutionError("interactive_terminal", 1, "Herdr tab list omitted tabs")
     return [cast(dict[str, object], tab) for tab in tabs if isinstance(tab, dict)]
+
+
+def list_workspaces(herdr: str) -> list[HerdrWorkspace]:
+    """Issue #705: ``herdr workspace list`` の workspace を返す（読み取りのみ）。
+
+    不正な要素は読み飛ばさず、一覧全体をエラーにする（読み飛ばすと同名の重複を見落とす）。
+
+    Raises:
+        CLIExecutionError: 照会に失敗した、または応答が不正な場合。
+    """
+    result = _herdr_result_object(_run_herdr_json(herdr, ["workspace", "list"]))
+    try:
+        return _HerdrWorkspaceList.model_validate(result).workspaces
+    except ValidationError as error:
+        problems = "; ".join(
+            f"{'.'.join(str(part) for part in item['loc'])}: {item['msg']}"
+            for item in error.errors()
+        )
+        raise CLIExecutionError(
+            "interactive_terminal", 1, f"Herdr returned an invalid workspace list: {problems}"
+        ) from error
 
 
 def list_panes(herdr: str) -> list[dict[str, object]]:

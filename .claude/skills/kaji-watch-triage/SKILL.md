@@ -228,4 +228,8 @@ kaji watch record --event <event-file> --outcome recovered --summary "<the recov
 kaji watch start
 ```
 
+If `kaji watch start` (here or after a retry) exits 2 because `[execution] herdr_workspace` is missing or does not match
+exactly one workspace, the recovery itself has not failed: report stderr to the maintainer, and do not guess the name or
+write the setting on your own.
+
 If `kaji recover` refuses with exit 2 / 3 / 4, show its `retry-gate:` line to the maintainer and wait for instructions.

@@ -244,6 +244,7 @@ while it is running (Issue #540). `kaji status` reads them to tell a live run fr
 | `failure_triage` | Optional | bool | `true` | Non-bool is `ConfigLoadError` | `config.py` `KajiConfig._parse_execution` (`parse_bool`) |
 | `auto_recover` | Optional | bool | `false` | Non-bool is `ConfigLoadError` | `config.py` `KajiConfig._parse_execution` (`parse_bool`) |
 | `profile` | Optional | str | unset (→ the profile named `default`) | Non-empty string; the name must be defined in `[profiles]` when it is used | `config.py` `KajiConfig._parse_execution` (`raw_profile`) |
+| `herdr_workspace` | Optional (required to start a series or monitoring) | str | unset | Non-empty string (blank only is an error), kept as written. An invalid value is `ConfigLoadError` | `config.py` `KajiConfig._parse_execution` (`raw_workspace`) |
 
 - `agent_runner` selects whether agent steps launch via a headless CLI or an interactive CLI inside a
   Herdr pane. `interactive_terminal_backend` accepts only `herdr` (the default); it is inert for the
@@ -286,6 +287,16 @@ The `timeout` resolution order is step.timeout → workflow.default_timeout →
 
 - `profile` selects the profile that resolves workflow step `tier:` values (Issue #612). It is the
   usual way for a developer to choose a profile in `.kaji/config.local.toml`. See `[profiles]` below.
+- `herdr_workspace` is the display name (`label` in `herdr workspace list`) of the Herdr workspace
+  where `run_watched execute`, `kaji watch start` and `kaji watch once` (without `--dry-run`) start
+  (Issue #705). Set it per user in `.kaji/config.local.toml`, which wins over `.kaji/config.toml`; an
+  invalid local value is an error and does not fall back to the tracked one. Those commands need
+  exactly one workspace with the same label, including case and spaces; an ID, a number or part of a
+  name does not match. When the setting is missing or does not resolve to one workspace they exit 2
+  before any side effect. `HERDR_WORKSPACE_ID` and the focused workspace are never used instead. An
+  unset key does not affect any other command; an invalid value fails config loading for every
+  command, like the other `[execution]` keys. See
+  [Tab workspace](../cli-guides/watch.md#tab-workspace).
 
 ### `[profiles]`
 
@@ -518,6 +529,7 @@ agent_runner = "headless"           # "headless" (default) | "interactive_termin
 # interactive_terminal_close_on_verdict = true   # only takes effect under interactive_terminal
 # failure_triage = true             # classify failures and post a triage comment (default: true)
 # auto_recover = false              # opt-in: resume once per recovery chain after a 10-minute wait
+# herdr_workspace = "<label>"       # where series and watch start; usually in config.local.toml
 
 # [incident]                        # optional: incident label names / guide path (defaults use the `kaji:` prefix)
 # kind_label = "kaji:incident"

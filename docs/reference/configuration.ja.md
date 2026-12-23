@@ -167,6 +167,7 @@ boot id・hostname）と `<artifacts_dir>/<issue>/launches/` の launch record �
 | `failure_triage` | 任意 | bool | `true` | bool 以外は `ConfigLoadError` | `config.py` `KajiConfig._parse_execution` (`parse_bool`) |
 | `auto_recover` | 任意 | bool | `false` | bool 以外は `ConfigLoadError` | `config.py` `KajiConfig._parse_execution` (`parse_bool`) |
 | `profile` | 任意 | str | 未設定（→ `default` という名前のプロファイル） | 空でない文字列。使うときは `[profiles]` に定義が必要 | `config.py` `KajiConfig._parse_execution` (`raw_profile`) |
+| `herdr_workspace` | 任意（series・監視の起動時は必須） | str | 未設定 | 空でない文字列（空白だけも不可）。書いたとおりに保持する。不正値は `ConfigLoadError` | `config.py` `KajiConfig._parse_execution` (`raw_workspace`) |
 
 - `agent_runner` は agent step を headless CLI で起動するか Herdr pane 上の対話 CLI で起動するかを選ぶ。
   `interactive_terminal_backend` は `herdr`（既定）のみ受理する。環境による自動判定や暗黙 fallback は
@@ -196,6 +197,15 @@ boot id・hostname）と `<artifacts_dir>/<issue>/launches/` の launch record �
 
 `profile` は workflow の step の `tier:` を解決するプロファイルを選ぶ（Issue #612）。開発者は通常
 `.kaji/config.local.toml` で選ぶ。`kaji run --profile <name>` はこれより優先する。
+
+`herdr_workspace` は、`run_watched execute`・`kaji watch start`・`kaji watch once`（`--dry-run` なし）の起動先にする
+Herdr workspace の表示名（`herdr workspace list` の `label`）（Issue #705）。通常は利用者ごとに
+`.kaji/config.local.toml` に書き、`.kaji/config.toml` より優先する。ローカルの値が不正ならエラーにし、tracked の値には
+戻さない。大文字小文字と空白を含めて `label` が完全に一致する workspace がちょうど 1 件必要で、ID・番号・名前の一部では
+一致しない。未設定、または 1 件に決まらないときは、副作用の前に exit 2 で止まる。代わりに `HERDR_WORKSPACE_ID` や画面で
+開いている workspace を使うことはない。未設定でも他のコマンドには影響しないが、不正値は他の `[execution]` の key と同じく、
+設定を読むすべてのコマンドでエラーになる。詳細は
+[タブの作り先 workspace](../cli-guides/watch.ja.md#タブの作り先-workspaceissue-627) を参照。
 
 ### `[profiles]`
 
@@ -367,6 +377,7 @@ default_timeout = 2400
 agent_runner = "headless"           # "headless"（既定） | "interactive_terminal"
 # interactive_terminal_backend = "herdr"  # "herdr" のみ（既定）。"tmux" はエラー
 # interactive_terminal_close_on_verdict = true   # interactive_terminal のときのみ作用
+# herdr_workspace = "<label>"       # series・監視の起動先。通常は config.local.toml に書く
 
 # [incident]                        # 任意: incident のラベル名 / ガイドパス（既定は `kaji:` 接頭辞付き）
 # kind_label = "kaji:incident"

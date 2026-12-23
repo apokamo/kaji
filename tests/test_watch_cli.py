@@ -13,6 +13,7 @@ from kaji_harness.watch import preflight, service
 from kaji_harness.watch.constants import CONTRACT_LABELS
 from kaji_harness.watch.models import WatchEventFile
 from kaji_harness.watch.store import WatchStore
+from tests.fake_herdr_cli import FAKE_HERDR, set_herdr_workspace, write_executable
 from tests.runstate_helpers import write_config
 
 pytestmark = pytest.mark.medium
@@ -63,9 +64,8 @@ def _provider(monkeypatch: pytest.MonkeyPatch, provider: FakeProvider) -> FakePr
 
 
 def _herdr_env(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    fake = repo / "fake-herdr"
-    fake.write_text("#!/usr/bin/env bash\nexit 1\n", encoding="utf-8")
-    fake.chmod(0o755)
+    fake = write_executable(repo / "fake-herdr", FAKE_HERDR)
+    monkeypatch.setenv("FAKE_HERDR_LOG", str(repo / "herdr.jsonl"))
     monkeypatch.setenv("HERDR_ENV", "1")
     monkeypatch.setenv("HERDR_PANE_ID", "p_1")
     monkeypatch.setenv("HERDR_BIN_PATH", str(fake))
@@ -166,8 +166,11 @@ def test_status_json_schema(
     assert document["watcher"]["running"] is False
 
 
-def test_once_with_lock_held_exit_2(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_once_with_lock_held_exit_2(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     _declare(repo)
+    set_herdr_workspace(repo, '"kaji"')
     _provider(monkeypatch, FakeProvider())
     _herdr_env(repo, monkeypatch)
     holder = WatchStore(repo / ".kaji-artifacts")
@@ -176,12 +179,14 @@ def test_once_with_lock_held_exit_2(repo: Path, monkeypatch: pytest.MonkeyPatch)
         assert main(["watch", "once", "--workdir", str(repo)]) == 2
     finally:
         holder.release_lock()
+    assert "watch is running" in capsys.readouterr().err
 
 
 def test_start_with_lock_held_exit_0(
     repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     _declare(repo)
+    set_herdr_workspace(repo, '"kaji"')
     _provider(monkeypatch, FakeProvider())
     _herdr_env(repo, monkeypatch)
     holder = WatchStore(repo / ".kaji-artifacts")

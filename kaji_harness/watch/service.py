@@ -66,7 +66,7 @@ def default_herdr(context: WatchContext) -> HerdrClient | None:
 
 
 def loop_command(repo_root: Path, *, herdr_workspace: str) -> str:
-    """監視の loop を起動する 1 行のコマンド（起動元 workspace を引数で焼き込む。#627）。"""
+    """監視の loop を起動する 1 行のコマンド（起動先 workspace を引数で焼き込む。#627）。"""
     return shlex.join(
         [
             sys.executable,
@@ -83,15 +83,16 @@ def loop_command(repo_root: Path, *, herdr_workspace: str) -> str:
 def start(context: WatchContext, herdr: HerdrClient) -> str:
     """監視の loop を ``kaji-watch`` タブで起動する（冪等）。
 
-    タブは呼び出し元の workspace に作り、その値を子の loop へ引数で渡す（#627 D3）。
+    タブは ``context`` の workspace（``[execution] herdr_workspace`` から解決した ID。#705）に作り、
+    その値を子の loop へ引数で渡す（#627 D3）。
     ``start`` 自身は ``origin.json`` を書かない（lock を取った loop だけが書く）。
-    シェル待ちの ``kaji-watch`` タブは、呼び出し元の workspace にあるときだけ再利用する（D6）。
+    シェル待ちの ``kaji-watch`` タブは、起動先の workspace にあるときだけ再利用する（D6）。
 
     Returns:
         出力する 1 行（``watch already running (pane <id>)`` または ``watch started (pane <id>)``）。
 
     Raises:
-        WatchPreconditionError: 呼び出し元の workspace が分からない場合。
+        WatchPreconditionError: 起動先の workspace が決まっていない場合。
     """
     store = WatchStore(resolve_artifacts_dir(context.config))
     if store.is_locked():
@@ -99,7 +100,7 @@ def start(context: WatchContext, herdr: HerdrClient) -> str:
     workspace = context.herdr_workspace_id
     if not workspace:
         raise WatchPreconditionError(
-            "herdr", "kaji watch start requires HERDR_WORKSPACE_ID of the calling Herdr pane"
+            "herdr", "kaji watch start requires the workspace of [execution] herdr_workspace"
         )
     pane_id: str | None = None
     for tab in tabs_with_label(herdr.list_tabs(), WATCH_TAB_LABEL):

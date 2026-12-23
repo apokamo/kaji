@@ -243,7 +243,7 @@ starting execution. The runner advances only after the preceding workflow exits 
 the Issue is closed with reason `completed`.
 
 In a repository that declares `[watch]` in `.kaji/config.toml`, `kaji watch start` (inside a
-Herdr pane) keeps `state:*` labels in sync with run state and launches `/kaji-watch-triage` when a
+Herdr pane, with `[execution] herdr_workspace` set to the label of the workspace to start in) keeps `state:*` labels in sync with run state and launches `/kaji-watch-triage` when a
 run stops; `/kaji-run-watched` creates, commits and launches a watched series from an explicit
 request. See [docs/cli-guides/watch.md](https://github.com/apokamo/kaji/blob/main/docs/cli-guides/watch.md).
 

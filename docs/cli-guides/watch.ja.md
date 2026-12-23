@@ -24,6 +24,22 @@ notify_command = ["scripts/notify-discord.sh"]  # 任意の argv。未設定な�
 - 周期・しきい値は定数（`kaji_harness/watch/constants.py`）: 180 秒ごと、`working` 以外が 2 周で `pane_idle`、
   進み具合が 90 分変わらなければ `log_stall`、対象 0 件が 2 周続けば終了。
 
+`start`・`once`（`--dry-run` なし）・`run_watched execute` には、起動先の Herdr workspace の指定も必要（Issue #705）。
+`label` を確認し、通常は `.kaji/config.local.toml` に 1 行足す。
+
+```bash
+herdr workspace list             # このプロジェクトの workspace の "label" を確認する
+```
+
+```toml
+[execution]
+herdr_workspace = "kaji"         # label と完全に一致する名前
+```
+
+既定値も CLI 引数もなく、継承した `HERDR_WORKSPACE_ID` や画面で開いている workspace は使わない。`config.local.toml` は
+Git 管理外なので、コマンドを実行する checkout に設定する。**移行**: この設定ができる前から series や監視を起動していた人も、
+次に起動する前に追加する。key の仕様は[設定リファレンス](../reference/configuration.ja.md#execution)を参照。
+
 ## コマンド
 
 ```bash
@@ -39,21 +55,35 @@ kaji watch recoveries [--issue N] [--json]    # 自動復旧の一覧（読む�
 ```
 
 すべて `--workdir DIR` を受け付ける。`stop` はない。`start` と `once`（`--dry-run` なし）と `retry` は Herdr の中
-（`HERDR_ENV=1` と `HERDR_PANE_ID` と `HERDR_WORKSPACE_ID`）でだけ動く。`OUTCOME` は `handoff` / `still-working`（`pane_idle` 専用）/
+（`HERDR_ENV=1` と `HERDR_PANE_ID`。`retry` は `HERDR_WORKSPACE_ID` も）でだけ動く。`start` と `once`（`--dry-run` なし）は
+`[execution] herdr_workspace` も必要で、`start` は監視が動作中でも設定を求める。`OUTCOME` は `handoff` / `still-working`（`pane_idle` 専用）/
 `not-stalled`（`log_stall` 専用）/ `recovered` と、下の自動復旧の outcome（`retry-sent` は `kaji watch retry` だけが書く）。
 
 ## タブの作り先 workspace（Issue #627）
 
 kaji が作るタブ（`kaji-series-<id>`・`kaji-watch`・`watch-triage-<issue>`・`kaji-retry-<issue>`）は、すべて
-`herdr tab create --workspace <id>` で、起動した pane の workspace に作る。Herdr の画面で開いている workspace には
-左右されない。書き込みを行う入口（`start`・`retry`・`--dry-run` なしの `once`・内部 loop・`run_watched execute`）は
-`HERDR_WORKSPACE_ID` が無ければ exit 2。読むだけの入口は求めない。起動元は対象ごとに記録し、確定後は変えない。
+`herdr tab create --workspace <id>` で作る。Herdr の画面で開いている workspace には左右されない。
+
+新しく起動先を決める入口（`start`・`--dry-run` なしの `once`・`run_watched execute`）は、`[execution] herdr_workspace`
+だけを使う（Issue #705）。書き込み（Git・GitHub・lock ファイルを含む `_watch/`・タブ）より前に `herdr workspace list` で
+名前を 1 回だけ解決し、`label` が大文字小文字を含めて完全に一致する workspace がちょうど 1 件のときだけ進む。
+次の場合は、設定ファイル・キー・原因・`herdr workspace list` による確認方法を示して exit 2 で止まる。
+
+- 設定がない、または値が不正
+- 一致する `label` がない、または 2 件以上ある（Herdr でどちらかの名前を変える）
+- `herdr workspace list` が失敗した、または応答が不正（`label` がない要素や、`workspace_id` がないか空・空白だけの要素を含む）
+
+他の操作は設定を求めず、名前も解決しない。内部 loop と triage は下の表のとおり引き渡された・記録済みの workspace を、
+`retry` は event の記録を使う。`run_watched plan`・`status`・`once --dry-run`・`record`・`events`・`recoveries`・
+`send-continue` は新しい起動先を決めない。`retry` と `send-continue` は従来どおり `HERDR_WORKSPACE_ID` を求める。
+
+起動元（workspace ID）は `<artifacts>/_watch/` に対象ごとに記録し、確定後は変えない。どこで起動したかは、次の記録で確認できる。
 
 | 起動元 | 結び付ける対象 | 確定する時点 |
 |---|---|---|
-| draft（`receipts.herdr_workspace_id`） | `run_watched execute` の 1 つの draft | 最初の `execute` の段 1 より前。別 workspace からの同じ draft の再実行は、副作用の前に exit 2 |
+| draft（`_watch/run-watched/<draft-id>.json` の `receipts.herdr_workspace_id`） | `run_watched execute` の 1 つの draft | 最初の `execute` の段 1 より前。設定が別の workspace を指す状態での同じ draft の再実行は、副作用の前に exit 2。`herdr_workspace` を記録済みの workspace の `label` に戻し、同じ draft で再実行する |
 | member（`_watch/origins/<issue>.json`） | series の member | `execute` で `state:planned` を付ける前（その Issue を含む別の draft が後で書き換える） |
-| watch（内部 loop の `--herdr-workspace`。記録は `_watch/origin.json`） | 動いている loop | `start` が呼び出し元の workspace を子の loop へ引数で渡す。lock を取った loop だけが記録する。別 workspace からの競合する `start` は書き換えない |
+| watch（内部 loop の `--herdr-workspace`。記録は `_watch/origin.json`） | 動いている loop | `start` が設定から決めた workspace を子の loop へ引数で渡す。lock を取った loop だけが記録する。競合する `start` や設定の変更は、動いている loop を動かさない |
 | event（event ファイルと `state.json` の `herdr_workspace_id`） | 1 つの event とその triage・retry | 検知時。member の起動元があればそれ、無ければ loop の起動元。event ファイルは上書きしないので、再検知した event（event ファイルの書込み後・`state.json` 保存前の停止からの再開など）はファイルの値を使う |
 | 旧 event（`_watch/event-origins/<event ファイル名>`） | #627 より前に書かれ、`herdr_workspace_id` を持たない event | 最初の triage 起動時に一度だけ書く（member の起動元、無ければ loop の起動元）。`retry` は読むだけ |
 
@@ -107,7 +137,7 @@ kaji のソースの root で始まる（`<python> -P -c '<bootstrap>' <kaji の
 | 終了コード | 意味 |
 |------|---------|
 | 0 | 正常（2 周続けて対象が 0 件になって終えた場合、動作中の `start` を含む） |
-| 2 | 引数の誤り・config がない・`[watch]` がない・ラベルがない・github 以外の provider・Herdr の外（`HERDR_WORKSPACE_ID` が無い場合を含む）での `start` / `once` / `retry`・`retry` の event に作り先の記録が無い・lock 保持中の `once`・不正な event ファイルや outcome・outcome と event の kind の不一致・`--reason` / `--until` / `--path` の不足や不正・`retry` の workflow を解決できない |
+| 2 | 引数の誤り・config がない・`[watch]` がない・ラベルがない・github 以外の provider・Herdr の外での `start` / `once` / `retry`（`retry` は `HERDR_WORKSPACE_ID` が無い場合を含む）・`start` / `once`（`--dry-run` なし）で `[execution] herdr_workspace` が未設定か、1 つの workspace に決まらない・`retry` の event に作り先の記録が無い・lock 保持中の `once`・不正な event ファイルや outcome・outcome と event の kind の不一致・`--reason` / `--until` / `--path` の不足や不正・`retry` の workflow を解決できない |
 | 3 | 予期しないエラー（`retry` で記録の後にタブの起動に失敗した場合を含む。記録は残る） |
 | 5 | 自動復旧の上限に達した。追記しない（`retry` はタブも起動しない）。stderr に単位と上限を 1 行出す |
 | 6 | `send-continue` のみ: 共有の送信台帳が claim を拒否した（送り手を問わず attempt あたり 3 回の上限・直前の送信の確定から 120 秒のクールダウン・送信中または結果不明の送信あり・台帳を読めない）。何も送っていない（#661） |
@@ -144,9 +174,9 @@ python -m kaji_harness.scripts.run_watched execute --draft <draft-id>
   profile は新しい series YAML に書く。引き継いだ profile が未定義、または明示が無いのに前の YAML を確かめられない
   ときは、draft を保存せずに exit 2（`--member <issue>=<workflow>:<profile>` で明示する）。止まった series の
   `state.json` と YAML は読むだけで、続きの Issue の `state:planned` も付いたまま。
-- `execute`: 前提の検証（`HERDR_WORKSPACE_ID` と、draft に記録した起動元との一致を含む）→ series YAML →
+- `execute`: 前提の検証（`[execution] herdr_workspace` の解決と、draft に記録した起動元との一致を含む）→ series YAML →
   `validate-series` / `run-series --dry-run` → YAML だけの commit と push（force なし）→ member の起動元の記録と
-  `state:planned` → 呼び出し元の workspace の `kaji-series-<id>` タブでの `kaji run-series` → `kaji watch start`
+  `state:planned` → 解決した workspace の `kaji-series-<id>` タブでの `kaji run-series` → `kaji watch start`
   （上の「タブの作り先 workspace」）。
   検証の 2 コマンドとタブで流すコマンドは、PATH 上の `kaji` ではなく `execute` 自身と同じ Python・同じ kaji のソースで起動する
   （タブのコマンドはその Python の絶対パスで始まる。特定できなければ段 1 より前に exit 2）。

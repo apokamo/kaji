@@ -15,6 +15,10 @@ The source of truth of the CLI and the JSON is the "`/kaji-run-watched`" section
   **default branch**: the main checkout, or a linked worktree that has the default branch checked
   out (such as `main/`). Do not run it from a feature worktree or a detached HEAD.
 - The tracked `.kaji/config.toml` declares `[watch]`, and the `state:*` labels of the contract exist on GitHub.
+- `[execution] herdr_workspace` names the Herdr workspace to start in: the exact `label` shown by
+  `herdr workspace list`, usually set in `.kaji/config.local.toml` of the checkout that runs `execute`
+  (Issue #705). The series and `kaji watch` both start there; `HERDR_WORKSPACE_ID` and the focused
+  workspace are not used. `plan` does not need it.
 - If the prerequisites are not met, `execute` stops with exit 2 and writes nothing.
 
 ## Absolute rules
@@ -91,6 +95,11 @@ python -m kaji_harness.scripts.run_watched execute --draft <draft-id>
   longer continues the same stopped series because it was resumed or its state became unreadable, etc.). Report stderr and the
   stages already done, and stop. Once the cause is resolved, **re-run `execute` with the same draft** (stages already
   done are skipped by the external checks).
+  - `herdr_workspace` is missing, invalid, or does not match exactly one workspace: report stderr and the
+    labels from `herdr workspace list`, and ask the maintainer which workspace to use. Never guess the name
+    or write the setting on your own.
+  - The draft was started in another workspace: the setting was changed after the first `execute`. Ask the
+    maintainer to set `herdr_workspace` back to the label of the recorded workspace, then re-run the same draft.
 - exit 3: a person must resolve it, for example the remote moved ahead. Report the guidance in stderr
   (`git reset --soft <parent>` etc.) to the maintainer; do not rebase or force push.
 

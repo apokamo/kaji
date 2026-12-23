@@ -65,6 +65,9 @@ class ExecutionConfig:
     auto_recover: bool = False
     profile: str | None = None
     profile_source: Literal["config", "config.local"] | None = None
+    # Issue #705: series・watch の起動先（Herdr の workspace の表示名）。起動時だけ必須。
+    herdr_workspace: str | None = None
+    herdr_workspace_source: Literal["config", "config.local"] | None = None
 
 
 # Issue #515: config エラーと CLI usage error で共有する tmux backend 削除の案内。
@@ -636,6 +639,17 @@ class KajiConfig:
                 )
             profile_source = "config.local" if source("profile") != path else "config"
 
+        raw_workspace = merged.get("herdr_workspace")
+        workspace_source: Literal["config", "config.local"] | None = None
+        if raw_workspace is not None:
+            if not isinstance(raw_workspace, str) or not raw_workspace.strip():
+                raise ConfigLoadError(
+                    source("herdr_workspace"),
+                    f"execution.herdr_workspace must be a non-empty string, got {raw_workspace!r}. "
+                    "Run `herdr workspace list` and set the label of the workspace",
+                )
+            workspace_source = "config.local" if source("herdr_workspace") != path else "config"
+
         return ExecutionConfig(
             default_timeout=raw_timeout,
             agent_runner=raw_agent_runner,  # type: ignore[arg-type]
@@ -645,6 +659,8 @@ class KajiConfig:
             auto_recover=parse_bool("auto_recover", False),
             profile=raw_profile,
             profile_source=profile_source,
+            herdr_workspace=raw_workspace,
+            herdr_workspace_source=workspace_source,
         )
 
     @staticmethod
