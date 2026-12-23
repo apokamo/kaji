@@ -26,6 +26,61 @@ A table of what each phase checks and where the overall result is settled.
 - `BACK` sends the work back to an earlier step (design / implement / docs) depending on the cause
   - The skill at the destination must not immediately return `ABORT`. The skill-side behavior when sent back to `design` follows the rule in [`.claude/skills/kaji-issue-design/SKILL.md`](../../.claude/skills/kaji-issue-design/SKILL.md) Step 1.6 / 1.7 (detecting a restart via BACK and branching / the design recheck flow), which brings it back to `PASS`
 
+## Roles of the Issue body, workflow, skills, and AGENTS.md
+
+Each element decides one thing. Do not copy what another element decides into the Issue body.
+
+| Element | Role |
+|---------|------|
+| Issue body | States the purpose, the expected outcomes, and the constraints and additional requests specific to this Issue |
+| Workflow | Defines the steps, their order, and the approval route |
+| Skill | Defines what each step does and how it judges |
+| `AGENTS.md` | Gives the development and verification procedures specific to the project |
+
+### What to write in the completion criteria
+
+Decide with the following question.
+
+> Would this outcome still be required if a different workflow ran the Issue?
+
+- **Yes**: write it as a completion criterion. Say what the reader or user can decide or do, or what can be observed.
+  Examples: "From the procedure, the reader can decide whether to go on to the initial setup or the reconfiguration",
+  "Given a broken link, the checker fails" (in an Issue that changes the checker itself)
+- **No**: do not write it. A review step giving PASS, the pre-commit gate, and the regular link check are required by the
+  workflow, the skills, and `AGENTS.md` even when the Issue does not mention them
+
+The question is about the outcome, not the words. A criterion is not wrong only because it contains a command name or `PASS`.
+
+- **Additional requests**: a check that the requester explicitly asked for in addition to the common steps is specific to
+  the Issue. Keep it in the completion criteria and check it as written
+- **Readiness review and fix**: ask for a concrete outcome when it is unclear what must be true to be done. Do not send the
+  Issue back, and do not add items, only because the common steps or checks are not listed
+- **Final check**: check the outcomes in the Issue and the common verification the workflow requires separately. Never skip the
+  common verification because the Issue has no checkbox for it
+
+### Review approval in the docs workflow
+
+`kaji-i-doc-final-check` requires an approval of the change, whether or not the Issue body has a checkbox for it.
+The approval route is defined by `.kaji/wf/official/docs.yaml`: a PASS of the initial review (`doc-review`) and a PASS of
+the re-check after a fix (`doc-verify`) both lead to the final check.
+
+| Latest review result | Review requirement |
+|----------------------|--------------------|
+| `doc-review` PASS | Met |
+| `doc-review` RETRY → `doc-fix` → `doc-verify` PASS | Met. The initial RETRY stays in the history: do not rewrite it as PASS, and do not ask for the initial review again |
+| Fixed, but the re-check has not been run | Not met |
+| The latest `doc-review` / `doc-verify` is not PASS | Not met |
+| No approval can be tied to the current change (no record, or the documents changed after the approval) | Not met |
+
+Issues filed from earlier templates may have a fixed checkbox that names only the initial review:
+
+- `The review in the docs-only workflow (...) gives PASS`
+- `docs-only workflow 内のレビュー（...）で PASS を得ている`
+
+where `...` is `/kaji-i-doc-review` or its former name without the `kaji-` prefix. Read this checkbox as the review requirement above and check it off
+with the approval that the change actually got. This reading applies only to that fixed checkbox. If the requester
+explicitly asked for something more, such as another initial review of the final version, treat it as an additional request.
+
 ## Separating in-workflow completion criteria from post-workflow checks
 
 ### Decision criterion
@@ -147,7 +202,7 @@ Each step checks the Issue completion criteria that can be checked at its stage,
 | `kaji-issue-implement` | Conditions implementation and tests can address (implementation complete, tests pass, quality gate, docs update) | baseline artifact, pytest / `--compare` output, `make check` or an equivalent separated gate | Issue comment (implementation completion report + test results + quality check results + Step 8.5 Pre-Handoff Review result) |
 | `kaji-issue-review-code` | Whether the implementation is consistent with the design and tests and docs are in place | Independent test run, diff review | Issue comment (review result + Approve/CR verdict) |
 | `kaji-i-dev-final-check` | **All conditions within the workflow** (aggregation of earlier evidence excluding post-workflow checks + final check of unchecked conditions) | Earlier comments, baseline artifact + `--compare`, final quality gate | Issue comment (final check result) + **Issue body update** |
-| `kaji-i-doc-final-check` | **All conditions within the docs-only workflow** (docs consistency excluding post-workflow checks + Issue state) | docs diff + link check | Issue comment + **Issue body update** |
+| `kaji-i-doc-final-check` | **All conditions within the docs-only workflow** (docs consistency excluding post-workflow checks + Issue state) | docs diff + link check + review approval of the change | Issue comment + **Issue body update** |
 | `kaji-issue-small-change-execute` (dev-small) | Conditions implementation, tests, and docs can address (policy, implementation complete, tests pass, quality gate, docs update) | baseline `--evaluate`, `make check` or an equivalent separated gate (`--compare`) | Issue comment (policy or finding disposition table + target commit + verification results) |
 | `kaji-issue-small-change-review` (dev-small) | **All conditions within the dev-small workflow** (excluding post-workflow checks; matching the actual diff against the acceptance conditions + its own quality verification + PR prerequisites) | Actual diff, baseline `--evaluate` and `make check` or an equivalent separated gate that it ran itself | Issue comment (review result) + **Issue body update** on PASS |
 

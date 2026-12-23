@@ -76,7 +76,9 @@ flowchart TB
 
 - リンク、参照パス、コマンド例の整合確認（`make verify-docs`。検査対象には root `AGENTS.md` も含まれる）
 - 現行実装・CLI・運用方針との整合確認
-- 事後確認を除く docs-only の workflow 内完了条件確認
+- 事後確認を除く、Issue の完了条件に書かれた成果の確認
+- 対象の変更が、初回レビューまたは修正後の再確認で承認を得ていることの確認
+  （[workflow_completion_criteria.ja.md § docs workflow のレビュー承認](./workflow_completion_criteria.ja.md#docs-workflow-のレビュー承認)）
 - Issue 本文・コメントの状態更新
 
 未完了の `### ワークフロー完了後の確認項目` は final-check の PASS 判定と本文更新から

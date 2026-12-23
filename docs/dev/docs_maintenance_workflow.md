@@ -78,7 +78,9 @@ The 3 viewpoints checked in `/kaji-i-doc-update` / `/kaji-i-doc-review` / `/kaji
 - Check the consistency of links, reference paths, and command examples (`make verify-docs`; the root `AGENTS.md` is
   also in scope of the check)
 - Check consistency with the current implementation, CLI, and operating policy
-- Check the docs-only in-workflow completion criteria, excluding post-workflow checks
+- Check the outcomes in the Issue's completion criteria, excluding post-workflow checks
+- Check that the change has an approval, from either the initial review or the re-check after a fix
+  ([workflow_completion_criteria.md § Review approval in the docs workflow](./workflow_completion_criteria.md#review-approval-in-the-docs-workflow))
 - Update the state of the Issue body and comments
 
 Unfinished items in `### Post-workflow checks` are excluded from the final-check PASS decision and from the body

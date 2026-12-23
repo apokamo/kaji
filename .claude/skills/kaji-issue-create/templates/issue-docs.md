@@ -37,10 +37,10 @@ Target documents:
 
 ## Completion criteria
 
-- [ ] The target documents are consistent with the current implementation / CLI / operating policy
-- [ ] The link check finds no broken links
-- [ ] The review in the docs-only workflow (`/kaji-i-doc-review`) gives PASS
-- [ ] Checked whether other related documents need follow-on updates
+(What the reader can decide or do after the change. Replace the examples with the outcomes of this Issue)
+
+- [ ] (e.g. From the procedure, the reader can decide whether to go on to the initial setup or the reconfiguration)
+- [ ] (e.g. A reader who hits error X can find its cause and the recovery steps in the troubleshooting page)
 
 ### Post-workflow checks
 
@@ -62,8 +62,9 @@ Target documents:
 
 1. **The target document paths are named**: concrete paths, not only an area, keep `kaji-i-doc-update` from getting lost
 2. **Declaration that no code changes mix in**: state it in "Out of scope"
-3. **Consistency aspects**: mention the three kinds of consistency: factual, implementation, operational
-4. **Separating post-workflow checks** (common aspect 14): move to the final subsection only the checks after merge, real-environment rollout, or an external response, which do not give the same result independent of the environment when the workflow is retried (RETRY). If there are such checks, replace `- None` with concrete `- [ ]` items
+3. **Consistency aspects**: in "Change approach", name what this change must be checked against (factual, implementation, operational consistency)
+4. **Outcomes in the completion criteria**: write what the reader can decide or do. Do not list the steps and checks common to all docs Issues (review PASS, link check, consistency check); the workflow and skills run them anyway. Keep a check that the requester explicitly asked for in addition. Source of truth: [`workflow_completion_criteria.md` § What to write in the completion criteria](../../../../docs/dev/workflow_completion_criteria.md#what-to-write-in-the-completion-criteria)
+5. **Separating post-workflow checks** (common aspect 14): move to the final subsection only the checks after merge, real-environment rollout, or an external response, which do not give the same result independent of the environment when the workflow is retried (RETRY). If there are such checks, replace `- None` with concrete `- [ ]` items
    - When you write post-workflow checks, add the subheading `#### When it can be checked` after the check items and write when the check can be done in the format of the source of truth [`workflow_completion_criteria.md` § Check timing formats](../../../../docs/dev/workflow_completion_criteria.md#check-timing-formats). If there is nothing to wait for, write `- 即時` (e.g. `- release: v0.25.0 の後`, `- close: #123 の close の後`)
 
 **Hints for filling it in**

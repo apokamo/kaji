@@ -26,6 +26,60 @@
 - `BACK` は原因に応じて design / implement / docs の前段に戻す
   - 戻し先で skill が即 `ABORT` を返してはならない。`design` に戻された場合の skill 側挙動は [`.claude/skills/kaji-issue-design/SKILL.md`](../../.claude/skills/kaji-issue-design/SKILL.md) Step 1.6 / 1.7（BACK 経由再起動の検出と分岐 / 設計再確認フロー）で `PASS` 復帰させる規約に従う
 
+## Issue 本文・Workflow・Skill・AGENTS.md の役割
+
+4 つの要素は、それぞれ決めることが違う。他の要素が決めることを Issue 本文に転記しない。
+
+| 要素 | 役割 |
+|------|------|
+| Issue 本文 | 目的、期待する成果、案件固有の制約や追加要求を示す |
+| Workflow | 工程、順序、承認経路を定める |
+| Skill | 各工程で何を実施し、どう判定するかを定める |
+| `AGENTS.md` | プロジェクト固有の開発・検証手順を示す |
+
+### 完了条件に書くこと
+
+次の問いで決める。
+
+> 実行するワークフローが変わっても、その成果を要求するか。
+
+- **Yes**: 完了条件に書く。読者や利用者が何を判断・実行できるか、または何を観測できるかを示す。
+  例: 「初回設定と再設定のどちらに進むか手順書から判断できる」、
+  「壊れたリンクを与えると検査が失敗する」（検査ツール自体を変更する Issue の場合）
+- **No**: 書かない。レビュー工程の PASS、コミット前ゲート、通常のリンクチェックは、Issue に記載がなくても
+  Workflow・Skill・`AGENTS.md` が要求する
+
+問うのは成果であって、語ではない。コマンド名や `PASS` という語を含むだけで不適切とはしない。
+
+- **追加要求**: 共通の工程に加えて依頼者が明示的に求めた確認は、案件固有の要求である。完了条件に残し、記載のとおり確認する
+- **着手前の確認と修正**: 何が満たされれば完了か分からない場合は、成果の具体化を求める。共通の工程や検証項目の記載が
+  ないことだけを理由に、差し戻したり項目を補ったりしない
+- **最終確認**: Issue に書かれた成果と、Workflow が必要とする共通の検証を、それぞれ確認する。Issue にチェック欄が
+  なくても共通の検証は省略しない
+
+### docs workflow のレビュー承認
+
+`kaji-i-doc-final-check` は、Issue 本文にチェック欄があるかどうかにかかわらず、対象の変更に対する承認を必要とする。
+承認経路は `.kaji/wf/official/docs.yaml` が定める。初回レビュー（`doc-review`）の PASS でも、修正後の再確認
+（`doc-verify`）の PASS でも最終確認に進む。
+
+| 最新のレビュー結果 | レビュー要件 |
+|--------------------|--------------|
+| `doc-review` PASS | 充足 |
+| `doc-review` RETRY → `doc-fix` → `doc-verify` PASS | 充足。初回の RETRY は履歴として残す。PASS に書き換えず、初回レビューのやり直しも求めない |
+| 修正済みだが、再確認が未実施 | 未充足 |
+| 最新の `doc-review` / `doc-verify` が PASS でない | 未充足 |
+| 現在の変更に対応する承認を確認できない（記録がない、または承認の後に文書が変わった） | 未充足 |
+
+以前のテンプレートで起票した Issue には、初回レビューだけを名指しする定型のチェック欄が残っていることがある。
+
+- `The review in the docs-only workflow (...) gives PASS`
+- `docs-only workflow 内のレビュー（...）で PASS を得ている`
+
+`...` は `/kaji-i-doc-review`、または `kaji-` 接頭辞のない旧名。この欄は上のレビュー要件として読み、対象の変更が実際に得た承認で
+チェックする。この読み方は、この定型欄に限る。最終版に対する初回レビューの再実施など、依頼者がそれ以上のことを
+明示的に求めている場合は、追加要求として扱う。
+
 ## workflow 内完了条件と事後確認の分離
 
 ### 判定基準
@@ -136,7 +190,7 @@ production / staging 固有環境、外部サービスの非同期応答、admin
 | `kaji-issue-implement` | 実装・テストで対応可能な条件（実装完了、テスト通過、品質ゲート、docs 更新） | baseline artifact、pytest / `--compare` 出力、`make check` または等価分離 gate | Issue コメント（実装完了報告 + テスト結果 + 品質チェック結果 + Step 8.5 Pre-Handoff Review 結果） |
 | `kaji-issue-review-code` | 実装が設計と整合し、テスト・docs が揃っているか | 独立テスト実行、差分レビュー | Issue コメント（レビュー結果 + Approve/CR 判定） |
 | `kaji-i-dev-final-check` | **workflow 内の全条件**（事後確認を除く前段証跡の集約 + 未確認条件の最終確認） | 前段コメント、baseline artifact + `--compare`、最終品質ゲート | Issue コメント（最終チェック結果）+ **Issue 本文更新** |
-| `kaji-i-doc-final-check` | **docs-only workflow 内の全条件**（事後確認を除く docs 整合 + Issue 状態） | docs 差分 + リンクチェック | Issue コメント + **Issue 本文更新** |
+| `kaji-i-doc-final-check` | **docs-only workflow 内の全条件**（事後確認を除く docs 整合 + Issue 状態） | docs 差分 + リンクチェック + 対象の変更に対するレビュー承認 | Issue コメント + **Issue 本文更新** |
 | `kaji-issue-small-change-execute`（dev-small） | 実装・テスト・docs で対応可能な条件（方針、実装完了、テスト通過、品質ゲート、docs 更新） | baseline `--evaluate`、`make check` または等価分離 gate（`--compare`） | Issue コメント（方針または指摘対応表 + 対象 commit + 検証結果） |
 | `kaji-issue-small-change-review`（dev-small） | **dev-small workflow 内の全条件**（事後確認を除く。実 diff と受け入れ条件の照合 + 自身の品質検証 + PR 前提） | 実 diff、自身で実行した baseline `--evaluate` と `make check` または等価分離 gate | Issue コメント（レビュー結果）+ PASS 時の **Issue 本文更新** |
 

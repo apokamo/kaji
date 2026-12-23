@@ -136,6 +136,9 @@ kaji issue edit [issue_id] --commit --body "[updated-body]"
 - Fix only the places that match `Agree` rows. Do not change `Rebuttal` rows or unrelated sections
 - If every row is `Rebuttal`, do not edit the Issue body
 - When adding primary sources, do not fill in guesses; confirm the facts before writing them
+- When making the completion criteria concrete, write the outcome specific to the Issue. Do not add the common steps or checks that the
+  workflow and skills already require (a review step giving PASS, the pre-commit gate, the link check, etc.), and do not remove a check that the requester
+  explicitly asked for. The source of truth is [`workflow_completion_criteria.md` § What to write in the completion criteria](../../../docs/dev/workflow_completion_criteria.md#what-to-write-in-the-completion-criteria)
 
 #### Fixing judgeability within the workflow (aspect 14)
 

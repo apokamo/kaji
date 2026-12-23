@@ -58,7 +58,7 @@ Through the harness, `issue_ref` is injected into the prompt automatically (form
 1.5. Check the previous send-back and count which `BACK` this would be (see Step 1.5 details below)
 2. Check the consistency of docs / workflow / skill references
 3. Check the consistency of links, command examples, and navigation (the repository's docs check; see Step 3 details)
-4. Check the completion criteria in the Issue body and update their state, excluding `### Post-workflow checks`
+4. Check the outcomes in the Issue's completion criteria and the review approval of the change separately, and update the state of the criteria, excluding `### Post-workflow checks` (see Step 4 details)
 5. Comment the final check result on the Issue (with the verdict marker; see Step 5 details below)
 
 ## Step 1.5 details: check the previous send-back
@@ -134,7 +134,25 @@ Exit 0 is required, and the check covers the root `AGENTS.md` when the command d
 check, write `docs check: not defined` in the report and check the links, reference paths, and command examples of the
 changed documents and the root `AGENTS.md` by hand; a failing manual check is a FAIL.
 
-## Step 4 details: update the completion criteria in the Issue body
+## Step 4 details: check the outcomes and the approval, and update the Issue body
+
+Check the following two separately. The source of truth is
+[workflow_completion_criteria.md § Roles of the Issue body, workflow, skills, and AGENTS.md](../../../docs/dev/workflow_completion_criteria.md#roles-of-the-issue-body-workflow-skills-and-agentsmd).
+
+1. **Outcomes specific to the Issue**: check each in-workflow completion criterion against the documents, including any check the requester explicitly asked for in addition.
+2. **Common verification**: the checks of Steps 2 and 3, and the review approval of the change. Check them even when the Issue body has no checkbox for them.
+
+Check the review approval as follows.
+
+- Take the latest comment whose body line 1 is a verdict marker with `step=doc-review` or `step=doc-verify`. It must be `PASS`.
+  A `doc-verify` PASS after a `doc-review` RETRY is an approval: do not ask for another `doc-review`.
+- Check that the approval covers the current change: no commit after the approved version changes the documents under review.
+  Take the approved version from the approval comment (for `doc-verify`, the post-fix SHA). If the comment names no version,
+  check that no commit on the branch is later than the comment.
+- If the approval is missing, is not `PASS`, or cannot be tied to the current change, do not return `PASS`. Return `BACK`.
+  A missing approval counts as a completion criterion that is not met yet (reason 1 of `_shared/rebuttal.md` § 6), also when the Issue body has no checkbox for it.
+- If the Issue body has the fixed review checkbox of an earlier template (it names `/kaji-i-doc-review` or its former name without the `kaji-` prefix), check it off with this approval,
+  as [§ Review approval in the docs workflow](../../../docs/dev/workflow_completion_criteria.md#review-approval-in-the-docs-workflow) describes.
 
 When the Issue body has a `## Completion criteria` section (checkbox form):
 
@@ -180,7 +198,8 @@ kaji issue comment [issue_id] --commit \
 
 - Consistency of docs / workflow / skill references: (result)
 - Docs check (`<resolved docs check command>` and its source): (exit status) / `docs check: not defined` and the manual check result
-- Completion criteria: (state; `### Post-workflow checks` is excluded)
+- Completion criteria: (state of each outcome; `### Post-workflow checks` is excluded)
+- Review approval: (`doc-review` or `doc-verify` PASS, the comment URL, and the approved version compared with HEAD)
 - Issue body update: (PASS: updated / otherwise: not updated)
 
 ### Judgment on the previous send-back
@@ -219,7 +238,7 @@ status: PASS
 reason: |
   Completed the final check of the docs-only workflow and confirmed the work can go on to the PR
 evidence: |
-  the docs check passed, the in-workflow completion criteria excluding the post-workflow checks are met, and the Issue body is updated
+  the docs check passed, the change has a review approval, the in-workflow completion criteria excluding the post-workflow checks are met, and the Issue body is updated
 suggestion: |
 ---END_VERDICT---
 ```
@@ -228,7 +247,7 @@ suggestion: |
 
 | status | Condition |
 |--------|-----------|
-| PASS | Can go on to the PR (all in-workflow completion criteria, excluding the post-workflow checks, are met, and the body is updated) |
+| PASS | Can go on to the PR (all in-workflow completion criteria, excluding the post-workflow checks, are met, the common verification including the review approval passed, and the body is updated) |
 | RETRY | Rerun after a minor fix that closes in the final-check context |
 | BACK | Return to the docs update phase (state the unmet criteria and the send-back target). From the second time on (`PRIOR >= 1` in Step 1.5), the reasons are limited to the 3 in `_shared/rebuttal.md` § 6 |
 | ABORT | Cannot be solved by docs alone, or failure to get the count in Step 1.5 |
