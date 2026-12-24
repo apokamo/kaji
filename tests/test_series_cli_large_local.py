@@ -175,3 +175,15 @@ def test_member_profile_through_the_real_cli(series_repo: tuple[Path, Path]) -> 
     assert planned.returncode == 0, planned.stderr
     assert "1. issue #282: .kaji/wf/official/dev.yaml profile=thorough (member)" in planned.stdout
     assert not (repo / "artifacts" / "_series").exists()
+
+
+def test_validate_series_non_utf8_file_has_no_traceback(series_repo: tuple[Path, Path]) -> None:
+    """Issue #714: the process ends with a per-file error and validates the rest."""
+    repo, series = series_repo
+    bad = series.with_name("bad.yaml")
+    bad.write_bytes(b"id: \xff\xfe\n")
+    result = _kaji("validate-series", str(bad), str(series), cwd=repo)
+    assert result.returncode == 1
+    assert "Traceback" not in result.stderr
+    assert f"could not read {bad}: not UTF-8 text: " in result.stderr
+    assert f"✓ {series} (1 members)" in result.stdout

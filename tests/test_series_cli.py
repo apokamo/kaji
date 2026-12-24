@@ -277,3 +277,75 @@ def test_validate_series_renders_every_invalid_member(
     stderr = capsys.readouterr().err
     assert "members.1.workflow is invalid (.kaji/wf/official/candidate.yaml)" in stderr
     assert "members.2.workflow not found: .kaji/wf/official/missing.yaml" in stderr
+
+
+def test_validate_series_reports_a_non_utf8_file_and_continues(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Issue #714: an undecodable series is a per-file error, not a traceback."""
+    repo, series, _ = _write_series_repo(tmp_path)
+    bad = series.with_name("bad.yaml")
+    bad.write_bytes(b"id: \xff\xfe\n")
+
+    assert main(["validate-series", str(bad), str(series), "--workdir", str(repo)]) == 1
+
+    captured = capsys.readouterr()
+    assert f"✗ {bad}\n  - could not read {bad}: not UTF-8 text: " in captured.err
+    assert f"✓ {series} (2 members)" in captured.out
+
+
+def test_run_series_names_the_non_utf8_file(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo, series, _ = _write_series_repo(tmp_path)
+    series.write_bytes(b"id: \xff\xfe\n")
+
+    assert main(["run-series", str(series), "--dry-run", "--workdir", str(repo)]) == 2
+
+    assert capsys.readouterr().err.startswith(
+        f"Error: 1 series validation error(s): could not read {series}: not UTF-8 text: "
+    )
+
+
+def test_non_utf8_member_workflow_is_aggregated_with_other_member_errors(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo, series, candidate = _write_series_repo(tmp_path)
+    candidate.write_bytes(b"name: \xff\xfe\n")
+    series.write_text(
+        series.read_text(encoding="utf-8").replace(
+            "on_failure: stop",
+            "  - issue: 12\n    workflow: .kaji/wf/official/missing.yaml\non_failure: stop",
+        ),
+        encoding="utf-8",
+    )
+    expected = (
+        "members.1.workflow is invalid (.kaji/wf/official/candidate.yaml)",
+        f"could not read {candidate}: not UTF-8 text: ",
+        "members.2.workflow not found: .kaji/wf/official/missing.yaml",
+    )
+
+    assert main(["validate-series", str(series), "--workdir", str(repo)]) == 1
+    stderr = capsys.readouterr().err
+    assert all(text in stderr for text in expected), stderr
+    assert main(["run-series", str(series), "--dry-run", "--workdir", str(repo)]) == 2
+    stderr = capsys.readouterr().err
+    assert all(text in stderr for text in expected), stderr
+
+
+def test_series_yaml_syntax_error_display_is_kept(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Issue #714: decodable but broken YAML keeps its message and exit codes."""
+    repo, series, _ = _write_series_repo(tmp_path)
+    series.write_text("members: [\n", encoding="utf-8")
+
+    assert main(["validate-series", str(series), "--workdir", str(repo)]) == 1
+    stderr = capsys.readouterr().err
+    assert stderr.startswith(f"✗ {series}\n  - YAML parse error: ")
+    assert "not UTF-8 text" not in stderr
+
+    assert main(["run-series", str(series), "--dry-run", "--workdir", str(repo)]) == 2
+    stderr = capsys.readouterr().err
+    assert stderr.startswith("Error: 1 series validation error(s): YAML parse error: ")
+    assert "not UTF-8 text" not in stderr

@@ -603,6 +603,22 @@ class TestCmdValidateMedium:
         assert "Validation failed: 1 of 2" in captured.err
 
     @pytest.mark.medium
+    def test_non_utf8_file_is_reported_and_the_rest_validated(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """Issue #714: an undecodable workflow is a per-file error, not a traceback."""
+        good = _write_valid_yaml(tmp_path, "good.yaml")
+        bad = tmp_path / "bad.yaml"
+        bad.write_bytes(b"name: \xff\xfe\n")
+        exit_code = _cmd_validate_with_args(str(bad), str(good))
+        assert exit_code == 1
+        captured = capsys.readouterr()
+        assert f"✗ {bad}" in captured.err
+        assert f"could not read {bad}: not UTF-8 text: " in captured.err
+        assert "Validation failed: 1 of 2" in captured.err
+        assert f"✓ {good}" in captured.out
+
+    @pytest.mark.medium
     def test_permission_error(self, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
         """Unreadable file should produce exit 1 with error message."""
         f = _write_valid_yaml(tmp_path, "noperm.yaml")
@@ -897,6 +913,24 @@ class TestCLIValidateLarge:
         assert "✓" in result.stdout
         assert "✗" in result.stderr
         assert "Validation failed" in result.stderr
+
+    @pytest.mark.large
+    @pytest.mark.large_local
+    def test_kaji_validate_non_utf8_file_has_no_traceback(self, tmp_path: Path) -> None:
+        """Issue #714: the process ends with a per-file error and validates the rest."""
+        good = _write_valid_yaml(tmp_path, "good.yaml")
+        bad = tmp_path / "bad.yaml"
+        bad.write_bytes(b"name: \xff\xfe\n")
+        result = subprocess.run(
+            [sys.executable, "-m", "kaji_harness.cli_main", "validate", str(bad), str(good)],
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        assert result.returncode == 1
+        assert "Traceback" not in result.stderr
+        assert f"could not read {bad}: not UTF-8 text: " in result.stderr
+        assert f"✓ {good}" in result.stdout
 
     @pytest.mark.large
     @pytest.mark.large_local

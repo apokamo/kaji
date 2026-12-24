@@ -256,13 +256,15 @@ def test_previous_series_profiles_of_a_series_without_profiles(tmp_path: Path) -
     assert previous_series_profiles(repo, artifacts, "s1") == {101: None, 102: None}
 
 
-@pytest.mark.parametrize("broken", ["missing", "schema", "id", "fingerprint", "state"])
+@pytest.mark.parametrize("broken", ["missing", "not_utf8", "schema", "id", "fingerprint", "state"])
 def test_previous_series_profiles_errors(tmp_path: Path, broken: str) -> None:
     repo, artifacts = tmp_path / "repo", tmp_path / "artifacts"
     _stopped_series(repo, artifacts, {102: "thorough"})
     yaml_path = repo / ".kaji" / "series" / "s1.yaml"
     if broken == "missing":
         yaml_path.unlink()
+    elif broken == "not_utf8":
+        yaml_path.write_bytes(b"id: \xff\xfe\n")
     elif broken == "schema":
         yaml_path.write_text("id: s1\nmembers: nope\n", encoding="utf-8")
     elif broken == "id":

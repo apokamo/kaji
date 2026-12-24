@@ -53,6 +53,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **A YAML file that is not UTF-8 text is reported with its name and the reason**
+  (#714). `kaji validate` and `kaji validate-series` stopped with a traceback and
+  did not check the remaining files; they now print
+  `could not read <path>: not UTF-8 text: ...` for that file, go on with the
+  rest, and exit 1. `kaji run-series` now names the file (exit 2, unchanged).
+  `kaji run` and `kaji recover` now print the same error and exit 2 instead of a
+  traceback with exit 1, as they do for a YAML syntax error. `run_watched plan`
+  now reports the Issue, the series, the reason and the `--member` hint in its
+  JSON when the YAML of the previous series is not UTF-8 text.
 - **`/kaji-i-pr` no longer loses the Issue body when it adds the PR number**
   (#713). The step left the whole edit to the agent, and a failed edit command
   replaced the body with an empty one. It now runs the new command

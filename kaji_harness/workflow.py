@@ -43,10 +43,13 @@ def load_workflow(path: Path) -> Workflow:
         Workflow: パースされたワークフロー定義
 
     Raises:
-        WorkflowValidationError: YAML パースエラーまたはバリデーションエラー
+        WorkflowValidationError: UTF-8 として読めない、YAML パースエラー、またはバリデーションエラー
+        OSError: ファイルを開けない・読めない（変換せず呼び出し側に任せる）
     """
     try:
         data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except UnicodeDecodeError as e:
+        raise WorkflowValidationError(f"could not read {path}: not UTF-8 text: {e}") from e
     except yaml.YAMLError as e:
         raise WorkflowValidationError(f"YAML parse error: {e}") from e
     return _parse_workflow(data)
