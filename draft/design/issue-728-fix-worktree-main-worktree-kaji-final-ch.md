@@ -167,7 +167,7 @@ main checkout で、同じ引数に対する `kaji` と `python -m` の結果を
 
 採らなかった案:
 
-- `PYTHONPATH` を `make check` 全体、または `tests/conftest.py` で全テストに設定する: 実測で 4 テストが新たに失敗した。`test_kaji_update_large_local.py`、`test_repo_init_large_local.py`、`test_onboard_large_local.py` などの、隔離した環境に入れた配布物を検査するテストで、配布物の代わりに worktree のコードを読んでしまう。Issue にある回避策 `PYTHONPATH=$PWD make check` も、同じ理由で今は使えない。
+- `PYTHONPATH` を `make check` 全体、または `tests/conftest.py` で全テストに設定する: 実測で 4 テストが新たに失敗した。`test_kaji_update_large_local.py`、`test_repo_init_large_local.py`、`test_onboard_large_local.py`、`test_doctor_large_local.py` の各 1 件である。どれも隔離した環境に入れた配布物を検査するテストで、配布物の代わりに worktree のコードを読んでしまう。Issue にある回避策 `PYTHONPATH=$PWD make check` も、同じ理由で今は使えない。
 - `self_command.py` の起動方法を使う: これは「動いている `kaji` と同じ版」を起動するためのもので、目的が逆である。
 
 ### 3. main のコードを読む 9 テストを直す
