@@ -24,7 +24,7 @@ ADR 008 決定 3 は、この種の契約を CLI / harness 層に置くと定め
 
 | 指標 | 変更前 | 目標 |
 |---|---|---|
-| `kaji-issue-close` の対象の bash | 534 行 | コマンドの呼び出しだけ（3 個） |
+| `kaji-issue-close` の対象の bash | 534 行 | `kaji close` の `merge`・`cleanup`・`finish` の呼び出しだけ |
 | main checkout を選ぶ処理（上の 4 か所） | 4 か所 | 1 か所（`select_main_checkout()`） |
 | 承認証跡の条件を検証する処理 | 2 か所 | 1 か所（`review_poll_evidence.py`） |
 | 承認済みの SHA と main checkout の場所を、agent が写す箇所 | あり | 0 |
@@ -87,27 +87,31 @@ pytest -q tests/test_issue_close*.py tests/test_skill_tmp_paths.py tests/test_re
 ### 全体の流れ
 
 ```text
-kaji close merge    開始場所の確認 → main checkout の選択 → 承認の照合 → merge
-kaji close cleanup  worktree の削除 → branch の削除
+kaji close merge    開始場所の確認 → main checkout の選択 → 対象の PR の特定 → 承認の照合 → merge
+kaji close cleanup  worktree の削除 → branch の削除 → 続きの実行環境の固定 → main の更新
 （agent）           follow-up への引き継ぎ
-kaji close finish   引き継ぎの確認 → main の更新 → Issue の close → state:done → 一時ディレクトリの削除
+kaji close finish   引き継ぎの確認 → Issue の close → state:done → 一時ディレクトリの削除
 （agent）           完了コメントと verdict
 ```
+
+操作の順序は現行と同じである。main の更新より後のコマンドは、`cleanup` が用意する起動スクリプトから実行する（「方針」4）。
 
 ### 入力
 
 ```text
 kaji close merge   <issue_id> (--current-verdict-path PATH | --manual)
-kaji close cleanup <issue_id>
-kaji close finish  <issue_id> (--current-verdict-path PATH | --manual) --follow-up (none | <follow_up_issue_id>)
+kaji close cleanup <issue_id> --pr <pr_number>
+kaji close mark-follow-up <follow_up_issue_id>
+kaji close finish  <issue_id> --pr <pr_number> (--current-verdict-path PATH | --manual) --follow-up (none | <follow_up_issue_id>)
 
 kaji issue tmp-dir <issue_id>
-kaji config main-checkout
 ```
 
 - `--current-verdict-path`: harness が渡す `[verdict_path]`。`--manual`: 手動の起動。どちらか一方が必須で、省略時の既定はない。指定を忘れたときに、照合なしの merge へ進ませないためである。
 - 環境変数 `KAJI_VERDICT_CONTRACT`（runner が agent の step にだけ渡す）とも突き合わせる。設定されているのに `--manual` を指定した場合と、契約の `verdict_path` と指定した path が違う場合は、入力の誤りとして止める。
+- `--pr`: `merge` が出力した PR の番号。`cleanup` と `finish` は、branch 名で PR を探し直さない。
 - `--follow-up`: 引き継ぎの結果。agent が必ず申告する。
+- `finish` と `mark-follow-up` は、`cleanup` が用意した起動スクリプトから呼ばれなければ、終了コード 2 で止まる。
 - branch 名と worktree の場所は、引数で受け取らない。Issue 本文の先頭の NOTE（現行の Step 1 と同じ情報源）から読む。
 - default branch と remote の名前は、`kaji` の設定から読む。
 
@@ -116,16 +120,19 @@ kaji config main-checkout
 `kaji close *` は、標準出力に JSON を 1 行出す。標準エラーには、副作用が 1 つ終わるたびに 1 行出す。途中で強制終了しても、どこまで進んだかが残る。
 
 ```json
-{"issue": "721", "phase": "cleanup", "outcome": "stopped",
+{"issue": "721", "pr": 730, "phase": "cleanup", "outcome": "stopped",
  "results": {"pr_merge_result": "merged"},
  "reason": "expected exactly one checkout of main, found 2",
- "resume": "Run /kaji-issue-close 721 by hand in the main checkout. The PR is already merged and is not merged again."}
+ "resume": "Fix the cause, then resume from: kaji close cleanup 721 --pr 730 (do not run kaji close merge again)"}
 ```
 
 | フィールド | 内容 |
 |---|---|
+| `pr` | 対象の PR の番号。後の段階の `--pr` に渡す |
+| `next_kaji` | `cleanup` が終わったときだけ。起動スクリプトの絶対パス |
 | `outcome` | `done` または `stopped` |
-| `results` | 終わった項目だけを入れる。キーと値は、現行の skill が記録する変数（`worktree_result`、`tmp_cleanup_result` など）と同じにし、完了コメントの表へそのまま写せるようにする |
+| `results` | 終わった項目と、失敗した項目を入れる。まだ始めていない項目は入れない。キーと値は、現行の skill が記録する変数（`worktree_result`、`tmp_cleanup_result` など）と同じにし、完了コメントの表へそのまま写せるようにする |
+| `mark_done_exit_code` | `state:done` の付与に失敗したときだけ。`watch_labels` と同じ 2 か 3 |
 | `reason` | 止まった理由。`done` では `null` |
 | `resume` | 止まったときの続け方。`done` では `null` |
 
@@ -137,7 +144,8 @@ kaji config main-checkout
 
 想定外の例外も 0 以外で終わる。skill は「0 以外は `ABORT`」だけで判断できる。
 
-`kaji issue tmp-dir` と `kaji config main-checkout` は、絶対パスを 1 行出す。決められないときは、標準出力を空にし、理由を標準エラーに出して 0 以外で終わる。
+`kaji close mark-follow-up` の出力と終了コードは、`watch_labels mark-follow-up` と同じにする（0・2・3）。
+`kaji issue tmp-dir` は、絶対パスを 1 行出す。決められないときは、標準出力を空にし、理由を標準エラーに出して 0 以外で終わる。
 
 ### 止まる条件と、見送る条件
 
@@ -148,15 +156,17 @@ kaji config main-checkout
 | merge | main checkout を 1 つに決められない、または実行場所が main checkout ではない | 止まる。merge しない |
 | merge | 承認証跡がない・壊れている・I1〜I9 に反する。`review-poll` の判定が marker から見つかる、または `verdict.yaml` を使えない | 止まる。merge しない |
 | merge | 照合が必要な経路で、現在の PR の番号・URL・head・状態（`OPEN`）が証跡と一致しない | 止まる。merge しない |
+| merge | 対象の PR を 1 つに決められない（「方針」3） | 止まる。merge しない |
 | merge | GitHub が merge を拒否した、または merge 後の状態が `MERGED` にならない | 止まる。merge をやり直さない |
-| cleanup | PR が `MERGED` でない | 止まる。何も削除しない |
+| cleanup | `--pr` の PR が `MERGED` でない、head の branch が NOTE と違う、または同じ branch に `OPEN` の PR がある | 止まる。何も削除しない |
 | cleanup | main checkout を 1 つに決められない、または実行場所が main checkout ではない | 止まる。何も削除しない |
 | cleanup | 対象の worktree が別の repository のもの、または worktree の最上位でない | 止まる。何も削除しない |
 | cleanup | local の branch が remote の default branch に取り込まれていない、または確認できない | **見送る**。remote の branch の確認・削除は続ける |
 | cleanup | remote の branch を削除できない | 結果に `delete failed (manual action needed)` を記録して続ける |
-| finish | PR が `MERGED` でない、または引き継ぎが終わっていない（下の「引き継ぎの確認」） | 止まる。Issue を close しない |
-| finish | main の更新に失敗した | 止まる。Issue を close しない |
-| finish | Issue の close に失敗した、または `state:done` の付与に失敗した | 止まる。一時ディレクトリを削除しない |
+| cleanup | 起動スクリプトを用意できない、または main の更新に失敗した | 止まる。引き継ぎに進まない |
+| finish | `--pr` の PR が `MERGED` でない、または引き継ぎが終わっていない（下の「引き継ぎの確認」） | 止まる。Issue を close しない |
+| finish | Issue の close に失敗した | 止まる。`state:done` を付けず、一時ディレクトリも削除しない |
+| finish | `state:done` の付与に失敗した | 止まる。一時ディレクトリを削除しない。完了コメントも投稿しない |
 | finish | 一時ディレクトリの安全条件が成り立たない（途中の階層が symlink、main checkout を 1 つに決められないなど） | **見送る**。何も削除せず、終了コード 0 で終わる |
 | finish | 実行中の attempt のディレクトリと、対象の Issue の外 | 削除しない。対象の Issue の残りは削除する |
 
@@ -165,25 +175,25 @@ kaji config main-checkout
 harness から起動したとき:
 
 ```bash
-kaji close merge 721 --current-verdict-path /abs/.kaji-artifacts/721/runs/261225051744/steps/close/attempt-001/verdict.yaml
-kaji close cleanup 721
-# follow-up への引き継ぎ（agent。引き継いだ先が #730 だった場合）
-kaji close finish 721 --current-verdict-path /abs/…/verdict.yaml --follow-up 730
+kaji close merge 721 --current-verdict-path /abs/…/steps/close/attempt-001/verdict.yaml   # "pr": 730
+kaji close cleanup 721 --pr 730                                                          # "next_kaji": "/abs/…/kaji"
+# ここから先は、next_kaji の値を使う
+# follow-up への引き継ぎ（agent。引き継いだ先が #731 だった場合）
+"/abs/…/kaji" close mark-follow-up 731
+"/abs/…/kaji" close finish 721 --pr 730 --current-verdict-path /abs/…/verdict.yaml --follow-up 731
+"/abs/…/kaji" issue comment 721 --verdict-step close --verdict-status PASS --body-file - <<'EOF'
+…
+EOF
+"/abs/…/kaji" verdict publish --status=PASS …
 ```
 
-手動で起動したとき:
-
-```bash
-kaji close merge 721 --manual
-kaji close cleanup 721
-kaji close finish 721 --manual --follow-up none
-```
+手動で起動したときは、`--current-verdict-path` の代わりに `--manual` を指定し、最後の `verdict publish` を行わない。
 
 ## 制約・前提条件
 
 - 止まる条件を緩めない（#710 の完了条件）。
 - 承認証跡の書式と、条件 I1〜I9 は変えない。
-- follow-up への引き継ぎ（抜き出し、起票、marker）は agent に残す。変えるのは main checkout の場所の受け取り方だけにする。
+- follow-up への引き継ぎ（抜き出し、起票、marker）は agent に残す。変えるのは、main checkout の場所の受け取り方と、呼び出す `kaji` だけにする。
 - `.venv` は main の環境への symlink で、`kaji` は main checkout のコードで動く。main の更新の前後で、動くコードが変わる。
 - Git 2.36 以降が必要（`git worktree list -z`）。現行の skill と同じ。
 - 新しいコマンドの処理は application 層に、引数の解釈は command 層に置く（`tests/test_layer_imports.py`、ADR 009）。
@@ -194,7 +204,7 @@ kaji close finish 721 --manual --follow-up none
 | 種別 | 対象 |
 |---|---|
 | 追加 | `kaji_harness/issue_close.py`（3 段階の処理）、`kaji_harness/issue_tmp.py`（一時ディレクトリの解決と削除）、`kaji_harness/commands/close.py` |
-| 変更 | `kaji_harness/providers/_worktree.py`、`providers/github.py`、`providers/context.py`（NOTE の読み取り）、`errors.py`、`verdict_history.py`、`scripts/watch_labels.py`、`commands/`（`parser.py`・`main.py`・`issue.py`・`config.py`） |
+| 変更 | `kaji_harness/providers/_worktree.py`、`providers/github.py`、`providers/context.py`（NOTE の読み取り）、`errors.py`、`verdict_history.py`、`scripts/watch_labels.py`、`commands/`（`parser.py`・`main.py`・`issue.py`） |
 | skill | `kaji-issue-close/SKILL.md`、`_shared/skill-tmp-resolve.md` |
 | テスト・文書 | 「テスト戦略」「影響ドキュメント」のとおり |
 
@@ -217,7 +227,7 @@ git の出力はバイト列で受け取り、改行などを含む path を取�
 
 同じファイルに既にある `resolve_main_worktree()` は使わない。複数あるときに警告して先頭を選び、4〜6 を確かめないため、置き換えると止まる条件が緩む。こちらは artifacts の置き場所などを探す用途で、動作を変えない。改善指標の 4 か所にも含まれない。2 つの違いは docstring に書く。
 
-各コマンドは、実行のたびに自分で選び直す。agent は場所を運ばない。引き継ぎの bash は、`MAIN_REPO='[main_repo]'` を `MAIN_REPO=$(kaji config main-checkout) || { …; exit 1; }` に変える。
+`merge` と `cleanup` は、実行のたびに自分で選び直す。`cleanup` は、選んだ場所を起動スクリプトに書き込む。後のコマンドはそこから受け取るので、agent は場所を運ばない。引き継ぎの bash は、先頭の `MAIN_REPO='[main_repo]'` と `cd` の 2 行をやめ、`kaji` を起動スクリプトに置き換える。
 現行の Step 2.1 の確認（後の Bash が main checkout から始まるか）は、`merge` と `cleanup` が自分の実行場所を確かめて行う。skill には、コマンドの前に `cd` を付けないと書く。付けると、この確認の意味がなくなる。
 
 ### 2. 承認の照合と merge
@@ -234,37 +244,76 @@ git の出力はバイト列で受け取り、改行などを含む path を取�
 - `resolve_latest_verdict()` は、今は command 層にある。application 層から使えるように `verdict_history.py` へ移す。`kaji issue resolve-verdict` の動作は変えない。
 - 証跡は `load_evidence()` だけで検証する。
 - 照合する経路では、必ず `--match-head-commit <証跡の SHA>` を付けて merge する。照合なしに切り替える分岐を作らない。
+- merge は、branch 名ではなく PR の番号で行う。
 - PR の状態は、merge の前と後の両方で GitHub から読む。`gh pr merge` は、merge queue に入れただけでも成功として終わるため、`MERGED` を確かめてから先へ進む。反映の遅れに備え、後の読み取りは最大 5 回、1 秒おきに行う。
 - 応答は Pydantic の strict な model で検証する。
 
-### 3. 続きからの実行
+### 3. 対象の PR の特定と、続きからの実行
 
-状態ファイルは作らない。各段階が、GitHub と Git の現在の状態を見て、終わった操作を飛ばす。
+**対象の PR**: `merge` は、branch 名に一致する同じ repository の PR を、状態を問わず一覧で取得する。`gh pr view <branch>` は `OPEN` を優先するため使わない。branch が再利用されていると、merge 済みの PR の代わりに、別の PR を選ぶからである。
 
-- **merge**: PR が既に `MERGED` なら、merge を呼ばない。照合しない経路では `already merged` を記録して 0 で終わる。照合する経路では、今と同じく状態の不一致で止まり、`resume` に続け方を出す。
-- **cleanup**: worktree の path がなく、その path も branch も worktree の一覧になければ、`already removed` とする。一覧に残っていれば止まる。branch がなければ `confirmed absent` とする。
-- **finish**: main の更新、Issue の close、ラベル、削除は、どれも繰り返せる。
+NOTE の PR の行（`kaji issue set-pr-note` が書く）が指す PR が `OPEN` か `MERGED` なら、それを対象にする。指す PR がないか、`CLOSED` なら、一覧から次のように決める。
 
-続け方は 2 種類だけにする。
+| 一覧の状態 | 動作 |
+|---|---|
+| `OPEN` が 1 つ、`MERGED` なし | それを対象にする |
+| `MERGED` が 1 つ、`OPEN` なし | 対象は merge 済み |
+| それ以外（`OPEN` と `MERGED` の両方、複数、なし） | 止まる |
+
+NOTE の PR が `MERGED` で、ほかに `OPEN` の PR がある場合も止まる。新しい PR が正しい対象なら、人が `kaji issue set-pr-note` で指定し直す。
+
+対象が merge 済みなら、どの経路でも merge を呼ばない。照合しない経路では `already merged` を記録して 0 で終わる。照合する経路では、今と同じく状態の不一致で止まる。
+
+**続きからの実行**: 状態ファイルは作らない。merge の後の続きは、`merge` を通らずに `cleanup --pr <番号>` から始める。現行の「Step 4 から再開し、Step 3 を実行しない」と同じである。
 
 | 止まった時点 | `resume` |
 |---|---|
 | merge の前 | 理由ごとの直し方。証跡の問題なら `kaji run <workflow> <id> --from review-poll`。手動での実行は案内しない（承認の照合を避ける道になるため） |
-| merge の後 | main checkout で `/kaji-issue-close <id>` を手動で実行する。merge 済みなので、終わった操作を飛ばして続きから進む |
+| merge を呼んだが、結果を確かめられない | PR の番号と、GitHub で状態を確かめる手順。`MERGED` なら `cleanup` から始める |
+| `cleanup` の途中 | `kaji close cleanup <id> --pr <番号>` から始める |
+| 引き継ぎか `finish` の途中（`state:done` の失敗を除く） | 同じ起動スクリプトで、引き継ぎの確認と `finish` を続ける。スクリプトが残っていなければ `cleanup --pr <番号>` から始める。人が続けるときは `--manual` を指定する |
+| `state:done` の付与の失敗 | `python -m kaji_harness.scripts.watch_labels mark-done <id>` だけを再実行する。Issue は close 済みなので、ほかの操作をやり直さない |
 
-止まった harness の session の中で続ける場合は、`--manual` が拒否されるため、`kaji close cleanup` から始める。`cleanup` は経路の指定を必要とせず、PR が `MERGED` であることを自分で確かめる。
+`cleanup` と `finish` の操作は、どれも繰り返せる。
+
+- worktree の path がなく、その path も branch も worktree の一覧になければ、`already removed` とする。一覧に残っていれば止まる。
+- branch がなければ `confirmed absent` とする。
+- 引き継ぎは、既存の marker で再利用する。
+- close 済みの Issue は、close 済みとして扱う。
+
+skill には、`resume` を示されて続ける場合の入口として、「`merge` を呼ばず、`cleanup` から始める」と書く。その案内を使わずに最初から起動しても、上の規則により、merge をやり直すことも、別の PR を merge することもない。
+
+`state:done` の失敗では、`results` に `issue_close_result` と `watch_labels_result: failed (rerun needed)` を、`mark_done_exit_code` に元の終了コードを入れる。`finish` 自身の終了コードは 1 である。skill は現行と同じく、完了コメントを投稿せず、この 2 つの値と再実行のコマンドを `ABORT` の verdict に書く。
 
 ### 4. main の更新で kaji のコードが変わる場合
 
-今は「main の更新 → 引き継ぎ → Issue の close」の順で、更新の後に新しい process をいくつも起動する。skill の文章は古いまま、`kaji` だけが新しくなるため、コマンドの形が変わると途中で止まる。
+順序は現行のまま、「main の更新 → 引き継ぎ → Issue の close」とする。更新に失敗したら、follow-up の起票も marker の書き込みも始まらない。
 
-`finish` では、main の更新を引き継ぎの後に移し、更新から一時ディレクトリの削除までを 1 つの process で行う。
+更新の後も、更新前の `kaji` を最後まで使う。`cleanup` は、main を更新する直前に、次のものを新しい一時ディレクトリに置く。
 
-- 必要な module と設定は、更新の前にすべて読み込む。更新の後は、`kaji_harness` を新しく import せず、`kaji` の子 process も起動しない。`git` と `gh` だけを呼ぶ。
-- `state:done` の付与は、`scripts/watch_labels.py` の処理を関数として切り出し、同じ process で呼ぶ。`python -m kaji_harness.scripts.watch_labels` の動作は変えない。
-- 更新の後に agent が使うのは、既存の `kaji issue comment` と `kaji verdict publish` だけになる。
+- 実行中の `kaji_harness` の写し（約 2 MB）
+- 更新前の `.kaji/config.toml` と `config.local.toml` の写し
+- 起動スクリプト `kaji`。写しの場所を作業ディレクトリにし、写しを import root として CLI を起動する（`self_command.py` の bootstrap を使う）。main checkout の場所も渡す。作業ディレクトリが変わるため、file の引数は絶対パスで渡す（skill は既に `[skill_tmp_dir]` の絶対パスを使っている）
 
-`self_command.py` の仕組みは使わない。import する場所を固定するもので、その場所のファイルが書き換わる場合には効かないためである。
+用意できたら、更新の前に、起動スクリプトから `kaji --version` を実行して動くことを確かめる。
+
+後のコマンドは、引き継ぎで使う `kaji issue …`、`mark-follow-up`、`finish`、完了コメント、`kaji verdict publish` まで、すべてこのスクリプトから呼ぶ。skill の文章とコードの版がそろい、更新後のコードが import できなくても、設定の書式が変わっても、完了コメントと verdict の公開まで進む。外部の package は main の更新では変わらない。
+
+`self_command.py` の仕組みだけでは足りない。import する場所を固定するもので、その場所のファイルが書き換わるためである。
+
+**更新後の設定に従うもの**: ラベルの処理だけは、main checkout の更新後の `.kaji/config.toml` を見る。`[watch]` の表があるかだけを TOML として読むので、ほかの設定の書式が変わっても影響を受けない。親の `state:done` と、follow-up の `state:needs-maintainer` の両方に使う。
+
+| 更新後の `[watch]` | 動作 |
+|---|---|
+| ある（更新で追加された場合を含む） | ラベルの前提を確かめて付ける |
+| ない（更新で削除された場合を含む） | 前提も確かめず、`skipped (no [watch])` とする |
+| 表でない、または TOML として読めない | 終了コード 2 の失敗 |
+
+ラベルの処理は `scripts/watch_labels.py` から関数として切り出して共用する。`python -m kaji_harness.scripts.watch_labels` の動作は変えない。
+
+**置き場所**: 標準の一時ディレクトリを使う。harness では `KAJI_TMP_DIR` の中になり、`finish` の削除から守られる。手動では OS の一時ディレクトリになり、Issue の一時ディレクトリをすべて削除した後も、完了コメントを投稿できる。所有者だけが読める権限で作り、削除は OS に任せる。
+
+runner は `close` を始める前に起動した process で、verdict を読む処理も読み込み済みである。この設計では変えず、完了を受け取れることをテストで確かめる。
 
 この Issue 自身の `close` は、変更前の skill の手順で進み、途中でコードと `skill-tmp-resolve.md` が新しくなる。そこで、旧手順が使う `watch_labels` と既存のコマンドを残す。`skill-tmp-resolve.md` も「sh のブロックが 1 つ」の形を保ち、旧手順どおりに前へ `cd` の行を足しても動くようにする。
 
@@ -290,25 +339,24 @@ git の出力はバイト列で受け取り、改行などを含む path を取�
 - 解決: `KAJI_TMP_DIR` があれば、その物理パスを返す（main checkout は選ばない）。なければ `select_main_checkout()` の下に `manual-XXXXXX` を作る。
 - 削除: 直前に `select_main_checkout()` で選び直す。`tmp`・`tmp/kaji`・`tmp/kaji/<id>` が実ディレクトリかを確かめ、symlink の先はたどらない。harness 経由で `KAJI_TMP_DIR` がなければ見送る。結果の文字列は現行の `TMP_CLEANUP_RESULT` と同じにする。
 
-`finish` の main の更新は、実行場所が default branch を checkout した worktree の最上位であることだけを確かめ、checkout が 1 つであることは求めない。現行も、merge の後に checkout が増えた場合は、更新と close を続け、一時ディレクトリの削除だけを見送るためである。
+`finish` が main checkout を選び直すのは、一時ディレクトリを削除するときだけである。`cleanup` の後に checkout が増えた場合は、現行と同じく Issue の close を続け、一時ディレクトリの削除だけを見送る。
 
 ### 現行と異なる点
 
 | 違い | 理由 |
 |---|---|
-| main の更新が、引き継ぎの前から後に移る | 「4.」のとおり。更新に失敗したら Issue を close しない点は同じ。引き継ぎは marker で再利用されるので、続きから実行しても重複しない |
+| main の更新の後も、更新前の `kaji` を使う | 「4.」のとおり。操作の順序と、`[watch]` を更新後の設定で判断する点は現行と同じ |
+| 対象の PR を 1 つに決められないと止まる。merge の後に同じ branch の `OPEN` の PR があると、`cleanup` が止まる | 別の PR を merge しないため。remote の branch の削除で、その PR を閉じないため |
 | worktree が既にないとき、止まらずに進む | 続きから実行できるようにするため。path か branch の登録が残っていれば止まる |
 | merge の後に `MERGED` を確かめ、`cleanup` と `finish` も確かめる | コマンドを分けると、順序を飛ばして呼べるようになるため。通常の経路の結果は変わらない |
 | NOTE が標準の形でないと止まる | 現行の手順も、この形を前提に path を組み立てている |
 | 引き継ぎの申告と本文の食い違いで止まる | 完了条件「引き継ぎが終わっていない → close しない」を、コードでも守るため |
-| 引き継ぎの途中で main checkout を 1 つに決められないと止まる | agent が場所を運ばず、そのつど選び直すため。merge の後に checkout が増えた場合だけに起きる。親 Issue は close されない |
 | 証跡の JSON の先頭に BOM がある、または整数が `1.0` と書かれていると拒否する | jq は BOM を受理する。producer はどちらも書かない。厳しくなる向きの差だけである |
-| `[watch]` の宣言を、main の更新の前に読む | その PR 自身が `[watch]` を足した場合だけ、`state:done` を付けない |
 
 ### 移行の手順
 
 1. 比較用の正解データを固定する（「テスト戦略」の bridging test）。
-2. `select_main_checkout()` と `issue_tmp.py` を作り、`kaji issue tmp-dir` と `kaji config main-checkout` を足す。
+2. `select_main_checkout()` と `issue_tmp.py` を作り、`kaji issue tmp-dir` を足す。
 3. `kaji close merge`、`cleanup`、`finish` の順に作る。
 4. skill をコマンドの呼び出しに置き換え、bash を実行していたテストを、コマンドのテストに置き換える。
 5. 文書と CHANGELOG を更新し、ベースラインを測り直す。
@@ -319,9 +367,11 @@ git の出力はバイト列で受け取り、改行などを含む path を取�
 |---|---|---|---|
 | 安全確認の扱い | 止まる条件を緩めない | #710 の完了条件、Issue 本文「重要判断」 | 「止まる条件と、見送る条件」の表。緩い `resolve_main_worktree()` を使わない |
 | 動作と公開の interface | 既存のコマンドと `close` の verdict を変えない | Issue 本文「対象スコープの明示」 | 追加だけにした。順序などの違いは「現行と異なる点」に挙げた |
-| 引き継ぎの扱い | agent に残し、main checkout の場所の受け取り方だけを変える | Issue 本文「含めない」 | `kaji config main-checkout` で受け取る |
+| 引き継ぎの扱い | agent に残し、main checkout の場所の受け取り方だけを変える | Issue 本文「含めない」 | 起動スクリプトが場所を持つ |
 | コマンドの形 | `merge`・`cleanup`・`finish` の 3 つに分ける | AI の仮定。Issue 本文が設計に委ね、「後から変えられる」としている。元に戻せない操作の区切りと、続きを始める位置が一致する。`review-design` で確かめる | 名前は `kaji close <段階>`。`kaji issue close` は `gh` への転送で既に使っている |
-| main の更新の位置 | 引き継ぎの後に移し、close と同じ process で行う | AI の仮定。完了条件「コードが変わっても最後まで進む」を満たすため。順序は後から変えられる。`review-design` と、更新でコードが壊れるテストで確かめる | 「4.」のとおり |
+| main の更新の順序と `[watch]` の判断 | 現行の順序を保ち、更新後の `[watch]` に従う | Issue 本文「動作の変更: しない」、現行の Step 5 → 5.4 → 5.5.1 | `cleanup` の最後で更新する。`[watch]` の有無だけを更新後のファイルから読む |
+| 更新後に使うコード | 更新前の `kaji` の写しを使う | AI の仮定。完了条件「コードが変わっても最後まで進む」を満たすため。写しがないと、更新後のコードが壊れたときに完了コメントも verdict も出せない。後から変えられる。`verify-design` と、更新でコードが壊れるテストで確かめる | 「4.」のとおり |
+| 対象の PR | 番号で固定し、決められなければ止める | AI の仮定。完了条件「続きから実行しても、merge をやり直さない」を満たすため。後から変えられる。`verify-design` と branch の再利用のテストで確かめる | 「3.」のとおり |
 | 続きからの実行 | 状態ファイルを作らず、現在の状態から判断する | AI の仮定。記録と実際の食い違いが起きない。`review-code` と中断のテストで確かめる | 「3.」のとおり |
 | 経路の指定 | `--current-verdict-path` か `--manual` を必須にし、環境変数と突き合わせる | AI の仮定。現行の「`[verdict_path]` の有無で決める」規則を、忘れたときに止まる形にした。`review-code` で確かめる | 既定値を置かない |
 | `finish` での引き継ぎの確認 | 申告と本文を照合する | AI の仮定。完了条件を守る場所をコードに持たせるため。引き継ぎの処理は移していない。`review-design` で確かめる | 見出しは英語と日本語だけ |
@@ -345,12 +395,14 @@ git の出力はバイト列で受け取り、改行などを含む path を取�
 | `test_issue_close_evidence_jq.py` | 上の bridging test | 証跡の検証 |
 | `test_issue_close_reviewed_sha.py`、`test_issue_close_approval_route.py` | SHA を必ず渡す、照合なしに切り替えない、経路の分類、`reviewDecision` を使わない | `merge` |
 | `test_issue_close_tmp_cleanup.py`、`test_skill_tmp_paths.py` の解決処理 | 見送りの全条件、実行中の attempt の保護、一部だけの失敗 | `issue_tmp.py` |
-| `test_issue_close_watch_labels_result.py`、`test_watch_skills.py`、`test_skill_remote_placeholder.py` | ラベルの結果の記録、remote 名を固定しない | `finish` の結果と、設定した remote 名での実行 |
+| `test_issue_close_watch_labels_result.py`、`test_watch_skills.py`、`test_skill_remote_placeholder.py` | ラベルの結果の記録、失敗時の終了コード 2・3 と再実行の案内、失敗時に完了コメントを投稿しない、remote 名を固定しない | `finish` の結果、skill の `ABORT` の手順、設定した remote 名での実行 |
 
 here-document の終端や NUL の置き換えなど、値を bash に埋め込むための規則だけを確かめるテストは、規則ごとなくなる。そこで守っていた「不正な branch 名を拒否する」動作は、`select_main_checkout()` のテストに残す。`test_issue_close_follow_up_id.py` は残し、main checkout の受け取り方だけを合わせる。
 
 #### Small テスト
 
+- 対象の PR の決定（NOTE の有無と状態、一覧の `OPEN`・`MERGED`・`CLOSED` の組み合わせ、fork の同名 branch）
+- `[watch]` の有無の読み取り（ほかの設定が古いコードでは読めない場合、表でない場合を含む）
 - 経路の判定（引数、環境変数、`review-poll` の判定の組み合わせ）
 - PR と証跡の照合（番号・URL・head・状態を 1 つずつ変える）
 - NOTE の読み取り（標準の形、別の Issue、重複、CRLF）
@@ -364,14 +416,19 @@ here-document の終端や NUL の置き換えなど、値を bash に埋め込�
 - 上の表の、選択・削除・一時ディレクトリの場合分け
 - 止まる条件ごとに、それより後の操作が 1 つも呼ばれないこと（`gh` と `git` の呼び出しの記録で確かめる）
 - 見送る条件ごとに、残りの処理が続き、終了コードが 0 であること
-- 各操作の直後で失敗させ、もう一度実行すると最後まで進むこと。merge の呼び出しは通算 1 回であること
+- 各操作の直後で失敗させ、`resume` のとおりに続けると最後まで進むこと。merge の呼び出しは通算 1 回であること
+- merge の後に、同じ branch 名で新しい `OPEN` の PR を作り、`cleanup` からの再開と、最初からの起動（harness・手動）を行う。どれも新しい PR を merge せず、remote の branch も削除しないこと。NOTE に PR の行がない場合も確かめる
+- main の更新に失敗したとき、follow-up の起票、marker、ラベルの書き込みが 1 つもないこと
+- 更新で `[watch]` を追加した場合と削除した場合に、親と follow-up のラベルが更新後の宣言に従うこと
+- `state:done` の付与が 2 と 3 で失敗したとき、結果・元の終了コード・再実行のコマンドが出て、一時ディレクトリが残ること。そのコマンドだけでラベルが付くこと
 - merge が成功を返しても、状態が `OPEN` のままなら止まること（merge queue）
-- main checkout を 2 つにした状態の `finish`（更新と close は進み、一時ディレクトリだけを見送る）
+- `cleanup` の後に main checkout を 2 つにした `finish`（close は進み、一時ディレクトリだけを見送る）
 
 #### Large テスト
 
 - **large_local**: `kaji` を別 process で起動し、harness の経路と手動の経路を、`merge` から `finish` まで通す。remote はローカルの bare repository、`gh` は代役にする。
-- **large_local**: main の更新で `kaji_harness` が import できない状態になる repository を作り、`finish` が最後まで進むこと。
+- **large_local**: main の更新で、`kaji_harness` が import できなくなり、設定も更新前のコードで読めなくなる repository を作る。引き継ぎ、`finish`、完了コメント、`verdict publish` まで、起動スクリプトで進むこと。手動の経路では、一時ディレクトリを削除した後に完了コメントを投稿できること。
+- **large_local**: 上と同じ更新を、agent の代役を使った `kaji run` の `close` step の中で行い、runner が verdict を受け取って `PASS` で終わること。
 - **large_forge**: merge 済みの PR を読み取り、応答の model が実際の GitHub の応答を受理すること（読み取りだけ）。
 
 実際の PR の merge はテストに含めない。元に戻せない操作であり、Issue の「ワークフロー完了後の確認項目」に実案件 3 件の確認がある。
@@ -383,7 +440,7 @@ here-document の終端や NUL の置き換えなど、値を bash に埋め込�
 
 ### 長時間 acceptance の配置
 
-該当なし。acceptance は pytest だけで、入れ子の `kaji run` も、外部の agent を含む dogfooding もない。関連する既存の 935 件は約 5 秒で終わり、`implement` の timeout（6000 秒）の 25% を大きく下回る。実案件での確認は、Issue で既にワークフロー完了後へ分けられている。
+該当なし。acceptance は pytest だけで、外部の agent を含む dogfooding はない。`kaji run` を使うテストは、代役の agent による `close` step 1 つだけで、数秒で終わる見込みである。関連する既存の 935 件は約 5 秒で終わり、`implement` の timeout（6000 秒）の 25% を大きく下回る。実案件での確認は、Issue で既にワークフロー完了後へ分けられている。
 
 ## 影響ドキュメント
 
@@ -397,7 +454,7 @@ here-document の終端や NUL の置き換えなど、値を bash に埋め込�
 | docs/dev/workflow_completion_criteria.md | あり | `finish` が引き継ぎの申告と本文を照合することを足す |
 | docs/guides/git-worktree.md | あり | `close` の処理の順序 |
 | docs/cli-guides/watch.md | あり | `mark-done` の呼び出し元 |
-| docs/reference/configuration.md | あり | `kaji config main-checkout` を足す |
+| docs/reference/configuration.md | あり | `[watch]` の節の、`close` のラベル処理の説明 |
 | CHANGELOG.md | あり | 新しい skill には、新しいコマンドを持つ `kaji` が必要なことを書く |
 | docs/adr/ | なし | ADR 008 決定 3 の適用で、新しい技術の選択はない |
 | AGENTS.md | なし | 規約と skill の名前は変わらない |
@@ -412,9 +469,10 @@ here-document の終端や NUL の置き換えなど、値を bash に埋め込�
 | 一時ディレクトリの解決 | `.claude/skills/_shared/skill-tmp-resolve.md` | 「Through the harness (`KAJI_TMP_DIR` is set), the main checkout is not selected」 |
 | 承認証跡 | `kaji_harness/review_poll_evidence.py`、`docs/ARCHITECTURE.md` § review-poll approval evidence | `load_evidence()` は v2 と v3 だけを受理し、I1〜I9 を検証する。文書は「Missing or mismatched evidence is not filled in from the current state of the PR; it stops」と定める |
 | 既存の選択処理 | `kaji_harness/providers/_worktree.py:39` | 複数あるとき `warning: multiple worktrees checking out …; using …` を出して先頭を返す。安全確認には使えない |
-| 起動の仕組み | `kaji_harness/self_command.py` | import root を固定して子を起動する。ファイルの書き換えからは守らない |
+| 起動の仕組み | `kaji_harness/self_command.py` | import root を固定して子を起動する。ファイルの書き換えからは守らない。設計時に、写しから `kaji issue view`・`read-verdicts`・`verdict publish --help` が動くことを確かめた |
+| ラベルの処理 | `kaji_harness/scripts/watch_labels.py`、`tests/test_issue_close_watch_labels_result.py` | `[watch]` がなければ何もせず 0、ラベルの不足は 2、書き込みの失敗は 3。失敗時は完了コメントを投稿せず、`mark-done` だけの再実行を案内する |
 | 契約の環境変数 | `kaji_harness/verdict_publish.py` | `KAJI_VERDICT_CONTRACT` は、`issue_id`・`step_id`・`verdict_path` を持つ契約ファイルを指す |
 | gh v2.100.0 の merge | https://github.com/cli/cli/blob/v2.100.0/pkg/cmd/pr/merge/merge.go | `merge()` は merge 済みなら `return nil`。merge queue では「will be added to the merge queue … when ready」と出して `return nil`。`MatchHeadCommit` は `expectedHeadOid` に渡る |
-| gh v2.100.0 の PR の検索 | https://github.com/cli/cli/blob/v2.100.0/pkg/cmd/pr/shared/finder.go | branch 名での検索は `OPEN` の PR を先に並べ、`MERGED` の PR も返す。branch を削除した後も状態を読める |
+| gh v2.100.0 の PR の検索 | https://github.com/cli/cli/blob/v2.100.0/pkg/cmd/pr/shared/finder.go | branch 名での検索は `OPEN` の PR を先に並べる。branch が再利用されると別の PR を選ぶため、対象の特定に使わない |
 | git-worktree | https://git-scm.com/docs/git-worktree | `list --porcelain -z` は各行を NUL で終える。改行を含む path を解釈できる。`remove` は clean な worktree だけを削除する |
 | テスト規約 | `docs/dev/testing-convention.md` | 実行時コードの変更は Small / Medium / Large の観点を定める |
