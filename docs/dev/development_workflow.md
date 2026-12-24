@@ -243,7 +243,7 @@ After the PR is created (`/kaji-i-pr` adds the PR number):
 > [!NOTE]
 > **Worktree**: `../kaji-feat-123`
 > **Branch**: `feat/123`
-> **PR**: #456
+> **PR**: gh:456
 ```
 
 On PASS of `/kaji-i-dev-final-check`, the design document is attached right under the NOTE (for details, see "Issue body update protocol" in [workflow_completion_criteria.md](./workflow_completion_criteria.md)).

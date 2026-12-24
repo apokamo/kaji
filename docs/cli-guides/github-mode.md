@@ -193,6 +193,27 @@ compatibility contract.
   posts the `step=start status=PASS` report once, then prints the verdict. Expected failures print
   an `ABORT` verdict and exit 0; a second positional argument (the removed `prefix`) is a usage
   error (exit 2) with no side effects. Re-running after a partial stop is safe (Issue #569).
+- `kaji issue set-pr-note <id> --pr <pr>` writes the line `> **PR**: gh:<number>` into the kaji NOTE at
+  the top of the Issue body and changes nothing else, including blank lines and line endings.
+  `/kaji-i-pr` uses it after creating the PR (Issue #713).
+  - **Arguments**: `<pr>` is `715`, `gh:715`, `#715`, or a pull request URL. `--commit` is accepted and
+    does nothing.
+  - **Where the line goes**: after the Branch line (at the end of the NOTE without one). An existing PR
+    line with another number is replaced. If the body does not start with a kaji NOTE, a NOTE with only
+    the PR line is put above the body.
+  - **stdout**: one JSON line such as `{"issue": "713", "pr": "gh:715", "result": "added"}`. The reason
+    of a failure goes to stderr.
+
+    | `result` | Meaning | Exit code |
+    |---|---|---|
+    | `added` / `updated` | The line was added / replaced, and the body on GitHub is the expected one | 0 |
+    | `unchanged` | The line already has this number. Nothing was sent | 0 |
+    | `not_updated` | The body is as before (for example, reading or editing failed, or the NOTE has two or more PR lines) | 3 |
+    | `unconfirmed` | An update was tried, but the body could not be confirmed. Check the Issue and its edit history | 3 |
+
+  - Invalid arguments or configuration exit 2 without JSON and without an update. Any other ending without
+    JSON does not tell whether the body was updated.
+  - An edit by someone else between the read and the update can be overwritten.
 
 ### 2.2 Sequential Issue series
 

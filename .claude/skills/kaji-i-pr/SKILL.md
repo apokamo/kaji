@@ -245,10 +245,25 @@ fi
 After creating the PR, add the PR number to the metadata (NOTE block) of the Issue body:
 
 ```bash
-CURRENT_BODY=$(kaji issue view [issue_id] --json body -q '.body')
-# Build a body with **PR**: [pr_ref] added after the **Branch** line, then update it
-kaji issue edit [issue_id] --commit --body "..."
+kaji issue set-pr-note [issue_id] --commit --pr "[pr_ref]"
 ```
+
+The command changes only the PR line of the NOTE and prints one JSON line with `result`
+(details: [docs/cli-guides/github-mode.md § 2](../../../docs/cli-guides/github-mode.md#2-kaji-issue--kaji-pr-behavior)).
+**Whatever the result is, do not build, edit, or restore the Issue body yourself.** Replacing the whole
+body by hand is how Issue bodies were lost before.
+
+Decide the step status from both `result` on stdout and the exit code. Never conclude "not updated"
+from the exit code alone:
+
+| Command result | Step status | What to report |
+|----------------|-------------|----------------|
+| `added` / `updated` / `unchanged` with exit 0 | `PASS` | The `result` in the `Issue body` row of Step 6 |
+| `not_updated` with exit 3 | `PASS` | The PR was created and the Issue body was not updated (it is as before). Add the error from stderr and the command above, to run later |
+| Anything else: `unconfirmed`, no JSON or unreadable JSON (for example exit 1), or a `result` that does not match the exit code | `ABORT` | The PR was created but the state of the Issue body is unknown. Add the exit code and stderr, how to check (`kaji issue view [issue_id]` and the "edited" history of the body on GitHub), and that the workflow resumes with `kaji run <workflow> [issue_id] --from review-poll` after the check |
+
+- `not_updated` is not `RETRY`: the PR already exists, so running the step again would stop at `kaji pr create`.
+- An unknown state is `ABORT`: going on to `/kaji-issue-close` with a damaged body would lose the post-workflow checks.
 
 ### Step 6: Completion report
 
@@ -263,11 +278,14 @@ Report in the following format:
 | PR | [pr_ref] |
 | URL | [pr_url] |
 | Commit tidy-up | git absorb run / skipped |
+| Issue body | PR line added / updated / unchanged, "not updated (as before)", or "state unknown" (Step 5) |
 
 ### Next step
 
 When the PR is ready to merge, run `/kaji-issue-close [issue_id]`.
 ```
+
+If Step 5 did not update the body or left its state unknown, add what the table of Step 5 asks for.
 
 ## Out of scope
 
@@ -285,6 +303,7 @@ reason: |
   Completed creating the PR
 evidence: |
   push and kaji pr create succeeded
+  Issue body: (result of Step 5)
 suggestion: |
 ---END_VERDICT---
 ```
@@ -293,6 +312,6 @@ suggestion: |
 
 | status | Condition |
 |--------|-----------|
-| PASS | PR created successfully |
+| PASS | PR created successfully, and Step 5 ended in one of its `PASS` rows |
 | RETRY | A failure that a retry can resolve |
-| ABORT | A failure that prevents continuing / provider mismatch in Step 0 |
+| ABORT | A failure that prevents continuing / provider mismatch in Step 0 / the state of the Issue body is unknown in Step 5 |

@@ -106,8 +106,8 @@ if args[:1] == ["issue"]:
         print(url)
         now = tick(1)  # GitHub can bump updated_at a second after the comment (#708)
     elif args[1] == "edit":
-        if opt("--body"):
-            issue["body"] = opt("--body")[0]
+        if opt("--body-file") == ["-"]:
+            issue["body"] = sys.stdin.read()
         issue["labels"] = [n for n in issue["labels"] if n not in opt("--remove-label")]
         issue["labels"] += [n for n in opt("--add-label") if n not in issue["labels"]]
     elif args[1] == "close":
@@ -228,7 +228,9 @@ def test_end_to_end_order_and_no_double_write(env: dict[str, str]) -> None:
     assert _writes(env) == []
     applied = _run(env, "apply", "--sweep", sweep, "--approved-plan-sha", sha)
     assert applied.returncode == 0, applied.stderr
-    order = [(c[1], c[2], "--body" in c, "--add-label" in c) for c in _writes(env)]
+    order = [
+        (c[1], c[2], "--body" in c or "--body-file" in c, "--add-label" in c) for c in _writes(env)
+    ]
     assert order == [
         ("comment", "10", True, False),
         ("edit", "10", True, False),

@@ -10,7 +10,9 @@ provider 共通の純粋関数群。Phase 3 では `branch_name` / `worktree_dir
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal
 
 from ..design_dir import LEGACY_DESIGN_DIR, validate_design_dir
 from ._mappings import LABEL_TO_PREFIX
@@ -22,6 +24,11 @@ _SLUG_RE = re.compile(r"[a-z0-9][a-z0-9-]{0,39}")
 # 一部であり、自由入力にすると path / branch policy を provider 外へ漏らす。
 # 既知 prefix 値（_mappings.LABEL_TO_PREFIX の values）に限定する。
 _ALLOWED_BRANCH_PREFIXES: frozenset[str] = frozenset(LABEL_TO_PREFIX.values())
+
+# Issue #713: accepted PR notations and the metadata lines of the kaji NOTE.
+_PR_NUMBER_RE = re.compile(r"(?:gh:|#|https://github\.com/[^/\s]+/[^/\s]+/pull/)?([1-9][0-9]*)")
+_NOTE_HEADER = "> [!NOTE]"
+_NOTE_FIELD_RE = re.compile(r">[ \t]*\*\*(Worktree|Branch|PR)\*\*:")
 
 
 def validate_slug(slug: str) -> None:
@@ -151,3 +158,117 @@ def build_worktree_note_body(current_body: str, *, worktree: str, branch: str) -
     if not body:
         return note + "\n"
     return f"{note}\n\n{body}"
+
+
+@dataclass(frozen=True)
+class PrNoteUpdate:
+    """Issue body with the PR line, and what changed.
+
+    Attributes:
+        body: The new Issue body.
+        result: ``added``, ``updated`` or ``unchanged``.
+    """
+
+    body: str
+    result: Literal["added", "updated", "unchanged"]
+
+
+def parse_pr_number(raw: str) -> str:
+    """Return the PR number of a PR reference.
+
+    Args:
+        raw: ``715``, ``gh:715``, ``#715`` or a GitHub pull request URL.
+
+    Returns:
+        The number as ASCII digits, such as ``715``.
+
+    Raises:
+        ValueError: ``raw`` is not one of the accepted notations.
+    """
+    match = _PR_NUMBER_RE.fullmatch(raw)
+    if match is None:
+        raise ValueError(
+            f"invalid PR {raw!r}: expected '<number>', 'gh:<number>', '#<number>' "
+            "or 'https://github.com/<owner>/<repo>/pull/<number>'"
+        )
+    return match.group(1)
+
+
+def set_pr_note_line(current_body: str, pr_number: str) -> PrNoteUpdate:
+    """Set the PR line of the kaji NOTE at the top of an Issue body.
+
+    Only the PR line changes; every other character stays, including blank lines and line
+    endings. Lines are separated by ``\\n`` only (``str.splitlines`` also splits at U+2028 and
+    others), and a ``\\r`` before it is part of the line ending. The rest of the body is not
+    searched, because an attached design document can contain the same lines.
+
+    Args:
+        current_body: The current Issue body.
+        pr_number: PR number from ``parse_pr_number``.
+
+    Returns:
+        The new body and what changed. Without a kaji NOTE, a NOTE with only the PR line is
+        put above the body.
+
+    Raises:
+        ValueError: The NOTE has more than one PR line, so the right one is unknown.
+    """
+    pr_line = f"> **PR**: gh:{pr_number}"
+    lines = current_body.split("\n")
+    start, end = _leading_note_range(lines)
+    fields: dict[str, list[int]] = {"Worktree": [], "Branch": [], "PR": []}
+    for index in range(start, end):
+        match = _NOTE_FIELD_RE.match(lines[index])
+        if match is not None:
+            fields[match.group(1)].append(index)
+
+    if not any(fields.values()):
+        first_line, separator, _ = current_body.partition("\n")
+        newline = "\r\n" if separator and first_line.endswith("\r") else "\n"
+        note = f"{_NOTE_HEADER}{newline}{pr_line}{newline}"
+        body = f"{note}{newline}{current_body}" if current_body else note
+        return PrNoteUpdate(body, "added")
+
+    if len(fields["PR"]) > 1:
+        raise ValueError(f"the NOTE of the Issue body has {len(fields['PR'])} PR lines")
+
+    if fields["PR"]:
+        index = fields["PR"][0]
+        if _pr_number_of_note_line(lines[index]) == pr_number:
+            return PrNoteUpdate(current_body, "unchanged")
+        lines[index] = pr_line + ("\r" if lines[index].endswith("\r") else "")
+        return PrNoteUpdate("\n".join(lines), "updated")
+
+    previous = fields["Branch"][0] if fields["Branch"] else end - 1
+    if previous < len(lines) - 1:
+        lines.insert(previous + 1, pr_line + ("\r" if lines[previous].endswith("\r") else ""))
+    else:
+        # The body ends without a line break: end the last line like the one before it.
+        if lines[previous - 1].endswith("\r"):
+            lines[previous] += "\r"
+        lines.append(pr_line)
+    return PrNoteUpdate("\n".join(lines), "added")
+
+
+def _leading_note_range(lines: list[str]) -> tuple[int, int]:
+    """Return the line range of the NOTE at the top of the body (empty without a NOTE)."""
+    start = 0
+    while start < len(lines) and not lines[start].strip(" \t\r"):
+        start += 1
+    if start == len(lines) or lines[start].rstrip(" \t\r") != _NOTE_HEADER:
+        return start, start
+    end = start + 1
+    while end < len(lines) and lines[end].startswith(">"):
+        end += 1
+    return start, end
+
+
+def _pr_number_of_note_line(line: str) -> str | None:
+    """Return the PR number written in a PR line, or ``None`` when it is unreadable."""
+    value = line.split(":", 1)[1].strip(" \t\r")
+    if len(value) > 1 and value.startswith("`") and value.endswith("`"):
+        value = value[1:-1]
+    try:
+        return parse_pr_number(value)
+    except ValueError:
+        return None

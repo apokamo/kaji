@@ -33,6 +33,17 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **`/kaji-i-pr` no longer loses the Issue body when it adds the PR number**
+  (#713). The step left the whole edit to the agent, and a failed edit command
+  replaced the body with an empty one. It now runs the new command
+  `kaji issue set-pr-note <id> --pr <pr>`, which changes only the PR line of the
+  NOTE, reads the body back, and reports `added`, `updated`, `unchanged`,
+  `not_updated` or `unconfirmed`. The step stops with `ABORT` when the state of
+  the body is unknown. In addition, kaji now fails instead of treating an Issue
+  response without a body as an empty body, and commands that update an Issue
+  body through kaji's provider (`prepend-note`, `issue start`,
+  `/kaji-maintainer-sweep`) pass it through stdin, so a long body no longer hits
+  the length limit of a command-line argument.
 - **`kaji watch` detects a running Herdr step that waits for input** (#709).
   `pane_idle` was never raised for a running step, so a step stopped at a trust
   dialog or a question stayed unnoticed until its timeout. `latest_run.pane` of
