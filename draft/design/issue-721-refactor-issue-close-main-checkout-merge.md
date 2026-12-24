@@ -102,6 +102,7 @@ kaji close finish   引き継ぎの確認 → Issue の close → state:done →
 kaji close merge   <issue_id> (--current-verdict-path PATH | --manual)
 kaji close cleanup <issue_id> --pr <pr_number>
 kaji close mark-follow-up <follow_up_issue_id>
+kaji close mark-done <issue_id>        # state:done の付与に失敗したときの再実行だけに使う
 kaji close finish  <issue_id> --pr <pr_number> (--current-verdict-path PATH | --manual) --follow-up (none | <follow_up_issue_id>)
 
 kaji issue tmp-dir <issue_id>
@@ -111,7 +112,7 @@ kaji issue tmp-dir <issue_id>
 - 環境変数 `KAJI_VERDICT_CONTRACT`（runner が agent の step にだけ渡す）とも突き合わせる。設定されているのに `--manual` を指定した場合と、契約の `verdict_path` と指定した path が違う場合は、入力の誤りとして止める。
 - `--pr`: `merge` が出力した PR の番号。`cleanup` と `finish` は、branch 名で PR を探し直さない。
 - `--follow-up`: 引き継ぎの結果。agent が必ず申告する。
-- `finish` と `mark-follow-up` は、`cleanup` が用意した起動スクリプトから呼ばれなければ、終了コード 2 で止まる。
+- `finish`・`mark-follow-up`・`mark-done` は、`cleanup` が用意した起動スクリプトから呼ばれなければ、終了コード 2 で止まる。
 - branch 名と worktree の場所は、引数で受け取らない。Issue 本文の先頭の NOTE（現行の Step 1 と同じ情報源）から読む。
 - default branch と remote の名前は、`kaji` の設定から読む。
 
@@ -144,7 +145,7 @@ kaji issue tmp-dir <issue_id>
 
 想定外の例外も 0 以外で終わる。skill は「0 以外は `ABORT`」だけで判断できる。
 
-`kaji close mark-follow-up` の出力と終了コードは、`watch_labels mark-follow-up` と同じにする（0・2・3）。
+`kaji close mark-follow-up` と `mark-done` の出力と終了コードは、`watch_labels` の同名の操作と同じにする（0・2・3）。
 `kaji issue tmp-dir` は、絶対パスを 1 行出す。決められないときは、標準出力を空にし、理由を標準エラーに出して 0 以外で終わる。
 
 ### 止まる条件と、見送る条件
@@ -272,7 +273,7 @@ NOTE の PR が `MERGED` で、ほかに `OPEN` の PR がある場合も止ま�
 | merge を呼んだが、結果を確かめられない | PR の番号と、GitHub で状態を確かめる手順。`MERGED` なら `cleanup` から始める |
 | `cleanup` の途中 | `kaji close cleanup <id> --pr <番号>` から始める |
 | 引き継ぎか `finish` の途中（`state:done` の失敗を除く） | 同じ起動スクリプトで、引き継ぎの確認と `finish` を続ける。スクリプトが残っていなければ `cleanup --pr <番号>` から始める。人が続けるときは `--manual` を指定する |
-| `state:done` の付与の失敗 | `python -m kaji_harness.scripts.watch_labels mark-done <id>` だけを再実行する。Issue は close 済みなので、ほかの操作をやり直さない |
+| `state:done` の付与の失敗 | `"<起動スクリプトの絶対パス>" close mark-done <id>` だけを再実行する。Issue は close 済みなので、ほかの操作をやり直さない。更新後の `kaji_harness` が import できなくても動く |
 
 `cleanup` と `finish` の操作は、どれも繰り返せる。
 
@@ -289,7 +290,7 @@ skill には、`resume` を示されて続ける場合の入口として、「`m
 
 順序は現行のまま、「main の更新 → 引き継ぎ → Issue の close」とする。更新に失敗したら、follow-up の起票も marker の書き込みも始まらない。
 
-更新の後も、更新前の `kaji` を最後まで使う。`cleanup` は、main を更新する直前に、次のものを新しい一時ディレクトリに置く。
+更新の後も、更新前の `kaji` を最後まで使う。`cleanup` は、main を更新する直前に、次のものを、新しいディレクトリに置く（場所は下の「置き場所」）。
 
 - 実行中の `kaji_harness` の写し（約 2 MB）
 - 更新前の `.kaji/config.toml` と `config.local.toml` の写し
@@ -297,7 +298,7 @@ skill には、`resume` を示されて続ける場合の入口として、「`m
 
 用意できたら、更新の前に、起動スクリプトから `kaji --version` を実行して動くことを確かめる。
 
-後のコマンドは、引き継ぎで使う `kaji issue …`、`mark-follow-up`、`finish`、完了コメント、`kaji verdict publish` まで、すべてこのスクリプトから呼ぶ。skill の文章とコードの版がそろい、更新後のコードが import できなくても、設定の書式が変わっても、完了コメントと verdict の公開まで進む。外部の package は main の更新では変わらない。
+後のコマンドは、引き継ぎで使う `kaji issue …`、`mark-follow-up`、`finish`、`mark-done` の再実行、完了コメント、`kaji verdict publish` まで、すべてこのスクリプトから呼ぶ。skill の文章とコードの版がそろい、更新後のコードが import できなくても、設定の書式が変わっても、完了コメントと verdict の公開まで進む。外部の package は main の更新では変わらない。
 
 `self_command.py` の仕組みだけでは足りない。import する場所を固定するもので、その場所のファイルが書き換わるためである。
 
@@ -311,7 +312,11 @@ skill には、`resume` を示されて続ける場合の入口として、「`m
 
 ラベルの処理は `scripts/watch_labels.py` から関数として切り出して共用する。`python -m kaji_harness.scripts.watch_labels` の動作は変えない。
 
-**置き場所**: 標準の一時ディレクトリを使う。harness では `KAJI_TMP_DIR` の中になり、`finish` の削除から守られる。手動では OS の一時ディレクトリになり、Issue の一時ディレクトリをすべて削除した後も、完了コメントを投稿できる。所有者だけが読める権限で作り、削除は OS に任せる。
+**置き場所**: main checkout から見た `artifacts_dir` の下の `<issue_id>/close-kaji/<ランダムな名前>/` に置く。`tmp/kaji/<issue_id>/` には置かない。harness で始めて手動で続けると、`KAJI_TMP_DIR` がないため、`finish` は前の attempt のものも含めて Issue の一時ディレクトリをすべて削除する。その後も、完了コメントの投稿と `mark-done` の再実行に起動スクリプトが必要だからである。
+
+- どの段階も、この写しを削除しない。時間をおいた再実行にも使える。1 回の `close` で約 2 MB 残り、不要になれば run の記録と一緒に人が消す。
+- 設定の写しを含むため、所有者だけが読める権限で作る。
+- `artifacts_dir` の設定により、置き場所の物理パスが `tmp/kaji/<issue_id>/` の中になる場合は、main を更新する前に止まる。
 
 runner は `close` を始める前に起動した process で、verdict を読む処理も読み込み済みである。この設計では変えず、完了を受け取れることをテストで確かめる。
 
@@ -347,6 +352,8 @@ runner は `close` を始める前に起動した process で、verdict を読�
 |---|---|
 | main の更新の後も、更新前の `kaji` を使う | 「4.」のとおり。操作の順序と、`[watch]` を更新後の設定で判断する点は現行と同じ |
 | 対象の PR を 1 つに決められないと止まる。merge の後に同じ branch の `OPEN` の PR があると、`cleanup` が止まる | 別の PR を merge しないため。remote の branch の削除で、その PR を閉じないため |
+| `state:done` の失敗で案内する再実行のコマンドが、`python -m …` から `"<起動スクリプト>" close mark-done <id>` に変わる | 更新後のコードが import できないと、`python -m …` は起動できないため。付けるラベルと終了コードは同じ。`python -m …` も残す |
+| `artifacts_dir` に、`kaji` の写しが残る | 「4.」の「置き場所」のとおり |
 | worktree が既にないとき、止まらずに進む | 続きから実行できるようにするため。path か branch の登録が残っていれば止まる |
 | merge の後に `MERGED` を確かめ、`cleanup` と `finish` も確かめる | コマンドを分けると、順序を飛ばして呼べるようになるため。通常の経路の結果は変わらない |
 | NOTE が標準の形でないと止まる | 現行の手順も、この形を前提に path を組み立てている |
@@ -370,7 +377,7 @@ runner は `close` を始める前に起動した process で、verdict を読�
 | 引き継ぎの扱い | agent に残し、main checkout の場所の受け取り方だけを変える | Issue 本文「含めない」 | 起動スクリプトが場所を持つ |
 | コマンドの形 | `merge`・`cleanup`・`finish` の 3 つに分ける | AI の仮定。Issue 本文が設計に委ね、「後から変えられる」としている。元に戻せない操作の区切りと、続きを始める位置が一致する。`review-design` で確かめる | 名前は `kaji close <段階>`。`kaji issue close` は `gh` への転送で既に使っている |
 | main の更新の順序と `[watch]` の判断 | 現行の順序を保ち、更新後の `[watch]` に従う | Issue 本文「動作の変更: しない」、現行の Step 5 → 5.4 → 5.5.1 | `cleanup` の最後で更新する。`[watch]` の有無だけを更新後のファイルから読む |
-| 更新後に使うコード | 更新前の `kaji` の写しを使う | AI の仮定。完了条件「コードが変わっても最後まで進む」を満たすため。写しがないと、更新後のコードが壊れたときに完了コメントも verdict も出せない。後から変えられる。`verify-design` と、更新でコードが壊れるテストで確かめる | 「4.」のとおり |
+| 更新後に使うコード | 更新前の `kaji` の写しを使う | AI の仮定。完了条件「コードが変わっても最後まで進む」を満たすため。写しがないと、更新後のコードが壊れたときに完了コメントも verdict も出せない。置き場所は、`finish` が削除しない `artifacts_dir` にする。後から変えられる。`verify-design` と、更新でコードが壊れるテストで確かめる | 「4.」のとおり |
 | 対象の PR | 番号で固定し、決められなければ止める | AI の仮定。完了条件「続きから実行しても、merge をやり直さない」を満たすため。後から変えられる。`verify-design` と branch の再利用のテストで確かめる | 「3.」のとおり |
 | 続きからの実行 | 状態ファイルを作らず、現在の状態から判断する | AI の仮定。記録と実際の食い違いが起きない。`review-code` と中断のテストで確かめる | 「3.」のとおり |
 | 経路の指定 | `--current-verdict-path` か `--manual` を必須にし、環境変数と突き合わせる | AI の仮定。現行の「`[verdict_path]` の有無で決める」規則を、忘れたときに止まる形にした。`review-code` で確かめる | 既定値を置かない |
@@ -421,6 +428,7 @@ here-document の終端や NUL の置き換えなど、値を bash に埋め込�
 - main の更新に失敗したとき、follow-up の起票、marker、ラベルの書き込みが 1 つもないこと
 - 更新で `[watch]` を追加した場合と削除した場合に、親と follow-up のラベルが更新後の宣言に従うこと
 - `state:done` の付与が 2 と 3 で失敗したとき、結果・元の終了コード・再実行のコマンドが出て、一時ディレクトリが残ること。そのコマンドだけでラベルが付くこと
+- 写しの置き場所が `tmp/kaji/<issue_id>/` の中になる設定（symlink を含む）では、main を更新せずに止まること
 - merge が成功を返しても、状態が `OPEN` のままなら止まること（merge queue）
 - `cleanup` の後に main checkout を 2 つにした `finish`（close は進み、一時ディレクトリだけを見送る）
 
@@ -428,7 +436,9 @@ here-document の終端や NUL の置き換えなど、値を bash に埋め込�
 
 - **large_local**: `kaji` を別 process で起動し、harness の経路と手動の経路を、`merge` から `finish` まで通す。remote はローカルの bare repository、`gh` は代役にする。
 - **large_local**: main の更新で、`kaji_harness` が import できなくなり、設定も更新前のコードで読めなくなる repository を作る。引き継ぎ、`finish`、完了コメント、`verdict publish` まで、起動スクリプトで進むこと。手動の経路では、一時ディレクトリを削除した後に完了コメントを投稿できること。
-- **large_local**: 上と同じ更新を、agent の代役を使った `kaji run` の `close` step の中で行い、runner が verdict を受け取って `PASS` で終わること。
+- **large_local**: harness で始めて手動で続ける。`KAJI_TMP_DIR` を設定して `cleanup` まで進め、引き継ぎの途中で止める。`KAJI_*` の環境変数がない状態で、同じ起動スクリプトから引き継ぎ、`finish --manual`、完了コメントを実行する。前の attempt を含む `tmp/kaji/<issue_id>/` が削除され、その後に完了コメントを投稿できること。
+- **large_local**: main の更新で `kaji_harness` が import できなくなった状態で、ラベルの付与を 2 と 3 で失敗させる。原因を直した後、`resume` のコマンドをそのまま実行すると、ラベルだけが付くこと。close・削除・コメントは呼ばれないこと。harness と手動の両方で確かめる。
+- **large_local**: import できなくなる更新を、agent の代役を使った `kaji run` の `close` step の中で行い、runner が verdict を受け取って `PASS` で終わること。
 - **large_forge**: merge 済みの PR を読み取り、応答の model が実際の GitHub の応答を受理すること（読み取りだけ）。
 
 実際の PR の merge はテストに含めない。元に戻せない操作であり、Issue の「ワークフロー完了後の確認項目」に実案件 3 件の確認がある。
@@ -453,7 +463,7 @@ here-document の終端や NUL の置き換えなど、値を bash に埋め込�
 | docs/dev/skill-authoring.md | あり | 一時ディレクトリの解決を `kaji issue tmp-dir` に変える |
 | docs/dev/workflow_completion_criteria.md | あり | `finish` が引き継ぎの申告と本文を照合することを足す |
 | docs/guides/git-worktree.md | あり | `close` の処理の順序 |
-| docs/cli-guides/watch.md | あり | `mark-done` の呼び出し元 |
+| docs/cli-guides/watch.md | あり | `mark-done` の呼び出し元と、失敗したときの再実行のコマンド |
 | docs/reference/configuration.md | あり | `[watch]` の節の、`close` のラベル処理の説明 |
 | CHANGELOG.md | あり | 新しい skill には、新しいコマンドを持つ `kaji` が必要なことを書く |
 | docs/adr/ | なし | ADR 008 決定 3 の適用で、新しい技術の選択はない |
