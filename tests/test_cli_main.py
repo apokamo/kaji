@@ -392,6 +392,17 @@ class TestCmdRunMedium:
         assert captured.err  # error message in stderr
 
     @pytest.mark.medium
+    def test_non_utf8_yaml_exit_2(
+        self, tmp_path: Path, workdir: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """Issue #714: an undecodable workflow is a definition error, not a traceback."""
+        bad_yaml = tmp_path / "bad.yaml"
+        bad_yaml.write_bytes(b"name: \xff\xfe\n")
+        exit_code = cmd_run_with_args(str(bad_yaml), "1", "--workdir", str(workdir))
+        assert exit_code == 2
+        assert f"Error: could not read {bad_yaml}: not UTF-8 text: " in capsys.readouterr().err
+
+    @pytest.mark.medium
     def test_nonexistent_workflow_file(
         self, workdir: Path, capsys: pytest.CaptureFixture[str]
     ) -> None:

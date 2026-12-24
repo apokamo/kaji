@@ -251,11 +251,13 @@ def test_undefined_inherited_profile_is_an_error_without_a_draft(world: World) -
     assert not (world.artifacts / "_watch" / "run-watched").exists()
 
 
-@pytest.mark.parametrize("broken", ["missing", "changed"])
+@pytest.mark.parametrize("broken", ["missing", "changed", "not_utf8"])
 def test_unverifiable_previous_yaml_is_an_error_without_a_draft(world: World, broken: str) -> None:
     path = world.yaml_path("s638-639")
     if broken == "missing":
         path.unlink()
+    elif broken == "not_utf8":
+        path.write_bytes(b"id: \xff\xfe\n")
     else:
         path.write_text(path.read_text(encoding="utf-8").replace("thorough", "default"), "utf-8")
     code, document = world.plan([639])
@@ -264,6 +266,7 @@ def test_unverifiable_previous_yaml_is_an_error_without_a_draft(world: World, br
     assert "#639" in error
     assert "s638-639" in error
     assert "--member 639=" in error
+    assert ("not UTF-8 text" in error) == (broken == "not_utf8")
     assert document["draft_id"] is None
     assert not (world.artifacts / "_watch" / "run-watched").exists()
 

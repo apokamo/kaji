@@ -108,6 +108,8 @@ def parse_series(path: Path) -> SeriesConfig:
         text = path.read_text(encoding="utf-8")
     except OSError as exc:
         raise SeriesValidationError(f"could not read {path}: {exc}") from exc
+    except UnicodeDecodeError as exc:
+        raise SeriesValidationError(f"could not read {path}: not UTF-8 text: {exc}") from exc
     try:
         raw = yaml.safe_load(text)
     except yaml.YAMLError as exc:
