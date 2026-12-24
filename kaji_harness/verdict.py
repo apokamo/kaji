@@ -29,7 +29,11 @@ from .errors import (
 )
 from .fsio import atomic_write
 from .models import Verdict
-from .providers.markers import is_valid_verdict_status, parse_kaji_verdict_marker
+from .providers.markers import (
+    is_valid_verdict_status,
+    is_verdict_marker_candidate,
+    parse_kaji_verdict_marker,
+)
 
 # Step 1: Strict delimiter pattern (original V7)
 STRICT_PATTERN = re.compile(
@@ -881,7 +885,7 @@ def _comment_step_scope_allows(comment: CommentLike, step_id: str) -> bool:
     """
     lines = comment.body.splitlines()
     first_line = lines[0] if lines else ""
-    if not first_line.startswith("<!-- kaji-verdict: "):
+    if not is_verdict_marker_candidate(first_line):
         return True
     marker = parse_kaji_verdict_marker(first_line)
     if marker is None:

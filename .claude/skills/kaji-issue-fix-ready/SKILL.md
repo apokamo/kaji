@@ -52,62 +52,22 @@ Through the harness, `issue_ref` is injected into the prompt automatically (form
 
    Identify the review-ready verdict comment only by the `<!-- kaji-verdict: step=review-ready status=<STATUS> -->`
    marker on its first line. Do not search by the heading text (the heading is the same for PASS / RETRY / ABORT,
-   and it cannot be told apart from a comment quoted in a body). Align the steps with the same stop contract as
-   `resolve_latest_verdict` of `kaji issue resolve-verdict`.
-
-   - **Candidates**: comments whose first line starts with `<!-- kaji-verdict: step=review-ready ` (including the trailing space).
-     Match only the first line (`split("\n")[0]`); do not pick up markers quoted in the second line or later.
-     Do not drop a candidate even if the status is missing, the closing ` -->` is missing, or the meta is invalid
-   - **Selection**: look only at the single latest candidate (do not search for the latest RETRY; this avoids picking
-     an old RETRY that comes before a later PASS or an invalid marker)
-   - **Validation**: validate the whole first line of the latest candidate with the same grammar as `_VERDICT_MARKER_RE`
-     in `kaji_harness.providers.markers`, and also treat duplicate meta keys as invalid, the same as
-     `parse_kaji_verdict_marker`. If it is invalid, it is `malformed`; do not go back to an older valid marker (fail-closed)
-
-   Do the fetch, selection, validation, and body extraction within the result of a single `kaji issue view` (calling the
-   CLI twice could make the validated comment and the body disagree because of comments posted in between).
+   and it cannot be told apart from a comment quoted in a body).
 
    ```bash
-   REVIEW_READY_JSON=$(set -o pipefail; kaji issue view [issue_id] --json comments | jq -c '
-     [ .comments[]
-       | select((.body | split("\n")[0]) | startswith("<!-- kaji-verdict: step=review-ready ")) ]
-     | last
-     | if . == null then {state: "not_found"}
-       else (.body | split("\n")[0]) as $l
-         | ($l | sub("^<!-- kaji-verdict: step=review-ready status=[A-Z0-9_]+"; "")
-               | [scan(" (?<k>[a-z][a-z0-9_]*)=") | .[0]]) as $keys
-         | if ($l | test("^<!-- kaji-verdict: step=review-ready status=(PASS|RETRY|ABORT|BACK|BACK_[A-Z0-9_]+)( [a-z][a-z0-9_]*=[A-Za-z0-9][A-Za-z0-9._/-]*)* -->$"))
-              and (($keys | length) == ($keys | unique | length))
-           then {state: "ok",
-                 status: ($l | capture("status=(?<s>[A-Z0-9_]+)").s),
-                 body: .body}
-           else {state: "malformed", first_line: $l} end
-       end
-   ')
-   REVIEW_READY_RC=$?
-   if [ "$REVIEW_READY_RC" -ne 0 ] || [ -z "$REVIEW_READY_JSON" ] \
-      || [ "$(printf '%s\n' "$REVIEW_READY_JSON" | wc -l)" -ne 1 ]; then
-     REVIEW_READY_JSON="{\"state\":\"fetch_failed\",\"exit_code\":$REVIEW_READY_RC}"
-   fi
-   echo "$REVIEW_READY_JSON"
+   kaji issue read-verdicts [issue_id] --for fix-ready
    ```
 
-   Judge whether the fetch and parse succeeded by the exit code, not by whether there is output. With `set -o pipefail`,
-   `REVIEW_READY_RC` is non-zero if either `kaji` or `jq` ends with non-zero. In that case, discard any partly printed
-   JSON (e.g. `kaji` printed valid JSON and then exited 1, or jq processed the first item and then exited 5 on invalid
-   input in the second), and replace it with `state: "fetch_failed"`. If the output is empty or is not one line of
-   JSON, it is also `fetch_failed`. Do not skip or change this decision block when running it.
-
+   The command looks only at the single latest review-ready comment and never goes back to an older `RETRY`.
    Handle the result as follows. For ABORT, do not go on to fix the Issue body or post a comment; print a verdict block
-   with `status: ABORT` and the reason to stdout and stop (fail-loud).
+   with `status: ABORT` and the reason (exit code and stderr) to stdout and stop (fail-loud).
 
    | Result | Handling |
    |--------|----------|
-   | `state: "fetch_failed"` | ABORT. `kaji` / `jq` ended with non-zero, or the output is not one line of JSON. The comment list cannot be fetched or parsed. Put `exit_code` in the reason (do not use partly printed content) |
-   | `state: "not_found"` | ABORT. There is no verdict comment with the `step=review-ready` marker (old-format readiness review comments without a marker are not used as input). Point to running `/kaji-issue-review-ready [issue_id]` again |
-   | `state: "malformed"` | ABORT. The latest review-ready marker is invalid. Do not use an older RETRY. Put `first_line` in the reason and point to running review-ready again |
-   | `state: "ok"` and `status` is not `RETRY` | ABORT. There is no RETRY to fix (the latest verdict is PASS / ABORT, etc.) |
-   | `state: "ok"` and `status` is `RETRY` | Extract the Remaining items from the second and later lines of `body` as input, and go to Step 2 |
+   | Exit code 0 | Extract the Remaining items from the second and later lines of `inputs[0].body` as input, and go to Step 2 |
+   | Exit code 4 | ABORT. There is no RETRY to fix: either no comment has the `step=review-ready` marker (old-format readiness review comments without a marker are not used as input), or the latest verdict is PASS / ABORT, etc. If there is no marker, point to running `/kaji-issue-review-ready [issue_id]` again |
+   | Exit code 5 | ABORT. The latest review-ready marker is invalid (stderr shows its first line). Point to running review-ready again |
+   | Any other exit code | ABORT. The comment list cannot be fetched or parsed |
 
    As in [_shared/rebuttal.md](../_shared/rebuttal.md) § 1.2, the input is only the Remaining items of the single latest
    `RETRY` comment with the `step=review-ready` marker (do not read earlier reports).

@@ -110,19 +110,35 @@ cross-skill 契約（BACK 再入検出など）は SKILL.md の散文ではな�
   - `kaji-issue-start` は SKILL.md からではなく exec_script の entry（`kaji_harness.issue_start`）が
     同じ marker `<!-- kaji-verdict: step=start status=PASS -->` を付けて PASS のときだけ報告を投稿する
     （Issue #569。metadata は付けない。ABORT 時はコメントを投稿しない）
-  - `kaji-issue-fix-ready` は producer であると同時に review-ready 判定の consumer でもある。
-    1 行目が `<!-- kaji-verdict: step=review-ready ` で始まる最新コメント 1 件だけを選び、
-    行全体を marker 文法（meta キー重複の拒否を含む）で検証する。marker 無し・最新 marker 不正・
-    最新 status が RETRY 以外は ABORT し、古い RETRY や見出し検索には遡らない
   - `kaji-update-starter` / `kaji-review-starter-update` は `--verdict-meta key=value` を繰り返し指定し、
     target / base / candidate を marker へ埋め込む。`kaji-release-starter` は resolver の consumer であり、
     自身の verdict marker へ meta を付けない。key は `^[a-z][a-z0-9_]*$`、value は
     `^[A-Za-z0-9][A-Za-z0-9._/-]*$`。meta 無し marker は従来どおり有効
-- **consumer（`kaji-issue-design` Step 1.6 / 1.7）**: このマーカーのみを参照する。body
-  1 行目全体を CLI の marker 文法で厳密照合し（`capture` の `^...-->$`、`m` フラグなし。
-  metadata キーの重複は `parse_kaji_verdict_marker` と同じく拒否）、design を戻し先とする status
-  集合 `{BACK, BACK_DESIGN}` を design 再入として数える。旧来の判定見出しゲート・
-  regex は残さない（ADR 008 決定 1）。
+- **read-verdicts consumer（始めるときに過去の判定を読む step）**: `kaji issue read-verdicts <issue_id>
+  --for <step_id>` が、step `<step_id>` の読む過去の判定を選ぶ（Issue #720）。skill に書くのは呼び出しと
+  結果の扱いだけで、marker を独自の bash / `jq` で照合しない。規則の正本は `kaji_harness/verdict_history.py` の
+  `READ_RULES` で、次の表はその案内。
+
+  | `--for` | skill | 読み取ること |
+  |---|---|---|
+  | `review-ready` | `kaji-issue-review-ready` | 再レビューかどうか。最新の `review-ready` の `RETRY` の後に `fix-ready` の `PASS` があり、`review-ready` の marker がない（`state`: `rereview` / `normal`） |
+  | `design` | `kaji-issue-design` | 未処理の差し戻し。全 step の `BACK` / `BACK_DESIGN`。後の `design` の `PASS` で処理済みになるのは `final-check` の `BACK_DESIGN` だけ |
+  | `implement` | `kaji-issue-implement` | 未処理の差し戻し。後に `implement` の `PASS` がない `final-check` の `BACK_IMPLEMENT` |
+  | `doc-update` | `kaji-i-doc-update` | 未処理の差し戻し。後に `doc-update` の `PASS` がない `final-check` の `BACK` |
+  | `final-check` | `kaji-i-dev-final-check` / `kaji-i-doc-final-check` | 自分が返した `BACK` / `BACK_DESIGN` / `BACK_IMPLEMENT` の通算。過去の run の分も処理済みの分も含む |
+  | `fix-ready` | `kaji-issue-fix-ready` | 最新の `review-ready` のコメント。`RETRY` でなければならない。最新の marker が不正なら exit 5 で止まり、古い `RETRY` には遡らない |
+  | `fix-design` | `kaji-issue-fix-design` | `review-design` / `verify-design` の最新の `RETRY` |
+  | `fix-code` | `kaji-issue-fix-code` | `review-code` / `verify-code` の最新の `RETRY` |
+  | `change` | `kaji-issue-small-change-execute` | 最新の `change` の `RETRY`。初回は存在せず、それも正常な結果 |
+  | `fix-change` | `kaji-issue-small-change-execute` | `review-change` / `verify-change` の最新の `RETRY` |
+  | `review-change` | `kaji-issue-small-change-review` | 最新の `change` の `PASS` |
+  | `verify-change` | `kaji-issue-small-change-review` | 最新の `fix-change` の `PASS` と、`review-change` / `verify-change` の最新の `RETRY` |
+
+  - 出力と終了コードは [github-mode.ja.md](../cli-guides/github-mode.ja.md) § 2.1.1。0 以外で終わったら、skill は
+    `ABORT` を返す。「差し戻し 0 件」と「初回」は、終了コード 0 の結果としてだけ現れる
+  - 差し戻しの 2 つの数え方（`design` / `implement` / `doc-update` と `final-check`）は
+    `.claude/skills/_shared/rebuttal.md` § 6 に従う
+  - artifact は読まない。1 つの step の最新の判定を artifact からの補完も含めて読むときは、下の `resolve-verdict` を使う
 - **resolve-verdict consumer**: `kaji issue resolve-verdict <issue_id> --step <step>
   [--require-meta <key>]... [--run <run_id> | --current-verdict-path <path>]` が対象 step の
   最新コメント一件を選び、`step / status / meta / created_at` JSON を返す。未検出、最新 marker
@@ -149,7 +165,7 @@ cross-skill 契約（BACK 再入検出など）は SKILL.md の散文ではな�
   片方のみのフラグ指定は fail-loud（exit 2）。
 - **BREAKING 適用指針**: 下流 repo で判定コメントを投稿する skill をカスタマイズして
   いる場合、producer 側は投稿コマンドへ `--verdict-step/--verdict-status` を付与
-  （呼び出し 1 行の差し替え）、consumer 側は `kaji-issue-design` Step 1.6 の diff を自版へ移植する。
+  （呼び出し 1 行の差し替え）、consumer 側は `kaji-issue-design` Step 1.6 と同じく `kaji issue read-verdicts` を呼び出す。
 
 ## スキル実体
 

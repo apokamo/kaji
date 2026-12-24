@@ -191,46 +191,17 @@ AI / bot or a human decision, do not use that comment alone as the basis of a hu
 
 If the latest `step=review-ready status=RETRY` is followed by `step=fix-ready status=PASS`, with no `step=review-ready`
 marker after it, this is "the re-review after fix-ready". An already processed `RETRY → fix-ready PASS → review-ready PASS`
-is not a re-review (normal review). Match only the verdict marker on the first line of the body, per comment, and
-`ABORT` if fetching fails.
+is not a re-review (normal review).
 
 ```bash
-# rebuttal: review-ready-rereview
-# Match the whole first line of the body with the CLI marker grammar (kaji_harness.providers.markers) (a line followed by more characters is not a marker).
-# A line with duplicate metadata keys is not a marker either, the same as the CLI's parse_kaji_verdict_marker.
-# Check the exit status of the fetch (kaji issue view) and of jq separately. If either fails, REREVIEW stays empty (ABORT below)
-REREVIEW=""
-if COMMENTS_JSON=$(kaji issue view [issue_id] --json comments); then
-    REREVIEW=$(printf '%s\n' "$COMMENTS_JSON" | jq -r '
-      def marker: split("\n")[0] | rtrimstr("\r")
-        | capture("^<!-- kaji-verdict: step=(?<step>[a-z][a-z0-9_-]*) status=(?<status>PASS|RETRY|ABORT|BACK|BACK_[A-Z0-9_]+)(?<meta>(?: [a-z][a-z0-9_]*=[A-Za-z0-9][A-Za-z0-9._/-]*)*) -->$")?
-        | select([.meta | scan(" ([a-z][a-z0-9_]*)=") | .[0]] | length == (unique | length));
-      [.comments[].body | marker]
-      | to_entries
-      | (map(select(.value.step == "review-ready" and .value.status == "RETRY")) | last | .key // -1) as $r
-      | (map(select(.key > $r and .value.step == "fix-ready" and .value.status == "PASS")) | length) as $fixed
-      | (map(select(.key > $r and .value.step == "review-ready")) | length) as $later
-      | if $r >= 0 and $fixed > 0 and $later == 0 then "rereview" else "normal" end
-') || REREVIEW=""
-fi
-if [ -z "$REREVIEW" ]; then
-    cat <<'VERDICT_BLOCK'
----VERDICT---
-status: ABORT
-reason: |
-  Cannot decide whether this is the re-review after fix-ready (kaji issue view / jq failed).
-evidence: |
-  Evaluating kaji issue view [issue_id] --json comments | jq ... failed and REREVIEW is an empty string.
-  Treating it as a normal review without deciding would drop the judgment of the fix-ready Disposition table.
-suggestion: |
-  Check the connection of the kaji CLI and the GitHub API, then run /kaji-issue-review-ready [issue_id] again.
----END_VERDICT---
-VERDICT_BLOCK
-    exit 1
-fi
-# rereview → the re-review after fix-ready (in addition to re-reviewing the whole body, judge the rows of the Disposition table)
-# normal   → normal review
+kaji issue read-verdicts [issue_id] --for review-ready
 ```
+
+| Result | Handling |
+|--------|----------|
+| `state` is `rereview` | The re-review after fix-ready: in addition to re-reviewing the whole body, judge the rows of the Disposition table |
+| `state` is `normal` | Normal review |
+| Exit code other than 0 | Do not go on. Print a `---VERDICT---` block with `status: ABORT`, with the exit code and stderr in the evidence (a normal review without this decision would drop the judgment of the fix-ready Disposition table) |
 
 For `rereview`, in addition to re-reviewing the whole body in Step 2 (the existing steps as they are; new findings allowed; do not narrow the scope),
 judge the **Disposition table** of the latest `step=fix-ready` report row by row against the Remaining items it took as input

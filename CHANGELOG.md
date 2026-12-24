@@ -50,6 +50,21 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   you have, it reports an `edited` conflict, changes nothing and exits 1;
   resolve it as described in `docs/guides/adopting-kaji.md` § Resolving update
   conflicts, then run `kaji update` again.
+- **The skills read past verdicts with the new command
+  `kaji issue read-verdicts <issue_id> --for <step_id>`** (#720). It replaces the
+  bash and `jq` blocks that 11 skills used to find open send-backs, count the
+  send-backs of the final check, and pick the report to fix. The marker grammar
+  now exists only in `kaji_harness/providers/markers.py`, and the rules only in
+  `kaji_harness/verdict_history.py`. When the comments cannot be fetched or the
+  response is broken, the command exits with a non-zero code and no output, and
+  the skill returns `ABORT`. `docs/cli-guides/github-mode.md` § 2.1.1 describes the
+  output and the exit codes.
+  - The updated skills need this version of kaji. With an older `kaji`, the
+    command fails and these skills return `ABORT`: update kaji before, or
+    together with, the skills.
+  - The two `dev-small` skills now follow the marker grammar like the others: a
+    marker with metadata is accepted, and a first line with text after the marker
+    is not. The other skills select the same comments as before.
 
 ### Fixed
 

@@ -186,117 +186,31 @@ TOTAL=$(git -C [worktree_dir] log --oneline [git_remote]/[default_branch]..HEAD 
 NON_DESIGN=$(git -C [worktree_dir] log --oneline [git_remote]/[default_branch]..HEAD -- ':(exclude)draft/design/' | wc -l)
 # Condition: TOTAL >= 2 and NON_DESIGN >= 1
 
-# 3. Whether a recent BACK verdict marker comment with target `design` exists
-#    Producer skills (review-code / kaji-i-dev-final-check / implement, etc.) always pass
-#    `kaji issue comment --verdict-step <step> --verdict-status <STATUS>` when they post
-#    a verdict comment, and the CLI embeds the deterministic HTML marker
-#    `<!-- kaji-verdict: step=<step> status=<STATUS> -->` on line 1 of the body
-#    (the source of truth for the contract is the CLI code = kaji_harness.providers.markers.
-#    ADR 008 decision 3: cross-skill contracts live in the CLI/harness layer, not in SKILL.md prose).
-#
-#    The consumer refers **only to this marker**. The old verdict-heading gate
-#    (OR of the old Japanese code-review-result / final-check-result headings) and the old regex
-#    (`[x] Changes Requested / BACK` / a BACK row in the old verdict table) were removed completely
-#    (ADR 008 decision 1: no backward-compatible fallback. The old detection never
-#    worked, so there is no "working past" to stay compatible with).
-#
-#    Set of statuses whose target is design = {BACK, BACK_DESIGN}
-#      - In dev-family workflows, a bare `BACK` (from implement / review-code) always
-#        goes to design. `BACK_DESIGN` (from final-check) also goes to design
-#      - `BACK_IMPLEMENT` / `BACK_FALLBACK` are excluded by exact match
-#        (the regex matches the whole status token, never a partial match)
-#      - Only when a new status that targets design is added, append it to this status set
-#        (the `(BACK|BACK_DESIGN)` alternation)
-#
-#    (a) Strict line-1 marker match: match the whole first line of the body (split on newlines)
-#        against the CLI marker grammar (`_VERDICT_MARKER_RE` in kaji_harness.providers.markers,
-#        including metadata tokens) anchored with `^...-->$`. Do not detect a marker quoted on
-#        line 2 or later, nor a line where explanatory text follows the marker on line 1 (e.g.
-#        `<!-- kaji-verdict: step=design status=PASS --> is an example.`).
-#        A line with duplicated metadata keys (e.g. `... run=r1 run=r2 -->`) is not treated
-#        as a marker either, the same as the CLI's `parse_kaji_verdict_marker`
-#    (b) Per-comment filter: keep comment boundaries by iterating `.comments[]`
-#        (avoids false grep matches on a stream of comments joined with newlines)
-#    (c) fail-loud: if kaji / jq fails and we silently fall through as "zero BACK detected =
-#        first run", the scope violation comes back. Do not add `2>/dev/null`;
-#        check the exit status of the fetch (kaji issue view) and of jq separately
-#        (a fetch that prints JSON and then exits non-zero is also a failure).
-#        If either fails, BACK_COUNT becomes an empty string and (e) routes it to ABORT
-#
-#    `kaji issue view --json comments` returns a top-level object that holds the comment array in
-#    the `.comments` property (each element is a GitHub REST API Issue Comments
-#    resource with fields such as `body` / `created_at`). Use the gh-compatible `--json`
-#    field form (https://cli.github.com/manual/gh_issue_view ).
-#
-#    (f) Exclude consumed final-check send-backs: if `step=design status=PASS` comes after
-#        `step=final-check status=BACK_DESIGN`, that send-back is consumed (already handled) and
-#        is not counted (_shared/rebuttal.md § 6). The counting of a bare `BACK` (from review-code /
-#        implement) stays unchanged
+# 3. Whether an open send-back to design exists (a comment with a BACK / BACK_DESIGN verdict marker)
+kaji issue read-verdicts [issue_id] --for design
 ```
 
-Decision for observation 3 (implements (a)–(f) above):
+Observation 3 counts the `BACK` / `BACK_DESIGN` verdict comments of any step. A `final-check` `BACK_DESIGN` followed by
+`step=design status=PASS` is consumed (already handled) and is not counted ([_shared/rebuttal.md](../_shared/rebuttal.md) § 6);
+a bare `BACK` (from review-code / implement) stays counted. Keep the output: Step 1.7 uses the same result.
 
-```bash
-# rebuttal: design-back-count
-# Match the whole line 1 of the body against the CLI marker grammar (kaji_harness.providers.markers); a line with trailing text is not a marker.
-# A line with duplicated metadata keys is not a marker either, the same as the CLI's parse_kaji_verdict_marker.
-# Check the exit status of the fetch (kaji issue view) and of jq separately. If either fails, BACK_COUNT stays empty (ABORT below)
-BACK_COUNT=""
-if COMMENTS_JSON=$(kaji issue view [issue_id] --json comments); then
-    BACK_COUNT=$(printf '%s\n' "$COMMENTS_JSON" | jq '
-      def marker: split("\n")[0] | rtrimstr("\r")
-        | capture("^<!-- kaji-verdict: step=(?<step>[a-z][a-z0-9_-]*) status=(?<status>PASS|RETRY|ABORT|BACK|BACK_[A-Z0-9_]+)(?<meta>(?: [a-z][a-z0-9_]*=[A-Za-z0-9][A-Za-z0-9._/-]*)*) -->$")?
-        | select([.meta | scan(" ([a-z][a-z0-9_]*)=") | .[0]] | length == (unique | length));
-      [.comments[].body] | to_entries
-      | (map(select(.value | marker | .step == "design" and .status == "PASS")) | last | .key // -1) as $done
-      | [ .[]
-          | select(.value | marker | .status == "BACK" or .status == "BACK_DESIGN")
-          | select(((.value | marker | .step == "final-check" and .status == "BACK_DESIGN") and .key < $done) | not)
-        ]
-      | length
-') || BACK_COUNT=""
-fi
-
-# (e) fail-loud handler: when kaji / jq fails, BACK_COUNT is an empty string. Do not
-#     silently proceed to the first-run flow; print an ABORT verdict block that the
-#     workflow runner can read to stdout, and do not proceed to Step 2 or later.
-#     `exit 1` alone is treated as `VerdictNotFound` by the workflow runner and the
-#     on:ABORT transition does not happen, so always print
-#     `---VERDICT--- ... ---END_VERDICT---` to stdout before ending the skill.
-if [ -z "$BACK_COUNT" ]; then
-    cat <<'VERDICT_BLOCK'
----VERDICT---
-status: ABORT
-reason: |
-  BACK detection pipeline failed (kaji issue view / jq error).
-evidence: |
-  Evaluating `kaji issue view [issue_id] --json comments | jq ...` failed
-  and BACK_COUNT became an empty string. A silent fallthrough to the first-run flow
-  would bring back the scope violation of overwriting the existing design document, so it is blocked.
-suggestion: |
-  Check the kaji CLI, the GitHub API connection, and the `[provider]` settings in .kaji/config.toml,
-  then run `/kaji-issue-design [issue_id]` again.
----END_VERDICT---
-VERDICT_BLOCK
-    exit 1
-fi
-# BACK_COUNT >= 1 → a design re-entry marker exists
-#
-# `--json comments` returns a gh-compatible structure (`.comments[].body`).
-```
+| Result | Handling |
+|--------|----------|
+| Exit code 0 | Observation 3 is true when `open_count` is 1 or more. Go to the branch decision |
+| Exit code other than 0 | Do not go on. Print a `---VERDICT---` block with `status: ABORT`, with the exit code and stderr in the evidence. Never read a failure as "zero send-backs = first run": that would overwrite the existing design document. `exit 1` alone is treated as `VerdictNotFound` by the workflow runner, so always print the block |
 
 `[worktree_dir]` reuses the absolute path obtained in Step 1 (it is not resolved again).
 
 #### Branch decision
 
-Branch 4 ways on the 3 values: observation 1 (existing design document), observation 2 (post-design commits), and observation 3 (design re-entry marker `BACK_COUNT >= 1`):
+Branch 4 ways on the 3 values: observation 1 (existing design document), observation 2 (post-design commits), and observation 3 (open send-back, `open_count >= 1`):
 
 | Observation 1 | Observation 2 | Observation 3 | Branch |
 |:---:|:---:|:---:|--------|
 | ✓ | ✓ | ✓ | Restart via BACK → go to **Step 1.7** |
-| ✓ | ✓ | ✗ (`BACK_COUNT == 0`) | **Ambiguous state → fail-safe ABORT** (print the block below to stdout and end) |
+| ✓ | ✓ | ✗ (`open_count == 0`) | **Ambiguous state → fail-safe ABORT** (print the block below to stdout and end) |
 | ✗ or (✓ ∧ observation 2 ✗) | | | First run (or a near case) → normal flow from **Step 2** |
-| `BACK_COUNT` is an empty string (pipeline failure) | | | fail-loud ABORT (already handled by the (e) handler of observation 3) |
+| any | any | exit code other than 0 | fail-loud ABORT (already handled in observation 3) |
 
 **fail-safe ABORT (design document present + post-design commits present + no marker)**: in the ambiguous state where "the design document and post-design commits are both present, but there is not a single design re-entry marker", proceeding to Step 2 as a first run could overwrite the existing design document. The case where only a consumed `final-check BACK_DESIGN` (a send-back followed by `design PASS`) exists also lands here. Do not re-apply an already handled send-back in Step 1.7, and do not overwrite in the first-run flow. ABORT to turn the outcome from an "overwrite accident" into a "pause" (decision 5 and the ADR 008 consequence. This is not a backward-compatibility measure but a permanent safety design, and it also serves as the backstop when a producer fails to attach the marker). When this applies, print the following block to stdout and end the skill.
 
@@ -331,9 +245,7 @@ VERDICT_BLOCK
 exit 1
 ```
 
-> **Single source for the marker and preventing false detection**: the old implementation used "a verdict-heading gate + the `[x] Changes Requested / BACK` regex", and since the producer templates never emitted that wording, BACK detection was always 0 (the root cause of the original Issue). The new implementation refers only to the line-1 marker that the CLI attaches deterministically. Producer verdict comments always carry the marker regardless of status, so a review-design RETRY comment or a final-check menu line being falsely detected as BACK is structurally ruled out at the status-vocabulary level. The old maintenance point "when you add a new verdict step, append it to the heading list" is gone; the only one left is "when you add a new status that targets design, append it to the status set of observation 3 (`(BACK|BACK_DESIGN)`)".
-
-> **fail-loud**: if the kaji CLI / GitHub API fails and stderr is swallowed with `2>/dev/null`, silently falling through as "zero BACK detected → first-run flow" brings back, by another path, the failure mode that the original Issue set out to prevent (a scope violation that overwrites the existing design document). The observation 3 pipeline does not suppress stderr, and if `$BACK_COUNT` is an empty string, the skill **prints a `---VERDICT--- status: ABORT ... ---END_VERDICT---` block to stdout and then** ends, without proceeding to Step 2 or later (`exit 1` alone is treated as `VerdictNotFound` by the workflow runner and the `on:ABORT` transition does not happen, so printing the verdict block is required).
+> **Single source for the rule**: which statuses return to design and when a send-back is consumed is defined only in the `design` rule of the CLI (`READ_RULES` in kaji_harness.verdict_history). When you add a new status that targets design, change that rule, not this skill. Producer verdict comments always carry the marker regardless of status, so a review-design RETRY comment or a final-check menu line is never detected as BACK.
 
 > **Important**: do not adopt a branch of "ABORT because implementation was detected". For a restart via BACK, which is a legitimate transition in the workflow specification
 > (the `BACK` = send-back: rerun an earlier step definition at `docs/dev/workflow-authoring.md:130`), return `PASS` in Step 1.7 and return to the normal flow.
@@ -345,46 +257,7 @@ Run this only when Step 1.6 decided it is a restart via BACK. Returning with `PA
 #### Sub-steps
 
 1. **Read the existing design document**: `Read` `[worktree_dir]/draft/design/issue-[issue_id]-*.md`
-2. **Identify the latest BACK verdict**: with the same verdict marker filter as Step 1.6 (including (f), the exclusion of consumed `final-check BACK_DESIGN`), pick **the last (latest) one in the array** among comments whose body line 1 is `<!-- kaji-verdict: step=<step> status=(BACK|BACK_DESIGN) -->`, and extract the list of findings from line 2 onward (the verdict comment body). The issuing step (the marker's `step=` value: `review-code` / `final-check` / `implement`, etc.) does not matter. Example extraction command:
-
-```bash
-# rebuttal: design-back-select
-# Match the whole line 1 of the body against the CLI marker grammar (kaji_harness.providers.markers); a line with trailing text is not a marker.
-# A line with duplicated metadata keys is not a marker either, the same as the CLI's parse_kaji_verdict_marker.
-# Check the exit status of the fetch (kaji issue view) and of jq separately. If either fails, LAST_BACK stays empty (ABORT below)
-LAST_BACK=""
-if COMMENTS_JSON=$(kaji issue view [issue_id] --json comments); then
-    LAST_BACK=$(printf '%s\n' "$COMMENTS_JSON" | jq -r '
-      def marker: split("\n")[0] | rtrimstr("\r")
-        | capture("^<!-- kaji-verdict: step=(?<step>[a-z][a-z0-9_-]*) status=(?<status>PASS|RETRY|ABORT|BACK|BACK_[A-Z0-9_]+)(?<meta>(?: [a-z][a-z0-9_]*=[A-Za-z0-9][A-Za-z0-9._/-]*)*) -->$")?
-        | select([.meta | scan(" ([a-z][a-z0-9_]*)=") | .[0]] | length == (unique | length));
-      [.comments[].body] | to_entries
-      | (map(select(.value | marker | .step == "design" and .status == "PASS")) | last | .key // -1) as $done
-      | [ .[]
-          | select(.value | marker | .status == "BACK" or .status == "BACK_DESIGN")
-          | select(((.value | marker | .step == "final-check" and .status == "BACK_DESIGN") and .key < $done) | not)
-        ]
-      | if length == 0 then "NONE" else (last | .value) end
-') || LAST_BACK=""
-fi
-# If empty (pipeline failure) or NONE (disagrees with the Step 1.6 decision), ABORT so an already handled finding is not picked up
-if [ -z "$LAST_BACK" ] || [ "$LAST_BACK" = "NONE" ]; then
-    cat <<'VERDICT_BLOCK'
----VERDICT---
-status: ABORT
-reason: |
-  Cannot identify the latest open design send-back (BACK / BACK_DESIGN).
-evidence: |
-  kaji issue view [issue_id] --json comments | jq ... failed, or there was no open send-back
-  (a final-check BACK_DESIGN followed by design PASS is excluded as consumed).
-suggestion: |
-  Check the kaji CLI and the GitHub API connection, and the marker of the send-back comment, then run /kaji-issue-design [issue_id] again.
----END_VERDICT---
-VERDICT_BLOCK
-    exit 1
-fi
-printf '%s\n' "$LAST_BACK"
-```
+2. **Identify the latest BACK verdict**: use `latest_open` of the Step 1.6 result (do not run the command again). Extract the list of findings from line 2 onward of `latest_open.body`. The issuing step is `latest_open.step` (`review-code` / `final-check` / `implement`, etc.); the handling does not depend on it. If `latest_open` is `null`, there is no open send-back and the Step 1.6 decision was wrong: print a `---VERDICT---` block with `status: ABORT` and stop, so an already handled finding is not picked up
 3. **Classify the findings**: classify each finding as "design-caused" or "implementation-caused"
    - **Design-caused**: a finding caused by a gap in the design document (missing interface design, undefined test strategy, insufficient primary sources, missing Affected documents, etc.)
    - **Implementation-caused**: the design is correct but the implementation deviated (heading notation, code quality, test failures, etc.)

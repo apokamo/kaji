@@ -112,6 +112,7 @@ kaji_harness/
     redact.py     # Displayable parts of exceptions only (path, class name, TOML line/column, pydantic loc)
     model.py      # CheckResult and the OK / WARN / NG status
   verdict.py      # Verdict parser (3-stage fallback) and serialization with a round-trip guarantee (dump_verdict_yaml)
+  verdict_history.py  # Rules of `kaji issue read-verdicts`: which past verdicts a step reads (Issue #720)
   verdict_publish.py  # Verdict publication contract for agent steps and the body of `kaji verdict publish` (#568)
   adapters.py     # CLI event adapters (Claude/Codex/Antigravity)
   cli.py          # CLI argument building & subprocess execution
@@ -132,7 +133,7 @@ kaji_harness/
     models.py     # Issue / Comment / Label / IssueContext / PRContext
     github.py     # GitHubProvider (delegates to the gh CLI)
     context.py    # Deterministic composition of branch / worktree / design path / issue ref / NOTE body
-    markers.py    # Generation of the kaji-verdict marker / optional flag resolution
+    markers.py    # Grammar, generation and parsing of the kaji-verdict marker / optional flag resolution
     _mappings.py  # label → branch_prefix mapping (private. Exposed through the facade)
     _worktree.py  # main worktree resolution (private. Exposed through the facade)
   commands/       # Implementation of the kaji CLI subcommand dispatcher (split and separated in Issue #283/#286. verdict.py in #568)
@@ -662,6 +663,9 @@ unchanged.
 #### Resolution rules of `kaji issue resolve-verdict` (Issue #426)
 
 `resolve-verdict` is a read-only CLI that returns provenance, and it is independent of the runner's `resolve_verdict()`.
+`kaji issue read-verdicts` (Issue #720) is another command: it applies the rules of `verdict_history.py` to the markers of
+several steps, never reads artifacts, and fetches with `list_issue_comments_strict()`, which fails on any broken element
+instead of dropping it.
 
 - **marker first**: if a verdict marker exists in the Issue comments, it is resolved as before and the artifact is not read at all.
   The output is `{step, status, meta, created_at}`, unchanged. An invalid latest marker (exit 5) and missing required meta (exit 6) are

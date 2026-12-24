@@ -14,10 +14,13 @@ import json
 import re
 import shutil
 import subprocess
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Final
+from typing import Annotated, Final, NoReturn, cast
 from urllib.parse import quote
+
+from pydantic import BaseModel, Field, StrictStr, TypeAdapter, ValidationError
 
 from ._mappings import labels_to_branch_prefix
 from .context import (
@@ -32,6 +35,24 @@ from .models import Comment, Issue, IssueContext, Label, PRContext
 
 class GitHubProviderError(RuntimeError):
     """``gh`` CLI 起動失敗 / 戻り値非ゼロ等。"""
+
+
+class _StrictRestComment(BaseModel):
+    """REST の Issue コメントのうち、判定の読み取りに欠かせない項目（Issue #720）。"""
+
+    body: StrictStr
+    created_at: Annotated[StrictStr, Field(min_length=1)]
+
+
+# ``--slurp`` の出力。コメントが 0 件でもページは 1 つある（``[[]]``）ため、空の外側配列は異常とする。
+_STRICT_COMMENT_PAGES: Final[TypeAdapter[list[list[_StrictRestComment]]]] = TypeAdapter(
+    Annotated[list[list[_StrictRestComment]], Field(min_length=1)]
+)
+
+
+def _reject_json_constant(name: str) -> NoReturn:
+    """``json.loads`` が既定で受理する、JSON の文法にない定数（``NaN`` など）を拒否する。"""
+    raise ValueError(f"{name} is not valid JSON")
 
 
 # kaji marker: review state を comment body 先頭に埋め込む HTML コメント。
@@ -206,13 +227,19 @@ class GitHubProvider:
         except json.JSONDecodeError as exc:
             raise GitHubProviderError(f"gh returned invalid JSON: {exc}") from exc
 
-    def _gh_json_slurp(self, *args: str) -> list[object]:
-        """``gh api --paginate --slurp`` の複数 page JSON を 1 段 flatten して返す（Issue #304）。
+    def _gh_api_pages(
+        self, *args: str, parse_constant: Callable[[str], object] | None = None
+    ) -> list[object]:
+        """``gh api --paginate --slurp`` を起動し、page の配列を加工せずに返す。
 
         ``gh api --paginate`` は page ごとに別々の JSON を出力するため、既存 ``_gh_json``
         （stdout 全体への単一 ``json.loads``）は 2 page 以上で invalid JSON になる。``--slurp``
-        は「各 page の JSON を要素として包んだ外側配列」を返すので、それを 1 回 parse して
-        1 段 flatten する（list endpoint 専用。page 数 1 でも同経路）。
+        は「各 page の JSON を要素として包んだ外側配列」を返すので、それを 1 回 parse する。
+
+        Args:
+            args: ``gh api --paginate --slurp`` に続ける引数。
+            parse_constant: ``NaN`` / ``Infinity`` / ``-Infinity`` の扱い（``json.loads`` に渡す）。
+                ``None`` なら ``json.loads`` の既定どおり受理する。
         """
         proc = self._run_gh("api", "--paginate", "--slurp", *args)
         if proc.returncode != 0:
@@ -221,11 +248,16 @@ class GitHubProvider:
                 f"{proc.stderr.strip() or proc.stdout.strip()}"
             )
         try:
-            pages = json.loads(proc.stdout)
+            pages = json.loads(proc.stdout, parse_constant=parse_constant)
         except json.JSONDecodeError as exc:
             raise GitHubProviderError(f"gh api returned invalid JSON: {exc}") from exc
         if not isinstance(pages, list):
             raise GitHubProviderError("gh api --slurp did not return an outer array")
+        return pages
+
+    def _gh_json_slurp(self, *args: str) -> list[object]:
+        """複数 page の JSON を 1 段 flatten して返す（list endpoint 専用、Issue #304）。"""
+        pages = self._gh_api_pages(*args)
         flattened: list[object] = []
         for page in pages:
             if isinstance(page, list):
@@ -560,15 +592,47 @@ class GitHubProvider:
             result.append(self._parse_rest_issue(entry))
         return result
 
+    def _issue_comments_query(self, issue_id: str) -> str:
+        return f"repos/{self.repo}/issues/{issue_id}/comments?per_page=100"
+
     def list_issue_comments_all(self, issue_id: str) -> list[Comment]:
         """対象 Issue の全コメントを pagination で取得する（``gh api --paginate --slurp``）。"""
-        query = f"repos/{self.repo}/issues/{issue_id}/comments?per_page=100"
-        raw = self._gh_json_slurp(query)
+        raw = self._gh_json_slurp(self._issue_comments_query(issue_id))
         result: list[Comment] = []
         for entry in raw:
             if isinstance(entry, dict):
                 result.append(self._parse_rest_comment(entry))
         return result
+
+    def list_issue_comments_strict(self, issue_id: str) -> list[Comment]:
+        """全コメントを取得し、page・要素・必須項目のどれかが壊れていれば失敗する（Issue #720）。
+
+        ``list_issue_comments_all()`` は辞書でない要素を捨て、欠けた本文を空文字にする。
+        差し戻しの有無を読む用途では、その欠落が「差し戻しなし」に見えるため使えない。
+
+        Raises:
+            GitHubProviderError: 取得に失敗した、または応答を解釈できない。
+        """
+        try:
+            pages = self._gh_api_pages(
+                self._issue_comments_query(issue_id), parse_constant=_reject_json_constant
+            )
+        except (ValueError, RecursionError) as exc:
+            # UTF-8 でない出力、JSON にない定数、桁数や深さの上限を超えてデコードできない値。
+            raise GitHubProviderError(f"gh api returned undecodable output: {exc}") from exc
+        try:
+            _STRICT_COMMENT_PAGES.validate_python(pages)
+        except ValidationError as exc:
+            first = exc.errors(include_url=False, include_input=False)[0]
+            location = ".".join(str(part) for part in first["loc"]) or "response"
+            raise GitHubProviderError(
+                f"gh api returned an unexpected comment list: {location}: {first['msg']}"
+            ) from exc
+        return [
+            self._parse_rest_comment(entry)
+            for page in cast("list[list[dict[str, object]]]", pages)
+            for entry in page
+        ]
 
     # -------- Context ----------
 

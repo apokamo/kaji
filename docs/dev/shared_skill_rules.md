@@ -110,19 +110,35 @@ agreed point for judgment comments. **The source of truth for the contract is th
   - For `kaji-issue-start`, it is not SKILL.md but the exec_script entry (`kaji_harness.issue_start`) that
     posts the report, only on PASS, with the same marker `<!-- kaji-verdict: step=start status=PASS -->`
     (Issue #569. No metadata is added. On ABORT no comment is posted)
-  - `kaji-issue-fix-ready` is a producer and at the same time a consumer of the review-ready judgment.
-    It selects only the single latest comment whose line 1 starts with `<!-- kaji-verdict: step=review-ready `,
-    and validates the whole line against the marker grammar (including rejection of duplicate meta keys). With no marker, an invalid latest marker,
-    or a latest status other than RETRY, it ABORTs, and it does not fall back to older RETRYs or heading searches
   - `kaji-update-starter` / `kaji-review-starter-update` repeat `--verdict-meta key=value` to
     embed target / base / candidate in the marker. `kaji-release-starter` is a consumer of the resolver and
     does not add meta to its own verdict marker. Keys are `^[a-z][a-z0-9_]*$`, values are
     `^[A-Za-z0-9][A-Za-z0-9._/-]*$`. Markers without meta remain valid as before
-- **consumer (`kaji-issue-design` Step 1.6 / 1.7)**: refers only to this marker. It strictly matches the whole
-  line 1 of the body against the CLI marker grammar (`^...-->$` with `capture`, no `m` flag;
-  duplicate metadata keys are rejected, just as `parse_kaji_verdict_marker` does), and counts the status
-  set that returns to design, `{BACK, BACK_DESIGN}`, as a design re-entry. The old judgment-heading gate /
-  regex is not kept (ADR 008 decision 1).
+- **read-verdicts consumer (a step that reads past judgments when it starts)**: `kaji issue read-verdicts <issue_id>
+  --for <step_id>` selects the past verdicts that the step `<step_id>` reads (Issue #720). A skill contains only the
+  call and how it handles the result; it never matches the marker with its own bash / `jq`. The source of truth
+  for the rules is `READ_RULES` in `kaji_harness/verdict_history.py`; this table is a guide to it.
+
+  | `--for` | Skill | What it reads |
+  |---|---|---|
+  | `review-ready` | `kaji-issue-review-ready` | Whether this is the re-review: the latest `review-ready` `RETRY` is followed by a `fix-ready` `PASS` and by no `review-ready` marker (`state`: `rereview` / `normal`) |
+  | `design` | `kaji-issue-design` | Open send-backs: `BACK` / `BACK_DESIGN` of any step. Only a `final-check` `BACK_DESIGN` is consumed by a later `design` `PASS` |
+  | `implement` | `kaji-issue-implement` | Open send-backs: `final-check` `BACK_IMPLEMENT` without a later `implement` `PASS` |
+  | `doc-update` | `kaji-i-doc-update` | Open send-backs: `final-check` `BACK` without a later `doc-update` `PASS` |
+  | `final-check` | `kaji-i-dev-final-check` / `kaji-i-doc-final-check` | The total number of its own `BACK` / `BACK_DESIGN` / `BACK_IMPLEMENT`, including past runs and consumed ones |
+  | `fix-ready` | `kaji-issue-fix-ready` | The latest `review-ready` comment, which must be a `RETRY`. An invalid latest marker stops with exit 5; it never goes back to an older `RETRY` |
+  | `fix-design` | `kaji-issue-fix-design` | The latest `RETRY` of `review-design` / `verify-design` |
+  | `fix-code` | `kaji-issue-fix-code` | The latest `RETRY` of `review-code` / `verify-code` |
+  | `change` | `kaji-issue-small-change-execute` | The latest `change` `RETRY`. None on the first run, which is a normal result |
+  | `fix-change` | `kaji-issue-small-change-execute` | The latest `RETRY` of `review-change` / `verify-change` |
+  | `review-change` | `kaji-issue-small-change-review` | The latest `change` `PASS` |
+  | `verify-change` | `kaji-issue-small-change-review` | The latest `fix-change` `PASS`, and the latest `RETRY` of `review-change` / `verify-change` |
+
+  - Output and exit codes: [github-mode.md](../cli-guides/github-mode.md) § 2.1.1. On any exit code other than 0 the
+    skill returns `ABORT`. "Zero send-backs" and "first run" appear only as results with exit code 0
+  - The two ways of counting send-backs (`design` / `implement` / `doc-update` and `final-check`) follow
+    `.claude/skills/_shared/rebuttal.md` § 6
+  - It never reads artifacts. To read the latest verdict of one step, with the artifact fallback, use `resolve-verdict` below
 - **resolve-verdict consumer**: `kaji issue resolve-verdict <issue_id> --step <step>
   [--require-meta <key>]... [--run <run_id> | --current-verdict-path <path>]` selects the
   single latest comment for the target step and returns `step / status / meta / created_at` JSON. Not found, an invalid latest marker,
@@ -149,7 +165,7 @@ agreed point for judgment comments. **The source of truth for the contract is th
   specifying only one of the flags fails loud (exit 2).
 - **BREAKING application guide**: if a downstream repo customizes skills that post judgment comments,
   the producer side adds `--verdict-step/--verdict-status` to the posting command
-  (replacing one call line), and the consumer side ports the diff of `kaji-issue-design` Step 1.6 to its own version.
+  (replacing one call line), and the consumer side calls `kaji issue read-verdicts` as `kaji-issue-design` Step 1.6 does.
 
 ## Skill files
 

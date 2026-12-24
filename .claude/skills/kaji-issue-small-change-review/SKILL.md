@@ -68,18 +68,18 @@ From here on, `[worktree_dir]` is the injected value or the resolved absolute pa
 
 Do not read or require the design document, the Pre-Handoff Review report, or the final-check report. Do not reread the whole comment history of the Issue unconditionally.
 
-Getting the input reports (match the verdict marker on line 1 exactly, and take the latest one):
+Getting the input reports (run only the line of this step):
 
 ```bash
-# review-change: the latest change PASS
-kaji issue view [issue_id] --json comments \
-  | jq -r '[.comments[] | select(.body | test("^<!-- kaji-verdict: step=change status=PASS -->"))] | last | .body'
-# verify-change: the latest fix-change PASS, and the latest review-type report (RETRY findings and the fully reviewed range)
-kaji issue view [issue_id] --json comments \
-  | jq -r '[.comments[] | select(.body | test("^<!-- kaji-verdict: step=fix-change status=PASS -->"))] | last | .body'
-kaji issue view [issue_id] --json comments \
-  | jq -r '[.comments[] | select(.body | test("^<!-- kaji-verdict: step=(review-change|verify-change) status=RETRY -->"))] | last | .body'
+kaji issue read-verdicts [issue_id] --for review-change  # when this step is review-change
+kaji issue read-verdicts [issue_id] --for verify-change  # when this step is verify-change
 ```
+
+| Result | Handling |
+|--------|----------|
+| Exit code 0, `review-change` | `inputs[0].body` is the latest `change` `PASS` report |
+| Exit code 0, `verify-change` | `inputs[0].body` is the latest `fix-change` `PASS` report, and `inputs[1].body` is the latest review-type `RETRY` report (its findings and the fully reviewed range) |
+| Exit code other than 0 | Do not go on. Print a `---VERDICT---` block with `status: ABORT`, with the exit code and stderr in the evidence. Exit code 4 means that an input report is missing |
 
 ## Procedure (review-change)
 
