@@ -281,7 +281,7 @@ NOTE の PR が `MERGED` で、ほかに `OPEN` の PR がある場合も止ま�
 - 引き継ぎは、既存の marker で再利用する。
 - close 済みの Issue は、close 済みとして扱う。
 
-skill には、`resume` を示されて続ける場合の入口として、「`merge` を呼ばず、`cleanup` から始める」と書く。その案内を使わずに最初から起動しても、上の規則により、merge をやり直すことも、別の PR を merge することもない。
+skill には、`resume` を示されて続ける場合の入口として、「`merge` を呼ばず、`resume` の示す段階から始める」と書く。その案内を使わずに最初から起動しても、NOTE の PR を人が指定し直さない限り、上の規則により、merge をやり直すことも、別の PR を merge することもない。
 
 `state:done` の失敗では、`results` に `issue_close_result` と `watch_labels_result: failed (rerun needed)` を、`mark_done_exit_code` に元の終了コードを入れる。`finish` 自身の終了コードは 1 である。skill は現行と同じく、完了コメントを投稿せず、この 2 つの値と再実行のコマンドを `ABORT` の verdict に書く。
 
