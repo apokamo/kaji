@@ -44,8 +44,8 @@ def save():
     with open(state_path, "w", encoding="utf-8") as f:
         json.dump(state, f)
 
-def tick():
-    state["clock"] += 10
+def tick(seconds=10):
+    state["clock"] += seconds
     return "2026-12-13T00:%02d:%02dZ" % (state["clock"] // 60, state["clock"] % 60)
 
 def payload(issue):
@@ -74,6 +74,9 @@ if args[:1] == ["api"]:
     elif parts[0] == "releases":
         sys.stderr.write("gh: Not Found (HTTP 404)\n")
         sys.exit(1)
+    elif parts[2:] == ["timeline"]:
+        comments = state["issues"][parts[1]]["comments"]
+        print(json.dumps([[{"event": "commented", **c} for c in comments]]))
     elif len(parts) == 3:
         print(json.dumps([state["issues"][parts[1]]["comments"]]))
     else:
@@ -101,6 +104,7 @@ if args[:1] == ["issue"]:
         url = "https://github.com/owner/name/issues/%s#c%d" % (args[2], len(issue["comments"]))
         issue["comments"].append({"body": opt("--body")[0], "created_at": now, "html_url": url})
         print(url)
+        now = tick(1)  # GitHub can bump updated_at a second after the comment (#708)
     elif args[1] == "edit":
         if opt("--body"):
             issue["body"] = opt("--body")[0]

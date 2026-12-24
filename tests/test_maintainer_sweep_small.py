@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+import subprocess
 from collections.abc import Callable
 from datetime import date
 
@@ -14,6 +16,11 @@ from kaji_harness.scripts.maintainer_sweep.checklist import (
     verify_only_items_changed,
 )
 from kaji_harness.scripts.maintainer_sweep.collect import find_followup_parent
+from kaji_harness.scripts.maintainer_sweep.github import (
+    SweepGitHub,
+    SweepGitHubError,
+    TimelineItem,
+)
 from kaji_harness.scripts.maintainer_sweep.models import Collected, Op
 from kaji_harness.scripts.maintainer_sweep.table import (
     build_ops,
@@ -457,3 +464,31 @@ def test_comment_body_carries_hidden_marker() -> None:
 def test_date_today_threshold() -> None:
     line = judge_line("- 日付: 2026-12-13 以降", date(2026, 12, 12), _closed(True), lambda t: True)
     assert line.status == "not_yet"
+
+
+# --------------------------------------------------------------------------- timeline (#708)
+
+
+def _timeline(items: list[dict[str, object]]) -> list[TimelineItem]:
+    def runner(args: list[str]) -> subprocess.CompletedProcess[str]:
+        assert args[-1] == "repos/owner/name/issues/10/timeline?per_page=100"
+        return subprocess.CompletedProcess(args, 0, json.dumps([items]), "")
+
+    return SweepGitHub("owner/name", runner=runner).list_timeline(10)
+
+
+def test_timeline_uses_the_edit_time_of_a_comment() -> None:
+    created, edited = "2026-12-13T00:00:00Z", "2026-12-13T00:01:00Z"
+    items: list[dict[str, object]] = [
+        {"event": "labeled", "created_at": created},
+        {"event": "commented", "created_at": created, "updated_at": edited, "html_url": "u"},
+    ]
+    assert _timeline(items) == [
+        TimelineItem(event="labeled", at=created, url=""),
+        TimelineItem(event="commented", at=edited, url="u"),
+    ]
+
+
+def test_timeline_item_without_time_is_an_error() -> None:
+    with pytest.raises(SweepGitHubError, match="has no time"):
+        _timeline([{"event": "committed"}])

@@ -68,12 +68,31 @@ class World:
                 {"body": text, "created_at": now, "html_url": f"https://x/{number}#c{i}"}
                 for i, text in enumerate(comments or [])
             ],
+            "events": [],
         }
 
+    def add_event(self, number: int, event: str, at: str) -> None:
+        """Add a timeline event (comments are added to the timeline by ``_timeline``)."""
+        self.issues[number]["events"].append({"event": event, "created_at": at})  # type: ignore[attr-defined]
+
     def touch(self, number: int, **changes: object) -> None:
-        """Change an Issue as someone else (bumps ``updated_at``)."""
-        self.issues[number].update(changes)
-        self.issues[number]["updated_at"] = self.tick()
+        """Change an Issue as someone else (bumps ``updated_at``).
+
+        Adds the timeline events GitHub adds. A body edit has none.
+        """
+        issue = self.issues[number]
+        now = self.tick()
+        if "title" in changes:
+            self.add_event(number, "renamed", now)
+        if "labels" in changes:
+            old, new = set(issue["labels"]), set(changes["labels"])  # type: ignore[call-overload]
+            for event, names in (("unlabeled", old - new), ("labeled", new - old)):
+                for _ in names:
+                    self.add_event(number, event, now)
+        if "state" in changes:
+            self.add_event(number, "closed" if changes["state"] == "closed" else "reopened", now)
+        issue.update(changes)
+        issue["updated_at"] = now
 
     def _fire(self, event: str, number: int) -> None:
         for hook in list(self.hooks):
@@ -84,9 +103,18 @@ class World:
     def _payload(self, number: int) -> dict[str, object]:
         issue = self.issues[number]
         return {
-            **{k: v for k, v in issue.items() if k not in ("labels", "comments")},
+            **{k: v for k, v in issue.items() if k not in ("labels", "comments", "events")},
             "labels": [{"name": name} for name in issue["labels"]],  # type: ignore[attr-defined]
         }
+
+    def _timeline(self, number: int) -> list[dict[str, object]]:
+        issue = self.issues[number]
+        items = [
+            {"event": "commented", "updated_at": comment["created_at"], **comment}
+            for comment in issue["comments"]  # type: ignore[attr-defined]
+        ]
+        items += issue["events"]  # type: ignore[operator]
+        return sorted(items, key=lambda item: str(item["created_at"]))
 
     def runner(self, args: list[str]) -> subprocess.CompletedProcess[str]:
         path = args[-1]
@@ -111,6 +139,9 @@ class World:
         number = int(parts[1])
         if number not in self.issues:
             return subprocess.CompletedProcess(args, 1, "", "gh: Not Found (HTTP 404)")
+        if parts[2:] == ["timeline"]:
+            self._fire("list_timeline", number)
+            return self._pages(args, self._timeline(number))
         if len(parts) == 3:
             self._fire("list_comments", number)
             return self._pages(args, list(self.issues[number]["comments"]))  # type: ignore[call-overload]
