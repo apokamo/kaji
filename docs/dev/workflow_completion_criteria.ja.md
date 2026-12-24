@@ -279,11 +279,13 @@ rm -f -- "$BODY_FILE"
 
 `/kaji-i-dev-final-check` の PASS 時に、設計書（`draft/design/issue-XXX-*.md`）を Issue 本文の NOTE ブロック直下に `<details>` タグで添付する。worktree 削除後も Issue から設計書を辿れるようにするため。
 
+PR の行は、後で `/kaji-i-pr` が `kaji issue set-pr-note` で書く。本文のほかの部分は変えない。
+
 ```markdown
 > [!NOTE]
 > **Worktree**: `../kaji-feat-123`
 > **Branch**: `feat/123`
-> **PR**: #456
+> **PR**: gh:456
 
 <details>
 <summary>設計書: issue-123-xxx.md</summary>

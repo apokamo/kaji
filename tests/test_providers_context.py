@@ -20,6 +20,8 @@ from kaji_harness.providers.context import (
     build_worktree_dir,
     build_worktree_note_body,
     derive_slug_from_title,
+    parse_pr_number,
+    set_pr_note_line,
     validate_slug,
 )
 
@@ -160,3 +162,139 @@ class TestBuildWorktreeNoteBody:
             branch="fix/200",
         )
         assert result.endswith(body)
+
+
+_NOTE = "> [!NOTE]\n> **Worktree**: `../kaji-fix-713`\n> **Branch**: `fix/713`\n"
+_PR_LINE = "> **PR**: gh:715"
+
+
+class TestParsePrNumber:
+    """``--pr`` の表記（Issue #713）。"""
+
+    @pytest.mark.parametrize(
+        "raw", ["715", "gh:715", "#715", "https://github.com/apokamo/kaji/pull/715"]
+    )
+    def test_accepts_known_notations(self, raw: str) -> None:
+        assert parse_pr_number(raw) == "715"
+
+    @pytest.mark.parametrize(
+        "raw",
+        [
+            "",
+            "0",
+            "gh:0",
+            "0715",
+            "７１５",
+            "gh:７１５",
+            "7１5",
+            "-1",
+            "715\n",
+            " 715",
+            "gh:#715",
+            "https://github.com/apokamo/kaji/issues/715",
+            "https://github.com/apokamo/kaji/pull/715/files",
+            "https://example.com/apokamo/kaji/pull/715",
+        ],
+    )
+    def test_rejects_everything_else(self, raw: str) -> None:
+        with pytest.raises(ValueError, match="invalid PR"):
+            parse_pr_number(raw)
+
+
+class TestSetPrNoteLine:
+    """``set_pr_note_line`` は PR の行だけを変える（Issue #713）。"""
+
+    def test_adds_line_after_branch(self) -> None:
+        update = set_pr_note_line(_NOTE + "\n## 概要\n", "715")
+        assert update.result == "added"
+        assert update.body == _NOTE + _PR_LINE + "\n\n## 概要\n"
+
+    def test_adds_line_between_branch_and_later_note_lines(self) -> None:
+        update = set_pr_note_line(_NOTE + "> memo\n\nbody", "715")
+        assert update.body == _NOTE + _PR_LINE + "\n> memo\n\nbody"
+
+    def test_adds_line_at_note_end_without_branch(self) -> None:
+        note = "> [!NOTE]\n> **Worktree**: `../kaji-fix-713`\n> memo\n"
+        update = set_pr_note_line(note + "\nbody", "715")
+        assert update.body == note + _PR_LINE + "\n\nbody"
+
+    @pytest.mark.parametrize(
+        "body",
+        [
+            _NOTE,
+            _NOTE.rstrip("\n"),
+            "\n\n" + _NOTE + "\n\n\nbody",
+            _NOTE + "\nbody without a trailing newline",
+            _NOTE + "\nbody\n\n\n",
+            (_NOTE + "\n## 概要\n\n本文\n").replace("\n", "\r\n"),
+            _NOTE.replace("\n", "\r\n").removesuffix("\r\n"),
+            _NOTE + "\nLF\r\nCRLF\nLF\n",
+            _NOTE + "\nline\u2028separator\u0085next\x0cform\x0bfeed\n",
+            _NOTE + "\n絵文字 👩‍💻🇯🇵 と 𠮟る\n",
+            _NOTE + "\n<details>\n\n" + _NOTE + "> **PR**: #456\n\n</details>\n\n## 完了条件\n",
+        ],
+    )
+    def test_removing_the_added_line_restores_the_body(self, body: str) -> None:
+        update = set_pr_note_line(body, "715")
+        assert update.result == "added"
+        newline = "\r\n" if "NOTE]\r\n" in body else "\n"
+        # 既存の行の直後に「改行 + PR の行」が入る。
+        assert update.body.count(_PR_LINE) == 1
+        assert update.body.replace(newline + _PR_LINE, "", 1) == body
+        assert update.body.startswith(body[: body.index("`fix/713`")] + "`fix/713`" + newline)
+
+    @pytest.mark.parametrize(
+        "value",
+        ["gh:715", "`gh:715`", "#715", "https://github.com/o/r/pull/715", "gh:715  ", "gh:715\r"],
+    )
+    def test_same_number_is_unchanged(self, value: str) -> None:
+        body = _NOTE + f"> **PR**: {value}\n\nbody"
+        update = set_pr_note_line(body, "715")
+        assert (update.result, update.body) == ("unchanged", body)
+
+    @pytest.mark.parametrize("value", ["gh:71", "#7150", "", " TBD", " [#715](https://x)"])
+    @pytest.mark.parametrize("eol", ["\n", "\r\n"])
+    def test_other_or_unreadable_number_replaces_only_that_line(self, value: str, eol: str) -> None:
+        head = _NOTE.replace("\n", eol)
+        tail = f"{eol}> memo{eol}{eol}body{eol}"
+        update = set_pr_note_line(f"{head}> **PR**:{value}{tail}", "715")
+        assert update.result == "updated"
+        assert update.body == f"{head}{_PR_LINE}{tail}"
+
+    def test_replaces_line_at_end_of_body(self) -> None:
+        update = set_pr_note_line(_NOTE + "> **PR**: gh:1", "715")
+        assert update.body == _NOTE + _PR_LINE
+
+    def test_several_pr_lines_are_rejected(self) -> None:
+        with pytest.raises(ValueError, match="2 PR lines"):
+            set_pr_note_line(_NOTE + "> **PR**: gh:715\n> **PR**: gh:716\n", "715")
+
+    @pytest.mark.parametrize(
+        "body",
+        [
+            "## 概要\n\n本文\n",
+            "\n\n## 概要",
+            "> quote\n\n本文",
+            "> [!NOTE]\n> 別の NOTE\n\n本文\n",
+            "> [!WARNING]\n> **Branch**: `x`\n",
+            "## 設計書\n\n" + _NOTE + "> **PR**: #456\n",
+            "```markdown\n" + _NOTE + "```\n",
+        ],
+    )
+    def test_without_kaji_note_a_note_is_prepended(self, body: str) -> None:
+        update = set_pr_note_line(body, "715")
+        assert update.result == "added"
+        assert update.body == f"> [!NOTE]\n{_PR_LINE}\n\n{body}"
+
+    def test_prepended_note_follows_crlf(self) -> None:
+        update = set_pr_note_line("## 概要\r\n本文\n", "715")
+        assert update.body == f"> [!NOTE]\r\n{_PR_LINE}\r\n\r\n## 概要\r\n本文\n"
+
+    def test_empty_body_gets_only_the_note(self) -> None:
+        assert set_pr_note_line("", "715").body == f"> [!NOTE]\n{_PR_LINE}\n"
+
+    @pytest.mark.parametrize("body", ["", "本文", _NOTE, _NOTE.rstrip("\n"), "\r\n" + _NOTE])
+    def test_second_run_is_unchanged(self, body: str) -> None:
+        first = set_pr_note_line(body, "715")
+        second = set_pr_note_line(first.body, "715")
+        assert (second.result, second.body) == ("unchanged", first.body)

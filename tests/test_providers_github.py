@@ -456,3 +456,58 @@ class TestResolvePrContext:
         assert "--head" in cmd and "feat/153" in cmd
         assert "--state" in cmd and "open" in cmd
         assert "--json" in cmd and "number,headRefName" in cmd
+
+
+def _view_payload(**overrides: object) -> dict[str, object]:
+    return {"number": 713, "title": "t", "state": "OPEN", "labels": [], "comments": []} | overrides
+
+
+class TestIssueBodyIntegrity:
+    """本文の取得漏れと引数長の上限で本文を失わない（Issue #713）。"""
+
+    @pytest.mark.parametrize("override", [{}, {"body": None}, {"body": 1}, {"body": ["x"]}])
+    def test_view_rejects_a_body_that_is_not_a_string(
+        self, provider: GitHubProvider, override: dict[str, object]
+    ) -> None:
+        with (
+            patch("kaji_harness.providers.github.shutil.which", return_value="/usr/bin/gh"),
+            patch(
+                "kaji_harness.providers.github.subprocess.run",
+                return_value=_ok(stdout=json.dumps(_view_payload(**override))),
+            ),
+            pytest.raises(GitHubProviderError, match="body"),
+        ):
+            provider.view_issue("713")
+
+    def test_view_accepts_an_empty_body(self, provider: GitHubProvider) -> None:
+        with (
+            patch("kaji_harness.providers.github.shutil.which", return_value="/usr/bin/gh"),
+            patch(
+                "kaji_harness.providers.github.subprocess.run",
+                return_value=_ok(stdout=json.dumps(_view_payload(body=""))),
+            ),
+        ):
+            assert provider.view_issue("713").body == ""
+
+    @pytest.mark.parametrize("body", ["本文\n", ""])
+    def test_edit_sends_the_body_through_stdin(self, provider: GitHubProvider, body: str) -> None:
+        captured: list[tuple[list[str], object]] = []
+
+        def fake_run(cmd: list[str], **kw: object) -> subprocess.CompletedProcess[str]:
+            captured.append((cmd, kw.get("input")))
+            return _ok(stdout=json.dumps(_view_payload(body=body)))
+
+        with (
+            patch("kaji_harness.providers.github.shutil.which", return_value="/usr/bin/gh"),
+            patch("kaji_harness.providers.github.subprocess.run", side_effect=fake_run),
+        ):
+            provider.edit_issue("713", body=body)
+            provider.edit_issue("713", add_labels=["x"])
+        edits = [(cmd, stdin) for cmd, stdin in captured if cmd[1:3] == ["issue", "edit"]]
+        with_body, without_body = edits
+        assert with_body == (
+            ["gh", "issue", "edit", "713", "--repo", "owner/name", "--body-file", "-"],
+            body,
+        )
+        assert "--body-file" not in without_body[0]
+        assert without_body[1] is None

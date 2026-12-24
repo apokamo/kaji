@@ -290,11 +290,13 @@ rm -f -- "$BODY_FILE"
 
 On `/kaji-i-dev-final-check` PASS, attach the design document (`draft/design/issue-XXX-*.md`) with a `<details>` tag right below the NOTE block of the Issue body. This lets the design document be reached from the Issue even after the worktree is removed.
 
+The PR line is written later by `/kaji-i-pr` with `kaji issue set-pr-note`, which changes nothing else in the body.
+
 ```markdown
 > [!NOTE]
 > **Worktree**: `../kaji-feat-123`
 > **Branch**: `feat/123`
-> **PR**: #456
+> **PR**: gh:456
 
 <details>
 <summary>Design document: issue-123-xxx.md</summary>

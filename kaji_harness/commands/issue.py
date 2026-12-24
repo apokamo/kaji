@@ -28,7 +28,7 @@ from ..errors import (
     VerdictMarkerNotFoundError,
 )
 from ..providers import Comment, IssueProvider, get_provider, normalize_id
-from ..providers.context import build_worktree_note_body
+from ..providers.context import build_worktree_note_body, parse_pr_number, set_pr_note_line
 from ..providers.github import GitHubProviderError
 from ..providers.markers import (
     KajiVerdictMarker,
@@ -156,6 +156,9 @@ def _handle_issue(raw_args: list[str]) -> int:
     # GitHub passthrough 前に捕捉する（Issue #200）。
     if args and args[0] == "prepend-note":
         return _handle_issue_prepend_note(provider, args[1:])
+    # ``set-pr-note`` も ``gh issue`` に存在しない（Issue #713）。
+    if args and args[0] == "set-pr-note":
+        return _handle_issue_set_pr_note(provider, args[1:])
     # ``start`` も ``gh issue`` に存在しない。workflow の exec_script と同じ entry に
     # 合流させ、手動 ``/kaji-issue-start`` と workflow で同一の処理を使う（Issue #569）。
     if args and args[0] == "start":
@@ -425,6 +428,77 @@ def _handle_issue_prepend_note(provider: IssueProvider, rest: list[str]) -> int:
         sys.stderr.write(f"Error: {exc}\n")
         return EXIT_INVALID_INPUT
     return EXIT_OK
+
+
+def _handle_issue_set_pr_note(provider: IssueProvider, rest: list[str]) -> int:
+    """``kaji issue set-pr-note <id> --pr PR [--commit]`` (Issue #713).
+
+    Sets the PR line of the NOTE at the top of the Issue body and leaves the rest of the body
+    as it is. Prints one JSON line whose ``result`` tells the state of the body.
+
+    Args:
+        provider: Active provider implementation.
+        rest: Arguments after ``kaji issue set-pr-note``.
+
+    Returns:
+        ``EXIT_OK`` for ``added`` / ``updated`` / ``unchanged``, ``EXIT_RUNTIME_ERROR`` for
+        ``not_updated`` / ``unconfirmed``, ``EXIT_INVALID_INPUT`` (no JSON) for bad arguments.
+    """
+    p = argparse.ArgumentParser(prog="kaji issue set-pr-note", add_help=True)
+    p.add_argument("issue_id", type=str)
+    p.add_argument("--pr", required=True, type=str)
+    p.add_argument(
+        "--commit",
+        action="store_true",
+        help="No-op; accepted for compatibility with existing skill invocations.",
+    )
+    ns = p.parse_args(rest)
+
+    try:
+        issue_id = normalize_id(ns.issue_id)
+        pr_number = parse_pr_number(ns.pr)
+    except ValueError as exc:
+        sys.stderr.write(f"Error: {exc}\n")
+        return EXIT_INVALID_INPUT
+
+    result, error = _set_pr_note(provider, issue_id, pr_number)
+    if error is not None:
+        sys.stderr.write(f"Error: {error}\n")
+    _emit_json({"issue": issue_id, "pr": f"gh:{pr_number}", "result": result}, jq_expr=None)
+    return EXIT_OK if error is None else EXIT_RUNTIME_ERROR
+
+
+def _set_pr_note(provider: IssueProvider, issue_id: str, pr_number: str) -> tuple[str, str | None]:
+    """Update the PR line and decide the result from the body that GitHub has afterwards.
+
+    ``edit_issue`` also raises when only its read-back fails after a successful update, so an
+    exception alone never means "not updated".
+
+    Returns:
+        The ``result`` value and the error message (``None`` on success).
+    """
+    try:
+        before = provider.view_issue(issue_id).body
+        update = set_pr_note_line(before, pr_number)
+    except (GitHubProviderError, ValueError) as exc:
+        return "not_updated", str(exc)
+    if update.result == "unchanged":
+        return update.result, None
+
+    error = "the Issue body is not the expected one after the update"
+    after: str | None = None
+    try:
+        after = provider.edit_issue(issue_id, body=update.body).body
+    except GitHubProviderError as exc:
+        error = str(exc)
+    if after != update.body:
+        try:
+            after = provider.view_issue(issue_id).body
+        except GitHubProviderError as exc:
+            return "unconfirmed", f"{error}; reading the Issue body again failed: {exc}"
+    if after == update.body:
+        return update.result, None
+    return ("not_updated" if after == before else "unconfirmed"), error
 
 
 def _handle_issue_context(provider: IssueProvider, rest: list[str]) -> int:

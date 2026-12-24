@@ -165,10 +165,17 @@ class GitHubProvider:
                 f"Upgrade GitHub CLI: {_GH_INSTALL_URL}"
             )
 
-    def _run_gh(self, *args: str, capture: bool = True) -> subprocess.CompletedProcess[str]:
+    def _run_gh(
+        self, *args: str, capture: bool = True, stdin_text: str | None = None
+    ) -> subprocess.CompletedProcess[str]:
         """``gh`` を subprocess で起動。
 
         Phase 3-ab では ``--repo`` を明示し、cwd 非依存で動作する。
+
+        Args:
+            args: ``gh`` に渡す引数。
+            capture: stdout / stderr を取得するか。
+            stdin_text: 標準入力に渡す文字列。``None`` なら渡さない。
         """
         if shutil.which("gh") is None:
             raise GitHubProviderError(
@@ -182,6 +189,7 @@ class GitHubProvider:
                 check=False,
                 capture_output=capture,
                 text=True,
+                input=stdin_text,
             )
         except OSError as exc:
             raise GitHubProviderError(f"failed to invoke 'gh': {exc}") from exc
@@ -340,6 +348,14 @@ class GitHubProvider:
         return self.view_issue(issue_number)
 
     def view_issue(self, issue_id: str) -> Issue:
+        """Issue を 1 件取得する。
+
+        取得できなかった本文を空本文として返すと、書き戻す呼び出し側が元の本文を失う。
+        そのため ``body`` が文字列でない応答は失敗にする（空文字列は正当な空本文、Issue #713）。
+
+        Raises:
+            GitHubProviderError: ``gh`` が失敗した、または応答に文字列の ``body`` がない。
+        """
         payload = self._gh_json(
             "issue",
             "view",
@@ -351,6 +367,8 @@ class GitHubProvider:
         )
         if not isinstance(payload, dict):
             raise GitHubProviderError("gh issue view returned non-object JSON")
+        if not isinstance(payload.get("body"), str):
+            raise GitHubProviderError("gh issue view returned no string 'body'")
         return self._parse_issue_payload(payload)
 
     def edit_issue(
@@ -362,16 +380,24 @@ class GitHubProvider:
         add_labels: list[str] | None = None,
         remove_labels: list[str] | None = None,
     ) -> Issue:
+        """Issue を更新し、更新後の Issue を取得して返す。
+
+        本文は標準入力で渡す。引数 1 つの長さには OS の上限があり、長い本文を渡せないため
+        （Issue #713）。
+
+        Raises:
+            GitHubProviderError: 更新、または更新後の取得に失敗した。
+        """
         args = ["issue", "edit", issue_id, "--repo", self.repo]
         if title is not None:
             args.extend(["--title", title])
         if body is not None:
-            args.extend(["--body", body])
+            args.extend(["--body-file", "-"])
         for label in add_labels or []:
             args.extend(["--add-label", label])
         for label in remove_labels or []:
             args.extend(["--remove-label", label])
-        proc = self._run_gh(*args)
+        proc = self._run_gh(*args, stdin_text=body)
         if proc.returncode != 0:
             raise GitHubProviderError(
                 f"gh issue edit failed: {proc.stderr.strip() or proc.stdout.strip()}"

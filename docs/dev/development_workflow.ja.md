@@ -244,7 +244,7 @@ PR 作成後（`/kaji-i-pr` が PR 番号を追記）:
 > [!NOTE]
 > **Worktree**: `../kaji-feat-123`
 > **Branch**: `feat/123`
-> **PR**: #456
+> **PR**: gh:456
 ```
 
 `/kaji-i-dev-final-check` PASS 時、設計書が NOTE 直下に添付される（詳細は [workflow_completion_criteria.md](./workflow_completion_criteria.md) の「Issue 本文更新プロトコル」を参照）。
