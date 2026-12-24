@@ -136,6 +136,8 @@ class TestManagedArea:
             WF,
             ".claude/skills/kaji-x/SKILL.md",
             ".claude/skills/kaji-x/references/a.md",
+            ".claude/agents/kaji-incident-reviewer.md",
+            # 廃止した定義（Issue #711）。導入済みの manifest が記録しているので管理領域に残す
             ".claude/agents/kaji-code-reviewer.md",
             ".kaji/docs/guide.md",
         ],

@@ -21,7 +21,6 @@ The starter ships:
   agents reference them via per-skill `.agents/skills/` symlinks; the
   script-backed `kaji-baseline-precheck` (an `exec_script` skill that no agent
   reads) has no symlink
-- A code-review subagent definition, `.claude/agents/kaji-code-reviewer.md`
 
 This guide lives in the kaji repository — not in the starter — so that
 repositories created from the template do not carry a meta-document about
@@ -358,7 +357,6 @@ converts its outcome into a workflow verdict.
 | `LICENSE` | 0BSD — no attribution obligation, replace freely. Intentionally different from kaji itself (Apache-2.0): the starter's contents become *your* repository |
 | `scripts/` | `set_agent.py` (agent conversion) / `setup_labels.sh` (labels) / `check_doc_links.py` (doc link checker) |
 | `.claude/skills/` + `.agents/skills/` | 26 generalized skills (canonical, `_shared` excluded) + per-skill symlinks for the 25 agent-run skills (`kaji-baseline-precheck` is script-backed and has none) |
-| `.claude/agents/kaji-code-reviewer.md` | Claude Code subagent that `kaji-issue-implement` uses for the pre-handoff code review (advisory; it does not issue the workflow verdict) |
 | `.kaji/config.toml` | kaji configuration: provider, paths, execution, incident labels, and `[output] language` ([§ 2.6](#26-output-language)) |
 
 Language policy (provisional; describes the **starter template as it ships

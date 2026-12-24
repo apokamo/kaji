@@ -108,7 +108,7 @@ kaji issue view [issue_id] --json comments \
 | (f) Applicability still holds | No large design decision (public compatibility, permission boundaries, data migration, etc.) has appeared |
 | (g) Reports match reality | The SHA, changed files, and verification in the report match the actual ones |
 
-(b) and (e) gather the Pre-Handoff Review viewpoints of the standard dev workflow into this independent review.
+The lightweight path has no separate step for (b) and (e), so this independent review checks them.
 
 Example of a mechanical hazard pattern check:
 

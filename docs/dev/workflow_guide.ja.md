@@ -404,7 +404,7 @@ kaji run .kaji/wf/official/dev.yaml 247 --agent-runner headless
 `kaji-baseline-precheck` script step を 1 回実行する。artifact と既知 failure ポリシーは
 [baseline-check.md](baseline-check.md) を参照する。
 
-各 hand-off 直前（`design → review-design` / `implement → review-code`）には **pre-handoff review** が挟まる（capability-based: Claude Code は `kaji-code-reviewer` subagent、Codex / Antigravity は main-session self-check）。詳細は [development_workflow.md § Pre-Handoff Review](development_workflow.md#pre-handoff-review) を参照。
+各 hand-off 直前（`design → review-design` / `implement → review-code`）には、作業した session が **pre-handoff review** を行う（design: review-design の rubric による self-check、implement: 設計書の項目と実装・テストの照合）。詳細は [development_workflow.md § Pre-Handoff Review](development_workflow.md#pre-handoff-review) を参照。
 
 詳細: [development_workflow.md](development_workflow.md)
 
@@ -432,7 +432,7 @@ review-ready → start → prepare → baseline（script step）→ change → r
   7 回（`official/dev.yaml` は 9 回）。起動回数の差を token 削減率とはみなさない。
 - 独立レビューの条件は「実装した session と同じ context でレビューしない」ことだけで、review 系 step は
   `resume:` を持たない別 session で起動する。agent / model の別指定は条件にしない。
-- 標準 dev の Pre-Handoff Review が見る Scope 混在・auto-close 規約は、`review-change` の観点に集約する。
+- 範囲の混在と auto-close 規約は、独立の工程を設けず、`review-change` の観点で確かめる。
 - baseline は start と prepare の直後に 1 回測定する（[baseline-check.md](baseline-check.md)）。`change` は編集前に確定した
   変更対象 path、`review-change` は実 diff の path を `--evaluate --scope` に渡し、既存の停止基準を適用する。
   commit 前（`change` / `fix-change`）とレビュー側（`review-change` / `verify-change`）の双方が品質検証を実行する:

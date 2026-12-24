@@ -2,7 +2,7 @@
 
 v2 is the bundle built from this repository's sources (``plan_bundle`` + ``write_bundle``); v1 is the
 same bundle with an older version, one changed file, one skill missing (new in v2), and an obsolete
-skill and file (removed in v2). v1 is installed with ``kaji init``, then ``run_update`` runs with v2.
+skill, file, and agent definition (removed in v2). v1 is installed with ``kaji init``, then ``run_update`` runs with v2.
 """
 
 from __future__ import annotations
@@ -49,6 +49,7 @@ OLD_SKILL = "kaji-retired"
 OLD_FILE = f".claude/skills/{OLD_SKILL}/SKILL.md"
 OLD_NESTED = f".claude/skills/{OLD_SKILL}/references/notes.md"
 OLD_LINK = f".agents/skills/{OLD_SKILL}"
+RETIRED_AGENT = ".claude/agents/kaji-code-reviewer.md"
 MANIFEST = ".kaji/manifest.json"
 WORKFLOW_DIR = ".kaji/wf/official"
 WORKFLOW = f"{WORKFLOW_DIR}/dev.yaml"
@@ -76,6 +77,7 @@ def v1_data(tmp_path_factory: pytest.TempPathFactory) -> Path:
         PlannedFile(OBSOLETE_FILE, OBSOLETE_FILE, b"old notes\n"),
         PlannedFile(OLD_FILE, OLD_FILE, b"---\nname: kaji-retired\n---\nretired\n"),
         PlannedFile(OLD_NESTED, OLD_NESTED, b"nested\n"),
+        PlannedFile(RETIRED_AGENT, RETIRED_AGENT, b"---\nname: kaji-code-reviewer\n---\nold\n"),
     ]
     skills = tuple(sorted({*plan.skills, OLD_SKILL} - {NEW_SKILL}))
     v1 = dataclasses.replace(
@@ -209,7 +211,7 @@ def _assert_v2(repo: Path, v2: Bundle) -> None:
         assert (repo / f.path.as_posix()).read_bytes() == f.read_bytes(), f.path
     for name in v2.skills:
         assert os.readlink(repo / ".agents" / "skills" / name) == f"../../.claude/skills/{name}"
-    for gone in (OBSOLETE_FILE, OLD_FILE, OLD_NESTED, OLD_LINK):
+    for gone in (OBSOLETE_FILE, OLD_FILE, OLD_NESTED, OLD_LINK, RETIRED_AGENT):
         assert not os.path.lexists(repo / gone), gone
     assert (repo / MANIFEST).read_text(encoding="utf-8") == render_manifest(bundle_manifest(v2))
     assert _tmp_files(repo) == []
@@ -224,7 +226,15 @@ class TestApply:
         assert code == 0
         out = capsys.readouterr().out
         assert f"kaji {V1_VERSION} → kaji {v2.kaji_version}" in out
-        for path in (NEW_FILE, NEW_LINK, CHANGED, OBSOLETE_FILE, OLD_FILE, OLD_LINK):
+        for path in (
+            NEW_FILE,
+            NEW_LINK,
+            CHANGED,
+            OBSOLETE_FILE,
+            OLD_FILE,
+            OLD_LINK,
+            RETIRED_AGENT,
+        ):
             assert path in out
         assert "manifest: rewrite" in out and "manifest: wrote" in out
         assert "kaji init --setup-labels" in out
@@ -379,6 +389,18 @@ class TestConflicts:
             assert "resolving-update-conflicts" in err
         assert _snapshot(repo) == before
         assert _snapshot(outside_project_tmp_path) == outside_before
+
+    def test_edited_retired_agent_is_kept(
+        self, repo: Path, v2_data: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        # 廃止した agent 定義を利用者が編集していれば、消さずに止まる（Issue #711）
+        (repo / RETIRED_AGENT).write_text("my edit\n", encoding="utf-8")
+        before = _snapshot(repo)
+        assert run_update(UpdateOptions(yes=True), _env(repo, v2_data)) == 1
+        err = capsys.readouterr().err
+        assert f"edited: {RETIRED_AGENT}" in err
+        assert "nothing was changed" in err
+        assert _snapshot(repo) == before
 
     def test_edited_conflict_shows_the_recorded_sha256(
         self, repo: Path, v2_data: Path, capsys: pytest.CaptureFixture[str]

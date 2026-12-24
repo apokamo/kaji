@@ -80,7 +80,6 @@ custom = [
 [agents]
 # Every .claude/agents/*.md must be in include or exclude.
 include = [
-    ".claude/agents/kaji-code-reviewer.md",
     ".claude/agents/kaji-incident-reviewer.md",
 ]
 exclude = []

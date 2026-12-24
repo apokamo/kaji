@@ -63,7 +63,7 @@ flowchart TB
 | Design | `/kaji-issue-design` | Write the design document (`draft/design/issue-XXX-*.md`), sort out affected documents, sort out the test policy, **design self-check** before hand-off (review-design rubric as the single source of truth) |
 | Design review | `/kaji-issue-review-design` | Check primary sources, design consistency, and impact assessment |
 | Baseline | `kaji-baseline-precheck` | Without starting an agent, structure the pre-change pytest run and judge clean / known_failures / not_applicable / blocked / invalid |
-| Implementation | `/kaji-issue-implement` | Implement, update docs, run the quality gate (`make check`), **pre-handoff review** before hand-off (Claude Code: `kaji-code-reviewer` subagent / agents without support: main-session self-check) |
+| Implementation | `/kaji-issue-implement` | Implement, update docs, run the quality gate (`make check`), **pre-handoff review** before hand-off (compare the design document with the implementation and tests, item by item) |
 | Code review | `/kaji-issue-review-code` | Check design consistency, test evidence, and missed docs updates |
 | Final check | `/kaji-i-dev-final-check` | Final quality gate before the PR (`make check`), docs consistency, attaching the design document right under the NOTE, updating the Issue body |
 | PR creation | `/kaji-i-pr` | Resolve branch/worktree, push, `kaji pr create` (assumes `--no-ff` merge) |
@@ -113,21 +113,30 @@ The dev workflow flow itself does not depend on type, but the processing inside 
 
 ## Pre-Handoff Review
 
-`A gate right before the design / implement hand-off`. Right before the `design → review-design` and `implement → review-code` hand-offs, a **pre-handoff review** that compares the work products against the review side's rubric is mandatory. No duplicate checklist is created; the `/kaji-issue-review-design` / `/kaji-issue-review-code` SKILL.md files are referenced as **the single source of truth for the rubric**.
+Right before the `design → review-design` and `implement → review-code` hand-offs, the session that did the work checks its own result. Both checks are mandatory.
 
-| Phase | Step inside the skill | Path (capability-based) |
+| Phase | Step inside the skill | What it checks |
 |---------|------------------|------------------------|
-| design hand-off | `/kaji-issue-design` Step 2.6 (Self-Check) | main-session self-check (rubric: review-design SKILL.md Step 1.5 / Step 2 § type weighting / § critical decision audit / § review criteria 1 to 5) |
-| implement hand-off | `/kaji-issue-implement` Step 8.5 (Pre-Handoff Review) | Claude Code: `kaji-code-reviewer` subagent / Codex, Antigravity, etc.: main-session self-check (same rubric) |
+| design hand-off | `/kaji-issue-design` Step 2.6 (Self-Check) | The design document against the review side's rubric (review-design SKILL.md Step 1.5 / Step 2 § type weighting / § critical decision audit / § review criteria 1 to 5). No duplicate checklist is created; that SKILL.md is the single source of truth for the rubric |
+| implement hand-off | `/kaji-issue-implement` Step 8.5 (Pre-Handoff Review) | Every item of the design document's interface, error handling, and test strategy against the implementation and tests, in one pass after the commit |
+
+The implement side corrects the gaps it finds. A gap may stay only when one of the four rebuttal conditions of `_shared/rebuttal.md` § 2 applies, with the condition, the evidence, and the remaining risk recorded. The result is one Issue comment.
+
+The implement side does not check anything else at this point. Each check is done here:
+
+| What is checked | Where |
+|---------|------------------|
+| Design document items against the implementation and tests | `/kaji-issue-implement` Step 8.5. The reasons for gaps left open: `/kaji-issue-review-code` Step 2 |
+| Scope mixing | `/kaji-issue-review-code` Step 2, aspect F |
+| Test evidence and quality checks | `/kaji-issue-implement` Step 7 (the gate before the commit), `/kaji-issue-review-code` Step 1.5 and common aspect 4, `/kaji-i-dev-final-check` |
+| Auto-close keywords | The rule and the pre-push check in [shared_skill_rules.md § Auto-close keyword avoidance](./shared_skill_rules.md#auto-close-keyword-avoidance). Each skill follows the rule when it writes a comment or a commit |
 
 At start, `/kaji-issue-implement` reads [implement-quickref.md](./implement-quickref.md) and partially reads the source-of-truth conventions depending on the situation. For the Baseline Check, [baseline-check.md](./baseline-check.md) and the structured artifact are the source of truth; for the detailed Pre-Handoff Review procedure and the implementation completion report template, the files under the skill are the source of truth.
 
 dev-small has no separate Pre-Handoff Review step or report. `kaji-issue-small-change-execute` checks the implementer's diff,
-and viewpoints such as scope mixing and the auto-close rules are gathered in the independent review of `kaji-issue-small-change-review`. The mandate in this section applies to standard dev.
+and the independent review of `kaji-issue-small-change-review` checks the requirements, scope mixing, and the auto-close rules. The mandate in this section applies to standard dev.
 
-**Verdict layer separation**: what the pre-handoff review returns is a **self-assessment** of `Yes` / `No` / `With fixes`, not a formal kaji workflow verdict (`PASS` / `RETRY` / `BACK` / `ABORT`). The formal verdict is issued later by `/kaji-issue-review-design` / `/kaji-issue-review-code`.
-
-The `kaji-code-reviewer` subagent is defined in `.claude/agents/kaji-code-reviewer.md` (a hard boundary of tools: `Read` / `Grep` / `Glob` only; `Bash` / `Edit` / `Write` / `WebFetch` and so on are not granted). In agent runtimes other than Claude Code, starting the Agent tool fails, so the main session takes the fallback branch of applying the rubric in the same markdown within its own session.
+Neither check issues a formal kaji workflow verdict (`PASS` / `RETRY` / `BACK` / `ABORT`) of its own. `/kaji-issue-review-design` / `/kaji-issue-review-code` review the result independently afterwards.
 
 For details, see:
 

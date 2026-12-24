@@ -36,7 +36,6 @@ _DIFF_RANGE_USERS = [
     "kaji-issue-small-change-execute/SKILL.md",
     "kaji-issue-design/SKILL.md",
 ]
-_CODE_REVIEWER_AGENT = _REPO_ROOT / ".claude" / "agents" / "kaji-code-reviewer.md"
 # `[git_remote]/` が前に付かない `main..HEAD` / `main...HEAD` / `[default_branch]..HEAD` 等
 _LOCAL_BASE_RANGE_RE = re.compile(r"(?<!\[git_remote\]/)(?:\bmain|\[default_branch\])\.\.\.?HEAD")
 
@@ -192,10 +191,3 @@ def test_diff_range_users_use_remote_default_branch(rel: str) -> None:
     text = (_SKILL_DIR / rel).read_text(encoding="utf-8")
     assert _local_base_ranges(text) == [], rel
     assert "[git_remote]/[default_branch]" in text, rel
-
-
-@pytest.mark.small
-def test_code_reviewer_diff_contract_uses_remote_default_branch() -> None:
-    text = _CODE_REVIEWER_AGENT.read_text(encoding="utf-8")
-    assert _local_base_ranges(text) == []
-    assert "git diff <git_remote>/<default_branch>...HEAD" in text

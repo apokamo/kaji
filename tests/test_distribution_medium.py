@@ -84,6 +84,11 @@ class TestRealSources:
         assert not shipped & excluded
         assert not shipped & set(allow.forbidden.skills)
 
+    def test_shipped_agents(self, plan: BundlePlan) -> None:
+        # kaji-code-reviewer は廃止した（Issue #711）
+        shipped = [f.path for f in plan.files if f.path.startswith(".claude/agents/")]
+        assert shipped == [".claude/agents/kaji-incident-reviewer.md"]
+
     def test_unchanged_files_are_byte_identical(self, plan: BundlePlan) -> None:
         for f in plan.files:
             source = (REPO_ROOT / f.source).read_bytes()
