@@ -674,8 +674,9 @@ instead of dropping it.
   `steps/<step>/attempt-NNN/verdict.yaml` is read. The run context is identified, in order, from `--run <run_id>` (lazily resolving the
   artifacts dir relative to the main worktree), `--current-verdict-path <verdict_path>`, and the environment variable `KAJI_VERDICT_PATH`
   (if the env is invalid, it is treated as "unidentifiable" and exits 4)
-- **Choosing run / attempt**: only when the target step has no `attempt-NNN` at all, `parent_run_id` in
-  `recovery-chain.json` is followed (other runs in the same runs dir are not searched. Invalid entries / cycles exit 4). If attempts exist,
+- **Choosing run / attempt**: only when the target step has no directory, `parent_run_id` in
+  `recovery-chain.json` is followed (other runs in the same runs dir are not searched. Invalid entries, cycles, and a chain that does not
+  reach its `root_run_id` exit 4). A broken step directory or latest attempt also exits 4, without going back to earlier attempts. If attempts exist,
   only the single one with the highest number is adopted, depending neither on the `latest` symlink nor on past attempts
 - **Not adoptable (exit 7)**: the latest attempt's `verdict.yaml` is missing, unparsable, or has a status outside the vocabulary, or
   `result.json` is unreadable, shows abnormal termination (`synthetic: true` / non-null `error`), or contradicts the status in `verdict.yaml`.

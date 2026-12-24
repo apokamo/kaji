@@ -414,7 +414,7 @@ class VerdictArtifactNotFoundError(VerdictArtifactResolutionError):
 
 
 class VerdictArtifactSourceUnknownError(VerdictArtifactNotFoundError):
-    """A run or its recovery source cannot be read, so whether the step ran is unknown."""
+    """A run, its recovery source, or its attempts are broken; whether the step ran is unknown."""
 
 
 class VerdictArtifactUnusableError(VerdictArtifactResolutionError):

@@ -76,7 +76,7 @@ One of them is required. Inside a `kaji run` step, `--manual` and the path of an
 | All three | The NOTE at the top of the Issue body does not have exactly one worktree and one branch in the standard form for this Issue |
 | `merge` | The PR cannot be decided (see [Which PR](#which-pr)) |
 | `merge`, after a PASS of `review-poll` | The evidence is missing or invalid, or the PR's number, URL, or head differs from it, or the PR is not open. The verdict cannot be read, or a `review-poll` verdict is in an Issue comment |
-| `merge`, through the harness | It cannot be decided whether `review-poll` ran: the run's directory or the run it recovers is missing, or `recovery-chain.json` is broken |
+| `merge`, through the harness | It cannot be decided whether `review-poll` ran: the run's directory or a run it recovers is missing, `recovery-chain.json` is broken or does not lead back to the recorded root run, or the directory of `review-poll` or its latest attempt is broken |
 | `merge` | GitHub rejects the merge, or does not show the PR as merged after 5 checks (for example, a merge queue) |
 | `cleanup`, `finish` | The PR is not merged, or is not from the branch in the NOTE |
 | `cleanup` | Another open PR uses the same branch |

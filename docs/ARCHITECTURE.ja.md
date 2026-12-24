@@ -644,8 +644,9 @@ artifact は読まず、取得には、壊れた要素を捨てずに失敗す�
   `steps/<step>/attempt-NNN/verdict.yaml` を読む。run コンテキストは `--run <run_id>`（main worktree 基準の
   artifacts dir を遅延解決）、`--current-verdict-path <verdict_path>`、環境変数 `KAJI_VERDICT_PATH` の順で
   特定する（env が不正なら「特定不能」扱いで exit 4）
-- **run / attempt の選択**: 対象 step の `attempt-NNN` が 1 つも無い場合だけ、`recovery-chain.json` の
-  `parent_run_id` を辿る（同じ runs dir の他 run は探索しない。不正・循環は exit 4）。attempt があれば
+- **run / attempt の選択**: 対象 step のディレクトリが無い場合だけ、`recovery-chain.json` の
+  `parent_run_id` を辿る（同じ runs dir の他 run は探索しない。不正・循環・`root_run_id` に届かない chain は
+  exit 4）。step のディレクトリや最新 attempt が壊れている場合も、過去 attempt に戻らず exit 4。attempt があれば
   数値最大の 1 件のみ採用し、`latest` symlink にも過去 attempt にも依存しない
 - **採用不能（exit 7）**: 最新 attempt の `verdict.yaml` が欠落・parse 不能・status 語彙外、または
   `result.json` が読めない・異常終了（`synthetic: true` / `error` 非 null）・`verdict.yaml` と status 矛盾。

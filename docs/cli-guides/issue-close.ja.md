@@ -75,7 +75,7 @@ kaji close cleanup <issue_id> --pr <n>
 | 3 つすべて | Issue 本文の先頭の NOTE に、この Issue の標準の形の worktree と branch が 1 つずつない |
 | `merge` | PR を決められない（[対象の PR](#対象の-pr)） |
 | `merge`（`review-poll` が PASS の場合） | 証跡がない、または不正である。PR の番号・URL・head のどれかが証跡と違う。PR が open でない。判定を読めない。`review-poll` の判定が Issue コメントにある |
-| `merge`（harness からの起動） | `review-poll` を実行したかどうかを判断できない。run のディレクトリか回復元の run がない、または `recovery-chain.json` が壊れている |
+| `merge`（harness からの起動） | `review-poll` を実行したかどうかを判断できない。run のディレクトリか回復元の run がない、`recovery-chain.json` が壊れているか、記録された最初の run までたどれない、または `review-poll` のディレクトリか最新の attempt が壊れている |
 | `merge` | GitHub が merge を拒否した。または、5 回確かめても merge 済みにならない（merge queue など） |
 | `cleanup`・`finish` | PR が merge されていない。または、NOTE の branch の PR でない |
 | `cleanup` | 同じ branch を使う、open の PR がほかにある |

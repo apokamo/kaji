@@ -14,6 +14,7 @@ from pathlib import Path
 
 import pytest
 
+from kaji_harness.recovery.models import write_recovery_chain
 from tests.issue_close_helpers import (
     BRANCH,
     CONFIG,
@@ -175,14 +176,17 @@ def test_stops_when_the_review_poll_verdict_is_unusable(world: World) -> None:
 
 
 _CHILD_RUN = "261225000001"
+_GRANDCHILD_RUN = "261225000002"
 
 
-def _recovery_child(world: World, parent: str = RUN_ID) -> Path:
+def _recovery_child(
+    world: World, parent: str = RUN_ID, *, run_id: str = _CHILD_RUN, root: str | None = None
+) -> Path:
     """``review-poll`` を実行していない復旧 run を作り、``recovery-chain.json`` の path を返す。"""
-    run = world.verdict_path().parents[4] / _CHILD_RUN
+    run = world.verdict_path().parents[4] / run_id
     (run / "steps/close/attempt-001").mkdir(parents=True)
     chain = run / "recovery-chain.json"
-    chain.write_text(json.dumps({"root_run_id": parent, "parent_run_id": parent}), "utf-8")
+    write_recovery_chain(chain, root_run_id=root or parent, parent_run_id=parent)
     return chain
 
 
@@ -191,16 +195,72 @@ def _merge_in_child(world: World, chain: Path) -> Result:
     return world.call("close", "merge", ISSUE, "--current-verdict-path", str(path))
 
 
-@pytest.mark.parametrize("parent_ran_review_poll", [True, False])
-def test_recovery_run_uses_the_approval_of_its_parent(
-    world: World, parent_ran_review_poll: bool
+@pytest.mark.parametrize("generations", [1, 2])
+@pytest.mark.parametrize("root_ran_review_poll", [True, False])
+def test_recovery_run_uses_the_approval_of_its_source(
+    world: World, root_ran_review_poll: bool, generations: int
 ) -> None:
     world.verdict_path().parent.mkdir(parents=True)
-    if parent_ran_review_poll:
+    if root_ran_review_poll:
         world.review_poll()
-    assert _merge_in_child(world, _recovery_child(world)).code == 0
+    chain = _recovery_child(world)
+    if generations == 2:
+        chain = _recovery_child(world, _CHILD_RUN, run_id=_GRANDCHILD_RUN, root=RUN_ID)
+    assert _merge_in_child(world, chain).code == 0
     checked = "--match-head-commit" in world.gh_calls("pr", "merge")[0]
-    assert checked is parent_ran_review_poll
+    assert checked is root_ran_review_poll
+
+
+@pytest.mark.parametrize("problem", ["chain-missing", "other-root"])
+def test_stops_when_the_recovery_chain_does_not_lead_to_its_root(
+    world: World, problem: str
+) -> None:
+    world.review_poll()
+    middle = _recovery_child(world)
+    if problem == "chain-missing":
+        middle.unlink()
+    else:
+        write_recovery_chain(middle, root_run_id="261224000000", parent_run_id=RUN_ID)
+    last = _recovery_child(world, _CHILD_RUN, run_id=_GRANDCHILD_RUN, root=RUN_ID)
+    _, resume = _stopped(_merge_in_child(world, last))
+    assert f"kaji run <workflow> {ISSUE} --from review-poll" in resume
+    assert world.writes() == []
+
+
+@pytest.mark.parametrize("in_child", [False, True], ids=["same-run", "recovery-source"])
+@pytest.mark.parametrize(
+    "problem",
+    ["step-file", "step-dangling", "step-empty", "attempt-file", "attempt-dangling", "older-left"],
+)
+def test_stops_when_the_attempts_of_review_poll_are_broken(
+    world: World, problem: str, in_child: bool
+) -> None:
+    world.verdict_path().parent.mkdir(parents=True)
+    world.review_poll("RETRY")
+    attempt = world.verdict_path("review-poll").parent
+    broken = attempt.parent if problem.startswith("step") else attempt
+    if problem == "older-left":  # 古い RETRY だけが読める。最新の判定は PASS だったかもしれない
+        broken = attempt.with_name("attempt-002")
+    else:
+        shutil.rmtree(broken)
+    if problem.endswith("file"):
+        broken.write_text("", encoding="utf-8")
+    elif problem == "step-empty":
+        broken.mkdir()
+    else:
+        broken.symlink_to("missing")
+    _, resume = _stopped(
+        _merge_in_child(world, _recovery_child(world)) if in_child else _merge(world)
+    )
+    assert f"kaji run <workflow> {ISSUE} --from review-poll" in resume
+    assert world.writes() == []
+
+
+def test_stops_when_the_recovery_source_has_no_steps(world: World) -> None:
+    world.review_poll()
+    shutil.rmtree(world.verdict_path().parents[2])
+    _stopped(_merge_in_child(world, _recovery_child(world)))
+    assert world.writes() == []
 
 
 @pytest.mark.parametrize(

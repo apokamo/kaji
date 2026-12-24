@@ -189,8 +189,8 @@ class _ChainRecord(BaseModel):
     parent_run_id: StrictStr
 
 
-def _read_chain_parent(path: Path) -> str | None:
-    """Return ``parent_run_id`` from ``recovery-chain.json``, or ``None`` when absent.
+def _read_chain(path: Path) -> _ChainRecord | None:
+    """Return the record in ``recovery-chain.json``, or ``None`` when absent.
 
     Raises:
         VerdictArtifactSourceUnknownError: The path exists but is not a readable file, not
@@ -201,11 +201,10 @@ def _read_chain_parent(path: Path) -> str | None:
     except FileNotFoundError:
         return None
     try:
-        record = _ChainRecord.model_validate(json.loads(path.read_text(encoding="utf-8")))
+        return _ChainRecord.model_validate(json.loads(path.read_text(encoding="utf-8")))
     except (OSError, ValueError) as exc:
         # ValueError covers UnicodeDecodeError, JSONDecodeError and ValidationError.
         raise VerdictArtifactSourceUnknownError(f"{path} is unreadable or invalid: {exc}") from exc
-    return record.parent_run_id
 
 
 def evaluate_result(result: Mapping[str, Any], verdict_status: str) -> str | None:
@@ -250,15 +249,35 @@ def evaluate_result(result: Mapping[str, Any], verdict_status: str) -> str | Non
 
 
 def _latest_attempt(step_dir: Path) -> tuple[int, Path] | None:
-    """Return the numerically greatest ``attempt-NNN`` directory, or ``None``."""
-    if not step_dir.is_dir():
+    """Return the numerically greatest ``attempt-NNN`` directory, or ``None`` when never run.
+
+    The runner creates the step directory together with its first attempt, so a step
+    directory without a usable latest attempt is a broken record, not a step that never ran.
+
+    Raises:
+        VerdictArtifactSourceUnknownError: ``step_dir`` exists but is not a readable
+            directory, has no attempt, or its latest attempt is not a directory.
+    """
+    try:
+        step_dir.lstat()  # a dangling symlink is a broken record, not an absent one
+    except FileNotFoundError:
         return None
-    attempts = [
-        (number, child)
-        for child in step_dir.iterdir()
-        if (number := attempt_number(child.name)) is not None and child.is_dir()
-    ]
-    return max(attempts, key=lambda item: item[0]) if attempts else None
+    except OSError as exc:
+        raise VerdictArtifactSourceUnknownError(f"{step_dir} is unreadable: {exc}") from exc
+    try:
+        number, latest = max(
+            (number, child)
+            for child in step_dir.iterdir()
+            if (number := attempt_number(child.name)) is not None
+        )
+        usable = latest.is_dir()
+    except (OSError, ValueError) as exc:  # ValueError: max() found no attempt
+        raise VerdictArtifactSourceUnknownError(
+            f"{step_dir} exists but its attempts cannot be read: {exc}"
+        ) from exc
+    if not usable:
+        raise VerdictArtifactSourceUnknownError(f"latest attempt {latest} is not a directory")
+    return number, latest
 
 
 def _adopt(
@@ -299,8 +318,9 @@ def resolve_artifact_verdict(run_dir: Path, *, step: str) -> ResolvedArtifactVer
     """Resolve the latest attempt's verdict for ``step`` starting at ``run_dir``.
 
     The walk moves to the recorded recovery parent (``recovery-chain.json``) only when
-    the step was never executed in the current run (no ``attempt-NNN`` directory).
-    Older attempts are never consulted once a latest attempt exists.
+    the step was never executed in the current run (no directory for the step).
+    Older attempts are never consulted once a latest attempt exists. The walk is complete
+    only when it ends at the ``root_run_id`` that every record on the way names.
 
     Args:
         run_dir: ``<artifacts>/<issue>/runs/<run_id>`` of the requested run.
@@ -310,8 +330,9 @@ def resolve_artifact_verdict(run_dir: Path, *, step: str) -> ResolvedArtifactVer
         The adopted verdict with provenance.
 
     Raises:
-        VerdictArtifactSourceUnknownError: A run dir is absent, or the recovery chain is
-            unreadable / invalid, so whether the step ran cannot be decided. It is a
+        VerdictArtifactSourceUnknownError: A run dir is absent, the recovery chain is
+            unreadable / invalid / ends before its root, or the step's attempts are
+            broken, so whether the step ran cannot be decided. It is a
             ``VerdictArtifactNotFoundError`` for callers that do not need the difference.
         VerdictArtifactNotFoundError: The step never ran in the run and its recorded
             recovery sources.
@@ -323,23 +344,37 @@ def resolve_artifact_verdict(run_dir: Path, *, step: str) -> ResolvedArtifactVer
     requested = run_dir.name
     visited = {requested}
     current = run_dir
+    root: str | None = None
     while True:
         latest = _latest_attempt(current / "steps" / step)
         if latest is not None:
             return _adopt(step, latest[0], latest[1], current.name, requested)
-        parent = _read_chain_parent(current / "recovery-chain.json")
-        if parent is None:
+        record = _read_chain(current / "recovery-chain.json")
+        if record is None:
+            if root is not None and root != current.name:
+                raise VerdictArtifactSourceUnknownError(
+                    f"recovery chain of run {requested!r} ends at run {current.name!r} "
+                    f"before its recorded root {root!r}"
+                )
             raise VerdictArtifactNotFoundError(
                 f"step {step!r} was never executed in run {requested!r} "
                 "or its recorded recovery sources"
             )
+        if root is not None and record.root_run_id != root:
+            raise VerdictArtifactSourceUnknownError(
+                f"recovery chain of run {requested!r} records different roots: "
+                f"{root!r} and {record.root_run_id!r}"
+            )
+        root = record.root_run_id
+        parent = record.parent_run_id
         if _RUN_ID_RE.fullmatch(parent) is None or parent in visited:
             raise VerdictArtifactSourceUnknownError(
                 f"recovery chain of run {current.name!r} has an invalid or cyclic parent {parent!r}"
             )
         visited.add(parent)
         current = runs_dir / parent
-        if not current.is_dir():
+        # A run is recovered from a step that failed, so a recovery source always has steps.
+        if not (current / "steps").is_dir():
             raise VerdictArtifactSourceUnknownError(
-                f"recovery parent run {parent!r} is not present locally"
+                f"recovery parent run {parent!r} or its steps are not present locally"
             )

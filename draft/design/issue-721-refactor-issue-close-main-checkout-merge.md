@@ -155,7 +155,7 @@ kaji issue tmp-dir <issue_id>
 | 段階 | 条件 | 動作 |
 |---|---|---|
 | merge | main checkout を 1 つに決められない、または実行場所が main checkout ではない | 止まる。merge しない |
-| merge | 承認証跡がない・壊れている・I1〜I9 に反する。`review-poll` の判定が marker から見つかる、または `verdict.yaml` を使えない。復旧元が読めず、`review-poll` を実行したかどうかを判断できない | 止まる。merge しない |
+| merge | 承認証跡がない・壊れている・I1〜I9 に反する。`review-poll` の判定が marker から見つかる、または `verdict.yaml` を使えない。復旧元が読めない、復旧履歴が記録された最初の run に届かない、または step・attempt が壊れていて、`review-poll` を実行したかどうかを判断できない | 止まる。merge しない |
 | merge | 照合が必要な経路で、現在の PR の番号・URL・head・状態（`OPEN`）が証跡と一致しない | 止まる。merge しない |
 | merge | 対象の PR を 1 つに決められない（「方針」3） | 止まる。merge しない |
 | merge | GitHub が merge を拒否した、または merge 後の状態が `MERGED` にならない | 止まる。merge をやり直さない |
