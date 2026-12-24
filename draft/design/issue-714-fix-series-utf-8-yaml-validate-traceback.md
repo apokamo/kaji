@@ -162,7 +162,7 @@ except UnicodeDecodeError as e:
 
 ### Medium テスト
 
-実ファイル（UTF-8 として正しくない byte 列）を使う。次の 1〜5 は再現テストで、修正前に FAIL、修正後に PASS になることを実装時に確かめる。
+実ファイルを使う。次の 1〜6 は UTF-8 として正しくない byte 列を渡す再現テストで、修正前に FAIL、修正後に PASS になることを実装時に確かめる。
 
 1. `validate-series`: 読めないファイルを**先**、正しいファイルを後に渡す。exit 1、stderr に読めないファイルの名前と `not UTF-8 text`、stdout に正しいファイルの `✓` が出る。
 2. `validate`: 1 と同じ観点。加えて、件数の要約（`Validation failed: 1 of 2 ...`）が出る。
@@ -171,7 +171,13 @@ except UnicodeDecodeError as e:
 5. `run_watched plan`: 前の series の YAML が読めないとき、exit 2、`error` に `#<issue>`・series の ID・`not UTF-8 text`・`--member <issue>=` があり、`draft_id` が null で draft のファイルも無い。既存の `test_unverifiable_previous_yaml_is_an_error_without_a_draft` の parametrize に足す。`previous_series_profiles()` 単体も、既存の `test_previous_series_profiles_errors` に足す。
 6. `kaji run`: exit 2 で、stderr にファイル名と理由が出る（`load_workflow()` を共有する経路の代表。修正前は例外が抜ける）。
 
-構文が壊れた YAML、正しい YAML、`OSError` の表示と終了コードは、既存のテスト（`test_cli_validate.py`、`test_series_io.py`、`test_series_cli.py`、`test_workflow_preflight.py`）が変更なしで通ることで確かめる。
+次の 7 は、変わらないことを確かめるテストである。既存のテストは series の YAML 自体の構文エラーを通らないので足す。修正前のコードでも修正後のコードでも PASS になることを、実装時に確かめる。
+
+7. 構文が壊れた series の YAML（UTF-8 としては正しい `members: [`）。期待値は `699aa66` での実測による。
+   - `validate-series`: exit 1、stderr に `✗ <path>` と `  - YAML parse error: ` で始まる理由が出る。`not UTF-8 text` は出ない。
+   - `run-series --dry-run`: exit 2、stderr が `Error: 1 series validation error(s): YAML parse error: ` で始まる。`not UTF-8 text` は出ない。
+
+構文が壊れた workflow の YAML、正しい YAML、`OSError` の表示と終了コードは、既存のテスト（`test_cli_validate.py`、`test_series_io.py`、`test_series_cli.py`、`test_workflow_preflight.py`）が変更なしで通ることで確かめる。
 
 ### Large テスト
 
