@@ -64,14 +64,16 @@ unknown command "tmp-dir" for "gh issue"
 | recipe | 写しの状態 | make の終了コード |
 |---|---|---|
 | 現在（`kaji validate`） | sentinel あり | 0（OB） |
-| `python -m kaji_harness.cli_main validate` | sentinel あり | 2（`RuntimeError: SENTINEL-728`） |
-| `python -m kaji_harness.cli_main validate` | 変更なし | 0 |
+| 採用案（方針 2。`PYTHONPATH` の先頭に checkout の root を足す） | sentinel あり | 2（`RuntimeError: SENTINEL-728`） |
+| 採用案 | 変更なし | 0 |
+
+どの行も、`PYTHONSAFEPATH` が未設定の場合と `1` の場合、親の `PYTHONPATH` が未設定の場合と main を指す場合の計 4 条件で同じ結果になった。
 
 ## 根本原因
 
 1. **手順の版が決まっていない。** harness は `worktree_dir` を prompt に入れるが、skill と `_shared/` をどちらの checkout から読むかは書いていない。skill は `_shared/...` や `.claude/skills/...` を相対パスで参照するので、agent が cwd を worktree に移すと worktree 側の写しに当たる。#721 の再実行でも、`_shared/` をまとめて読んだ出力が切られ、cwd を worktree にして読み直したときに worktree 側を使った（[経緯](https://github.com/apokamo/kaji/issues/721#issuecomment-8047915527)）。
    - いつから: `worktree_dir` を prompt に入れた `cc0ee86c`（2026-05-06）から、版の指定はない。以前は両方の手順が main の `kaji` で動いたので、表に出なかった。
-2. **`kaji` の console script が cwd のコードを使わない。** script の `sys.path[0]` は `.venv/bin` なので、editable install の finder が main のコードを返す。`python -m` は cwd を `sys.path` の先頭に入れるので、cwd のコードが先に見つかる。
+2. **`kaji` の console script が cwd のコードを使わない。** script の `sys.path[0]` は `.venv/bin` なので、editable install の finder が main のコードを返す。`PYTHONPATH` の項目は editable install の finder より先に探されるので、ここに checkout の root を入れると、その checkout のコードが先に見つかる。
    - いつから: `validate-workflows` が `kaji validate` を呼ぶようになった `6152e701`（2026-07-17、#338）から。`.venv` の共有は `3d86b67d`（2026-01-09）からある。
 3. **同じ原因のほかの箇所。** `make check` の検査を 1 つずつ確かめた。
 
@@ -128,7 +130,8 @@ cd ../kaji-fix-728 && source .venv/bin/activate && make validate-workflows
 - `.venv` は worktree ごとに分けない（保守者の決定）。共有環境の editable install の参照先も変えない。
 - prompt の固定文は英語にする（`tests/test_prompt_builder.py` の `test_prompt_has_no_japanese_text`）。kaji を導入したほかのリポジトリでも使われるので、`main` などの固有名は入れない。
 - `worktree_dir` と起動した checkout が同じ場合も矛盾しない文面にする（「another checkout」に限る）。
-- `python -m` は、cwd が repo root で、`PYTHONSAFEPATH` が空のときに cwd のコードを使う。`git ls-files -- '.kaji/wf'` も cwd が基準なので、`make` を checkout の root で実行する前提は今と同じである。kaji は `PYTHONSAFEPATH` を設定しない。設定した環境では main のコードに戻ることを確かめたので、docs に書く。
+- `make validate-workflows` と `make check` の YAML の検証は、`PYTHONSAFEPATH` や親の `PYTHONPATH` の値に関係なく、Makefile を実行した checkout のコードで動かす。黙って main のコードに切り替わる条件を残さない。
+- `git ls-files -- '.kaji/wf'` は cwd が基準なので、`make` を checkout の root で実行する前提は今と同じである。
 - #721 の branch は `docs/guides/git-worktree.md` の 160〜180 行付近、`docs/dev/skill-authoring.md` の `KAJI_TMP_DIR` の節、`CHANGELOG.md` の `### Added` / `### Changed` を変えている。同じ行は変えない。`prompt.py`・`Makefile`・今回変えるテストは、#721 の変更ファイルに含まれない。
 
 ## 変更スコープ
@@ -157,16 +160,21 @@ prompt は、どの agent・どの起動方式（headless / interactive terminal
 - `AGENTS.md` に書く: kaji を導入したほかのリポジトリに届かない。絶対パスも示せない。
 - Issue コメントで伝える: #721 で、出力が切られて届かなかった。
 
-### 2. `validate-workflows` を cwd のコードで動かす
+### 2. `validate-workflows` を実行した checkout のコードで動かす
+
+recipe の中の `kaji validate` にだけ、checkout の root を先頭に足した `PYTHONPATH` を渡す。
 
 ```make
-python -m kaji_harness.cli_main validate $$files
+PYTHONPATH="$(CURDIR)$${PYTHONPATH:+:$$PYTHONPATH}" kaji validate $$files
 ```
 
-main checkout で、同じ引数に対する `kaji` と `python -m` の結果を比べた。正常な YAML 一式（exit 0）、不正な YAML（exit 1）、存在しないファイル（exit 1）のすべてで、stdout・stderr・終了コードが一致した。tracked な YAML が 0 件のときに `exit 1` とする部分は変えない。
+`PYTHONSAFEPATH` が止めるのは、cwd や script の directory の自動追加だけで、明示した `PYTHONPATH` は止めない。このため、設定の有無で結果が変わらない。`make check` は `validate-workflows` を呼ぶので、同じ動きになる。環境を変えるのはこの 1 コマンドだけで、`pytest` や作業用の `kaji` には影響しない。
+
+main checkout で、同じ引数に対する `kaji validate` の結果を、`PYTHONPATH` に main の root を渡した場合と渡さない場合で比べた。正常な YAML 一式（exit 0）、不正な YAML（exit 1）、存在しないファイル（exit 1）のすべてで、stdout・stderr・終了コードが一致した。tracked な YAML が 0 件のときに `exit 1` とする部分は変えない。
 
 採らなかった案:
 
+- `python -m kaji_harness.cli_main validate`: cwd の自動追加に頼るので、`PYTHONSAFEPATH=1` の環境では main のコードに戻る。実測で、sentinel があっても make の終了コードは 0 だった。
 - `PYTHONPATH` を `make check` 全体、または `tests/conftest.py` で全テストに設定する: 実測で 4 テストが新たに失敗した。`test_kaji_update_large_local.py`、`test_repo_init_large_local.py`、`test_onboard_large_local.py`、`test_doctor_large_local.py` の各 1 件である。どれも隔離した環境に入れた配布物を検査するテストで、配布物の代わりに worktree のコードを読んでしまう。Issue にある回避策 `PYTHONPATH=$PWD make check` も、同じ理由で今は使えない。
 - `self_command.py` の起動方法を使う: これは「動いている `kaji` と同じ版」を起動するためのもので、目的が逆である。
 
@@ -205,10 +213,10 @@ repo root を `PYTHONPATH` の先頭に足した環境を返す helper を `test
 
 ### Large テスト（`large_local`。subprocess あり、外部通信なし）
 
-- **操作 B の再現テスト**: tracked な必要ファイルを `tmp_path` に写して `git init` し、写しの `kaji_harness/workflow.py` に sentinel の例外を足して `make validate-workflows` を実行する。終了コードが 0 以外で、stderr に sentinel が出る。修正前は、editable install 先のコードが動いて成功するので Red になる
-- 変更していない写しでは成功する
+- **操作 B の再現テスト**: tracked な必要ファイルを `tmp_path` に写して `git init` し、写しの `kaji_harness/workflow.py` に sentinel の例外を足して `make validate-workflows` を実行する。終了コードが 0 以外で、stderr に sentinel が出る。`PYTHONSAFEPATH` が未設定の場合と `1` の場合の両方で確かめる。親の `PYTHONPATH` に別の checkout がある場合も、実行した checkout が優先されることを確かめる。修正前は、editable install 先のコードが動いて成功するので Red になる
+- 変更していない写しでは、`PYTHONSAFEPATH` の両方の条件で成功する
 - 不正な workflow YAML を足した写しでは失敗し、対象のファイル名が出る。tracked な YAML がない写しでは、従来のメッセージで失敗する
-- 親の `make check` や agent の環境に左右されないよう、`MAKEFLAGS`・`MAKELEVEL`・`PYTHONPATH`・`PYTHONSAFEPATH` を除いて起動する
+- 親の `make check` や agent の環境に左右されないよう、`MAKEFLAGS`・`MAKELEVEL`・`PYTHONPATH`・`PYTHONSAFEPATH` をいったん除き、上の条件ごとに明示して設定する
 - OB 3 の 9 テスト: helper の環境で cwd を `tmp_path` にした子プロセスが、テスト対象の checkout の `kaji_harness` を読み込む
 
 `large_forge` は不要。GitHub API との通信に変更がない。
@@ -229,7 +237,7 @@ agent が指示どおりに動くかは、決定的なテストでは確かめ�
 
 | ドキュメント | 影響 | 理由 |
 |---|---|---|
-| `docs/guides/git-worktree.md` / `.ja.md` | あり | 原則・理由と、`kaji`・`make check` の各検査・`pytest`・手順がどちらの版で動くかの表を、「Sharing .venv」の注意書きの後に新しい小節として足す。worktree の `kaji validate` を手で確かめる方法と `PYTHONSAFEPATH` の注意も書く。160〜180 行付近は変えない |
+| `docs/guides/git-worktree.md` / `.ja.md` | あり | 原則・理由と、`kaji`・`make check` の各検査・`pytest`・手順がどちらの版で動くかの表を、「Sharing .venv」の注意書きの後に新しい小節として足す。worktree のコードで `kaji validate` を手で動かす方法（`make validate-workflows` と同じ `PYTHONPATH` の指定）も書く。160〜180 行付近は変えない |
 | `docs/dev/skill-authoring.md` / `.ja.md` | あり | prompt に `## Skill source` 節が入ることを、「Context variables injected by the harness」の節に足し、上の小節へリンクする |
 | `docs/dev/testing-convention.md` / `.ja.md` | あり | `kaji` を子プロセスで起動するテストは helper の環境を渡すこと、配布物を検査するテストは例外であることを足す |
 | `CHANGELOG.md` | あり | `### Fixed` に 1 項目。#721 が変える `### Added` / `### Changed` は変えない |
@@ -246,8 +254,9 @@ agent が指示どおりに動くかは、決定的なテストでは確かめ�
 | #721 の停止の調査 | https://github.com/apokamo/kaji/issues/721#issuecomment-8047814545 | 「worktree 側の新しい手順を main 側の `kaji` で実行したため止まりました」。組み合わせごとの終了コード |
 | #721 の再実行の結果 | https://github.com/apokamo/kaji/issues/721#issuecomment-8047915527 | コメントの注意は出力が切られて届かず、cwd を worktree にして読み直したときに worktree 側の手順を使った |
 | #612 の記録 | https://github.com/apokamo/kaji/issues/612#issuecomment-7460328423 | 「`PYTHONPATH=$PWD` を付けないと `make check` の `validate-workflows` が main 側のコード（tier 未対応）で動いて失敗する」 |
-| Python: `-m` オプション | https://docs.python.org/3/using/cmdline.html#cmdoption-m | `-m` では、現在の directory が `sys.path` の先頭に加わる |
-| Python: `PYTHONSAFEPATH` | https://docs.python.org/3/using/cmdline.html#envvar-PYTHONSAFEPATH | 空でない値を設定すると、安全でない可能性のあるパスを `sys.path` の先頭に加えない |
+| Python: `-m` オプション | https://docs.python.org/3/using/cmdline.html#cmdoption-m | `-m` では、現在の directory が `sys.path` の先頭に加わる。OB 2 の比較と、採らなかった案の根拠 |
+| Python: `PYTHONSAFEPATH` | https://docs.python.org/3/using/cmdline.html#envvar-PYTHONSAFEPATH | 空でない値を設定すると、安全でない可能性のあるパスを `sys.path` の先頭に加えない。`-m` だけの案を採らない根拠 |
+| Python: `PYTHONPATH` | https://docs.python.org/3/using/cmdline.html#envvar-PYTHONPATH | module の検索パスに加える directory を指定する。採用案の仕組み |
 | pytest: import modes | https://docs.pytest.org/en/stable/explanation/pythonpath.html | 既定の `prepend` は、テストの package の親 directory を `sys.path` の先頭に入れる |
 | prompt の生成と呼び出し | `kaji_harness/prompt.py`（`build_prompt`）、`kaji_harness/runner.py`（`_dispatch`） | 呼び出しは 1 か所で、結果を両方の起動方式に渡す |
 | 実効 workdir と skill の確認 | `kaji_harness/workflow.py`（`resolve_step_workdir`）、`kaji_harness/skill.py`（`validate_skill_exists`） | `step.workdir` > `workflow.workdir` > `project_root`。skill は `workdir / skill_dir` で確かめる |
