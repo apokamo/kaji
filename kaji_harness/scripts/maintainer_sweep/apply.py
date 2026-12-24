@@ -19,6 +19,7 @@ from kaji_harness.providers import IssueProvider
 from kaji_harness.scripts.maintainer_sweep.checklist import ChecklistError, check_items
 from kaji_harness.scripts.maintainer_sweep.github import (
     CommentSnapshot,
+    IssueSnapshot,
     SweepGitHubError,
     SweepReader,
 )
@@ -229,12 +230,21 @@ class Applier:
 
     # -------- per Issue --------
 
-    def _get_issue(self, number: int) -> tuple[str, str, list[str], str]:
+    def _get_issue(self, number: int) -> IssueSnapshot:
         try:
-            snapshot = self.reader.get_issue(number)
+            return self.reader.get_issue(number)
         except SweepGitHubError as exc:
             raise ApplyStopError(EXIT_RUNTIME_ERROR, f"#{number}: GET failed: {exc}") from exc
-        return snapshot.updated_at, snapshot.body, snapshot.labels, snapshot.state
+
+    def _approved_comment(self, first: Op) -> str:
+        """Return the comment body the maintainer approved, as ``apply`` posts it."""
+        assert first.comment_file is not None
+        text = (self.sweep_dir / first.comment_file).read_text(encoding="utf-8")
+        if sha256_text(text) != first.comment_sha256:
+            raise ApplyStopError(
+                EXIT_INVALID_INPUT, f"#{first.issue}: {first.comment_file} changed after approval"
+            )
+        return comment_body(text, self.collected.sweep_id, first.seq)
 
     def _find_own_comment(self, first: Op) -> CommentSnapshot | None:
         marker = comment_marker(self.collected.sweep_id, first.seq)
@@ -276,7 +286,7 @@ class Applier:
             self._apply_op(op, first)
 
     def _post_first_comment(self, number: int, first: Op) -> None:
-        updated_at, _, _, _ = self._get_issue(number)
+        updated_at = self._get_issue(number).updated_at
         if updated_at != first.updated_at:
             self.journal.guard(number, "conflict", updated_at)
             raise ApplyStopError(
@@ -285,17 +295,10 @@ class Applier:
                 f"({first.updated_at} → {updated_at}); not written",
             )
         self.journal.guard(number, "pre", updated_at)
-        assert first.comment_file is not None
-        text = (self.sweep_dir / first.comment_file).read_text(encoding="utf-8")
-        if sha256_text(text) != first.comment_sha256:
-            raise ApplyStopError(
-                EXIT_INVALID_INPUT, f"#{number}: {first.comment_file} changed after approval"
-            )
+        body = self._approved_comment(first)
         self.journal.op(first, "intent")
         try:
-            posted = self.provider.comment_issue(
-                str(number), comment_body(text, self.collected.sweep_id, first.seq)
-            )
+            posted = self.provider.comment_issue(str(number), body)
         except Exception as exc:  # noqa: BLE001 — a GitHub write failure is the exit 3 contract
             raise ApplyStopError(
                 EXIT_RUNTIME_ERROR, f"#{number}: comment failed: {type(exc).__name__}: {exc}"
@@ -305,6 +308,7 @@ class Applier:
     def _changes_since_comment(self, number: int, own: CommentSnapshot) -> list[str]:
         """Return the timeline events at or after our comment that change the Issue.
 
+        Our own comment is skipped here; the callers compare its body with the approved one.
         The actor is not used: the maintainer may work with the same account as the sweep.
         """
         try:
@@ -332,7 +336,8 @@ class Applier:
 
         ``updated_at`` cannot decide this: GitHub can bump it a second after ``created_at`` of
         our own comment (Issue #708). The timeline shows changes that were undone as well; the
-        comparison with ``collected.json`` covers body edits, which have no timeline event.
+        comparison with ``collected.json`` covers body edits, which have no timeline event, and
+        a change made after the timeline GET.
         """
         own = self._find_own_comment(first)
         if own is None:
@@ -340,45 +345,49 @@ class Applier:
                 EXIT_RUNTIME_ERROR, f"#{number}: own comment (seq {first.seq}) not found"
             )
         problems = self._changes_since_comment(number, own)
-        updated_at, body, labels, state = self._get_issue(number)
+        if own.body != self._approved_comment(first):
+            problems.append("our comment was edited")
+        current = self._get_issue(number)
         collected = self.collected.issue(number)
-        if sha256_text(body) != collected.body_sha256:
+        if current.title != collected.title:
+            problems.append("title")
+        if sha256_text(current.body) != collected.body_sha256:
             problems.append("body")
-        if sorted(labels) != sorted(collected.labels):
+        if sorted(current.labels) != sorted(collected.labels):
             problems.append("labels")
-        if state != "open":
-            problems.append(f"state ({state})")
+        if current.state != "open":
+            problems.append(f"state ({current.state})")
         if problems:
-            self.journal.guard(number, "conflict", updated_at)
+            self.journal.guard(number, "conflict", current.updated_at)
             raise ApplyStopError(
                 EXIT_CONFLICT,
                 f"#{number}: changed by someone after our comment "
                 f"({', '.join(problems)}); start a new sweep",
             )
-        self.journal.guard(number, "post", updated_at)
+        self.journal.guard(number, "post", current.updated_at)
 
     # -------- remaining ops --------
 
     def _reconcile(self, op: Op) -> bool:
         """Return ``True`` if an intent-only op is already done (raise on a third state)."""
-        _, body, labels, state = self._get_issue(op.issue)
+        current = self._get_issue(op.issue)
         if op.op == "check-items":
-            digest = sha256_text(body)
+            digest = sha256_text(current.body)
             if digest == op.new_body_sha256:
                 return True
             if digest == op.body_sha256:
                 return False
             raise ApplyStopError(EXIT_CONFLICT, f"#{op.issue}: body changed by someone")
         if op.op == "labels":
-            axes = axis_labels(labels, self.collected.incident_labels)
+            axes = axis_labels(current.labels, self.collected.incident_labels)
             if axes == op.labels_after:
                 return True
             if axes == op.labels_before:
                 return False
             raise ApplyStopError(EXIT_CONFLICT, f"#{op.issue}: labels changed by someone")
         if op.op == "close":
-            return state == "closed"
-        state_labels = [label for label in labels if label.startswith("state:")]
+            return current.state == "closed"
+        state_labels = [label for label in current.labels if label.startswith("state:")]
         return state_labels == ["state:done"]
 
     def _expected_state(self, number: int) -> tuple[str, list[str], bool]:
@@ -407,8 +416,9 @@ class Applier:
 
         The ``post`` guard covers the time up to our first comment; it is not a permanent
         permission. Before each later write (in the first run and on a resume after a stop)
-        the current body, incident axes, state, and comments must equal what the done ops of
-        this sweep explain. Anything else is a change by someone else: record ``conflict``.
+        the current title, body, incident axes, state, and comments (the text of ours included)
+        must equal what the done ops of this sweep explain. Anything else is a change by
+        someone else: record ``conflict``.
 
         Returns:
             The current body.
@@ -416,7 +426,7 @@ class Applier:
         Raises:
             ApplyStopError: Exit 4 on a change by someone else, exit 3 when a GET fails.
         """
-        updated_at, body, labels, state = self._get_issue(op.issue)
+        current = self._get_issue(op.issue)
         own = self._find_own_comment(first)
         if own is None:
             raise ApplyStopError(
@@ -430,23 +440,27 @@ class Applier:
             ) from exc
         body_sha, axes, closed = self._expected_state(op.issue)
         problems: list[str] = []
-        if sha256_text(body) != body_sha:
+        if current.title != self.collected.issue(op.issue).title:
+            problems.append("title")
+        if sha256_text(current.body) != body_sha:
             problems.append("body")
-        if axis_labels(labels, self.collected.incident_labels) != axes:
+        if axis_labels(current.labels, self.collected.incident_labels) != axes:
             problems.append("status/cause labels")
-        if (state == "closed") != closed:
-            problems.append(f"state ({state})")
+        if (current.state == "closed") != closed:
+            problems.append(f"state ({current.state})")
+        if own.body != self._approved_comment(first):
+            problems.append("our comment was edited")
         own_at = _parse_time(own.created_at)
         if any(c.url != own.url and _parse_time(c.created_at) >= own_at for c in comments):
             problems.append("a comment after ours")
         if problems:
-            self.journal.guard(op.issue, "conflict", updated_at)
+            self.journal.guard(op.issue, "conflict", current.updated_at)
             raise ApplyStopError(
                 EXIT_CONFLICT,
                 f"#{op.issue}: changed by someone since our writes ({', '.join(problems)}); "
                 f"seq {op.seq} {op.op} not written; start a new sweep",
             )
-        return body
+        return current.body
 
     def _apply_op(self, op: Op, first: Op) -> None:
         if op.seq in self.journal.results():

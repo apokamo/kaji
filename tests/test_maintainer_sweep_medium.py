@@ -604,6 +604,7 @@ def test_timeline_event_that_does_not_change_the_issue_continues(
         "comment",
         "comment_same_second",
         "comment_edited",
+        "own_comment_edited",
         "body",
         "label",
         "label_reverted",
@@ -627,6 +628,10 @@ def test_change_by_someone_after_own_comment_exit_4(
         comments: list[dict[str, str]] = issue["comments"]  # type: ignore[assignment]
         if change == "comment_edited":
             comments[0]["updated_at"] = world.tick()
+        elif change == "own_comment_edited":
+            # the marker line survives, so the comment is still recognized as ours
+            comments[-1]["body"] = f"書き換えた証跡\n{comments[-1]['body']}"
+            comments[-1]["updated_at"] = world.tick()
         elif change.startswith("comment"):
             same = change == "comment_same_second"
             at = comments[-1]["created_at"] if same else world.tick()
@@ -656,6 +661,30 @@ def test_change_by_someone_after_own_comment_exit_4(
     assert [(w[0], w[1]) for w in world.writes] == [("comment", 10)]
     assert _guards(sweep, 10) == ["pre", "conflict"]
     world.hooks.clear()
+    assert _apply(root, sweep, world, sha) == 4  # the conflict stays
+    assert len(world.writes) == 1
+
+
+def test_title_changed_after_the_timeline_get_exit_4(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The timeline was read before the rename; the Issue GET that follows shows it."""
+    world = _followup_world()
+    sweep, sha = _approved(root, world, capsys)
+    timeline_read = False
+
+    def rename(event: str, number: int) -> None:
+        nonlocal timeline_read
+        if event == "list_timeline" and number == 10:
+            timeline_read = True
+        elif event == "get_issue" and number == 10 and timeline_read:
+            world.hooks.clear()
+            world.touch(10, title="別の題")
+
+    world.hooks.append(rename)
+    assert _apply(root, sweep, world, sha) == 4
+    assert [(w[0], w[1]) for w in world.writes] == [("comment", 10)]
+    assert _guards(sweep, 10) == ["pre", "conflict"]
     assert _apply(root, sweep, world, sha) == 4  # the conflict stays
     assert len(world.writes) == 1
 
@@ -735,7 +764,9 @@ def _stop_before_close(world: World, number: int) -> None:
     _crash_once(world, "before_close", number)
 
 
-@pytest.mark.parametrize("change", ["body", "comment", "reopen_labels"])
+@pytest.mark.parametrize(
+    "change", ["body", "comment", "own_comment_edited", "title", "reopen_labels"]
+)
 def test_resume_after_post_revalidates_before_remaining_ops(
     root: Path, capsys: pytest.CaptureFixture[str], change: str
 ) -> None:
@@ -755,6 +786,12 @@ def test_resume_after_post_revalidates_before_remaining_ops(
         comments.append(  # type: ignore[attr-defined]
             {"body": "まだ閉じないで", "created_at": world.tick(), "html_url": "https://x/10#cX"}
         )
+    elif change == "own_comment_edited":
+        own = world.issues[10]["comments"][-1]  # type: ignore[index]
+        own["body"] = f"書き換えた証跡\n{own['body']}"
+        world.touch(10)
+    elif change == "title":
+        world.touch(10, title="別の題")
     else:
         world.touch(20, labels=[K, f"{K}:mitigated", f"{K}:cause:internal"])
     assert _apply(root, sweep, world, sha) == 4
