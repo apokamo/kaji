@@ -14,9 +14,10 @@ import json
 import re
 import shutil
 import subprocess
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Annotated, Final, cast
+from typing import Annotated, Final, NoReturn, cast
 from urllib.parse import quote
 
 from pydantic import BaseModel, Field, StrictStr, TypeAdapter, ValidationError
@@ -47,6 +48,11 @@ class _StrictRestComment(BaseModel):
 _STRICT_COMMENT_PAGES: Final[TypeAdapter[list[list[_StrictRestComment]]]] = TypeAdapter(
     Annotated[list[list[_StrictRestComment]], Field(min_length=1)]
 )
+
+
+def _reject_json_constant(name: str) -> NoReturn:
+    """``json.loads`` が既定で受理する、JSON の文法にない定数（``NaN`` など）を拒否する。"""
+    raise ValueError(f"{name} is not valid JSON")
 
 
 # kaji marker: review state を comment body 先頭に埋め込む HTML コメント。
@@ -221,12 +227,19 @@ class GitHubProvider:
         except json.JSONDecodeError as exc:
             raise GitHubProviderError(f"gh returned invalid JSON: {exc}") from exc
 
-    def _gh_api_pages(self, *args: str) -> list[object]:
+    def _gh_api_pages(
+        self, *args: str, parse_constant: Callable[[str], object] | None = None
+    ) -> list[object]:
         """``gh api --paginate --slurp`` を起動し、page の配列を加工せずに返す。
 
         ``gh api --paginate`` は page ごとに別々の JSON を出力するため、既存 ``_gh_json``
         （stdout 全体への単一 ``json.loads``）は 2 page 以上で invalid JSON になる。``--slurp``
         は「各 page の JSON を要素として包んだ外側配列」を返すので、それを 1 回 parse する。
+
+        Args:
+            args: ``gh api --paginate --slurp`` に続ける引数。
+            parse_constant: ``NaN`` / ``Infinity`` / ``-Infinity`` の扱い（``json.loads`` に渡す）。
+                ``None`` なら ``json.loads`` の既定どおり受理する。
         """
         proc = self._run_gh("api", "--paginate", "--slurp", *args)
         if proc.returncode != 0:
@@ -235,7 +248,7 @@ class GitHubProvider:
                 f"{proc.stderr.strip() or proc.stdout.strip()}"
             )
         try:
-            pages = json.loads(proc.stdout)
+            pages = json.loads(proc.stdout, parse_constant=parse_constant)
         except json.JSONDecodeError as exc:
             raise GitHubProviderError(f"gh api returned invalid JSON: {exc}") from exc
         if not isinstance(pages, list):
@@ -601,9 +614,12 @@ class GitHubProvider:
             GitHubProviderError: 取得に失敗した、または応答を解釈できない。
         """
         try:
-            pages = self._gh_api_pages(self._issue_comments_query(issue_id))
-        except UnicodeDecodeError as exc:
-            raise GitHubProviderError(f"gh api returned non-UTF-8 output: {exc}") from exc
+            pages = self._gh_api_pages(
+                self._issue_comments_query(issue_id), parse_constant=_reject_json_constant
+            )
+        except (ValueError, RecursionError) as exc:
+            # UTF-8 でない出力、JSON にない定数、桁数や深さの上限を超えてデコードできない値。
+            raise GitHubProviderError(f"gh api returned undecodable output: {exc}") from exc
         try:
             _STRICT_COMMENT_PAGES.validate_python(pages)
         except ValidationError as exc:

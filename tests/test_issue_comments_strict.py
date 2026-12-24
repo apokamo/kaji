@@ -75,6 +75,11 @@ def test_no_comments_is_a_normal_result(gh: _Gh, provider: GitHubProvider) -> No
 _VALID = json.dumps([[_OK]])
 
 
+def _with_unused_field(value: str) -> str:
+    """検証の対象でない項目に、JSON として ``value`` をそのまま入れた応答。"""
+    return f'[[{{"body": "x", "created_at": "2026-12-25T00:00:00Z", "id": {value}}}]]'
+
+
 @pytest.mark.parametrize(
     "stdout",
     [
@@ -97,12 +102,22 @@ _VALID = json.dumps([[_OK]])
         json.dumps([[_OK, {}]]),
         json.dumps([[_OK], [None]]),
         json.dumps([[_OK], [{"body": "x"}]]),
+        _with_unused_field("NaN"),
+        _with_unused_field("Infinity"),
+        _with_unused_field("-Infinity"),
+        pytest.param(_with_unused_field("9" * 4500), id="undecodable-integer"),
+        pytest.param(_with_unused_field("[" * 200_000 + "]" * 200_000), id="undecodable-nesting"),
     ],
 )
 def test_broken_response_is_an_error(stdout: str, gh: _Gh, provider: GitHubProvider) -> None:
     gh.stdout = stdout
     with pytest.raises(GitHubProviderError):
         provider.list_issue_comments_strict("12")
+
+
+def test_quoted_constant_name_is_a_normal_string(gh: _Gh, provider: GitHubProvider) -> None:
+    gh.stdout = _with_unused_field('"NaN"')
+    assert [c.body for c in provider.list_issue_comments_strict("12")] == ["x"]
 
 
 def test_nonzero_exit_after_valid_json_is_an_error(gh: _Gh, provider: GitHubProvider) -> None:
@@ -125,6 +140,7 @@ def test_undecodable_output_is_an_error(gh: _Gh, provider: GitHubProvider) -> No
         ("[[{}]]", [""]),
         (json.dumps([[_OK, None]]), ["本文"]),
         (json.dumps([[_OK], {"body": None}]), ["本文", ""]),
+        (_with_unused_field("NaN"), ["x"]),
     ],
 )
 def test_existing_fetch_stays_lenient(

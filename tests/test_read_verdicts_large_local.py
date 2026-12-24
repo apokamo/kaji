@@ -76,6 +76,8 @@ _PASS = {
     "user": {"login": "kamo"},
 }
 _HISTORY = json.dumps([[_BACK]])
+# 判定に使わない項目だけが壊れた応答。読めてしまうと「差し戻しなし」になる。
+_UNUSED_FIELD = '[[{"body": "x", "created_at": "2026-12-25T00:00:00Z", "id": %s}]]'
 
 
 def test_success(tmp_path: Path) -> None:
@@ -114,14 +116,27 @@ def test_no_comments_counts_zero(tmp_path: Path) -> None:
         ("[[null]]", 0),
         ("[[{}]]", 0),
         (json.dumps([[_BACK, None]]), 0),
+        (_UNUSED_FIELD % "NaN", 0),
+        (_UNUSED_FIELD % ("9" * 4500), 0),
     ],
-    ids=["exit-1", "empty", "two-documents", "trailing-garbage", "null", "no-body", "partly-null"],
+    ids=[
+        "exit-1",
+        "empty",
+        "two-documents",
+        "trailing-garbage",
+        "null",
+        "no-body",
+        "partly-null",
+        "non-json-constant",
+        "undecodable-integer",
+    ],
 )
 def test_broken_fetch_exits_three_without_output(
     for_step: str, response: str, exit_code: int, tmp_path: Path
 ) -> None:
     proc = _run(tmp_path, response, "12", "--for", for_step, exit_code=exit_code)
     assert (proc.returncode, proc.stdout) == (3, ""), proc.stderr
+    assert proc.stderr.startswith("Error: ")
     assert "Traceback" not in proc.stderr
 
 
