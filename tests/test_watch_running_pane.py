@@ -17,6 +17,7 @@ from unittest.mock import patch
 
 import pytest
 
+from kaji_harness import continue_ledger
 from kaji_harness.errors import StepTimeoutError
 from kaji_harness.interactive_terminal_herdr import (
     _register_continue_owner,
@@ -27,6 +28,7 @@ from kaji_harness.runstate.process import current_process_record
 from kaji_harness.runstate.query import collect_status
 from kaji_harness.watch.herdr import CliHerdrClient
 from kaji_harness.watch.loop import WatchDeps, run_once
+from kaji_harness.watch.models import WatchRecord
 from tests.runstate_helpers import end, start, step_start, write_run
 from tests.test_interactive_terminal_herdr_session import _HERDR, _ORIGIN, FakeHerdr
 from tests.test_watch_loop import DEAD_PID, NOW, FakeIssue, FakeProvider
@@ -188,6 +190,43 @@ def test_temporary_query_failure_keeps_the_count(watch: Watch, cli: WatchHerdrCl
     assert watch.idle_polls() == 1
     cli.panes[PANE] = pane
     assert watch.poll() == ["pane_idle"]
+
+
+@pytest.mark.parametrize("at_deadline", ["working", "idle"])
+def test_ledger_read_failure_does_not_revive_an_expired_wait(
+    watch: Watch, cli: WatchHerdrCli, monkeypatch: pytest.MonkeyPatch, at_deadline: str
+) -> None:
+    """台帳を 1 周読めなくても、作業の再開で失効した ``wait`` の ``pane_idle`` を出し直さない。"""
+    assert watch.poll() == []
+    assert watch.poll() == ["pane_idle"]
+    tracked = next(iter(watch.deps.store.load_state().events.values()))
+    # ``record`` は実時刻で期限を検証するので、``wait`` の行は store に直接書く
+    watch.deps.store.append_record(
+        WatchRecord(
+            event_key=tracked.key,
+            outcome="wait",
+            recorded_at=watch.now.isoformat(),
+            until=(NOW + timedelta(minutes=30)).isoformat(),
+            judge="test",
+        )
+    )
+    cli.tabs.clear()
+
+    with monkeypatch.context() as broken:
+        broken.setattr(continue_ledger, "peek_owner", _unreadable)
+        assert watch.poll() == ["pane_idle"]
+    assert watch.idle_polls() == 2
+
+    cli.agent_status = "working"
+    while watch.now < NOW + timedelta(minutes=30):
+        assert watch.poll() == ["pane_idle"]
+    cli.agent_status = at_deadline
+    assert watch.poll() == ["pane_idle"]
+    assert cli.tabs == []
+
+
+def _unreadable(attempt_dir: Path) -> None:
+    raise OSError("temporary read failure")
 
 
 @pytest.mark.parametrize("unconfirmed", [_foreign, _gone])

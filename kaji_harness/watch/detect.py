@@ -222,17 +222,25 @@ def detect_events(
         termination = run.get("termination") if run is not None else None
         running = issue.is_open and termination == "running" and run_id is not None
 
-        # pane の idle 回数（headless の run は pane が null で対象外。D4）
+        # pane の idle 回数（headless の run は pane が null で対象外。D4）。同じ attempt の途中で
+        # pane の記録を読めない周は、回数と episode を引き継ぐ（失うと失効した wait が復活する。#709）
         counter: PaneIdleCounter | None = None
-        agent_status = pane_status.get(number)
         has_pane = run is not None and run.get("pane") is not None
-        if running and has_pane and step is not None and run_id is not None:
-            previous = tracking.pane_idle.get(number)
-            if previous is None or (previous.run_id, previous.step, previous.attempt) != (
-                run_id,
-                step,
-                attempt,
-            ):
+        agent_status = pane_status.get(number) if has_pane else None
+        previous = tracking.pane_idle.get(number)
+        if previous is not None and (previous.run_id, previous.step, previous.attempt) != (
+            run_id,
+            step,
+            attempt,
+        ):
+            previous = None
+        if (
+            running
+            and step is not None
+            and run_id is not None
+            and (has_pane or previous is not None)
+        ):
+            if previous is None:
                 previous = PaneIdleCounter(run_id=run_id, step=step, attempt=attempt)
             previous = _apply_recovered(previous, number, ledger)
             if agent_status is None:
@@ -275,7 +283,9 @@ def detect_events(
         current_run = target.run_id if target is not None and _failed(target) else run_id
         scope = _WaitScope(
             run_id=current_run,
-            pane=(counter.step, counter.attempt, counter.episode) if counter is not None else None,
+            pane=(counter.step, counter.attempt, counter.episode)
+            if counter is not None and has_pane
+            else None,
             failed=_failed(target),
         )
         active_wait = _active_wait(number, scope, ledger, now)

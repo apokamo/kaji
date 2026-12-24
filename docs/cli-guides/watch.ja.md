@@ -186,8 +186,9 @@ python -m kaji_harness.scripts.run_watched execute --draft <draft-id>
   収束する。exit 2 は前提違反・外部状態の相違、exit 3 は remote が先に進んだ等の人手の解決が要る状況。
 
 `pane_idle` は、所有を確認できた step の pane だけで数える（Issue #709）。毎周、pane の token `kaji_origin` / `kaji_run` が
-`kaji status` の `origin_pane` / `kaji_run` と一致するかを確かめる。確認できない周（照会の失敗・pane の消失・別の run の
-pane）は、idle の回数を増やしも戻しもせず、`pane_idle`（`:r<n>` / `:w<n>` を含む）も出さない。次に確認できた周から続ける。
+`kaji status` の `origin_pane` / `kaji_run` と一致するかを確かめる。確認できない周（同じ attempt の途中で
+`pane` の記録を読めない・照会の失敗・pane の消失・別の run の pane）は、idle の回数を増やしも戻しもせず、
+`pane_idle`（`:r<n>` / `:w<n>` を含む）も出さない。次に確認できた周から続ける。
 所有を確認できた pane の `unknown` は、これまでどおり `working` 以外として数える。`aborted` と `log_stall` は所有に
 関係なく出すが、確認できなかった `log_stall` の event ファイルの `pane` は null にする（`status_document` は
 `kaji status` の記録をそのまま写す）。`/kaji-watch-triage` も、pane を読む・入力する直前に token を確かめ、一致しなければ

@@ -362,6 +362,36 @@ def test_waited_pane_idle_not_reemitted_until_pane_is_confirmed() -> None:
     assert [e.key for e in driver.poll("idle", _t(36)).events] == [f"{key}:w1"]
 
 
+@pytest.mark.parametrize("at_deadline", ["working", "idle"])
+def test_wait_dropped_when_working_follows_poll_without_pane_record(at_deadline: str) -> None:
+    """#709: ``pane`` の記録を読めない周を挟んでも、``working`` への戻りで ``wait`` は失効する。"""
+    driver = Driver()
+    key = _idle_event(driver, 0)
+    driver.record(key, "wait", _t(4), until=_t(30))
+    assert driver.poll(None, _t(6), _pane_gone_issue()).events == []
+    driver.poll("working", _t(9))
+    assert driver.poll(at_deadline, _t(33)).events == []
+    # 再停止は、新しい episode として 2 周で検知する
+    driver.poll("working", _t(36))
+    driver.poll("idle", _t(39))
+    result = driver.poll("idle", _t(42))
+    assert [e.kind for e in result.events] == ["pane_idle"]
+    assert result.events[0].key not in (key, f"{key}:w1")
+
+
+def test_handoff_stays_suppressed_on_poll_without_pane_record() -> None:
+    """#709: ``pane`` の記録を読めない周でも episode は変わらず、``handoff`` の抑止が続く。"""
+    driver = Driver()
+    _idle_event(driver, 0)
+    driver.poll("working", _t(6))
+    key = _idle_event(driver, 9)
+    assert key == f"{BASE}:1"
+    driver.record(key, "handoff", _t(13))
+    gap = driver.poll(None, _t(120), _pane_gone_issue())
+    assert gap.events == []
+    assert gap.suppressed == {101}
+
+
 def test_waited_aborted_is_reemitted_without_confirmed_pane() -> None:
     """#709: ``aborted`` の出し直しは pane の所有に依存しない。"""
     driver = Driver()

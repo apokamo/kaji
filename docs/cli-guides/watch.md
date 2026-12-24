@@ -129,9 +129,9 @@ outcomes below (`retry-sent` is written only by `kaji watch retry`).
 
 `kaji watch` confirms the ownership of the step pane on every poll: the pane's `kaji_origin` /
 `kaji_run` tokens must equal `origin_pane` / `kaji_run` of `kaji status` (Issue #709). When it
-cannot (the query fails, the pane is gone, or it belongs to another run), that poll neither adds to
-nor resets the idle count and raises no `pane_idle` (including `:r<n>` / `:w<n>`); detection goes on
-from the next confirmed poll. An owned pane for which Herdr reports `unknown` still counts as not
+cannot (the `pane` record cannot be read in the middle of the attempt, the query fails, the pane is
+gone, or it belongs to another run), that poll neither adds to nor resets the idle count and raises no `pane_idle` (including `:r<n>` / `:w<n>`); detection
+goes on from the next confirmed poll. An owned pane for which Herdr reports `unknown` still counts as not
 `working`. `aborted` and `log_stall` do not depend on the ownership, but the `pane` of a `log_stall`
 event file is null when it was not confirmed (`status_document` keeps the `kaji status` record as
 is). `/kaji-watch-triage` checks the tokens again before it reads the pane or types into it, and

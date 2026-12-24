@@ -160,6 +160,7 @@ pane-metadata.json がある          → 今と同じ（正しければ pane、
 | 所有を確認、`idle` / `done` / `blocked` | その値 | 1 増やす |
 | 所有を確認、Herdr が `unknown` と返す | `unknown` | 1 増やす（`working` 以外。#543 の表のまま） |
 | 照会の失敗、pane の消失、所有の不一致、`agent_status` の欠落 | `None` | 変えない |
+| 同じ attempt の途中で台帳を読めず、`latest_run.pane` が null | 照会しない | 変えない（回数と episode を引き継ぐ。失うと、`working` への戻りで失効した `wait` が復活する） |
 
 `None` は、`detect_events` の既存の引数の定義「観測できなければ `None`」に当たる。#543 の設計は所有を確認できない pane を `unknown` とし、idle に数えていた。これは本 Issue の EB 3 と両立しないので改める。
 

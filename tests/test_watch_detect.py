@@ -223,6 +223,24 @@ def test_unconfirmed_poll_keeps_idle_count_and_episode() -> None:
     assert [e.key for e in second.events] == ["101:pane_idle:261115000000:implement:1:0"]
 
 
+def test_poll_without_pane_record_keeps_idle_count_and_episode() -> None:
+    """同じ attempt の ``pane`` の記録を一時的に読めない周でも、回数と episode を失わない。"""
+    tracking = _detect(_issue(), pane="idle").tracking
+    tracking = _detect(_issue(), pane="working", tracking=tracking).tracking
+    tracking = _detect(_issue(), pane="idle", tracking=tracking).tracking
+    gap = _detect(_issue(pane=False), tracking=tracking)
+    assert gap.events == []
+    assert gap.tracking.pane_idle == tracking.pane_idle
+    second = _detect(_issue(), pane="idle", tracking=gap.tracking)
+    assert [e.key for e in second.events] == ["101:pane_idle:261115000000:implement:1:1"]
+
+
+def test_poll_without_pane_record_drops_count_of_another_attempt() -> None:
+    tracking = _detect(_issue(), pane="idle").tracking
+    gap = _detect(_issue(attempt=2, pane=False), tracking=tracking)
+    assert gap.tracking.pane_idle == {}
+
+
 def test_unconfirmed_poll_after_threshold_raises_no_pane_idle() -> None:
     """2 周に達した後（triage タブが開いていて出なかった場合など）でも、確認できるまで出さない。"""
     tracking = _detect(_issue(), pane="idle").tracking
