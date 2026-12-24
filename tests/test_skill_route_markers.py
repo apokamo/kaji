@@ -2,7 +2,8 @@
 
 ``kaji-issue-review-code`` Step 1.4 の hard gate は ``## Pre-Handoff Review`` 見出し（M2）と経路の行（M3）を
 ``grep`` で数え、どちらかが 0 件なら ``BACK_IMPLEMENT`` にする。経路の行は訳さない ``- **Route**:`` で書き、
-skill の英訳前に書かれた既存コメントの ``- **経路**:`` も読む。
+skill の英訳前に書かれた既存コメントの ``- **経路**:`` も読む。経路の値は照合しないので、subagent を廃止する前
+（Issue #711）の ``subagent`` と、いまの ``self-check`` のどちらも通る。
 
 ブロックを SKILL.md から抽出し、``kaji issue view [issue_id] --comments`` を fixture の ``cat`` に差し替えて
 実 ``bash`` で実行する（subprocess のため large_local）。照合は出力言語の設定を参照しないため、設計の
@@ -31,7 +32,8 @@ pytestmark = [pytest.mark.large, pytest.mark.large_local]
 
 _HEADING = "## Pre-Handoff Review"
 _ROUTE_JA = "- **経路**: subagent"
-_ROUTE_EN = "- **Route**: subagent"
+_ROUTE_EN_SUBAGENT = "- **Route**: subagent"
+_ROUTE_EN = "- **Route**: self-check"
 
 
 def _block(path: Path, variable: str) -> str:
@@ -99,11 +101,11 @@ def test_gate_block_and_rule_exist() -> None:
 
 
 def test_writer_format_satisfies_gate(tmp_path: Path) -> None:
-    """Pre-Handoff Review の出力書式（Step 8.5.4）を投稿すると、hard gate の両方の照合が 1 件になる。"""
+    """Pre-Handoff Review の記録の書式をそのまま投稿すると、hard gate の両方の照合が 1 件になる。"""
     text = _PRE_HANDOFF.read_text(encoding="utf-8")
     begin = text.index("```markdown\n## Pre-Handoff Review\n")
     template = text[begin + len("```markdown\n") : text.index("\n```", begin)]
-    assert any(line.startswith("- **Route**: ") for line in template.splitlines())
+    assert _ROUTE_EN in template.splitlines()
     assert _gate(_comments(template), tmp_path) == (1, 1)
 
 
@@ -116,6 +118,7 @@ def test_writer_format_satisfies_gate(tmp_path: Path) -> None:
     "route",
     [
         pytest.param(_ROUTE_JA, id="existing-ja-comment"),  # (1)(2)
+        pytest.param(_ROUTE_EN_SUBAGENT, id="existing-subagent-comment"),
         pytest.param(_ROUTE_EN, id="new-output"),  # (3)(4)
     ],
 )
@@ -160,15 +163,14 @@ def test_heading_missing_backs_to_implement(heading: str, tmp_path: Path) -> Non
 
 
 def test_counts_each_posted_review(tmp_path: Path) -> None:
-    """ループごとの専用コメントを数える（既存の日本語コメントと新しいコメントの混在）。"""
+    """再実行ごとの専用コメントを数える（既存の日本語コメントと新しいコメントの混在）。"""
     old = f"{_HEADING}\n\n{_ROUTE_JA}\n"
     new = f"{_HEADING}\n\n{_ROUTE_EN}\n"
     assert _gate(_comments(old, new, "実装完了報告"), tmp_path) == (2, 2)
 
 
-@pytest.mark.parametrize("path", [_REVIEW_CODE, _PRE_HANDOFF], ids=["review-code", "pre-handoff"])
-def test_phr_count_matches_heading_only(path: Path, tmp_path: Path) -> None:
-    """M2 の ``PHR_COUNT`` は review-code と pre-handoff-review.md の両方で同じ照合になる。"""
-    block = _block(path, "PHR_COUNT")
+def test_phr_count_matches_heading_only(tmp_path: Path) -> None:
+    """M2 の ``PHR_COUNT`` は見出しだけを数え、似た見出しを数えない。"""
+    block = _block(_REVIEW_CODE, "PHR_COUNT")
     comments = _comments(f"{_HEADING}\n", "## Pre-Handoff Review (draft)\n", "実装完了報告")
     assert _counts(block, comments, tmp_path, ("PHR_COUNT",)) == [1]

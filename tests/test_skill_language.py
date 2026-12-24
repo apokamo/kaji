@@ -224,20 +224,16 @@ def test_template_headings_are_in_heading_table(template: str) -> None:
 
 
 @pytest.mark.small
-def test_pre_handoff_review_passes_output_language_to_subagent() -> None:
-    """Pre-Handoff Review のサブエージェント経路にも設定言語が届く（入力契約の正本は agent 側）。"""
-    agent = (_AGENTS_DIR / "kaji-code-reviewer.md").read_text(encoding="utf-8")
+def test_pre_handoff_review_follows_output_language_and_keeps_tokens() -> None:
+    """Pre-Handoff Review の記録は設定言語で書き、機械照合トークン 2 つは原文のまま残す。"""
     reference = (
         _SKILLS_DIR / "kaji-issue-implement" / "references" / "pre-handoff-review.md"
     ).read_text(encoding="utf-8")
-    input_section = agent.split("## Input (received through the prompt)", 1)[1].split("\n## ", 1)[0]
-    output_section = agent.split("## Output format", 1)[1].split("\n## ", 1)[0]
-    assert "**Output language**" in input_section
-    assert "`- Output language: <tag>`" in input_section
-    assert "_shared/output-language.md" in output_section
-    for kept in ("`## Pre-Handoff Review`", "`- **Route**:`", "`Yes` / `No` / `With fixes`"):
-        assert kept in output_section, kept
-    # Route A のプロンプトひな形が出力言語を渡し、投稿前に設定言語へ揃える
-    assert "   - Output language: <output_language>\n" in reference
-    assert "kaji config output-language" in reference
-    assert "rewrites the headings, labels, and evidence text into the output" in reference
+    record = reference.split("## Record\n", 1)[1]
+    rule, template = record.split("```markdown\n", 1)
+    assert "in the output language" in rule
+    assert "(../../_shared/output-language.md)" in rule
+    assert "Keep the heading and the\n`- **Route**:` line exactly as shown" in rule
+    lines = template.splitlines()
+    assert lines[0] == "## Pre-Handoff Review"
+    assert "- **Route**: self-check" in lines

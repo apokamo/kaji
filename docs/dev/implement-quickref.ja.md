@@ -30,7 +30,7 @@
 | 完了条件の段階証跡 | `docs/dev/workflow_completion_criteria.md` § 各ステップの証跡責務 | Step 7.5 |
 | workflow の遷移・type 差分 | `docs/dev/workflow_guide.md` | 遷移判断が必要な時だけ |
 | 無関係な問題 | `.claude/skills/_shared/report-unrelated-issues.md` | 発見時 |
-| handoff 前 review | `.claude/skills/kaji-issue-implement/references/pre-handoff-review.md` | commit 後の Step 8.5 |
+| handoff 前の、設計書と実装・テストの照合 | `.claude/skills/kaji-issue-implement/references/pre-handoff-review.md` | commit 後の Step 8.5 |
 | 実装完了報告 | `.claude/skills/kaji-issue-implement/templates/implement-report.md` | Step 9 直前 |
 
 ## 部分 Read の手順

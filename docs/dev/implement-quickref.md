@@ -30,7 +30,7 @@ Do not duplicate the details, exceptions, or thresholds of rules here; read the 
 | Staged evidence for completion criteria | `docs/dev/workflow_completion_criteria.md` § Evidence duties of each step | Step 7.5 |
 | workflow transitions and per-type differences | `docs/dev/workflow_guide.md` | Only when a transition decision is needed |
 | Unrelated problems | `.claude/skills/_shared/report-unrelated-issues.md` | When found |
-| Review before handoff | `.claude/skills/kaji-issue-implement/references/pre-handoff-review.md` | Step 8.5, after commit |
+| Comparing the design document with the implementation and tests before handoff | `.claude/skills/kaji-issue-implement/references/pre-handoff-review.md` | Step 8.5, after commit |
 | Implementation completion report | `.claude/skills/kaji-issue-implement/templates/implement-report.md` | Right before Step 9 |
 
 ## Partial Read procedure

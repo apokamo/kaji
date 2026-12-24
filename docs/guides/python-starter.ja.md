@@ -19,7 +19,6 @@ starter には以下が同梱されている。
 - `.claude/skills/` の汎用化 skills 26 本（`_shared` を除く）。Claude 以外の
   agent は `.agents/skills/` の per-skill symlink から参照する。script で動く
   `kaji-baseline-precheck`（agent が読まない `exec_script` skill）には symlink がない
-- コードレビュー用 subagent 定義 `.claude/agents/kaji-code-reviewer.md`
 
 本ガイドが starter 側ではなく kaji リポジトリにあるのは、template から作られた
 各リポジトリに「starter の使い方」というメタ文書を残さないため。
@@ -339,7 +338,6 @@ procedures の `test` / `commit` 行を読む（#669 以降。
 | `LICENSE` | 0BSD — 帰属義務なし、自由に差し替え可。kaji 本体（Apache-2.0）とは意図的に別: starter の中身は*あなたの* repository になるため |
 | `scripts/` | `set_agent.py`（agent 変換）/ `setup_labels.sh`（ラベル）/ `check_doc_links.py`（doc link checker） |
 | `.claude/skills/` + `.agents/skills/` | 汎用化 skills 26 本（正本。`_shared` を除く）+ agent が実行する 25 本の per-skill symlink（`kaji-baseline-precheck` は script で動くため symlink なし） |
-| `.claude/agents/kaji-code-reviewer.md` | `kaji-issue-implement` が引き渡し前のコードレビューに使う Claude Code subagent（助言のみで、workflow の verdict は出さない） |
 | `.kaji/config.toml` | kaji の設定: provider、paths、execution、incident ラベル、`[output] language`（[§ 2.6](#26-出力言語)） |
 
 ドキュメント言語方針（暫定。**現時点の starter template 同梱物の説明**であり、

@@ -261,11 +261,6 @@ pre-handoff review output), `/kaji-issue-review-design`, `/kaji-issue-review-cod
 `/kaji-pr-verify`, `/kaji-i-pr`, `/kaji-i-dev-final-check`, `/kaji-i-doc-final-check`,
 `kaji-issue-small-change-execute`, `kaji-issue-small-change-review` (dev-small)
 
-The system prompt and output template of the subagent started in pre-handoff review (`.claude/agents/kaji-code-reviewer.md`)
-also comply with this convention. Finding indexes are unified in the
-`Must Fix item N` / `指摘 N` / `point N` form, and close-keyword-adjacent notation such as `Must Fix #N` / `Fix [N]`
-is not generated.
-
 ### Push / post-push verification
 
 - **Before push**: grep the commit bodies in the relevant range and confirm there is no hazard pattern:

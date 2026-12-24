@@ -422,7 +422,7 @@ runs the shared
 `kaji-baseline-precheck` script step once, right after the design is approved. For the artifact and the known-failure policy, see
 [baseline-check.md](baseline-check.md).
 
-Right before each hand-off (`design → review-design` / `implement → review-code`), a **pre-handoff review** is inserted (capability-based: Claude Code uses the `kaji-code-reviewer` subagent, Codex / Antigravity use a main-session self-check). For details, see [development_workflow.md § Pre-Handoff Review](development_workflow.md#pre-handoff-review).
+Right before each hand-off (`design → review-design` / `implement → review-code`), the session that did the work runs a **pre-handoff review** (design: self-check against the review-design rubric; implement: comparison of the design document's items with the implementation and tests). For details, see [development_workflow.md § Pre-Handoff Review](development_workflow.md#pre-handoff-review).
 
 Details: [development_workflow.md](development_workflow.md)
 
@@ -452,7 +452,7 @@ review-ready → start → prepare → baseline (script step) → change → rev
   are started 7 times (9 times for `official/dev.yaml`). The difference in the number of starts is not to be taken as a token reduction rate.
 - The only condition for independent review is "do not review in the same context as the session that implemented",
   and the review steps are started in separate sessions without `resume:`. A different agent / model is not a condition.
-- The scope mixing and auto-close rules that the Pre-Handoff Review of the standard dev checks are folded into the viewpoints of `review-change`.
+- Scope mixing and the auto-close rules have no separate step; they are viewpoints of `review-change`.
 - The baseline is measured once right after start and prepare ([baseline-check.md](baseline-check.md)). `change` passes the
   target paths fixed before editing, and `review-change` passes the paths of the actual diff, to `--evaluate --scope`,
   and the existing stop criteria apply.

@@ -31,6 +31,26 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
     `.kaji/config.local.toml` of the checkout that runs the commands before the
     next start. If two workspaces share the label, rename one of them.
 
+### Changed
+
+- **The Pre-Handoff Review of `/kaji-issue-implement` only compares the design
+  document with the implementation and tests** (#711). After the commit, the
+  session that implemented the change goes through every item of the design's
+  interface, error handling and test strategy once, corrects the gaps, and posts
+  one comment. A gap may stay only under one of the four rebuttal conditions of
+  `_shared/rebuttal.md`, with the condition, evidence and remaining risk
+  recorded; `/kaji-issue-review-code` now judges that reason and makes the gap a
+  Must Fix when it does not hold. The checks for scope mixing, test output and
+  auto-close keywords, the `Yes` / `No` / `With fixes` self-assessment and the
+  repeat limit are gone from this step;
+  `docs/dev/development_workflow.md` § Pre-Handoff Review lists where each check
+  is done. Comments in the earlier format still pass `/kaji-issue-review-code`.
+- **The subagent definition `.claude/agents/kaji-code-reviewer.md` is removed**
+  (#711). `kaji update` deletes the installed file if you have not edited it. If
+  you have, it reports an `edited` conflict, changes nothing and exits 1;
+  resolve it as described in `docs/guides/adopting-kaji.md` § Resolving update
+  conflicts, then run `kaji update` again.
+
 ### Fixed
 
 - **`/kaji-i-pr` no longer loses the Issue body when it adds the PR number**

@@ -17,7 +17,7 @@ Based on obra/superpowers code-reviewer (MIT License, Copyright (c) obra/superpo
 Sources:
 - https://github.com/obra/superpowers/blob/main/skills/requesting-code-review/code-reviewer.md
 - https://github.com/obra/superpowers/blob/main/LICENSE
-Modification policy: restructured from kaji-code-reviewer as an "execution-based reviewer" with added
+Modification policy: restructured from the superpowers code-reviewer into an "execution-based reviewer" with added
 execution permissions (Bash / WebFetch / WebSearch). The rubric is paraphrased into the acceptance criteria
 (demonstration) of incident investigations. Not a verbatim copy. Design source of truth: EPIC #303
 decisions A / B / D, the design document of Issue #305.

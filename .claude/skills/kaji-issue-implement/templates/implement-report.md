@@ -25,7 +25,7 @@ Implemented with TDD based on the design.
 ### Test results
 
 ```
-(paste the test output of the resolved `test` / `commit` procedure kept in Step 7 as is. On the full-gate path, the test part of that output)
+(paste the test output of the resolved `test` / `commit` procedure kept in the last Step 7 run as is. On the full-gate path, the test part of that output)
 ```
 
 | Item | Result |
@@ -42,7 +42,7 @@ Implemented with TDD based on the design.
 ### Quality check results
 
 ```
-(paste the resolved `commit` gate commands with their sources, and their output kept in Step 7 as is. On the full-gate path, the part other than the tests)
+(paste the resolved `commit` gate commands with their sources, and their output kept in the last Step 7 run as is. On the full-gate path, the part other than the tests)
 ```
 
 ### Changed files
@@ -51,9 +51,10 @@ Implemented with TDD based on the design.
 
 ### Pre-Handoff Review result
 
-- Number of Pre-Handoff Review comments (`PHR_COUNT`): XX
-- Final verdict: Yes / With fixes / No
-- Latest comment: (link or posting time)
+- Target commit: <git-sha>
+- Gaps corrected: XX
+- Gaps left: XX
+- Comment: (link)
 
 ### Disposition table (only when re-entering from a final-check send-back)
 

@@ -259,13 +259,13 @@ Update the documents marked as needing an update in "Affected documents" of the 
 
 ### Step 7: Quality check (required before committing)
 
-Pass the repository's pre-commit gate, and keep the output so that it can be used both in Step 8.5 (input of the Pre-Handoff Review) and in Step 9 (evidence).
+Pass the repository's pre-commit gate, and keep the output as the evidence for Step 9.
 
 Run the `commit` procedure resolved with [_shared/project-procedures.md](../_shared/project-procedures.md) in `[worktree_dir]` (`cd [worktree_dir] && <resolved gate command>`), and quote the resolved commands and their sources in the evidence.
 If a required procedure (`test` / `commit`) is missing, stop before running the tests or committing and return `ABORT` with the missing-procedure report of [_shared/project-procedures.md](../_shared/project-procedures.md).
 A failing gate command is a failed gate, never a success.
 
-If the baseline artifact is `clean` or `not_applicable`, run every resolved gate command as is and record exit 0 and the full output (`not_applicable` gives no known-failure allowance). 7a / 7b below are its breakdown; do not run the same commands twice. The test output and the output of the other gate commands that Step 8.5 / Step 9 require are cut out of this output (do not re-run to get evidence).
+If the baseline artifact is `clean` or `not_applicable`, run every resolved gate command as is and record exit 0 and the full output (`not_applicable` gives no known-failure allowance). 7a / 7b below are its breakdown; do not run the same commands twice. The test output and the output of the other gate commands that Step 9 requires are cut out of this output (do not re-run to get evidence).
 
 Only when the artifact is `known_failures`, split into 7a / 7b. Even in this exception, do not omit any command or target of the resolved gate.
 
@@ -298,13 +298,12 @@ Match the prefix to the Issue type, and do not stage unrelated changes.
 
 ### Step 8.5: Pre-Handoff Review (MANDATORY)
 
-After the commit, Read [references/pre-handoff-review.md](references/pre-handoff-review.md) for the first time at this point, and carry out the capability branching, input, rubric, verdict loop, Issue comment posting, and iteration limit exactly as written.
-
-This self-assessment returns only `Yes` / `No` / `With fixes` and does not issue the workflow's formal verdict. Removing or skipping its duties, or skipping the Issue comment evidence, is forbidden.
+After the commit, Read [references/pre-handoff-review.md](references/pre-handoff-review.md) for the first time at this point. Compare the design document with the committed result once, close the gaps, and post the one comment as written there. Then go to Step 9.
 
 ### Step 9: Implementation completion report
 
 After the Pre-Handoff Review is complete, Read [templates/implement-report.md](templates/implement-report.md) for the first time at this point. Fill in the kept output of the resolved `test` / `commit` gate commands, the changed files, the Pre-Handoff Review, and the Completion criteria, and post it.
+If Step 8.5 corrected a gap, use the output of the last Step 7 run, not the one from before the correction.
 If the send-back was `open` in Step 2.8, also include the Disposition table (all rows).
 
 **Always** add `--verdict-step implement --verdict-status <STATUS>` to the implementation completion report. Do not add them to the Baseline / Pre-Handoff evidence comments.

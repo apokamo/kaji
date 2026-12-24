@@ -191,6 +191,11 @@ Review strictly from the following aspects.
 1. **Consistency with the design**:
    - Does it fully meet the requirements of the design document?
    - Are there no unilateral spec changes or unimplemented features?
+   - When the latest Pre-Handoff Review comment leaves a gap uncorrected, judge the recorded reason as
+     [_shared/rebuttal.md](../_shared/rebuttal.md) § 4 says (for condition 4, also
+     [_shared/review-proportionality.md](../_shared/review-proportionality.md) § 4), and write the result in the Summary of the report.
+     When the reason does not hold, or the condition, the evidence, or the remaining risk is missing, the gap is a `Must Fix`.
+     A comment that leaves no gap uncorrected, including one in the earlier format, asks for nothing here.
 
 2. **Safety and robustness**:
    - Is error handling appropriate? (no swallowing, no generic Exception)

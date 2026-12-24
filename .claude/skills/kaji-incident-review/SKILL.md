@@ -84,15 +84,17 @@ verification**.
 
 ### Step 3: Start the reviewer (capability-based fallback)
 
-Start the reviewer with the same capability-based branching as the Pre-Handoff Review of `kaji-issue-implement`
-([references/pre-handoff-review.md](../kaji-issue-implement/references/pre-handoff-review.md)).
+Try to start the reviewer with the Agent tool. The result of that attempt is the only branching condition; do not branch
+on environment variables or on which agent is running.
 
-- **Route A (subagent)**: start `subagent_type: "kaji-incident-reviewer"` with the Agent tool.
+- **Route A (subagent)**: the start succeeds, that is, you get a response from `subagent_type: "kaji-incident-reviewer"`.
   In the prompt, pass "the target issue number, a summary of the body/comments, the full investigation artifact, the
   verification environment path, the list of run_ids investigated, and the proposer model" (the source of truth of the
   input contract is `.claude/agents/kaji-incident-reviewer.md` § input).
-- **Route B (self-review, fallback)**: on a runtime without the Agent tool / when starting it fails, the main session
-  applies the rubric of `.claude/agents/kaji-incident-reviewer.md` in its own session. This is a **degradation**.
+- **Route B (self-review, fallback)**: the Agent tool is not available, starting it fails, or the agent definition is not
+  loaded. When success or failure cannot be decided (for example, a timeout without a response), also take this route as
+  the safe side. The main session applies the rubric of `.claude/agents/kaji-incident-reviewer.md` in its own session.
+  This is a **degradation**.
 
 ### Step 4: Receive the report and discard the environment
 

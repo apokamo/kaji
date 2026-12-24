@@ -63,7 +63,7 @@ flowchart TB
 | 設計 | `/kaji-issue-design` | 設計書作成（`draft/design/issue-XXX-*.md`）、影響ドキュメント整理、テスト方針整理、ハンドオフ前 **design self-check**（review-design rubric 単一情報源） |
 | 設計レビュー | `/kaji-issue-review-design` | 一次情報・設計整合性・影響評価の確認 |
 | Baseline | `kaji-baseline-precheck` | agent を起動せず変更前 pytest を構造化し、clean / known_failures / not_applicable / blocked / invalid を判定 |
-| 実装 | `/kaji-issue-implement` | 実装、docs 更新、品質ゲート（`make check`）実行、ハンドオフ前 **pre-handoff review**（Claude Code: `kaji-code-reviewer` subagent / 非対応 agent: main-session self-check） |
+| 実装 | `/kaji-issue-implement` | 実装、docs 更新、品質ゲート（`make check`）実行、ハンドオフ前 **pre-handoff review**（設計書の項目と実装・テストの照合） |
 | コードレビュー | `/kaji-issue-review-code` | 設計整合、テスト証跡、docs 更新漏れの確認 |
 | 最終チェック | `/kaji-i-dev-final-check` | PR 前の最終品質ゲート（`make check`）、docs 整合、設計書 NOTE 直下添付、Issue 本文更新 |
 | PR 作成 | `/kaji-i-pr` | branch/worktree 解決、push、`kaji pr create`（`--no-ff` merge 前提） |
@@ -113,21 +113,30 @@ dev workflow のフローそのものは type に依存しないが、各スキ�
 
 ## Pre-Handoff Review
 
-`design / implement の hand-off 直前ゲート`。`design → review-design` および `implement → review-code` の hand-off 直前に、review 側 rubric と作業成果物を突き合わせる **pre-handoff review** を必須化する。重複チェックリストは作らず、`/kaji-issue-review-design` / `/kaji-issue-review-code` SKILL.md を **rubric の単一情報源** として参照する。
+`design → review-design` と `implement → review-code` の hand-off の直前に、作業した session が自分の結果を確かめる。どちらも必須とする。
 
-| フェーズ | スキル内ステップ | 経路（capability-based） |
+| フェーズ | スキル内ステップ | 確認すること |
 |---------|------------------|------------------------|
-| design hand-off | `/kaji-issue-design` Step 2.6 (Self-Check) | main-session self-check（rubric: review-design SKILL.md Step 1.5 / Step 2 § type 重み付け / § 重要判断 audit / § レビュー基準 1〜5）|
-| implement hand-off | `/kaji-issue-implement` Step 8.5 (Pre-Handoff Review) | Claude Code: `kaji-code-reviewer` subagent / Codex・Antigravity 等: main-session self-check（同 rubric） |
+| design hand-off | `/kaji-issue-design` Step 2.6 (Self-Check) | 設計書を、review 側の rubric（review-design SKILL.md Step 1.5 / Step 2 § type 重み付け / § 重要判断 audit / § レビュー基準 1〜5）と突き合わせる。重複チェックリストは作らず、同 SKILL.md を rubric の単一情報源とする |
+| implement hand-off | `/kaji-issue-implement` Step 8.5 (Pre-Handoff Review) | 設計書のインターフェース・エラー処理・テスト戦略の全項目を、commit の後に 1 回、実装・テストと照合する |
+
+implement 側は、見つけた不足を直す。不足を残せるのは、`_shared/rebuttal.md` § 2 の反論の 4 条件のどれかに当たるときだけで、条件・証跡・残るリスクを記録する。結果は Issue コメント 1 件に残す。
+
+implement 側は、この時点でほかの確認をしない。各確認の場所は次のとおり。
+
+| 確認すること | 場所 |
+|---------|------------------|
+| 設計書の項目と実装・テストの照合 | `/kaji-issue-implement` Step 8.5。残した不足の理由は `/kaji-issue-review-code` Step 2 |
+| 範囲の混在 | `/kaji-issue-review-code` Step 2 の観点 F |
+| テストの証跡と品質検査 | `/kaji-issue-implement` Step 7（commit 前の gate）、`/kaji-issue-review-code` Step 1.5 と共通観点 4、`/kaji-i-dev-final-check` |
+| 自動 close の表現 | [shared_skill_rules.md § auto close keyword 回避](./shared_skill_rules.ja.md#auto-close-keyword-回避) の規約と push 前の検証。各 skill は、コメントや commit を書くときに規約に従う |
 
 `/kaji-issue-implement` は開始時に [implement-quickref.md](./implement-quickref.md) を読み、正本規約を状況依存で部分 Read する。Baseline Check は [baseline-check.md](./baseline-check.md) と構造化 artifact、Pre-Handoff Review の詳細手順と実装完了報告 template は skill 配下を正本とする。
 
 dev-small は Pre-Handoff Review の独立工程・報告を持たない。実装者の差分確認は `kaji-issue-small-change-execute` が行い、
-Scope 混在・auto-close 規約等の観点は `kaji-issue-small-change-review` の独立レビューに集約する。本節の必須化は標準 dev に適用する。
+要件の充足・範囲の混在・自動 close の規約は `kaji-issue-small-change-review` の独立レビューが確かめる。本節の必須化は標準 dev に適用する。
 
-**verdict 階層分離**: pre-handoff review が返すのは `Yes` / `No` / `With fixes` の **自己評価** であり、kaji workflow の正式 verdict（`PASS` / `RETRY` / `BACK` / `ABORT`）ではない。正式 verdict は `/kaji-issue-review-design` / `/kaji-issue-review-code` が後段で発行する。
-
-`kaji-code-reviewer` subagent の定義は `.claude/agents/kaji-code-reviewer.md`（tools: `Read` / `Grep` / `Glob` のみの hard boundary、`Bash` / `Edit` / `Write` / `WebFetch` 等は不付与）。Claude Code 以外の agent runtime では Agent tool 起動が失敗するため、main session が同 markdown 内の rubric を自セッションで適用する fallback ブランチを取る。
+どちらの確認も、kaji workflow の正式 verdict（`PASS` / `RETRY` / `BACK` / `ABORT`）を独自には発行しない。後段の `/kaji-issue-review-design` / `/kaji-issue-review-code` が、結果を独立にレビューする。
 
 詳細は以下を参照:
 

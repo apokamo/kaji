@@ -268,11 +268,6 @@ pre-handoff review 出力）, `/kaji-issue-review-design`, `/kaji-issue-review-c
 `/kaji-pr-verify`, `/kaji-i-pr`, `/kaji-i-dev-final-check`, `/kaji-i-doc-final-check`,
 `kaji-issue-small-change-execute`, `kaji-issue-small-change-review`（dev-small）
 
-pre-handoff review で起動する subagent（`.claude/agents/kaji-code-reviewer.md`）
-の system prompt および出力テンプレートも本規約に準拠する。指摘 index は
-`Must Fix item N` / `指摘 N` / `point N` 形式で統一し、`Must Fix #N` / `Fix [N]`
-等の close keyword 隣接表記を生成しない。
-
 ### push / push 後の検証
 
 - **push 前**: 該当範囲の commit body を grep し hazard pattern が無いことを
