@@ -135,11 +135,32 @@ kaji issue read-verdicts <issue_id> --for <step_id>
 | 終了コード | 意味 |
 |---|---|
 | 2 | 引数または設定の誤り（知らない `--for` を含む） |
-| 3 | コメントを取得できない、または応答を解釈できない |
+| 3 | コメントを取得できない、または応答を解釈できない（下の「応答の検証」） |
 | 4 | 必要な入力がない。`fix-ready` で最新が `RETRY` でない場合も含み、その status を stderr に書く |
 | 5 | `fix-ready` で、最新の `review-ready` の marker が不正。その 1 行目を stderr に書く |
 
 「差し戻し 0 件」「初回」は終了コード 0 の結果としてだけ現れる。取得や読み取りの失敗とは区別できる。
+
+### 応答の検証
+
+既存の `list_issue_comments_all()` は、辞書でない要素を捨て、欠けた本文を空文字にする。規則の関数に渡った後では欠落に気づけないため、`read-verdicts` は、正規化の前に検証する専用の取得メソッド `list_issue_comments_strict()` を使う。
+
+次のどれかに当たれば `GitHubProviderError` とし、終了コード 3 で終わる。正常な要素が一部にあっても、その結果は使わない。
+
+| 応答 | 例 |
+|---|---|
+| `gh` が 0 以外で終わった（有効な JSON を出した後も含む） | ― |
+| 全体が 1 つの JSON 文書ではない | 空の出力、複数の文書、正常な JSON の後に壊れた文字列 |
+| 外側が配列ではない、またはページが 1 つもない | `{}`、`[]` |
+| ページが配列ではない | `[{"message": "..."}]` |
+| コメントがオブジェクトではない | `[[null]]` |
+| `body` が文字列ではない、または欠けている | `[[{}]]`、`[[{"body": null, ...}]]` |
+| `created_at` が空でない文字列ではない、または欠けている | `[[{"body": "x"}]]` |
+
+- コメントが 0 件の Issue では、`gh` は `[[]]` を返す（#725 で確認）。これは正常な 0 件として扱う。
+- 本文が空文字のコメントは正常とし、marker ではないコメントとして扱う。
+- 本文の中の不正な marker は応答の異常ではない。読み取りの規則に従う。
+- 投稿者（`user`）は結果に使わないため、検証しない。
 
 ### 使用例
 
@@ -170,7 +191,7 @@ $ kaji issue read-verdicts 612 --for fix-code
   - メタデータの付いた marker が選ばれるようになる。
   - 1 行目の marker の後に文字が続くコメントは選ばれなくなる。
 - 差し戻しと反論の規則（`_shared/rebuttal.md`）は変えない。
-- 取得の経路は `gh issue view --json comments` から、`resolve-verdict` と同じ `provider.list_issue_comments_all()`（REST、全ページ）に変わる。差し戻しのあった 8 件を含む 24 件の Issue で、両者の本文と順序が一致することを確かめた。
+- 取得の経路は `gh issue view --json comments` から、REST（全ページ）に変わる。`resolve-verdict` と同じ endpoint を使うが、応答の検証を加えた `list_issue_comments_strict()` を通す。既存の `list_issue_comments_all()` とその呼び出し元（`resolve-verdict`、comment fallback、watch など）の動作は変えない。差し戻しのあった 8 件を含む 24 件の Issue で、両者の本文と順序が一致することを確かめた。
 - 更新後の skill は、このコマンドを持つ版の kaji を必要とする。古い kaji では `gh issue` に渡されて 0 以外で終わるため、`ABORT` になる。
 - skill の中で文字列として残る marker の例示（producer の説明など）は文法の定義ではないため、残してよい。
 
@@ -180,6 +201,7 @@ $ kaji issue read-verdicts 612 --for fix-code
 |---|---|
 | `kaji_harness/verdict_history.py`（新規） | 読み取り規則。コメントの列を受け取る純粋な関数と、`--for` の対応表 |
 | `kaji_harness/commands/issue.py` | `read-verdicts` の受け付け、引数の解析、取得、終了コードへの変換。`resolve_latest_verdict()` の前方一致の文字列を `markers.py` の関数に置き換える |
+| `kaji_harness/providers/base.py`、`github.py` | `list_issue_comments_strict()` を追加。ページの取得と JSON の解析は `_gh_json_slurp()` と共通の内部関数にし、要素は Pydantic のモデルで検証する |
 | `kaji_harness/providers/markers.py` | 「marker の候補か」を判定する前方一致の関数と、`collect.py` から移すゆるい判定の関数を追加 |
 | `kaji_harness/verdict.py`、`kaji_harness/scripts/maintainer_sweep/collect.py` | 直接書いた書式を `markers.py` の関数の呼び出しに置き換える。判定結果は変えない |
 | 上の表の 11 個の SKILL.md | ブロックをコマンドの呼び出しと結果の表に置き換える |
@@ -242,8 +264,9 @@ history = [(位置, marker, コメント)]          # 正規の marker だけ
 | 動作の維持 | `dev-small` の 2 点を除いて変えない | Issue 本文「対象スコープの明示」 | 1 行目の取り出し方、`fix-ready` の CR と不正な marker の扱いまで今と同じにする |
 | 差し戻しの数え方 | 通算と未処理の 2 つの用途を保つ | Issue 本文「完了条件」第 5 項、`_shared/rebuttal.md` § 6 | 「通算」と「差し戻し」を別の種類に分ける |
 | 実施の時期 | series `rw-713-714-2612241635` の後 | Issue 本文「重要判断」（保守者の指示、2026-12-25） | #711・#713・#714 の取り込み後の `76cdcc4b` でベースラインを測り直した |
-| 一致の確かめ方 | 過去のコメントで、以前の bash と結果を比べる | Issue 本文「重要判断」（AI の仮定と明記）、「完了条件」第 3 項 | 最終状態だけでなく、コメントが 1 件増えるごとの全時点で比べる |
+| 一致の確かめ方 | 過去のコメントで、以前の bash と結果を比べる | Issue 本文「重要判断」（AI の仮定と明記）、「完了条件」第 3 項 | 30 件の Issue で以前の bash と実際のコマンドを比べる（A）。補助として、規則の関数を全時点で比べる（B） |
 | コマンドの形 | 新しい `kaji issue read-verdicts --for <step_id>` | AI の仮定。Issue 本文が設計に委ねている。根拠は「検討した案」。読み取り専用で保存する形式もなく、ADR 008 により互換の維持も不要なので、後から変えられる。確認先: review-design、review-code | 引数、4 種類の出力、終了コード |
+| 壊れた応答の扱い | 終了コード 3。一部だけの結果も使わない | Issue 本文「完了条件」第 4 項 | 検証付きの取得メソッドを新設し、既存の取得の動作は変えない |
 | 完了条件第 2 項の範囲 | harness の 3 か所の書式も `markers.py` に集める | AI の仮定。第 2 項は「書いた場所が `markers.py` だけ」と定めるが、Issue の 11 か所にこの 3 か所は入っていない。文言どおりに満たすため含める。確認先: review-design | 判定を変えずに関数として移す。`collect.py` のゆるい判定も厳しくしない |
 | `verify-change` で片方の入力がない場合 | 終了コード 4 | AI の仮定。今は `null` を表示するだけで扱いの定めがない。`fix-change` は入力の `RETRY` がなければ `ABORT` するため、`fix-change PASS` だけがある状態は通常起きない。確認先: review-design | 2 件とも必須とする |
 
@@ -280,6 +303,8 @@ history = [(位置, marker, コメント)]          # 正規の marker だけ
 
 - **`dev-small`（新規）**: 5 つの読み取り。変わる 2 点（メタデータ付きは選ぶ、後ろに文字が続く行は選ばない）。`change` の 0 件は成功、ほかの 0 件は終了コード 4。
 - **1 行目の境界**: 空の本文、CR 付き、2 行目の引用、`splitlines()` だけが区切る文字（U+2028 など）。`fix-ready` では CR 付きが終了コード 5。
+- **応答の検証**: 「応答の検証」の表の各行がエラーになる。正常な履歴の後ろに `null` や `{}` が 1 つ混ざった場合と、2 ページ目だけが壊れた場合も含む。`[[]]` と空文字の本文は正常。
+- **既存の取得の維持**: `list_issue_comments_all()` は、同じ壊れた応答に対して今と同じ結果を返す。
 - **失敗の扱い**: 取得の失敗は 3、知らない `--for` は 2。どの失敗でも stdout は空。
 - **artifact を読まない**: `KAJI_VERDICT_PATH` があり marker がないとき、終了コード 4 のまま。
 - **harness の 3 か所**: 置き換え前と同じ入力で同じ結果になる。`collect.py` は、後ろに文字が続く報告や文法外の status を今と同じく受け入れることを含む。
@@ -292,8 +317,11 @@ history = [(位置, marker, コメント)]          # 正規の marker だけ
 
 - **`large_local`**: `kaji` を別プロセスで起動し、偽の `gh` を使って端から端まで確かめる（`tests/test_starter_cli_large_local.py` の `resolve-verdict` と同じ形）。
   - 成功時の JSON と終了コード。
-  - `gh` が有効な JSON を出してから 0 以外で終わった場合と、壊れた JSON を返した場合に、stdout が空で終了コードが 3 になる（以前の「取得が途中で失敗したら `ABORT`」の引き継ぎ）。
-- **`large_forge`**: 常設しない。取得は既存の `list_issue_comments_all()` をそのまま使い、実 API との結合は下の検証で確かめる。
+  - 次の応答で、stdout が空、終了コードが 3 になる。正常な履歴として読めてしまうと誤判定になる `final-check`（通算）と `implement`（差し戻し）で確かめる。
+    - 有効な JSON を出してから 0 以外で終わる。
+    - 空の出力、複数の JSON 文書、正常な JSON の後に壊れた文字列（以前の `TestFixReadyShellFailure` の引き継ぎ）。
+    - 終了コード 0 で `[[null]]`、`[[{}]]`、正常な差し戻しの後に `null`。
+- **`large_forge`**: 常設しない。取得の引数は既存の `list_issue_comments_all()` と同じで、実 API との結合は下の検証で確かめる。
 
 #### 置き換えるテスト
 
@@ -304,24 +332,51 @@ history = [(位置, marker, コメント)]          # 正規の marker だけ
 
 **過去のコメントでの一致（完了条件第 3 項）**
 
-1. `gh api --paginate --slurp "repos/apokamo/kaji/issues/comments?per_page=100"` で全コメントを取得し、Issue ごとに投稿順で並べる。
-2. 各 Issue で、先頭から k 件（k = 0 から全件まで）のコメント列を作る。途中の時点を含めないと、`open` や `rereview` のように、完了した Issue には残らない状態を比べられない。
-3. `76cdcc4b` の SKILL.md から取り出した 15 個の jq と、`read-verdicts` の規則の関数の結果を比べる。
-4. 差し戻しのあった Issue を含む数件で、実際の `kaji issue read-verdicts` を実行し、3 の結果と一致することを確かめる。
+検証は 2 つに分ける。完了条件の判定には A を使い、B は規則をより広い状態で確かめるために使う。
 
-設計時に、規則の試作で 1〜3 を実施した（2026-12-24 UTC）。
+どちらも、`gh api --paginate --slurp "repos/apokamo/kaji/issues/comments?per_page=100"` で一度だけ取得した全コメントを、Issue ごとに投稿順で並べて使う。PR のコメントは `html_url` で除く。
+
+**A. 以前の bash と実際のコマンドの比較（完了条件の判定）**
+
+- **対象**: 30 件の Issue（PR は含まない）。
+  - 最終確認からの差し戻しがあった 8 件: #270、#448、#581、#590、#591、#593、#612、#673。
+  - marker のある Issue を番号の新しい順に 22 件（上の 8 件と #720 を除く）。
+- **時点**: 各 Issue の最終状態。加えて、最後の最終確認からの差し戻しの直後と、最後の `fix-ready PASS` の直後（あるものだけ）。完了した Issue の最終状態には残らない `open` と `rereview` を含めるためである。
+- **以前の側**: `76cdcc4b` の SKILL.md から取り出した bash ブロックを、そのまま実行する。`kaji issue view` だけを、同じ履歴を `{"comments": [...]}` で返す偽の `kaji` に差し替える。
+- **新しい側**: 実装後の `kaji issue read-verdicts <番号> --for <step>` を別プロセスで実行する。同じ履歴を `[[...]]` で返す偽の `gh` を使うので、引数の解析、取得と検証、規則、出力、終了コードのすべてを通る。
+- **比べ方**: 12 ブロックと 12 個の `--for` のすべてについて、次の対応で比べる。
+
+| 以前の bash | 新しいコマンド |
+|---|---|
+| `REREVIEW`、`REENTRY` の値 | `state` |
+| `BACK_COUNT`、`PRIOR` の値 | `open_count`、`back_count` |
+| `LAST_BACK`、`INPUT` の本文、`dev-small` の本文 | `latest_open.body`、`inputs[].body` |
+| `LAST_BACK` が `NONE`（`ABORT`） | 終了コード 0、`latest_open` が `null` |
+| `INPUT` が `NONE`（`ABORT`） | 終了コード 4 |
+| `fix-ready` の `ok` + `RETRY` / `ok` + それ以外 / `not_found` / `malformed` | `inputs` / 4 / 4 / 5 |
+| `dev-small` の `null` | `change` は `inputs` が空、ほかは 4 |
+
+- **実 API との結合**: 差し戻しのあった 8 件では、偽の `gh` を使わない `read-verdicts` も実行し、最終状態の結果と一致することを確かめる。
+- **記録**: implement の報告コメントに、次を残す。
+  - 対象の Issue 番号の一覧、比べた時点の数、`--for` ごとの一致と不一致の件数。
+  - 不一致ごとに、Issue 番号・時点・`--for`・両方の結果・理由・どちらが正しいか。0 件なら「0 件」と書く。
+  - 比較のスクリプトの全文。一度きりのものなので、リポジトリには常設しない。
+
+**B. 規則の全時点の比較（補助）**
+
+marker のある Issue すべてで、先頭から k 件（k = 0 から全件まで）のコメント列を作り、以前の 15 個の jq と、実装した規則の関数の結果を比べる。結果は A と同じ場所に記録する。
+
+設計時に、規則の試作で B に当たる比較を実施した（2026-12-24 UTC）。範囲には PR も含む。A の代わりにはしない。
 
 | 比べた範囲 | 件数 | 不一致 |
 |---|---|---|
-| 最終状態、本文の全文 | 589 件（Issue と PR、コメント 4,699 個） | 0 |
+| 最終状態、本文の全文 | 589 件（Issue 415、PR 174。コメント 4,699 個。marker があるのは Issue 178 件だけ） | 0 |
 | 全時点、本文は 1 行目と通し番号に短縮 | 5,288 時点 | 0 |
 
 - 全時点の中には、`rereview` 34、`implement` の `open` 13、`doc-update` の `open` 2、`design` の未処理 117、`final-check` の通算 2 回が 5 時点ある。
 - 最終確認からの差し戻しがあったのは 8 件（#270、#448、#581、#590、#591、#593、#612、#673）。
 - `change RETRY` は過去に 1 件もない。この読み取りは Small テストだけで確かめる。
 - CR 付きの marker と不正な marker は 0 個だった。`collect.py` の判定も、対象の報告 3 個で正本の判定と差がない。
-
-実装では、試作ではなく実際のコードで同じ比較を行う。比較のスクリプトは一度きりのものなので常設せず、全文と結果を implement の報告コメントに残す。不一致があれば、理由と、どちらが正しいかも書く。
 
 **そのほか**
 
@@ -331,6 +386,7 @@ history = [(位置, marker, コメント)]          # 正規の marker だけ
 ### 長時間 acceptance の配置
 
 該当なし。最も長い検証は過去のコメントでの一致で、実測は取得が約 21 秒、比較が最終状態で約 2 秒、全時点で約 1.3 秒だった。
+実際のコマンドとの比較（検証 A）は最大 90 時点 × 12 = 1,080 回の実行になる。1 回は偽の `gh` の起動を含めて 0.5 秒程度と見積もり（`kaji` の起動の実測は約 0.2 秒）、6 並列で約 90 秒、以前の bash を合わせても 5 分以内に収まる。
 配置先の `implement`（timeout 6000 秒）の 25%（1500 秒）を大きく下回る。nested の `kaji run` や外部 agent を使う dogfooding は行わない。
 
 ## 影響ドキュメント
@@ -351,7 +407,7 @@ history = [(位置, marker, コメント)]          # 正規の marker だけ
 |---|---|---|
 | marker の正本 | `kaji_harness/providers/markers.py`（`_VERDICT_MARKER_RE`、`parse_kaji_verdict_marker()`） | 1 行全体を `fullmatch` で照合し、メタデータのキーが重複すれば `None` を返す |
 | 既存の読み取りコマンド | `kaji_harness/commands/issue.py`（`resolve_latest_verdict()`、`_handle_issue_resolve_verdict()`） | 1 つの step の最新 1 件を返し、marker がなければ artifact を読む。終了コード 4〜7 の定義 |
-| コメントの取得 | `kaji_harness/providers/github.py`（`list_issue_comments_all()`、`_gh_json_slurp()`） | 全ページを取得する。`gh` の失敗と不正な JSON は `GitHubProviderError` |
+| コメントの取得 | `kaji_harness/providers/github.py`（`list_issue_comments_all()`、`_gh_json_slurp()`） | 全ページを取得する。`gh` の失敗と不正な JSON は `GitHubProviderError`。辞書でない要素は捨て、欠けた本文は空文字にする（`_parse_rest_comment()`）ため、`read-verdicts` には使わない |
 | 以前のブロック | `76cdcc4b` の `.claude/skills/*/SKILL.md`（対象は「入力」の表） | 移す規則の原本 |
 | 差し戻しの規則 | `.claude/skills/_shared/rebuttal.md` § 6 | 「Count those from past workflow runs too」「If fetching fails, do not treat it as the first time with an unknown count; `ABORT`」。受け手ごとの処理済みの条件の表 |
 | ADR 008 | `docs/adr/008-no-backward-compat-layer.md` 決定 3 | 「スキルを跨ぐ契約は SKILL.md の散文ではなく CLI / harness 層（コード）に置く」 |
