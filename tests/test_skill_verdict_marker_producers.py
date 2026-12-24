@@ -40,7 +40,7 @@ _PRODUCER_STEP_IDS: dict[str, str] = {
 # 成功時だけ報告コメントを投稿する skill。marker の status は返却 status と一致させるため PASS 固定。
 _PASS_ONLY_REPORTERS: tuple[str, ...] = ("kaji-issue-close",)
 
-_COMMENT_START_RE = re.compile(r"^[ \t]*kaji issue comment\b", re.MULTILINE)
+_COMMENT_START_RE = re.compile(r'^[ \t]*(?:kaji|"\$KAJI") issue comment\b', re.MULTILINE)
 _BODY_ARG_RE = re.compile(r"--body(?:-file)?\b")
 _STEP_FLAG_RE = re.compile(r"--verdict-step (?P<step>\S+) --verdict-status (?P<status>\S+)")
 _STATUS_TOKEN_RE = re.compile(r"^(<STATUS>|PASS|RETRY|ABORT|BACK|BACK_[A-Z0-9_]+)$")
@@ -51,7 +51,7 @@ def _read_skill(skill: str) -> str:
 
 
 def _comment_commands(text: str) -> list[str]:
-    """SKILL.md 内の ``kaji issue comment`` 呼び出しを、行継続を含む 1 コマンド単位で返す。"""
+    """SKILL.md 内の ``kaji issue comment`` 呼び出し（起動スクリプト経由を含む）を、行継続を含む 1 コマンド単位で返す。"""
     commands: list[str] = []
     for match in _COMMENT_START_RE.finditer(text):
         lines: list[str] = []

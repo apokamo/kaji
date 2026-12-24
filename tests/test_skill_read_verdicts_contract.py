@@ -13,7 +13,7 @@ import pytest
 
 from kaji_harness.commands.issue import _read_verdicts_parser
 from kaji_harness.verdict_history import READ_RULES
-from tests.test_issue_close_reviewed_sha import extract_shell_blocks
+from tests.skill_blocks import extract_shell_blocks
 
 pytestmark = pytest.mark.medium
 

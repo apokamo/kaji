@@ -228,7 +228,8 @@ verdict 公開契約を指す `KAJI_VERDICT_CONTRACT`（Issue #568。後述 § v
 （例: `git diff > "$KAJI_TMP_DIR/diff.txt"`）。runner 自体は環境変数を設定するだけで、プロセスの明示的な
 `/tmp` 書き込みを禁止・強制しない。ただし本 repo の skill 手順（`.claude/skills/`）では、Issue 番号を含まない
 絶対パスの `/tmp` 配下のファイルを書かない（同時に流れる別 Issue の workflow と衝突するため。Issue #548）。
-skill の一時ファイルは [`_shared/skill-tmp-resolve.md`](../../.claude/skills/_shared/skill-tmp-resolve.md) で
+skill の一時ファイルは [`_shared/skill-tmp-resolve.md`](../../.claude/skills/_shared/skill-tmp-resolve.md)
+（[`kaji issue tmp-dir`](../cli-guides/issue-close.ja.md#kaji-issue-tmp-dir) を実行する）で
 1 回だけ解決した置き場（harness 経由は `KAJI_TMP_DIR`、手動起動は main checkout の
 `tmp/kaji/<issue_id>/manual-XXXXXX/`）に置く。解決は Bash 呼び出しをまたいで残らないため、各コマンドで
 `$KAJI_TMP_DIR` を直接参照せず、解決した絶対パスを使い回す。解決したパスは空白を含みうるため、コマンドでは

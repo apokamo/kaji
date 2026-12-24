@@ -109,6 +109,7 @@ reference = [
     "docs/cli-guides/failure-recovery.md",
     "docs/cli-guides/github-mode.md",
     "docs/cli-guides/interactive-terminal-runner.md",
+    "docs/cli-guides/issue-close.md",
     "docs/cli-guides/watch.md",
     "docs/dev/development_workflow.md",
     "docs/dev/distribution.md",

@@ -230,7 +230,7 @@ and variables of the same name in the parent environment are overwritten. kaji-s
 (e.g. `git diff > "$KAJI_TMP_DIR/diff.txt"`). The runner itself only sets the environment variables and neither forbids nor forces a process's explicit
 writes to `/tmp`. However, the skill procedures in this repo (`.claude/skills/`) do not write files under absolute `/tmp` paths
 that do not contain the Issue number (because they collide with workflows of other Issues running at the same time. Issue #548).
-A skill's temporary files are placed in the location resolved once with [`_shared/skill-tmp-resolve.md`](../../.claude/skills/_shared/skill-tmp-resolve.md)
+A skill's temporary files are placed in the location resolved once with [`_shared/skill-tmp-resolve.md`](../../.claude/skills/_shared/skill-tmp-resolve.md), which runs [`kaji issue tmp-dir`](../cli-guides/issue-close.md#kaji-issue-tmp-dir)
 (`KAJI_TMP_DIR` via the harness; `tmp/kaji/<issue_id>/manual-XXXXXX/` of the main checkout when started manually). The resolution does not persist across Bash calls, so each command
 reuses the resolved absolute path instead of referencing `$KAJI_TMP_DIR` directly. The resolved path may contain spaces, so commands
 wrap the whole path in double quotes, as in `"[skill_tmp_dir]/<file name>"`. The exception is paths that contain the Issue number

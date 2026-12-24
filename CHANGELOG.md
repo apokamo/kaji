@@ -31,8 +31,21 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
     `.kaji/config.local.toml` of the checkout that runs the commands before the
     next start. If two workspaces share the label, rename one of them.
 
+### Added
+
+- **`kaji close` (`merge`, `cleanup`, `finish`, `mark-follow-up`, `mark-done`) and
+  `kaji issue tmp-dir`** (#721). They do the fixed parts of `/kaji-issue-close` and
+  of resolving a skill's temporary directory, which were bash in the skills. See
+  `docs/cli-guides/issue-close.md` for what stops a close and how to continue.
+
 ### Changed
 
+- **`/kaji-issue-close` and `_shared/skill-tmp-resolve.md` call the new commands**
+  (#721). The new skills need a `kaji` that has these commands: update kaji before,
+  or together with, the skills. With an older kaji they stop at the first command,
+  before anything is merged. A close that was stopped can be continued from the
+  stage named in its `resume` text, and it keeps working when updating main changes
+  the running `kaji`.
 - **The Pre-Handoff Review of `/kaji-issue-implement` only compares the design
   document with the implementation and tests** (#711). After the commit, the
   session that implemented the change goes through every item of the design's

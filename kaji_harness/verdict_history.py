@@ -1,4 +1,7 @@
-"""``kaji issue read-verdicts`` の読み取り規則（Issue #720）。
+"""Issue コメントから過去の判定を読む規則。
+
+``kaji issue read-verdicts``（Issue #720）と、``kaji issue resolve-verdict`` / ``kaji close`` が
+使う最新の marker の解決（``resolve_latest_verdict``）を持つ。
 
 「ある step が始めるときに読む過去の判定」を Issue コメントの列から選ぶ。差し戻しの数え方の
 ような skill をまたぐ契約を、SKILL.md ではなくコードの 1 つの表に置く（ADR 008 決定 3）。
@@ -13,10 +16,15 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from types import MappingProxyType
 
-from .errors import VerdictMarkerMalformedError, VerdictMarkerNotFoundError
+from .errors import (
+    VerdictMarkerMalformedError,
+    VerdictMarkerMetaMissingError,
+    VerdictMarkerNotFoundError,
+)
 from .providers import Comment
 from .providers.markers import (
     KajiVerdictMarker,
+    build_kaji_verdict_marker,
     is_verdict_marker_candidate,
     parse_kaji_verdict_marker,
 )
@@ -250,3 +258,73 @@ def _latest_candidate(comments: Sequence[Comment], rule: LatestCandidateRule) ->
             )
         return _Entry(position, marker, comment)
     raise VerdictMarkerNotFoundError(f"no verdict marker found for step {rule.step!r}")
+
+
+@dataclass(frozen=True)
+class ResolvedVerdictMarker:
+    """Latest valid verdict marker plus its provider timestamp.
+
+    Attributes:
+        step: Producing workflow step.
+        status: Verdict status.
+        meta: Validated marker metadata.
+        created_at: Provider-neutral ISO 8601 comment timestamp.
+    """
+
+    step: str
+    status: str
+    meta: dict[str, str]
+    created_at: str
+
+
+def resolve_latest_verdict(
+    comments: Sequence[Comment],
+    *,
+    step: str,
+    required_meta: tuple[str, ...] = (),
+) -> ResolvedVerdictMarker:
+    """Resolve the latest marker for one step and validate required metadata.
+
+    ``Comment`` lists are provider-normalized in posting order, so reverse scan
+    deterministically makes every later verdict supersede earlier verdicts.
+
+    Args:
+        comments: Provider-neutral Issue comments in posting order.
+        step: Producing step to select.
+        required_meta: Metadata keys that must exist on the latest marker.
+
+    Returns:
+        The latest parsed marker and its comment timestamp.
+
+    Raises:
+        VerdictMarkerNotFoundError: No marker exists for the requested step.
+        VerdictMarkerMalformedError: The latest matching marker is malformed.
+        VerdictMarkerMetaMissingError: A required metadata key is absent.
+    """
+    build_kaji_verdict_marker(step, "PASS")  # fail-loud step grammar validation
+    for comment in reversed(comments):
+        first_line = comment.body.splitlines()[0] if comment.body.splitlines() else ""
+        if not is_verdict_marker_candidate(first_line, step=step):
+            continue
+        marker = parse_kaji_verdict_marker(first_line)
+        if marker is None or marker.step != step:
+            raise VerdictMarkerMalformedError(
+                f"latest verdict marker for step {step!r} is malformed"
+            )
+        missing = [key for key in required_meta if key not in marker.meta]
+        if missing:
+            raise VerdictMarkerMetaMissingError(
+                f"latest verdict marker for step {step!r} is missing metadata: {', '.join(missing)}"
+            )
+        return _resolved_marker(marker, comment.created_at)
+    raise VerdictMarkerNotFoundError(f"no verdict marker found for step {step!r}")
+
+
+def _resolved_marker(marker: KajiVerdictMarker, created_at: str) -> ResolvedVerdictMarker:
+    """Combine a parsed marker with its comment timestamp."""
+    return ResolvedVerdictMarker(
+        step=marker.step,
+        status=marker.status,
+        meta=marker.meta,
+        created_at=created_at,
+    )

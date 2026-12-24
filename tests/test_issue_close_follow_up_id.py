@@ -6,7 +6,7 @@ agent の Bash tool は呼び出しごとに別の shell プロセスで実行�
 未置換なら親本文の更新前に停止しなければならない。
 
 各ブロックを SKILL.md から抜き出し、``FOLLOW_UP_ID`` を持たない新しい bash プロセスで、
-``kaji`` を stub に差し替えて実行する（実 Issue の作成・編集・close はしない）。
+``cleanup`` が作る起動スクリプト（``[next_kaji]``）を stub に差し替えて実行する（実 Issue の作成・編集・close はしない）。
 """
 
 from __future__ import annotations
@@ -146,7 +146,7 @@ def _run_block(
     (skill_tmp / "kaji-follow-up-body.md").write_text("follow-up body\n", encoding="utf-8")
 
     script = (
-        block.replace("'[main_repo]'", shlex.quote(str(tmp_path)))
+        block.replace("'[next_kaji]'", shlex.quote(str(kaji)))
         .replace("[skill_tmp_dir]", str(skill_tmp))
         .replace("[issue_id]", _PARENT_ID)
         .replace("[issue_ref]", f"#{_PARENT_ID}")
@@ -157,7 +157,6 @@ def _run_block(
     # 前の Bash 呼び出しのシェル変数は残らない: FOLLOW_UP_ID を持たない新しいプロセスで実行する
     env = {k: v for k, v in os.environ.items() if not k.startswith("FOLLOW_UP_")}
     env.update(
-        PATH=f"{bin_dir}{os.pathsep}{env.get('PATH', '')}",
         STUB_DIR=str(stub_dir),
         STUB_PARENT_ID=_PARENT_ID,
     )
@@ -193,7 +192,7 @@ def _state_check_block() -> str:
 
 
 def _create_block() -> str:
-    return _bash_block(_SECTION_3, _SECTION_4, "kaji issue create")
+    return _bash_block(_SECTION_3, _SECTION_4, "issue create")
 
 
 _INVALID_IDS = [

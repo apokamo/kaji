@@ -7,11 +7,11 @@ from __future__ import annotations
 
 import pytest
 
-from kaji_harness.commands.issue import resolve_latest_verdict
 from kaji_harness.errors import VerdictMarkerMalformedError, VerdictMarkerNotFoundError
 from kaji_harness.providers import Comment
 from kaji_harness.scripts.maintainer_sweep.collect import _has_report
 from kaji_harness.verdict import _comment_step_scope_allows
+from kaji_harness.verdict_history import resolve_latest_verdict
 
 pytestmark = pytest.mark.small
 

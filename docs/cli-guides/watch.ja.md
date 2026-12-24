@@ -197,5 +197,8 @@ python -m kaji_harness.scripts.run_watched execute --draft <draft-id>
 `watch-triage-<issue>` タブが開いている間は triage を新たに起動せず、`pane_idle` / `log_stall` も出さない。
 ただし新しい run の失敗は `aborted` の event として記録・報告し、そのタブが閉じた後に triage を起動する。
 
-ラベルの契約・event の種類・通知の JSON（schema v1）・`kaji-issue-close`・`/kaji-run-watched` の動作の詳細は英語正本
+`kaji-issue-close` のラベルの付与は [`kaji close`](issue-close.ja.md) が行う。`[watch]` の有無は、更新後の main checkout
+から読む。`state:done` の付与だけが失敗したら、出力された `<next_kaji> close mark-done <issue>` を実行する。
+
+ラベルの契約・event の種類・通知の JSON（schema v1）・`/kaji-run-watched` の動作の詳細は英語正本
 [watch.md](watch.md) を参照する。

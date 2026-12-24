@@ -319,6 +319,7 @@ KEPT_IDENTIFIER_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"kaji\.review-poll\.approval"), "persisted evidence kind"),
     (re.compile(r"kaji pr review-poll|\[kaji, pr, review-poll\]"), "CLI subcommand"),
     (re.compile(r"_watch/run-watched"), "persisted artifact directory"),
+    (re.compile(r"\bissue-close(\.ja)?\.md\b"), "guide of the `kaji close` command (Issue #721)"),
     (re.compile(r"prog=\"baseline-precheck\""), "argparse prog name"),
     (
         re.compile(r"_watch/maintainer-sweep"),

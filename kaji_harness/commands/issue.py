@@ -7,7 +7,6 @@ import dataclasses
 import os
 import sys
 from collections.abc import Callable
-from dataclasses import dataclass
 from pathlib import Path
 
 from ..artifact_verdict import (
@@ -18,26 +17,25 @@ from ..artifact_verdict import (
     run_context_from_verdict_path,
 )
 from ..artifacts import resolve_artifacts_dir
+from ..close_launcher import current_launcher
+from ..config import KajiConfig
 from ..errors import (
     ConfigLoadError,
     ConfigNotFoundError,
+    IssueTmpDirError,
+    MainCheckoutSelectionError,
     VerdictArtifactNotFoundError,
     VerdictArtifactUnusableError,
     VerdictMarkerMalformedError,
     VerdictMarkerMetaMissingError,
     VerdictMarkerNotFoundError,
 )
-from ..providers import Comment, IssueProvider, get_provider, normalize_id
+from ..issue_tmp import resolve_issue_tmp_dir
+from ..providers import IssueProvider, get_provider, normalize_id
 from ..providers.context import build_worktree_note_body, parse_pr_number, set_pr_note_line
 from ..providers.github import GitHubProviderError
-from ..providers.markers import (
-    KajiVerdictMarker,
-    build_kaji_verdict_marker,
-    is_verdict_marker_candidate,
-    parse_kaji_verdict_marker,
-    resolve_verdict_marker,
-)
-from ..verdict_history import READ_RULES, read_verdicts
+from ..providers.markers import resolve_verdict_marker
+from ..verdict_history import READ_RULES, read_verdicts, resolve_latest_verdict
 from .config import _load_config_for_dispatch
 from .exit_codes import EXIT_INVALID_INPUT, EXIT_OK, EXIT_RUNTIME_ERROR
 from .output import _emit_json, _read_body_arg
@@ -47,76 +45,6 @@ EXIT_VERDICT_NOT_FOUND = 4
 EXIT_VERDICT_MALFORMED = 5
 EXIT_VERDICT_META_MISSING = 6
 EXIT_VERDICT_ARTIFACT_UNUSABLE = 7
-
-
-@dataclass(frozen=True)
-class ResolvedVerdictMarker:
-    """Latest valid verdict marker plus its provider timestamp.
-
-    Attributes:
-        step: Producing workflow step.
-        status: Verdict status.
-        meta: Validated marker metadata.
-        created_at: Provider-neutral ISO 8601 comment timestamp.
-    """
-
-    step: str
-    status: str
-    meta: dict[str, str]
-    created_at: str
-
-
-def resolve_latest_verdict(
-    comments: list[Comment],
-    *,
-    step: str,
-    required_meta: tuple[str, ...] = (),
-) -> ResolvedVerdictMarker:
-    """Resolve the latest marker for one step and validate required metadata.
-
-    ``Comment`` lists are provider-normalized in posting order, so reverse scan
-    deterministically makes every later verdict supersede earlier verdicts.
-
-    Args:
-        comments: Provider-neutral Issue comments in posting order.
-        step: Producing step to select.
-        required_meta: Metadata keys that must exist on the latest marker.
-
-    Returns:
-        The latest parsed marker and its comment timestamp.
-
-    Raises:
-        VerdictMarkerNotFoundError: No marker exists for the requested step.
-        VerdictMarkerMalformedError: The latest matching marker is malformed.
-        VerdictMarkerMetaMissingError: A required metadata key is absent.
-    """
-    build_kaji_verdict_marker(step, "PASS")  # fail-loud step grammar validation
-    for comment in reversed(comments):
-        first_line = comment.body.splitlines()[0] if comment.body.splitlines() else ""
-        if not is_verdict_marker_candidate(first_line, step=step):
-            continue
-        marker = parse_kaji_verdict_marker(first_line)
-        if marker is None or marker.step != step:
-            raise VerdictMarkerMalformedError(
-                f"latest verdict marker for step {step!r} is malformed"
-            )
-        missing = [key for key in required_meta if key not in marker.meta]
-        if missing:
-            raise VerdictMarkerMetaMissingError(
-                f"latest verdict marker for step {step!r} is missing metadata: {', '.join(missing)}"
-            )
-        return _resolved_marker(marker, comment.created_at)
-    raise VerdictMarkerNotFoundError(f"no verdict marker found for step {step!r}")
-
-
-def _resolved_marker(marker: KajiVerdictMarker, created_at: str) -> ResolvedVerdictMarker:
-    """Combine a parsed marker with its comment timestamp."""
-    return ResolvedVerdictMarker(
-        step=marker.step,
-        status=marker.status,
-        meta=marker.meta,
-        created_at=created_at,
-    )
 
 
 def _handle_issue(raw_args: list[str]) -> int:
@@ -164,6 +92,8 @@ def _handle_issue(raw_args: list[str]) -> int:
     # 合流させ、手動 ``/kaji-issue-start`` と workflow で同一の処理を使う（Issue #569）。
     if args and args[0] == "start":
         return _run_issue_start(provider, args[1:])
+    if args and args[0] == "tmp-dir":
+        return _handle_issue_tmp_dir(config, args[1:])
     if args and args[0] == "resolve-verdict":
         return _handle_issue_resolve_verdict(
             provider,
@@ -427,6 +357,38 @@ def _resolve_from_artifact(
         )
         return EXIT_VERDICT_META_MISSING
     return _emit_json(artifact.as_json(), jq_expr=None)
+
+
+def _handle_issue_tmp_dir(config: KajiConfig, rest: list[str]) -> int:
+    """``kaji issue tmp-dir <id>``: print the directory for a skill's temporary files.
+
+    Args:
+        config: Loaded configuration (source of the default branch).
+        rest: Arguments after ``kaji issue tmp-dir``.
+
+    Returns:
+        Zero with one absolute path on stdout; otherwise a non-zero code and an empty stdout.
+    """
+    parser = argparse.ArgumentParser(prog="kaji issue tmp-dir", add_help=True)
+    parser.add_argument("issue_id", type=str)
+    namespace = parser.parse_args(rest)
+    assert config.provider is not None  # get_provider() has already required it
+    launcher = current_launcher(os.environ)
+    try:
+        path = resolve_issue_tmp_dir(
+            normalize_id(namespace.issue_id),
+            start_dir=Path.cwd() if launcher is None else launcher.main_checkout,
+            default_branch=config.provider.github.default_branch,
+            environ=os.environ,
+        )
+    except ValueError as exc:
+        sys.stderr.write(f"Error: {exc}\n")
+        return EXIT_INVALID_INPUT
+    except (IssueTmpDirError, MainCheckoutSelectionError, OSError) as exc:
+        sys.stderr.write(f"Error: {exc}\n")
+        return EXIT_RUNTIME_ERROR
+    sys.stdout.write(f"{path}\n")
+    return EXIT_OK
 
 
 def _run_issue_start(provider: IssueProvider, rest: list[str]) -> int:

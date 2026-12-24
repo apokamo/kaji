@@ -7,6 +7,7 @@ from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
 from ..config import TMUX_BACKEND_MIGRATION_DOCS, TMUX_BACKEND_REMOVED
+from ..providers.context import parse_pr_number
 
 
 def _get_version() -> str:
@@ -50,6 +51,7 @@ def create_parser() -> argparse.ArgumentParser:
     _register_config(subparsers)
     _register_starter(subparsers)
     _register_verdict(subparsers)
+    _register_close(subparsers)
     _register_init(subparsers)
     _register_doctor(subparsers)
     _register_update(subparsers)
@@ -257,6 +259,60 @@ def _register_verdict(
         default="",
         help="Next action; required for ABORT and BACK* statuses",
     )
+
+
+def _register_close(
+    subparsers: argparse._SubParsersAction[argparse.ArgumentParser],
+) -> None:
+    """Register the ``close`` command group used by ``/kaji-issue-close`` (Issue #721)."""
+    close = subparsers.add_parser(
+        "close", help="Merge an Issue's PR and clean up (used by the kaji-issue-close skill)"
+    )
+    subs = close.add_subparsers(dest="close_command", required=True)
+
+    def pr_number(value: str) -> int:
+        return int(parse_pr_number(value))
+
+    def add(name: str, help_text: str, issue_help: str = "Issue ID") -> argparse.ArgumentParser:
+        parser = subs.add_parser(name, help=help_text)
+        parser.add_argument("issue_id", help=issue_help)
+        return parser
+
+    def add_pr(parser: argparse.ArgumentParser) -> None:
+        parser.add_argument(
+            "--pr", type=pr_number, required=True, help="PR number printed by `kaji close merge`"
+        )
+
+    def add_start(parser: argparse.ArgumentParser) -> None:
+        # No default: forgetting the option must not lead to a merge without the approval check.
+        start = parser.add_mutually_exclusive_group(required=True)
+        start.add_argument(
+            "--current-verdict-path",
+            default=None,
+            help="verdict_path of this step (started through the harness)",
+        )
+        start.add_argument(
+            "--manual", action="store_true", help="Started by hand; the person is the approver"
+        )
+
+    merge = add("merge", "Check the approval and merge the PR")
+    add_start(merge)
+    cleanup = add("cleanup", "Remove the worktree and the branches, then update main")
+    add_pr(cleanup)
+    finish = add("finish", "Close the Issue, add state:done, and delete its temporary directory")
+    add_pr(finish)
+    add_start(finish)
+    finish.add_argument(
+        "--follow-up",
+        required=True,
+        help="'none', or the ID of the follow-up Issue that took over the unchecked items",
+    )
+    add(
+        "mark-follow-up",
+        "Add state:needs-maintainer to the follow-up Issue (only with [watch])",
+        "follow-up Issue ID",
+    )
+    add("mark-done", "Add only state:done again after it failed in finish (only with [watch])")
 
 
 def _register_starter(

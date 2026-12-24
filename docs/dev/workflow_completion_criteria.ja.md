@@ -344,6 +344,10 @@ PR の行は、後で `/kaji-i-pr` が `kaji issue set-pr-note` で書く。本�
   （close 済み参照先は、親に未完了項目が残るのに追跡先が閉じている不整合であり、
   人間が親本文の更新・follow-up の reopen・マーカー行の削除のいずれかで解消する）
 
+`kaji close finish` は、移管の申告と親本文が一致するときだけ、親 Issue を close する。`--follow-up <id>` なら、その ID の
+マーカーがちょうど 1 つあること、`--follow-up none` なら、`### ワークフロー完了後の確認項目` に未チェックの項目がないことを
+確かめる（[`kaji close`](../cli-guides/issue-close.ja.md)）。移管が必要かどうかの判断は、これまでどおり skill が行う。
+
 移管は確認の完了を意味しない。follow-up Issue の各項目は、実施者が具体的証跡をコメントへ
 記録して `[x]` に更新する。全項目完了後に、保守者が証跡を確かめて close する。
 `/kaji-maintainer-sweep` は時期の来た follow-up を読み、保守者が示された計画を承認した後にだけ、証跡のコメント・

@@ -548,8 +548,8 @@ runner は各 attempt の dispatch 前に、project root（`kaji run` では `co
   dispatch せずに失敗する。
 - 削除（Issue #509）: runner は作成した dir を削除しない。Issue 単位の `tmp/kaji/<issue_id>/` は
   `kaji-issue-close` が Issue close 後に削除する（harness 経由では close step 自身の attempt dir とそこへ至る
-  親 dir を残す）。それ以外の契機や保持期間による削除はない。手順と安全条件の正本は
-  `.claude/skills/kaji-issue-close/SKILL.md` § Step 5.6。
+  親 dir を残す）。それ以外の契機や保持期間による削除はない。実装は `kaji_harness/issue_tmp.py`、
+  安全条件の正本は [`kaji close`](cli-guides/issue-close.ja.md)。
 - 強制力はない。標準 temp API（`tempfile` / `mktemp` / Node `os.tmpdir()` 等）を誘導するだけで、明示的な
   `/tmp` 書き込みや環境変数を参照しないツールは対象外。
 - 注意: 一時ディレクトリがリポジトリ内になるため、そこを起点に親方向を探索する処理（`.kaji/config.toml` /
@@ -698,12 +698,12 @@ artifact は読まず、取得には、壊れた要素を捨てずに失敗す�
   `BACK_FALLBACK` を返すか次の poll で再評価する。close はこの追加確認を再取得しない
 - **書き込み順序**: 証跡の atomic write → stdout へ `PASS` verdict → runner が `verdict.yaml` を書く。
   `verdict.yaml` が PASS なら同じ attempt に証跡が必ず存在する。`PASS` 以外では証跡を書かない
-- **consumer**: `kaji-issue-close`（GitHub 経路）が `kaji issue resolve-verdict --step review-poll --current-verdict-path ...`
-  で得た `verdict_path` から証跡を辿り、整合不変条件（I1〜I9）を jq で検証したうえで現在の PR（番号・URL・
-  `headRefOid`・`OPEN`）と照合し、`kaji pr merge --match-head-commit <reviewed_head.sha>` を実行する。
+- **consumer**: [`kaji close merge`](cli-guides/issue-close.ja.md)（`kaji-issue-close` が呼ぶ）が、close step の
+  `verdict_path` から `review-poll` の attempt を探し、整合不変条件（I1〜I9）を `load_evidence()` で検証したうえで現在の PR
+  （番号・URL・`headRefOid`・`OPEN`）と照合し、`--match-head-commit <reviewed_head.sha>` で merge する（Issue #721）。
   証跡の欠落・不一致は PR の現状から補わず停止する。Issue verdict marker の有無は判定に使わない
 
-**整合不変条件（producer の Pydantic と consumer の jq の共通契約）**: 1 つでも欠落・型違い・不一致があれば、
+**整合不変条件（producer と consumer が同じ Pydantic model で検証する）**: 1 つでも欠落・型違い・不一致があれば、
 producer は PASS を出さず `ABORT`（`evidence unavailable`）、consumer は merge せず停止する。
 
 | ID | 不変条件 |
