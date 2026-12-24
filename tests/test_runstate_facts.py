@@ -6,15 +6,19 @@ import subprocess
 import sys
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 
+from kaji_harness import continue_ledger
+from kaji_harness.continue_ledger import LedgerOwner
 from kaji_harness.runstate.facts import collect_issue_facts, decide_termination, latest_run_dir
 from kaji_harness.runstate.launch import write_launch_record
 from kaji_harness.runstate.process import current_process_record
 from kaji_harness.runstate.schema import (
     MEMBER_STATUSES,
     SERIES_STATUSES,
+    STATUS_SCHEMA_VERSION,
     issue_to_json,
     literal_values,
 )
@@ -292,6 +296,133 @@ class TestIssueFacts:
         assert facts.latest_run.liveness.alive is True
         assert facts.latest_run.termination == "running"
         assert facts.launching is False
+
+
+RUN = "261112000000"
+OWNER = LedgerOwner(pane_id="w1:p16Z", origin_pane="w1:p16Q", kaji_run="uuid-of-the-attempt")
+METADATA = {"pane_id": "w1:p2", "origin_pane": "w1:p1", "kaji_run": "uuid-in-metadata"}
+
+
+@pytest.mark.medium
+class TestRunningPane:
+    """#709: 実行中の pane は、runner が起動時に台帳へ書いた ``owner`` から得る。"""
+
+    def _run(
+        self,
+        artifacts: Path,
+        *,
+        events: list[dict[str, object]] | None = None,
+        process: bool = True,
+        panes: dict[tuple[str, int], dict[str, object]] | None = None,
+        ledger: str | None = None,
+    ) -> Path:
+        """attempt dir を作る（``ledger`` は生の内容。省略時は runner と同じ関数で書く）。"""
+        run_dir = write_run(
+            artifacts,
+            ISSUE,
+            RUN,
+            events or [start(), step_start("implement")],
+            process=record(91) if process else None,
+            panes=panes,
+        )
+        attempt = run_dir / "steps" / "implement" / "attempt-001"
+        attempt.mkdir(parents=True, exist_ok=True)
+        if ledger is None:
+            continue_ledger.register_owner(attempt, OWNER)
+        else:
+            continue_ledger.ledger_path(attempt).write_text(ledger, encoding="utf-8")
+        return attempt
+
+    def _status(self, artifacts: Path, *, alive: bool = True) -> dict[str, Any]:
+        probe = fake_probe({91: 100} if alive else {})
+        return issue_to_json(collect_issue_facts(artifacts, ISSUE, probe=probe))
+
+    def test_running_pane_comes_from_the_ledger(self, artifacts: Path) -> None:
+        self._run(artifacts)
+        doc = self._status(artifacts)
+        assert doc["latest_run"]["termination"] == "running"
+        assert doc["latest_run"]["pane"] == {
+            "backend": "herdr",
+            "pane_id": OWNER.pane_id,
+            "origin_pane": OWNER.origin_pane,
+            "kaji_run": OWNER.kaji_run,
+        }
+        assert doc["read_errors"] == []
+        assert STATUS_SCHEMA_VERSION == 1
+
+    def test_metadata_takes_precedence(self, artifacts: Path) -> None:
+        self._run(artifacts, panes={("implement", 1): dict(METADATA)})
+        assert self._status(artifacts)["latest_run"]["pane"] == {"backend": "herdr", **METADATA}
+
+    def test_broken_metadata_is_not_replaced_by_the_ledger(self, artifacts: Path) -> None:
+        self._run(artifacts, panes={("implement", 1): {"no": "pane"}})
+        facts = collect_issue_facts(artifacts, ISSUE, probe=fake_probe({91: 100})).latest_run
+        assert facts is not None
+        assert facts.pane is None
+        assert facts.pane_unreadable is True
+
+    @pytest.mark.parametrize(
+        ("events", "process", "expected"),
+        [
+            ([start(), step_start("implement"), end("ERROR")], True, "ended"),
+            ([start(), step_start("implement")], True, "vanished"),
+            ([start(), step_start("implement")], False, "unknown"),
+        ],
+    )
+    def test_ledger_is_not_used_unless_running(
+        self,
+        artifacts: Path,
+        events: list[dict[str, object]],
+        process: bool,
+        expected: str,
+    ) -> None:
+        """終了した run の再開の可否（``agent_pane`` ゲートの入力）は変えない。"""
+        self._run(artifacts, events=events, process=process)
+        latest = self._status(artifacts, alive=False)["latest_run"]
+        assert latest["termination"] == expected
+        assert latest["pane"] is None
+
+    @pytest.mark.parametrize("ledger", ['{"schema_version": 1}', None])
+    def test_step_without_owner_has_no_pane(self, artifacts: Path, ledger: str | None) -> None:
+        """headless / exec の step・pane の起動前は、台帳か ``owner`` が無い。"""
+        attempt = self._run(artifacts, ledger=ledger or "{}")
+        if ledger is None:
+            continue_ledger.ledger_path(attempt).unlink()
+        doc = self._status(artifacts)
+        assert doc["latest_run"]["termination"] == "running"
+        assert doc["latest_run"]["pane"] is None
+        assert doc["read_errors"] == []
+
+    @pytest.mark.parametrize("via_launch_record", [False, True])
+    def test_broken_ledger_is_only_a_read_error(
+        self, artifacts: Path, via_launch_record: bool
+    ) -> None:
+        self._run(artifacts, ledger="{broken", process=not via_launch_record)
+        if via_launch_record:
+            write_launch_record(artifacts, ISSUE, record(91, run_id=RUN))
+        facts = collect_issue_facts(artifacts, ISSUE, probe=fake_probe({91: 100})).latest_run
+        assert facts is not None
+        assert facts.termination == "running"
+        assert facts.pane is None
+        assert facts.pane_unreadable is False
+        assert facts.blocking_errors == []
+        path = f"{ISSUE}/runs/{RUN}/steps/implement/attempt-001/continue-ledger.json"
+        assert [(e.path, e.error) for e in facts.read_errors] == [(path, "invalid")]
+
+    def test_launch_record_route_also_shows_the_pane(self, artifacts: Path) -> None:
+        """``process.json`` が無く、launch record で ``running`` になる経路。"""
+        self._run(artifacts, process=False)
+        write_launch_record(artifacts, ISSUE, record(91, run_id=RUN))
+        latest = self._status(artifacts)["latest_run"]
+        assert latest["termination"] == "running"
+        assert latest["pane"]["kaji_run"] == OWNER.kaji_run
+
+    def test_collecting_writes_no_file(self, artifacts: Path) -> None:
+        attempt = self._run(artifacts)
+        continue_ledger.ledger_path(attempt).with_name("continue-ledger.json.lock").unlink()
+        before = sorted(artifacts.rglob("*"))
+        assert self._status(artifacts)["latest_run"]["pane"] is not None
+        assert sorted(artifacts.rglob("*")) == before
 
 
 @pytest.fixture

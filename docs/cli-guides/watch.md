@@ -124,8 +124,18 @@ outcomes below (`retry-sent` is written only by `kaji watch retry`).
 | Kind | Condition | Key |
 |---|---|---|
 | `aborted` | target is `state:aborted` because the latest run since the anchor ended `ABORT` / `ERROR` or vanished, and the key is not yet in the ledger | `<issue>:aborted:<run_id>` |
-| `pane_idle` | the run is alive, has a pane (not headless) and the step pane was not `working` for 2 polls | `<issue>:pane_idle:<run_id>:<step>:<attempt>:<episode>` |
+| `pane_idle` | the run is alive, has a pane (not headless) and the step pane, with its ownership confirmed, was not `working` for 2 polls | `<issue>:pane_idle:<run_id>:<step>:<attempt>:<episode>` |
 | `log_stall` | the run is alive and its progress (`run_id`, step, attempt, termination) did not change for 90 minutes | `<issue>:log_stall:<run_id>:<step>:<attempt>:<recheck>` |
+
+`kaji watch` confirms the ownership of the step pane on every poll: the pane's `kaji_origin` /
+`kaji_run` tokens must equal `origin_pane` / `kaji_run` of `kaji status` (Issue #709). When it
+cannot (the query fails, the pane is gone, or it belongs to another run), that poll neither adds to
+nor resets the idle count and raises no `pane_idle` (including `:r<n>` / `:w<n>`); detection goes on
+from the next confirmed poll. An owned pane for which Herdr reports `unknown` still counts as not
+`working`. `aborted` and `log_stall` do not depend on the ownership, but the `pane` of a `log_stall`
+event file is null when it was not confirmed (`status_document` keeps the `kaji status` record as
+is). `/kaji-watch-triage` checks the tokens again before it reads the pane or types into it, and
+investigates from the logs only when they do not match.
 
 Detection uses facts and the ledger, not label transitions, so a second failed run on an
 Issue that is already `state:aborted` is still detected. Each event is persisted before any

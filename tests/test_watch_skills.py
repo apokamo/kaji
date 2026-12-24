@@ -76,6 +76,29 @@ def test_triage_hands_off_confirmation_screens() -> None:
     assert "Do not stop the run" in text
 
 
+def test_triage_confirms_pane_ownership_before_using_the_pane() -> None:
+    """#709: 所有を確認できない pane を読まず、入力せず、判断の根拠にもしない。"""
+    text = " ".join(TRIAGE.read_text(encoding="utf-8").split())
+    assert (
+        "**Before you read the step's pane, and again before each input to it, confirm its ownership**"
+        in text
+    )
+    # 読む手順は、所有の確認の後だけ
+    read = "`herdr pane read <pane.pane_id> --source recent --lines 200`"
+    assert text.count(read) == 1
+    assert f"only after confirming the pane ownership (below): {read}" in text
+    assert "`tokens.kaji_origin` equals `pane.origin_pane`" in text
+    assert "`tokens.kaji_run` equals `pane.kaji_run`" in text
+    # 確認できない場合の列挙と、してはいけないこと
+    assert (
+        "not confirmed** when the event's `pane` is null, `pane.kaji_run` is missing (an event"
+        " written before Issue #709), the query fails, or a token differs" in text
+    )
+    assert "do not read the pane, do not send input to it, and do not use it as evidence" in text
+    assert "Do not substitute the `pane` of `status_document` or of a fresh `kaji status`" in text
+    assert "record `not-stalled` only when the logs alone show progress" in text
+
+
 def test_triage_answers_only_class_1_and_2_questions() -> None:
     """#545 A4: 絶対規則 1 は分類 1・2 だけ答え、分類 3 と迷ったものは保守者に回す。"""
     text = TRIAGE.read_text(encoding="utf-8")

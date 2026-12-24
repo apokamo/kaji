@@ -196,7 +196,8 @@ def detect_events(
     Args:
         issues: 対象の Issue の事実。
         targets: ``compute_target`` の結果（Issue → 目標）。
-        pane_status: step の pane の ``agent_status``（観測できなければ ``None``）。
+        pane_status: 所有を確認できた step の pane の ``agent_status``（確認できなければ
+            ``None``。idle の回数を変えず、``pane_idle`` も出さない。#709）。
         tracking: 前の周の追跡状態。
         ledger: 既知の event と record。
         now: 現在時刻（tz 付き）。
@@ -301,9 +302,18 @@ def detect_events(
                     )
                 )
         if active_wait is None:
-            candidates.extend(_waited_events(number, scope, ledger, now))
+            candidates.extend(
+                event
+                for event in _waited_events(number, scope, ledger, now)
+                if event.kind != "pane_idle" or agent_status is not None
+            )
         quiet = tab_open or active_wait is not None
-        if not quiet and counter is not None and counter.idle_polls >= PANE_IDLE_POLLS:
+        if (
+            not quiet
+            and agent_status is not None
+            and counter is not None
+            and counter.idle_polls >= PANE_IDLE_POLLS
+        ):
             base = f"{number}:pane_idle:{run_id}:{step}:{attempt}:{counter.episode}"
             key_or_none = _next_rerun_key(
                 base, ledger, now, "still-working", STILL_WORKING_SNOOZE_SECONDS, ":r"

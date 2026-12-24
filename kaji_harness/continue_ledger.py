@@ -113,17 +113,20 @@ def _locked(attempt_dir: Path) -> Iterator[None]:
         os.close(descriptor)
 
 
-def _load(attempt_dir: Path) -> ContinueLedger | None:
-    """Load the ledger; a missing file is empty, an unreadable or invalid one is ``None``."""
+def _parse(attempt_dir: Path) -> ContinueLedger:
+    """Parse the ledger; a missing file is empty, an unreadable or invalid one raises."""
     try:
         text = ledger_path(attempt_dir).read_text(encoding="utf-8")
     except FileNotFoundError:
         return ContinueLedger()
-    except (OSError, UnicodeDecodeError):
-        return None
+    return ContinueLedger.model_validate_json(text)
+
+
+def _load(attempt_dir: Path) -> ContinueLedger | None:
+    """Load the ledger; a missing file is empty, an unreadable or invalid one is ``None``."""
     try:
-        return ContinueLedger.model_validate_json(text)
-    except ValidationError:
+        return _parse(attempt_dir)
+    except (OSError, UnicodeDecodeError, ValidationError):
         return None
 
 
@@ -254,3 +257,21 @@ def read_owner(attempt_dir: Path) -> LedgerOwner | None:
     with _locked(attempt_dir):
         ledger = _load(attempt_dir)
     return None if ledger is None else ledger.owner
+
+
+def peek_owner(attempt_dir: Path) -> LedgerOwner | None:
+    """Return the registered pane ownership without writing anything (Issue #709).
+
+    Unlike ``read_owner`` it takes no lock and creates no file, so the read-only
+    ``kaji status`` can use it. The ledger is replaced atomically, so a read never sees a
+    partial write.
+
+    Returns:
+        The owner, or ``None`` when the ledger is missing or has no owner.
+
+    Raises:
+        OSError: The ledger cannot be read.
+        UnicodeDecodeError: The ledger is not UTF-8.
+        ValidationError: The ledger content is invalid.
+    """
+    return _parse(attempt_dir).owner

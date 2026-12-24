@@ -144,7 +144,7 @@ class FakeHerdr:
         commands = [cmd for pane, cmd in self.runs if pane == pane_id]
         return ("active", commands) if commands else ("shell_only", [])
 
-    def agent_status(self, pane_id: str, origin_pane: str | None, run_id: str | None) -> str:
+    def owned_agent_status(self, pane_id: str, origin_pane: str, run_id: str) -> str | None:
         return "unknown"
 
 

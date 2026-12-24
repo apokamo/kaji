@@ -15,7 +15,12 @@ from pathlib import Path
 
 import pytest
 
-from tests.runstate_helpers import write_config
+from kaji_harness import continue_ledger
+from kaji_harness.runstate.process import current_process_record
+from kaji_harness.watch.models import PaneIdleState, WatchState
+from kaji_harness.watch.store import WatchStore
+from tests.fake_herdr_cli import write_executable
+from tests.runstate_helpers import start, step_start, write_config, write_run
 
 pytestmark = [pytest.mark.large, pytest.mark.large_local]
 
@@ -51,8 +56,9 @@ def repo(outside_project_tmp_path: Path) -> Path:
     return outside_project_tmp_path
 
 
-def _kaji(repo: Path, *args: str) -> subprocess.CompletedProcess[str]:
+def _kaji(repo: Path, *args: str, **extra: str) -> subprocess.CompletedProcess[str]:
     env = {k: v for k, v in os.environ.items() if not k.startswith("HERDR_")}
+    env.update(extra)
     env["PATH"] = f"{repo / 'bin'}{os.pathsep}{env['PATH']}"
     root = Path(__file__).resolve().parents[1]
     existing = env.get("PYTHONPATH", "")
@@ -171,3 +177,76 @@ def test_retry_outside_herdr_exit_2(repo: Path) -> None:
     result = _kaji(repo, "watch", "retry", "--event", str(_pane_idle_event(repo)), "--reason", "x")
     assert result.returncode == 2
     assert "Herdr" in result.stderr
+
+
+_RUN_ID = "261223192100"
+_RUN_TOKEN = "29b4037f-d5d6-43a7-8ef4-bab17e84b17f"
+_FAKE_HERDR = r"""
+import json, os, sys
+args = sys.argv[1:]
+if args[:2] == ["tab", "list"]:
+    result = {"type": "tab_list", "tabs": []}
+elif args[:2] == ["pane", "list"]:
+    result = {"type": "pane_list", "panes": []}
+elif args == ["pane", "get", "w1:p2"]:
+    result = {"type": "pane_info", "pane": {
+        "pane_id": "w1:p2", "workspace_id": "w1", "agent_status": "done",
+        "tokens": {"kaji_origin": "w1:p1", "kaji_run": os.environ["FAKE_PANE_RUN"]}}}
+else:
+    print("unexpected herdr call: " + " ".join(args), file=sys.stderr)
+    sys.exit(1)
+print(json.dumps({"id": "x", "result": result}))
+"""
+
+
+@pytest.mark.parametrize(("token", "kinds"), [(_RUN_TOKEN, ["pane_idle"]), ("other-run", [])])
+def test_running_pane_in_status_and_pane_idle_plan(
+    repo: Path, token: str, kinds: list[str]
+) -> None:
+    """Issue #709: 実行中の run の pane が ``status`` に出て、``pane_idle`` が計画に入る。"""
+    _declare(repo)
+    write_executable(repo / "bin" / "herdr", _FAKE_HERDR)
+    artifacts = repo / ".kaji-artifacts"
+    run_dir = write_run(
+        artifacts,
+        "101",
+        _RUN_ID,
+        [start(), step_start("question")],
+        process=current_process_record("run", run_id=_RUN_ID),
+    )
+    attempt = run_dir / "steps" / "question" / "attempt-001"
+    attempt.mkdir(parents=True)
+    continue_ledger.register_owner(
+        attempt,
+        continue_ledger.LedgerOwner(pane_id="w1:p2", origin_pane="w1:p1", kaji_run=_RUN_TOKEN),
+    )
+    idle = PaneIdleState(run_id=_RUN_ID, step="question", attempt=1, idle_polls=1)
+    WatchStore(artifacts).save_state(WatchState(pane_idle={"101": idle}))
+
+    status = _kaji(repo, "status", "--json", "101")
+    assert status.returncode == 0, status.stderr
+    document = json.loads(status.stdout)
+    assert document["schema_version"] == 1
+    latest = document["issues"][0]["latest_run"]
+    assert latest["termination"] == "running"
+    assert latest["pane"] == {
+        "backend": "herdr",
+        "pane_id": "w1:p2",
+        "origin_pane": "w1:p1",
+        "kaji_run": _RUN_TOKEN,
+    }
+
+    once = _kaji(
+        repo,
+        "watch",
+        "once",
+        "--dry-run",
+        HERDR_ENV="1",
+        HERDR_PANE_ID="w1:p1",
+        HERDR_WORKSPACE_ID="w1",
+        FAKE_PANE_RUN=token,
+    )
+    assert once.returncode == 0, once.stderr
+    plan = json.loads(once.stdout)
+    assert plan["herdr"] == "available"
+    assert [event["kind"] for event in plan["events"]] == kinds

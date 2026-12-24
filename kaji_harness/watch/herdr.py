@@ -61,10 +61,6 @@ class HerdrClient(Protocol):
         """前景の状態（``active`` / ``shell_only`` / ``unknown``）と argv の列。"""
         ...
 
-    def agent_status(self, pane_id: str, origin_pane: str | None, run_id: str | None) -> str:
-        """所有を確認した step の pane の ``agent_status``（確認できなければ ``unknown``）。"""
-        ...
-
     def owned_agent_status(self, pane_id: str, origin_pane: str, run_id: str) -> str | None:
         """所有を確認できた pane の ``agent_status``（照会失敗・不一致は ``None``。#661）。"""
         ...
@@ -151,10 +147,6 @@ class CliHerdrClient:
     def pane_foreground(self, pane_id: str) -> tuple[str, list[str]]:
         """前景の状態と argv の列。"""
         return herdr_cli.pane_foreground(self.herdr_bin, pane_id)
-
-    def agent_status(self, pane_id: str, origin_pane: str | None, run_id: str | None) -> str:
-        """所有を確認した step の pane の ``agent_status``。"""
-        return herdr_cli.read_pane_agent_status(pane_id, origin_pane=origin_pane, run_id=run_id)
 
     def owned_agent_status(self, pane_id: str, origin_pane: str, run_id: str) -> str | None:
         """所有を確認できた pane の ``agent_status``（#661）。"""

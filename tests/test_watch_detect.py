@@ -209,3 +209,57 @@ def test_handoff_suppresses_until_progress_changes() -> None:
     # run が失敗して進み具合が変われば解除
     failed = _detect(_issue(termination="ended", end_status="ERROR"), ledger=ledger)
     assert [e.kind for e in failed.events] == ["aborted"]
+
+
+# #709: 所有を確認できない周（``agent_status`` が ``None``）
+
+
+def test_unconfirmed_poll_keeps_idle_count_and_episode() -> None:
+    first = _detect(_issue(), pane="idle")
+    gap = _detect(_issue(), pane=None, tracking=first.tracking)
+    assert gap.events == []
+    assert gap.tracking.pane_idle == first.tracking.pane_idle
+    second = _detect(_issue(), pane="idle", tracking=gap.tracking)
+    assert [e.key for e in second.events] == ["101:pane_idle:261115000000:implement:1:0"]
+
+
+def test_unconfirmed_poll_after_threshold_raises_no_pane_idle() -> None:
+    """2 周に達した後（triage タブが開いていて出なかった場合など）でも、確認できるまで出さない。"""
+    tracking = _detect(_issue(), pane="idle").tracking
+    tracking = _detect(
+        _issue(), pane="idle", tracking=tracking, open_triage=frozenset({101})
+    ).tracking
+    assert tracking.pane_idle[101].idle_polls == 2
+    gap = _detect(_issue(), pane=None, tracking=tracking)
+    assert gap.events == []
+    confirmed = _detect(_issue(), pane="idle", tracking=gap.tracking)
+    assert [e.kind for e in confirmed.events] == ["pane_idle"]
+
+
+def test_unconfirmed_poll_delays_still_working_recheck() -> None:
+    base = "101:pane_idle:261115000000:implement:1:0"
+    tracking = _detect(_issue(), pane="idle").tracking
+    tracking = _detect(_issue(), pane="idle", tracking=tracking).tracking
+    ledger = Ledger(
+        event_keys=frozenset({base}),
+        records=(_record(base, "still-working", NOW),),
+    )
+    later = NOW + timedelta(days=1)
+    gap = _detect(_issue(), pane=None, tracking=tracking, ledger=ledger, now=later)
+    assert [e for e in gap.events if e.kind == "pane_idle"] == []
+    confirmed = _detect(_issue(), pane="idle", tracking=gap.tracking, ledger=ledger, now=later)
+    assert f"{base}:r1" in [e.key for e in confirmed.events]
+
+
+def test_unconfirmed_poll_still_detects_aborted_and_log_stall() -> None:
+    aborted = _detect(_issue(termination="ended", end_status="ERROR"), pane=None)
+    assert [e.kind for e in aborted.events] == ["aborted"]
+    tracking = _detect(_issue(), pane=None).tracking
+    stalled = _detect(_issue(), pane=None, tracking=tracking, now=NOW + timedelta(minutes=90))
+    assert [e.kind for e in stalled.events] == ["log_stall"]
+
+
+def test_confirmed_unknown_status_is_counted_as_idle() -> None:
+    first = _detect(_issue(), pane="unknown")
+    second = _detect(_issue(), pane="unknown", tracking=first.tracking)
+    assert [e.kind for e in second.events] == ["pane_idle"]

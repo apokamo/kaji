@@ -95,8 +95,17 @@ compares it with the caller's clock.
 | `failed_step` | str \| null | No failed step (running / COMPLETE) or it cannot be determined |
 | `failure` | `{"cause", "source", "recoverability_hint"}` \| null | `termination` is not `ended` (ERROR / ABORT) or `vanished` |
 | `worktree_dir` / `branch_name` | str \| null | Not in `session-state.json`, or unreadable |
-| `pane` | `{"backend": "herdr", "pane_id", "origin_pane"}` \| null | The latest attempt of `last_step` has no `pane-metadata.json` |
+| `pane` | `{"backend": "herdr", "pane_id", "origin_pane", "kaji_run"}` \| null | The latest attempt of `last_step` has no pane record (see below) |
 | `recovery` | `{"root_run_id", "parent_run_id", "chain_index"}` \| null | Not a recovery child |
+
+`pane` comes from the attempt's `pane-metadata.json`, which the runner writes once the step's
+result is decided. While `termination` is `running` and that file does not exist yet, it comes from
+the ownership the runner records in `continue-ledger.json` when it launches the pane (Issue #709),
+so a running Herdr step has a `pane` too. Headless and exec steps have none. A ledger that cannot be
+read leaves `pane` null and adds an entry to `read_errors`; the retry gates do not change.
+`kaji_run` is the pane's ownership token, a UUID the runner creates per attempt. It is **not**
+`run_id`. `kaji status` does not call Herdr, so compare `origin_pane` / `kaji_run` with the pane's
+`kaji_origin` / `kaji_run` tokens (`herdr pane get`) before you treat the pane as the step's own.
 
 `termination`:
 

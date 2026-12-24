@@ -351,3 +351,21 @@ def test_pane_idle_wait_then_error_delays_aborted_launch_only() -> None:
     after = driver.poll(None, _t(61), aborted)
     assert after.events == []
     assert after.waiting == {}
+
+
+def test_waited_pane_idle_not_reemitted_until_pane_is_confirmed() -> None:
+    """#709: 予定時刻の後でも、pane の所有を確認できない周は ``:w<n>`` を出さない。"""
+    driver = Driver()
+    key = _idle_event(driver, 0)
+    driver.record(key, "wait", _t(4), until=_t(30))
+    assert driver.poll(None, _t(33)).events == []
+    assert [e.key for e in driver.poll("idle", _t(36)).events] == [f"{key}:w1"]
+
+
+def test_waited_aborted_is_reemitted_without_confirmed_pane() -> None:
+    """#709: ``aborted`` の出し直しは pane の所有に依存しない。"""
+    driver = Driver()
+    failed = _issue(termination="ended", end_status="ERROR")
+    key = driver.poll(None, _t(0), failed).events[0].key
+    driver.record(key, "wait", _t(1), until=_t(30))
+    assert [e.key for e in driver.poll(None, _t(33), failed).events] == [f"{key}:w1"]

@@ -385,7 +385,8 @@ not run) or `uncertain` (send-text timed out, or Enter failed after the text was
 - a broken ledger allows neither sending nor giving up.
 
 The runner also stores the pane's ownership tokens (`owner`) in the ledger at launch, so
-`kaji watch send-continue` can check ownership before it sends.
+`kaji watch send-continue` can check ownership before it sends. `kaji status` reads the same record
+to show the [`pane`](run-status.md#runstatus) of a running step (Issue #709).
 
 **Records.** `continue-ledger.json` keeps each send (`sender` `runner` / `watch-triage`,
 `claimed_at`, `result`, `settled_at`). `pane-metadata.json` gets `provider_stall`
