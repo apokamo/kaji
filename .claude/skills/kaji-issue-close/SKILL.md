@@ -88,6 +88,10 @@ Run Steps 1–5 in order (`kaji close merge` → `kaji close cleanup` → transf
 - Any non-zero exit code is **ABORT**. Do not go on to the next command and do not do the rest by hand.
   Print the ABORT verdict of "Verdict output" below, with the exit code and `reason` (or stderr when stdout is empty)
   in the evidence and `resume` in the suggestion, as they are
+- When there is no `resume`, write the suggestion yourself. Exit 2 with an empty stdout changed nothing: fix the cause and
+  run the same command again; for `kaji close merge` through the harness, start again with
+  `kaji run <workflow> [issue_id] --from review-poll`, never `--from close` (a new run does not see the approval of this
+  run). For a failure in Step 3, use the text given there
 
 ### Starting again after an ABORT
 
@@ -439,6 +443,16 @@ Use it for every `kaji` command from here on, including the one that publishes t
 Run "Common: transfer of Post-workflow checks". Set `[follow_up]` to the ID recorded in `[follow_up_issue_id]`, or to
 `none` when there was nothing to transfer.
 
+Its commands print no `resume`. If any part of the transfer fails, use this text as `[resume]`, with the values filled in,
+and put `follow_up_issue_id` (or "none yet") in the evidence together with the results of Steps 1 and 2:
+
+> PR #[pr_number] is merged, the worktree is removed, and main is updated. The parent Issue is still open. Do not run
+> `kaji close merge` again. Fix the cause, then continue `/kaji-issue-close [issue_id]` by hand from Step 3 (the transfer),
+> with `[pr_number]` = [pr_number] and `[next_kaji]` = [next_kaji]. After the transfer, run Step 4:
+> `'[next_kaji]' close finish [issue_id] --pr [pr_number] --manual --follow-up <ID or none>`, and then Step 5.
+> If that script no longer exists, first run `kaji close cleanup [issue_id] --pr [pr_number]` in the main checkout, and use
+> the `next_kaji` that it prints.
+
 ### Step 4: Close the Issue and clean up
 
 ```bash
@@ -527,7 +541,8 @@ suggestion: |
 ```
 
 On ABORT, do not post an Issue comment; print a verdict of this form to stdout. The values are those of the command that
-stopped (this example is a failure to add `state:done` in Step 4):
+stopped (this example is a failure to add `state:done` in Step 4; for a failure in Step 3, `[resume]` is the text given
+there):
 
 ```
 ---VERDICT---

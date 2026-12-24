@@ -21,6 +21,7 @@ from pydantic import BaseModel, ConfigDict, StrictBool, StrictStr, ValidationErr
 from .errors import (
     HarnessError,
     VerdictArtifactNotFoundError,
+    VerdictArtifactSourceUnknownError,
     VerdictArtifactUnusableError,
 )
 from .result import RESULT_FILE
@@ -192,16 +193,18 @@ def _read_chain_parent(path: Path) -> str | None:
     """Return ``parent_run_id`` from ``recovery-chain.json``, or ``None`` when absent.
 
     Raises:
-        VerdictArtifactNotFoundError: The file exists but is unreadable, not valid
-            UTF-8 / JSON, or does not carry string ``root_run_id`` / ``parent_run_id``.
+        VerdictArtifactSourceUnknownError: The path exists but is not a readable file, not
+            valid UTF-8 / JSON, or does not carry string ``root_run_id`` / ``parent_run_id``.
     """
-    if not path.is_file():
+    try:
+        path.lstat()  # a dangling symlink is a broken record, not an absent one
+    except FileNotFoundError:
         return None
     try:
         record = _ChainRecord.model_validate(json.loads(path.read_text(encoding="utf-8")))
     except (OSError, ValueError) as exc:
         # ValueError covers UnicodeDecodeError, JSONDecodeError and ValidationError.
-        raise VerdictArtifactNotFoundError(f"{path} is unreadable or invalid: {exc}") from exc
+        raise VerdictArtifactSourceUnknownError(f"{path} is unreadable or invalid: {exc}") from exc
     return record.parent_run_id
 
 
@@ -307,12 +310,15 @@ def resolve_artifact_verdict(run_dir: Path, *, step: str) -> ResolvedArtifactVer
         The adopted verdict with provenance.
 
     Raises:
-        VerdictArtifactNotFoundError: Run dir absent, or the step never ran in the run
-            and its recorded recovery sources (or the chain is unreadable / invalid).
+        VerdictArtifactSourceUnknownError: A run dir is absent, or the recovery chain is
+            unreadable / invalid, so whether the step ran cannot be decided. It is a
+            ``VerdictArtifactNotFoundError`` for callers that do not need the difference.
+        VerdictArtifactNotFoundError: The step never ran in the run and its recorded
+            recovery sources.
         VerdictArtifactUnusableError: The latest attempt cannot be adopted.
     """
     if not run_dir.is_dir():
-        raise VerdictArtifactNotFoundError(f"run directory {run_dir} is not present locally")
+        raise VerdictArtifactSourceUnknownError(f"run directory {run_dir} is not present locally")
     runs_dir = run_dir.parent
     requested = run_dir.name
     visited = {requested}
@@ -328,12 +334,12 @@ def resolve_artifact_verdict(run_dir: Path, *, step: str) -> ResolvedArtifactVer
                 "or its recorded recovery sources"
             )
         if _RUN_ID_RE.fullmatch(parent) is None or parent in visited:
-            raise VerdictArtifactNotFoundError(
+            raise VerdictArtifactSourceUnknownError(
                 f"recovery chain of run {current.name!r} has an invalid or cyclic parent {parent!r}"
             )
         visited.add(parent)
         current = runs_dir / parent
         if not current.is_dir():
-            raise VerdictArtifactNotFoundError(
+            raise VerdictArtifactSourceUnknownError(
                 f"recovery parent run {parent!r} is not present locally"
             )

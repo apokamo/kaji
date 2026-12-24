@@ -28,6 +28,7 @@ from .errors import (
     HarnessError,
     MainCheckoutSelectionError,
     VerdictArtifactNotFoundError,
+    VerdictArtifactSourceUnknownError,
     VerdictMarkerNotFoundError,
     VerdictPublishContextError,
 )
@@ -255,10 +256,15 @@ def run_merge(
     Returns:
         段階の結果。
     """
+    # 新しい run からは、この run の review-poll の PASS が見えない。close から始めると承認の照合が
+    # 外れるため、harness の経路では、どの理由で止まっても承認の取り直しを案内する
     again = (
         "run the same command again"
         if run is None
-        else f"start the step again: kaji run <workflow> {issue_id} --from close"
+        else (
+            f"get a new approval with: kaji run <workflow> {issue_id} --from review-poll (not from "
+            "close: a new run does not see the approval of this run)"
+        )
     )
     session = CloseSession(
         config,
@@ -280,7 +286,7 @@ def run_merge(
             session.record("pr_merge_result", "already merged")
             return
         approved_sha = None if evidence is None else evidence.reviewed_head.sha
-        _merge(session, pull_request.number, approved_sha, sleep)
+        _merge(session, pull_request.number, approved_sha, again=again, sleep=sleep)
 
     return session.run(steps)
 
@@ -348,6 +354,8 @@ def _approved_evidence(
     assert run.run_dir is not None  # verdict_path から作った RunContext は必ず場所を持つ
     try:
         verdict = resolve_artifact_verdict(run.run_dir, step=REVIEW_POLL_STEP)
+    except VerdictArtifactSourceUnknownError:
+        raise  # PASS だった可能性が残るので、照合しない経路として扱わない
     except VerdictArtifactNotFoundError:
         return None
     if verdict.status != "PASS":
@@ -357,16 +365,8 @@ def _approved_evidence(
         return load_evidence(path)
     except (OSError, ValueError, RecursionError) as exc:
         raise CloseStoppedError(
-            f"the review-poll approval evidence {path} is missing or invalid: {exc}",
-            resume=_review_poll_again(session),
+            f"the review-poll approval evidence {path} is missing or invalid: {exc}"
         ) from exc
-
-
-def _review_poll_again(session: CloseSession) -> str:
-    return (
-        "This command merged nothing. Get a new approval with: "
-        f"kaji run <workflow> {session.issue_id} --from review-poll"
-    )
 
 
 def _match_approval(
@@ -389,18 +389,23 @@ def _match_approval(
         resume=(
             _resume_cleanup(session.issue_id, pull_request.number)
             if pull_request.state == "MERGED"
-            else _review_poll_again(session)
+            else None
         ),
     )
 
 
 def _merge(
-    session: CloseSession, number: int, approved_sha: str | None, sleep: Callable[[float], None]
+    session: CloseSession,
+    number: int,
+    approved_sha: str | None,
+    *,
+    again: str,
+    sleep: Callable[[float], None],
 ) -> None:
     session.resume = (
         f"Check the state of PR #{number} on GitHub (kaji pr view {number} --json state). If it is "
         f"MERGED, resume from: kaji close cleanup {session.issue_id} --pr {number} (do not run "
-        "kaji close merge again). If it is not, find out why GitHub did not merge it"
+        f"kaji close merge again). If it is not, find out why GitHub did not merge it, then {again}"
     )
     try:
         session.provider.merge_pull_request(number, match_head_commit=approved_sha)
@@ -501,6 +506,13 @@ def _remove_worktree(session: CloseSession, main: Path, note: WorktreeNote) -> N
         raise CloseStoppedError(
             f"{target} is not the top of a feature worktree of the main checkout's repository"
         )
+    # 同じ repository の別の作業を消さない（symlink の先や、branch を切り替えた worktree）
+    top, ref = target.resolve(), f"refs/heads/{note.branch}"
+    if not any(
+        record.branch == ref and Path(record.path).resolve() == top
+        for record in list_worktree_records(main)
+    ):
+        raise CloseStoppedError(f"the worktree {target} does not have {note.branch} checked out")
     proc = _git(main, "worktree", "remove", str(target))
     if proc.returncode != 0:
         session.record("worktree_result", f"remove failed ({_NEEDS_ACTION})")
@@ -510,23 +522,31 @@ def _remove_worktree(session: CloseSession, main: Path, note: WorktreeNote) -> N
 
 def _delete_branches(session: CloseSession, main: Path, branch: str) -> None:
     """local と remote の branch を別々に削除する。どちらの失敗でも止めない。"""
-    fetched = _git(main, "fetch", session.remote).returncode == 0
-    session.record("local_branch_result", _delete_local_branch(session, main, branch, fetched))
+    session.record("local_branch_result", _delete_local_branch(session, main, branch))
     session.record("remote_branch_result", _delete_remote_branch(session, main, branch))
     _git(main, "fetch", "--prune", session.remote)
 
 
-def _delete_local_branch(session: CloseSession, main: Path, branch: str, fetched: bool) -> str:
+def _delete_local_branch(session: CloseSession, main: Path, branch: str) -> str:
     ref = f"refs/heads/{branch}"
     exists = _git(main, "show-ref", "--verify", "--quiet", ref).returncode
     if exists == 1:
         return "confirmed absent"
     if exists != 0:
         return "skipped (cannot check the branch)"
-    if not fetched:
+    # 追跡参照は、fetch が成功しても refspec によっては古いままなので、remote の現在の head と比べる
+    default_ref = f"refs/heads/{session.default_branch}"
+    listed = _git(main, "ls-remote", session.remote, default_ref)
+    heads = [
+        sha
+        for sha, _, name in (line.partition("\t") for line in listed.stdout.splitlines())
+        if name == default_ref
+    ]
+    if listed.returncode != 0 or len(heads) != 1:
+        return f"skipped (cannot confirm that it is merged: cannot read {default_ref} of {session.remote})"
+    if _git(main, "fetch", session.remote, default_ref).returncode != 0:
         return f"skipped (cannot confirm that it is merged: git fetch {session.remote} failed)"
-    upstream = f"refs/remotes/{session.remote}/{session.default_branch}"
-    merged = _git(main, "merge-base", "--is-ancestor", ref, upstream)
+    merged = _git(main, "merge-base", "--is-ancestor", ref, heads[0])
     if merged.returncode == 1:
         return "skipped (not merged)"
     if merged.returncode != 0:

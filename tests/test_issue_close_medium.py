@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
 from collections.abc import Callable
 from pathlib import Path
 
@@ -18,12 +19,14 @@ from tests.issue_close_helpers import (
     CONFIG,
     ISSUE,
     PR,
+    RUN_ID,
     WORKTREE,
     Result,
     World,
     git,
     make_world,
     note,
+    transfer_resume_commands,
 )
 
 pytestmark = pytest.mark.medium
@@ -89,6 +92,8 @@ def test_merges_the_approved_head_by_number(world: World) -> None:
 def test_merges_without_the_check_on_other_routes(world: World, route: str) -> None:
     if route in ("RETRY", "ABORT"):
         world.review_poll(route)
+    elif route == "no-attempt":
+        world.verdict_path().parent.mkdir(parents=True)
     result = _merge(world, manual=route == "manual")
     assert result.code == 0, result
     assert world.gh_calls("pr", "merge") == [
@@ -167,6 +172,88 @@ def test_stops_when_the_review_poll_verdict_is_unusable(world: World) -> None:
     _, resume = _stopped(_merge(world))
     assert "--manual" not in resume
     assert world.writes() == []
+
+
+_CHILD_RUN = "261225000001"
+
+
+def _recovery_child(world: World, parent: str = RUN_ID) -> Path:
+    """``review-poll`` を実行していない復旧 run を作り、``recovery-chain.json`` の path を返す。"""
+    run = world.verdict_path().parents[4] / _CHILD_RUN
+    (run / "steps/close/attempt-001").mkdir(parents=True)
+    chain = run / "recovery-chain.json"
+    chain.write_text(json.dumps({"root_run_id": parent, "parent_run_id": parent}), "utf-8")
+    return chain
+
+
+def _merge_in_child(world: World, chain: Path) -> Result:
+    path = chain.parent / "steps/close/attempt-001/verdict.yaml"
+    return world.call("close", "merge", ISSUE, "--current-verdict-path", str(path))
+
+
+@pytest.mark.parametrize("parent_ran_review_poll", [True, False])
+def test_recovery_run_uses_the_approval_of_its_parent(
+    world: World, parent_ran_review_poll: bool
+) -> None:
+    world.verdict_path().parent.mkdir(parents=True)
+    if parent_ran_review_poll:
+        world.review_poll()
+    assert _merge_in_child(world, _recovery_child(world)).code == 0
+    checked = "--match-head-commit" in world.gh_calls("pr", "merge")[0]
+    assert checked is parent_ran_review_poll
+
+
+@pytest.mark.parametrize(
+    "problem", ["broken", "directory", "dangling", "no-parent", "cyclic", "no-run"]
+)
+def test_stops_when_it_is_unknown_whether_review_poll_ran(world: World, problem: str) -> None:
+    world.review_poll()
+    parent = {"no-parent": "261224000000", "cyclic": _CHILD_RUN}.get(problem, RUN_ID)
+    chain = _recovery_child(world, parent)
+    if problem == "broken":
+        chain.write_text("{", encoding="utf-8")
+    elif problem in ("directory", "dangling"):
+        chain.unlink()
+        if problem == "directory":
+            chain.mkdir()
+        else:
+            chain.symlink_to("missing")
+    elif problem == "no-run":
+        shutil.rmtree(chain.parent)
+    _, resume = _stopped(_merge_in_child(world, chain))
+    assert f"kaji run <workflow> {ISSUE} --from review-poll" in resume
+    assert world.writes() == []
+
+
+@pytest.mark.parametrize(
+    "problem",
+    [
+        "verdict-missing",
+        "issue view",
+        "pr view",
+        "pr list",
+        "api --paginate",
+        "ambiguous",
+        "reject",
+    ],
+)
+def test_stop_before_the_merge_never_points_to_a_run_without_the_check(
+    world: World, problem: str
+) -> None:
+    world.review_poll()
+    if problem == "verdict-missing":
+        world.verdict_path("review-poll").unlink()
+    elif problem == "ambiguous":
+        world.update_issue(body=note(pr=None))
+        world.pr(740)
+    elif problem == "reject":
+        world.update(merge="reject")
+    else:
+        world.update(fail=[problem])
+    _, resume = _stopped(_merge(world))
+    assert f"kaji run <workflow> {ISSUE} --from review-poll" in resume
+    assert "--from close" not in resume
+    assert "--manual" not in resume
 
 
 def test_manual_inside_an_agent_step_exits_2(world: World) -> None:
@@ -374,6 +461,28 @@ def test_reused_branch_is_neither_merged_nor_deleted(world: World, noted: bool) 
     assert len(world.gh_calls("pr", "merge")) == 1
 
 
+@pytest.mark.parametrize("problem", ["symlink", "switched", "detached"])
+def test_cleanup_keeps_a_worktree_of_other_work(world: World, problem: str) -> None:
+    assert _merge(world, manual=True).code == 0
+    kept = world.feature
+    if problem == "symlink":
+        git(world.main, "worktree", "move", str(world.feature), str(world.repo.root / "moved"))
+        kept = world.repo.root / "other"
+        git(world.main, "worktree", "add", "-q", "-b", "feat/999", str(kept))
+        world.feature.symlink_to(kept)
+    elif problem == "switched":
+        git(world.feature, "checkout", "-q", "-b", "feat/999")
+    else:
+        git(world.feature, "checkout", "-q", "--detach")
+    reason, resume = _stopped(_cleanup(world))
+    assert f"does not have {BRANCH} checked out" in reason
+    assert f"kaji close cleanup {ISSUE} --pr {PR}" in resume
+    assert (kept / "README.md").exists()
+    assert BRANCH in world.local_branches()
+    assert BRANCH in world.remote_branches()
+    assert not (world.main / "feature.txt").exists()
+
+
 @pytest.mark.parametrize("problem", ["dirty", "other-repo", "plain-dir", "stale"])
 def test_cleanup_stops_when_the_worktree_is_not_safe_to_remove(world: World, problem: str) -> None:
     assert _merge(world, manual=True).code == 0
@@ -405,6 +514,30 @@ def test_unmerged_local_branch_is_kept_and_the_rest_continues(world: World) -> N
     assert result.results["remote_branch_result"] == "deleted"
     assert result.results["pull_result"] == "updated"
     assert BRANCH in world.local_branches()
+
+
+def test_stale_tracking_ref_does_not_prove_the_merge(world: World) -> None:
+    before = git(world.main, "rev-parse", "HEAD")
+    assert _merge(world, manual=True).code == 0
+    git(world.main, "fetch", "-q", "origin")
+    # fetch は成功するが、origin/main は更新されない
+    refspec = f"+refs/heads/{BRANCH}:refs/remotes/origin/{BRANCH}"
+    git(world.main, "config", "remote.origin.fetch", refspec)
+    git(world.repo.root / "remote.git", "update-ref", "refs/heads/main", before)
+    result = _cleanup(world)
+    assert result.code == 0, result
+    assert result.results["local_branch_result"] == "skipped (not merged)"
+    assert result.results["remote_branch_result"] == "deleted"
+    assert BRANCH in world.local_branches()
+
+
+def test_merged_branch_is_deleted_without_a_tracking_ref(world: World) -> None:
+    refspec = f"+refs/heads/{BRANCH}:refs/remotes/origin/{BRANCH}"
+    git(world.main, "config", "remote.origin.fetch", refspec)
+    assert _merge(world, manual=True).code == 0
+    result = _cleanup(world)
+    assert result.code == 0, result
+    assert result.results["local_branch_result"] == "deleted"
 
 
 def test_refused_remote_deletion_does_not_stop_the_rest(world: World) -> None:
@@ -528,6 +661,31 @@ def test_resume_text_continues_from_every_failure_point(
     assert (world.issue()["state"], world.issue()["labels"]) == ("CLOSED", ["state:done"])
     assert not world.feature.exists()
     assert (world.main / "feature.txt").read_text(encoding="utf-8") == "feature\n"
+    assert len(world.gh_calls("pr", "merge")) == 1
+
+
+@pytest.mark.parametrize("script_exists", [True, False])
+def test_skill_resume_text_continues_a_failed_transfer(world: World, script_exists: bool) -> None:
+    """引き継ぎで失敗したとき、SKILL.md の続け方のコマンドだけで最後まで進む。"""
+    body = note(extra="\n## 完了条件\n\n### ワークフロー完了後の確認項目\n\n- [ ] 後で\n")
+    world.update_issue(body=body)
+    world.update_issue("731")
+    launcher = _merged_and_cleaned(world)
+    world.update(fail=["issue edit"])
+    assert world.call("close", "mark-follow-up", "731", launcher=launcher).code == 3
+    world.update(fail=[])
+
+    finish, cleanup = transfer_resume_commands()
+    if not script_exists:
+        shutil.rmtree(launcher.parent)
+        again = world.call(*cleanup)
+        assert again.code == 0, again
+        launcher = Path(again.report["next_kaji"])
+    assert world.call("close", "mark-follow-up", "731", launcher=launcher).code == 0
+    world.update_issue(body=f"{body}\n{_MARKER}\n")
+    done = world.call(*finish, launcher=launcher)
+    assert done.code == 0, done
+    assert world.issue()["state"] == "CLOSED"
     assert len(world.gh_calls("pr", "merge")) == 1
 
 

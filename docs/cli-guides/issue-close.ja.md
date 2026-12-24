@@ -75,10 +75,11 @@ kaji close cleanup <issue_id> --pr <n>
 | 3 つすべて | Issue 本文の先頭の NOTE に、この Issue の標準の形の worktree と branch が 1 つずつない |
 | `merge` | PR を決められない（[対象の PR](#対象の-pr)） |
 | `merge`（`review-poll` が PASS の場合） | 証跡がない、または不正である。PR の番号・URL・head のどれかが証跡と違う。PR が open でない。判定を読めない。`review-poll` の判定が Issue コメントにある |
+| `merge`（harness からの起動） | `review-poll` を実行したかどうかを判断できない。run のディレクトリか回復元の run がない、または `recovery-chain.json` が壊れている |
 | `merge` | GitHub が merge を拒否した。または、5 回確かめても merge 済みにならない（merge queue など） |
 | `cleanup`・`finish` | PR が merge されていない。または、NOTE の branch の PR でない |
 | `cleanup` | 同じ branch を使う、open の PR がほかにある |
-| `cleanup` | worktree に変更がある。別の repository のものである。登録が残っているのに、ディレクトリがない |
+| `cleanup` | worktree に変更がある。別の repository のものである。NOTE の branch を checkout していない。登録が残っているのに、ディレクトリがない |
 | `cleanup` | `kaji` の写しを作れない、または起動できない。写しの場所が `tmp/kaji/<issue_id>/` の中になる |
 | `cleanup` | `git pull` に失敗した |
 | `finish` | `--follow-up none` なのに、未完了の事後確認が残っている。または、`--follow-up <id>` なのに、本文の marker がその ID の 1 つだけでない |
@@ -90,7 +91,7 @@ kaji close cleanup <issue_id> --pr <n>
 
 | 結果 | 条件 |
 |------|------|
-| `local_branch_result: skipped (…)` | branch が remote の default branch に merge されていない。または、それを確かめられない |
+| `local_branch_result: skipped (…)` | branch が、remote の現在の default branch に merge されていない。または、それを確かめられない。追跡参照は古いことがあるため使わない |
 | `remote_branch_result: delete failed (manual action needed)` | remote が削除を拒否した。または、remote に接続できない |
 | `watch_labels_result: skipped` | 更新後の `.kaji/config.toml` が `[watch]` を宣言していない |
 | `tmp_cleanup_result: skipped (…)` | default branch の checkout が 1 つに決まらない。`tmp/kaji/<issue_id>` までのどこかが symlink か、ディレクトリでない。`KAJI_TMP_DIR` を解決できない、Issue のディレクトリ自身かその上を指す、または harness からの起動なのに設定されていない。一覧を取得できない |
@@ -102,9 +103,13 @@ kaji close cleanup <issue_id> --pr <n>
 
 状態ファイルはない。どのコマンドも、GitHub と Git の状態を確かめ直すので、繰り返し実行できる。`resume` のとおりに続ける。
 
-- merge の前に止まった: 原因を直して、最初から始める。証跡の問題なら、
-  `kaji run <workflow> <issue_id> --from review-poll` で承認を取り直す。照合を避けるために `--manual` へ切り替えない
+- merge の前に止まった（harness からの起動）: 原因を直し、`kaji run <workflow> <issue_id> --from review-poll` で承認を
+  取り直す。`--from close` は使わない。新しい run からは止まった run の承認が見えず、照合が行われないためである。
+  照合を避けるために `--manual` へ切り替えることもしない
+- merge の前に止まった（手動の起動）: 原因を直し、同じコマンドをもう一度実行する
 - merge の後に止まった: `cleanup` か `finish` から続ける。`merge` はやり直さない
+- 移管に失敗した（`cleanup` と `finish` の間）: 同じ `<next_kaji>` で移管を終えてから、`finish` を実行する。スクリプトが
+  残っていなければ、`cleanup` が新しいものを出力する
 - `state:done` だけが失敗した: Issue は close 済みである。出力された `<next_kaji> close mark-done <issue_id>` を実行する
 
 harness から始めた close は、同じ `<next_kaji>` と `--manual` を使って、手動で続けられる。

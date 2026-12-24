@@ -10,6 +10,8 @@ import contextlib
 import io
 import json
 import os
+import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -184,6 +186,20 @@ elif argv[0] == "api" and "/comments" in argv[-1]:
 else:
     fail("unexpected gh call: " + " ".join(argv))
 """
+
+
+def transfer_resume_commands() -> tuple[list[str], list[str]]:
+    """SKILL.md の「引き継ぎに失敗したときの続け方」から、``finish`` と ``cleanup`` の引数を返す。"""
+    skill = REPO_ROOT / ".claude/skills/kaji-issue-close/SKILL.md"
+    step = skill.read_text(encoding="utf-8").split("### Step 3: ", 1)[1].split("### Step 4: ")[0]
+    quoted = "\n".join(line[2:] for line in step.splitlines() if line.startswith("> "))
+    values = {"[issue_id]": ISSUE, "[pr_number]": str(PR), "<ID or none>": "731"}
+    for name, value in values.items():
+        quoted = quoted.replace(name, value)
+    commands = [shlex.split(text) for text in re.findall(r"`([^`]+)`", quoted)]
+    [finish] = [c[1:] for c in commands if c[0] == "[next_kaji]" and c[1:3] == ["close", "finish"]]
+    [cleanup] = [c[1:] for c in commands if c[:3] == ["kaji", "close", "cleanup"]]
+    return finish, cleanup
 
 
 def git_env() -> dict[str, str]:

@@ -413,6 +413,10 @@ class VerdictArtifactNotFoundError(VerdictArtifactResolutionError):
     """No artifact verdict can be located for the requested step and run context."""
 
 
+class VerdictArtifactSourceUnknownError(VerdictArtifactNotFoundError):
+    """A run or its recovery source cannot be read, so whether the step ran is unknown."""
+
+
 class VerdictArtifactUnusableError(VerdictArtifactResolutionError):
     """The latest attempt exists but its artifact is missing, corrupt, or contradictory."""
 

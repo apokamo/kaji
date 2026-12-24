@@ -76,10 +76,11 @@ One of them is required. Inside a `kaji run` step, `--manual` and the path of an
 | All three | The NOTE at the top of the Issue body does not have exactly one worktree and one branch in the standard form for this Issue |
 | `merge` | The PR cannot be decided (see [Which PR](#which-pr)) |
 | `merge`, after a PASS of `review-poll` | The evidence is missing or invalid, or the PR's number, URL, or head differs from it, or the PR is not open. The verdict cannot be read, or a `review-poll` verdict is in an Issue comment |
+| `merge`, through the harness | It cannot be decided whether `review-poll` ran: the run's directory or the run it recovers is missing, or `recovery-chain.json` is broken |
 | `merge` | GitHub rejects the merge, or does not show the PR as merged after 5 checks (for example, a merge queue) |
 | `cleanup`, `finish` | The PR is not merged, or is not from the branch in the NOTE |
 | `cleanup` | Another open PR uses the same branch |
-| `cleanup` | The worktree has changes, belongs to another repository, or is missing while still registered |
+| `cleanup` | The worktree has changes, belongs to another repository, does not have the branch in the NOTE checked out, or is missing while still registered |
 | `cleanup` | The copy of `kaji` cannot be made or does not start, or would be inside `tmp/kaji/<issue_id>/` |
 | `cleanup` | `git pull` fails |
 | `finish` | `--follow-up none`, but unchecked post-workflow checks are left; or `--follow-up <id>`, but the body does not have exactly one marker, for that ID |
@@ -91,7 +92,7 @@ No later part runs after a stop.
 
 | Result | Condition |
 |--------|-----------|
-| `local_branch_result: skipped (…)` | The branch is not merged into the remote default branch, or that cannot be confirmed |
+| `local_branch_result: skipped (…)` | The branch is not merged into the current default branch of the remote, or that cannot be confirmed. The remote-tracking branch is not used, because it can be out of date |
 | `remote_branch_result: delete failed (manual action needed)` | The remote refused the deletion or could not be reached |
 | `watch_labels_result: skipped` | The updated `.kaji/config.toml` does not declare `[watch]` |
 | `tmp_cleanup_result: skipped (…)` | The default branch checkout is not unique; a level of `tmp/kaji/<issue_id>` is a symlink or not a directory; `KAJI_TMP_DIR` cannot be resolved, is the Issue's directory or above it, or is not set in a run through the harness; or the directory cannot be listed |
@@ -103,9 +104,13 @@ The directory of the running attempt (`KAJI_TMP_DIR`) and the directories above 
 
 There is no state file. Each command looks at GitHub and Git again, so a command can be repeated. Follow `resume`:
 
-- Stopped before the merge: fix the cause and start again. For an evidence problem, get a new approval with
-  `kaji run <workflow> <issue_id> --from review-poll`. Do not switch to `--manual` to get past the check
+- Stopped before the merge, through the harness: fix the cause and get a new approval with
+  `kaji run <workflow> <issue_id> --from review-poll`. Do not use `--from close`: a new run does not see the approval of
+  the stopped run, so nothing would be compared. Do not switch to `--manual` to get past the check
+- Stopped before the merge, started by hand: fix the cause and run the same command again
 - Stopped after the merge: continue from `cleanup` or `finish`. Do not run `merge` again
+- The transfer failed (between `cleanup` and `finish`): finish it with the same `<next_kaji>`, then run `finish`. If the
+  script no longer exists, `cleanup` prints a new one
 - Only `state:done` failed: the Issue is already closed. Run the printed `<next_kaji> close mark-done <issue_id>`
 
 A close that started through the harness can be continued by hand with the same `<next_kaji>` and `--manual`.

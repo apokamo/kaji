@@ -155,13 +155,13 @@ kaji issue tmp-dir <issue_id>
 | 段階 | 条件 | 動作 |
 |---|---|---|
 | merge | main checkout を 1 つに決められない、または実行場所が main checkout ではない | 止まる。merge しない |
-| merge | 承認証跡がない・壊れている・I1〜I9 に反する。`review-poll` の判定が marker から見つかる、または `verdict.yaml` を使えない | 止まる。merge しない |
+| merge | 承認証跡がない・壊れている・I1〜I9 に反する。`review-poll` の判定が marker から見つかる、または `verdict.yaml` を使えない。復旧元が読めず、`review-poll` を実行したかどうかを判断できない | 止まる。merge しない |
 | merge | 照合が必要な経路で、現在の PR の番号・URL・head・状態（`OPEN`）が証跡と一致しない | 止まる。merge しない |
 | merge | 対象の PR を 1 つに決められない（「方針」3） | 止まる。merge しない |
 | merge | GitHub が merge を拒否した、または merge 後の状態が `MERGED` にならない | 止まる。merge をやり直さない |
 | cleanup | `--pr` の PR が `MERGED` でない、head の branch が NOTE と違う、または同じ branch に `OPEN` の PR がある | 止まる。何も削除しない |
 | cleanup | main checkout を 1 つに決められない、または実行場所が main checkout ではない | 止まる。何も削除しない |
-| cleanup | 対象の worktree が別の repository のもの、または worktree の最上位でない | 止まる。何も削除しない |
+| cleanup | 対象の worktree が別の repository のもの、worktree の最上位でない、または NOTE の branch を checkout していない | 止まる。何も削除しない |
 | cleanup | local の branch が remote の default branch に取り込まれていない、または確認できない | **見送る**。remote の branch の確認・削除は続ける |
 | cleanup | remote の branch を削除できない | 結果に `delete failed (manual action needed)` を記録して続ける |
 | cleanup | 起動スクリプトを用意できない（置き場所が `tmp/kaji/<issue_id>/` の中になる場合を含む）、または main の更新に失敗した | 止まる。引き継ぎに進まない |
@@ -269,7 +269,7 @@ NOTE の PR が `MERGED` で、ほかに `OPEN` の PR がある場合も止ま�
 
 | 止まった時点 | `resume` |
 |---|---|
-| merge の前 | 理由ごとの直し方。証跡の問題なら `kaji run <workflow> <id> --from review-poll`。手動での実行は案内しない（承認の照合を避ける道になるため） |
+| merge の前 | 理由ごとの直し方。harness の経路では、どの理由でも `kaji run <workflow> <id> --from review-poll`。`--from close` と手動での実行は案内しない（承認の照合を避ける道になるため。新しい run からは、止まった run の承認が見えない） |
 | merge を呼んだが、結果を確かめられない | PR の番号と、GitHub で状態を確かめる手順。`MERGED` なら `cleanup` から始める |
 | `cleanup` の途中 | `kaji close cleanup <id> --pr <番号>` から始める |
 | 引き継ぎか `finish` の途中（`state:done` の失敗を除く） | 同じ起動スクリプトで、引き継ぎの確認と `finish` を続ける。スクリプトが残っていなければ `cleanup --pr <番号>` から始める。人が続けるときは `--manual` を指定する |
@@ -326,7 +326,8 @@ runner は `close` を始める前に起動した process で、verdict を読�
 
 - worktree の場所は、main checkout の親と NOTE の名前から決める。NOTE の値は、`kaji issue start` が書く形（`<prefix>/<issue_id>` と `…-<prefix>-<issue_id>`）と一致しなければ、merge の前に止まる。別の Issue の worktree を消さないためである。
 - 削除は `git worktree remove` で行い、`--force` は付けない。
-- branch は、`git fetch` の後に `merge-base --is-ancestor` で取り込みを確かめ、local と remote を別々に扱う。`git fetch` に失敗したら、local の削除を見送る。
+- 削除の前に、その worktree が NOTE の branch を checkout していることを、worktree の一覧で確かめる。
+- branch は、remote の default branch の現在の head（`git ls-remote`）を取得し、`merge-base --is-ancestor` で取り込みを確かめる。追跡参照は、refspec によって古いままのことがあるため使わない。local と remote を別々に扱い、確かめられなければ local の削除を見送る。
 
 ### 6. 引き継ぎの確認
 
