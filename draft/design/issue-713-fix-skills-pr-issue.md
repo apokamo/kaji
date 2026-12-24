@@ -132,6 +132,8 @@ kaji issue set-pr-note <issue_id> --pr <pr> [--commit]
 
 引数と設定の誤りは exit 2 で、JSON を出さず、本文も更新しない。
 
+`not_updated` は、本文が元のままだと確定できたときだけ返す。JSON がない終わり方からは、本文を更新したかどうかを判断できない。
+
 ### 使用例
 
 ```bash
@@ -151,7 +153,7 @@ kaji issue set-pr-note 713 --commit --pr "gh:715"
 
 - **PR の行以外は変えない。** 前後の空行、末尾の改行、CRLF、U+2028 などの文字もそのまま残す。
   `build_worktree_note_body` は先頭の改行を落とすので、この処理には使わない
-- **本文の大きさ。** Linux は引数 1 つを 131,072 bytes 未満に制限する（実測: 131,071 は成功、131,072 は `Argument list too long`）。
+- **本文の大きさ。** Linux は引数 1 つの長さを 32 ページに制限する。ページが 4 KiB の環境では 131,072 bytes 未満になる（実測: 131,071 は成功、131,072 は `Argument list too long`）。
   現在の `GitHubProvider.edit_issue` は本文を `--body` の引数で渡す。#543 の本文は 62,439 文字で 101,431 bytes あり、
   日本語の割合が高い同じ長さの本文なら上限を超える
 - **同時編集。** 取得と更新の間に別の人が本文を編集すると、その編集を上書きしうる。取得の直後に更新して間隔を短くするが、
@@ -165,7 +167,7 @@ kaji issue set-pr-note 713 --commit --pr "gh:715"
 |---|---|
 | `kaji_harness/providers/context.py` | PR の行を加える純粋関数を追加 |
 | `kaji_harness/commands/issue.py` | `set-pr-note` の受付と処理を追加 |
-| `kaji_harness/providers/github.py` | `edit_issue` の本文を標準入力で渡す |
+| `kaji_harness/providers/github.py` | `edit_issue` の本文を標準入力で渡す。`view_issue` で `body` が文字列であることを確かめる |
 | `.claude/skills/kaji-i-pr/SKILL.md` | Step 5・Step 6・status の基準を更新 |
 | `tests/` | 後述のテストを追加。`tests/test_maintainer_sweep_large_local.py` の `gh` の stub を標準入力に対応させる |
 | docs・CHANGELOG | 「影響ドキュメント」を参照 |
@@ -195,18 +197,27 @@ kaji issue set-pr-note 713 --commit --pr "gh:715"
 ### 2. 更新と確認
 
 ```text
-before = view_issue(id).body            # 失敗 → not_updated（まだ何も書いていない）
+before = view_issue(id).body            # 失敗、または本文を取得できない → not_updated（まだ何も書いていない）
 new, result = 純粋関数(before, pr)
 result が unchanged → 終了
 after = edit_issue(id, body=new).body   # edit_issue は更新後の本文を取得して返す
 edit_issue が失敗、または after != new → view_issue で 1 回だけ読み直す
 after == new    → added / updated
 after == before → not_updated
-それ以外、または読み直しも失敗 → unconfirmed
+それ以外、または読み直しも失敗（本文を取得できない場合を含む） → unconfirmed
 ```
 
 `edit_issue` は、更新に成功した後の取得だけが失敗しても例外を送出する。例外だけで「未更新」と報告しないように、
 結果は常に読み直した本文で決める。
+
+**取得できなかった本文を空本文として扱わない。** 現在の `view_issue` は、応答に `body` がない場合や型が違う場合も、本文を `""` にする。
+そのまま使うと、NOTE だけの本文を書き込み、読み直しも一致して `added` になる。そこで `view_issue` は、応答の `body` が
+文字列でなければ `GitHubProviderError` を送出する。空文字列は正当な空本文として受け取る。
+
+- `edit_issue` は更新後の取得に `view_issue` を使うので、更新前・更新後・読み直しのすべてに同じ検査が効く
+- `view_issue` は常に `body` を要求しており、`gh` は本文が空でも文字列を返す。正常な応答の扱いは変わらない
+- 同じ取得を使う `prepend-note` と `kaji issue start` でも、取得の不備による上書きを防げる
+- `list_issues` などほかの取得は、本文の書き戻しに使わないので変えない
 
 `set-pr-note` は `gh issue` にないので、`prepend-note` と同じく `gh` へ渡す前に処理する。
 
@@ -224,18 +235,22 @@ Step 5 は、取得と組み立ての手順をなくし、次の 1 コマンド�
 kaji issue set-pr-note [issue_id] --commit --pr "[pr_ref]"
 ```
 
-コマンドが失敗しても、agent は本文を自分で組み立てたり、復元したりしない。結果ごとの扱いは次のとおり。
+コマンドが失敗しても、agent は本文を自分で組み立てたり、復元したりしない。
+判定には標準出力の JSON の `result` と終了コードを使い、終了コードだけで「未更新」と判断しない。
 
 | 結果 | step の status | 報告 |
 |---|---|---|
-| `added` / `updated` / `unchanged` | `PASS` | Issue 本文の行に結果を書く |
-| `not_updated`、または exit 1・2（更新を始めていない） | `PASS` | 「PR は作成済み。Issue 本文は未更新（元のまま）」と、エラー、後で実行するコマンドを書く |
-| `unconfirmed`、またはそれ以外の終わり方 | `ABORT` | 「PR は作成済み。Issue 本文の状態を確認できない」と、本文と編集履歴の確認方法、確認後に `review-poll` から再開することを書く |
+| `added` / `updated` / `unchanged` と exit 0 | `PASS` | Issue 本文の行に結果を書く |
+| `not_updated` と exit 3 | `PASS` | 「PR は作成済み。Issue 本文は未更新（元のまま）」と、エラー、後で実行するコマンドを書く |
+| それ以外のすべて（`unconfirmed`、JSON がない・読めない、`result` と終了コードが合わない） | `ABORT` | 「PR は作成済み。Issue 本文の状態を確認できない」と、終了コードと標準エラー、本文と編集履歴の確認方法、確認後に `review-poll` から再開することを書く |
 
 - `not_updated` を `RETRY` にしない。step をやり直すと、PR がすでにあるため `kaji pr create` で止まる。
   PR の行は後の step が使わないので、そこで workflow を止める必要もない
 - `unconfirmed` は `ABORT` にする。本文が欠けたまま `kaji-issue-close` に進むと、確認項目の引き継ぎ漏れが再発する
-- exit 1 は、`set-pr-note` を知らない古い kaji で起きる。`gh` が未知のサブコマンドとして拒否し、何も書かない（gh 2.100.0 で確認）
+- exit 1 は更新の後にも起こる。結果の出力などで未処理の例外が出ると、Python は exit 1 で終わるためである
+- `set-pr-note` を知らない古い kaji では、`gh` が未知のサブコマンドとして拒否し、JSON なしの exit 1 になる（gh 2.100.0 で確認）。
+  本文は変わらないが、上の異常終了と終了コードでは区別できないので、同じく `ABORT` にする。標準エラーの内容を報告に残すので、
+  人は kaji の更新が必要だと分かる。skill と kaji は一緒に配布されるため、通常は起きない
 
 Step 6 の報告表に `Issue body` の行を加え、verdict の evidence にも同じ結果を書く。
 
@@ -246,9 +261,10 @@ Step 6 の報告表に `Issue body` の行を加え、verdict の evidence に�
 | 本文を書き換える手段 | 本文を agent に書き直させず、決まった処理で 1 行だけを加える | Issue 本文「重要判断」。AI の仮定（後から変えられる）と記載。`review-ready` が PASS で、可逆な判断と確認済み | NOTE の範囲、挿入位置、改行、照合の規則を決めた |
 | 処理の置き場所 | CLI の `kaji issue set-pr-note` | AI の仮定。Issue は置き場所を設計に任せている。根拠: 同じ種類の問題を CLI で直した #200 の `prepend-note`。skill の手順に置くと、今回と同じく shell の失敗の扱いが agent に残る。review-design で確認する | 引数、JSON の結果、終了コードを決めた。既存コマンドは変えない |
 | NOTE がない Issue の扱い | PR の行だけの NOTE を先頭に加える | AI の仮定。完了条件は既存の本文が残ることだけを求める。PR 番号を残す目的に合い、間違っていても 1 行で戻せる。review-design で確認する | 元の本文は空白も含めてそのまま続ける |
-| 本文を更新できないときの status | `not_updated` は `PASS`、`unconfirmed` は `ABORT` | AI の仮定。完了条件 4 は報告から判断できることを求め、status は定めていない。skill の表で変えられる。review-design で確認する | 報告に書く内容を結果ごとに決めた |
+| 本文を更新できないときの status | `not_updated` は `PASS`、`unconfirmed` と結果が分からない終わり方は `ABORT` | AI の仮定。完了条件 4 は報告から判断できることを求め、status は定めていない。skill の表で変えられる。review-design で確認する | 報告に書く内容を結果ごとに決めた |
 | PR の行の表記 | `gh:<番号>` をバッククォートなしで書く | AI の仮定。現在の Step 5 の `[pr_ref]` と、直近の Issue（#709・#708・#705 など）の表記に合わせる。review-code で確認する | 既存の表記の違いは同じ番号として扱い、書き直さない |
 | `edit_issue` の本文の渡し方 | 標準入力に変える | AI の仮定。上限を超える本文では PR の行を加えられず、完了条件 1 を満たせない。review-code で確認する | `edit_issue` の本文だけを変える |
+| 本文を取得できない応答の扱い | `view_issue` が `body` の欠落と型の違いを失敗にする | AI の仮定。完了条件 1・3 の本文の保持に必要で、正常な応答には影響しない。review-code で確認する | 空文字列は正当な空本文とし、欠落・`null`・文字列以外を失敗とした |
 
 一方通行の未決事項はない。永続データの形式の変更、既存コマンドの互換性を損なう変更、データの移行を含まないことを確認した。
 
@@ -274,6 +290,7 @@ Step 6 の報告表に `Issue body` の行を加え、verdict の evidence に�
 - `--pr` の各表記を受け付け、`0`・全角数字・空文字・Issue の URL を拒否する
 - 更新後の確認が、例外と読み直した本文の組み合わせから正しい `result` を返す。特に、更新は成功して取得だけが失敗した場合を
   `not_updated` と報告しない
+- `view_issue` は、`body` の欠落・`null`・文字列以外を `GitHubProviderError` にし、空文字列は空本文として返す
 
 ### Medium テスト
 
@@ -281,6 +298,11 @@ Step 6 の報告表に `Issue body` の行を加え、verdict の evidence に�
 - 引数の誤りは exit 2 で、取得も更新も呼ばない。provider の失敗は exit 3 と `not_updated` / `unconfirmed` になる
 - `kaji-i-pr` の SKILL.md から Step 5 の bash ブロックを取り出し、`kaji` の stub で実行する。呼ばれるのは `set-pr-note` だけで、
   `issue edit` は呼ばれない
+- 最初の取得の応答に `body` がないとき、`gh issue edit` を呼ばずに `not_updated` を返す
+- 元の本文が空で、更新後の取得と読み直しの応答にも `body` がないとき、`not_updated` ではなく `unconfirmed` を返す
+- 更新の後、結果を出力する前に想定外の例外が出たとき、JSON の `result` を出さない（未更新と誤って伝えない）
+- `kaji-i-pr` の SKILL.md が、`PASS` にする未更新を `not_updated` と exit 3 の組だけに限り、JSON のない exit 1 を `ABORT` に
+  していることを、文書のテストで確かめる
 
 ### Large テスト
 
@@ -323,7 +345,8 @@ Step 6 の報告表に `Issue body` の行を加え、verdict の evidence に�
 | `kaji-i-pr` | `.claude/skills/kaji-i-pr/SKILL.md` Step 4・5 | 現在の手順。`pr_ref="gh:${pr_id}"` |
 | 確認項目の引き継ぎ | `docs/dev/workflow_completion_criteria.md` | `kaji-issue-close` が本文から未確認項目を読む |
 | 既存の NOTE の処理 | `kaji_harness/providers/context.py` `build_worktree_note_body`、`kaji_harness/commands/issue.py` `_handle_issue_prepend_note` | 取得・組み立て・更新をコードで行う先例（#200） |
-| 本文の更新 | `kaji_harness/providers/github.py` `edit_issue`・`_run_gh` | `--body` の引数で渡し、更新後に `view_issue` を返す |
+| 本文の取得と更新 | `kaji_harness/providers/github.py` `edit_issue`・`_run_gh`・`view_issue`・`_parse_issue_payload` | `--body` の引数で渡し、更新後に `view_issue` を返す。`str(payload.get("body", "") or "")` は欠落を空文字にする |
+| CLI の終了コード | `kaji_harness/commands/main.py` `main` | `_handle_issue` を直接呼び、未処理の例外を捕まえない |
 | 契約を CLI に置く方針 | `docs/dev/skill-authoring.md`「Put cross-skill contracts in the CLI / harness layer (ADR 008 decision 3)」 | 文章だけの契約は、ずれてもエラーにならない |
 | `gh issue edit` | https://cli.github.com/manual/gh_issue_edit | `--body-file`: 「Read body text from file (use "-" to read from standard input)」 |
 | `execve(2)` | https://man7.org/linux/man-pages/man2/execve.2.html | 引数 1 つの長さの上限 `MAX_ARG_STRLEN`（32 ページ） |
