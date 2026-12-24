@@ -164,7 +164,7 @@ kaji issue tmp-dir <issue_id>
 | cleanup | 対象の worktree が別の repository のもの、または worktree の最上位でない | 止まる。何も削除しない |
 | cleanup | local の branch が remote の default branch に取り込まれていない、または確認できない | **見送る**。remote の branch の確認・削除は続ける |
 | cleanup | remote の branch を削除できない | 結果に `delete failed (manual action needed)` を記録して続ける |
-| cleanup | 起動スクリプトを用意できない、または main の更新に失敗した | 止まる。引き継ぎに進まない |
+| cleanup | 起動スクリプトを用意できない（置き場所が `tmp/kaji/<issue_id>/` の中になる場合を含む）、または main の更新に失敗した | 止まる。引き継ぎに進まない |
 | finish | `--pr` の PR が `MERGED` でない、または引き継ぎが終わっていない（下の「引き継ぎの確認」） | 止まる。Issue を close しない |
 | finish | Issue の close に失敗した | 止まる。`state:done` を付けず、一時ディレクトリも削除しない |
 | finish | `state:done` の付与に失敗した | 止まる。一時ディレクトリを削除しない。完了コメントも投稿しない |
