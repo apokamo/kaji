@@ -31,6 +31,16 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
     `.kaji/config.local.toml` of the checkout that runs the commands before the
     next start. If two workspaces share the label, rename one of them.
 
+### Fixed
+
+- **`/kaji-maintainer-sweep` no longer mistakes its own comment for a change by
+  someone else** (#708). GitHub can set an Issue's `updated_at` a second after
+  the `created_at` of the comment that `apply` just posted, and `apply` then
+  stopped with exit 4 although nobody had touched the Issue. The check after the
+  first comment now compares the body, labels and state with `collect` and reads
+  the Issue timeline, without a grace period. A real change by someone else
+  (comment, body, labels, state, title and so on) still stops with exit 4.
+
 ## [0.32.0] - 2026-12-15
 
 ### Changed / Docs / Internal

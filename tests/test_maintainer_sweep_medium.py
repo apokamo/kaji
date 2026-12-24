@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 
@@ -550,6 +551,135 @@ def test_i_change_between_first_post_and_post_guard(
     assert _apply(root, sweep, world, sha) == 4
     assert [w[0] for w in world.writes] == ["comment"]
     assert "conflict" in _guards(sweep, 10)
+
+
+# ------------------------------------------------- post guard: facts, not updated_at (#708)
+
+
+def _after_our_comment(world: World, number: int, change: Callable[[], None]) -> None:
+    """Run ``change`` right after the sweep posted its comment on ``number``."""
+
+    def hook(event: str, issue: int) -> None:
+        if event == "comment_posted" and issue == number:
+            change()
+
+    world.hooks.append(hook)
+
+
+@pytest.mark.parametrize("ticks", [1, 30])
+def test_updated_at_after_own_comment_without_change_continues(
+    root: Path, capsys: pytest.CaptureFixture[str], ticks: int
+) -> None:
+    """GitHub bumps ``updated_at`` after our comment's ``created_at``: not a conflict.
+
+    The size of the gap does not matter (no grace period).
+    """
+    world = _followup_world()
+    sweep, sha = _approved(root, world, capsys)
+
+    def bump() -> None:
+        for _ in range(ticks):
+            world.touch(10)
+
+    _after_our_comment(world, 10, bump)
+    assert _apply(root, sweep, world, sha) == 0
+    assert [w[0] for w in world.writes if w[1] == 10] == ["comment", "body", "close", "labels"]
+    assert _guards(sweep, 10) == ["pre", "post"]
+
+
+@pytest.mark.parametrize("event", ["cross-referenced", "referenced", "mentioned", "subscribed"])
+def test_timeline_event_that_does_not_change_the_issue_continues(
+    root: Path, capsys: pytest.CaptureFixture[str], event: str
+) -> None:
+    world = _followup_world()
+    sweep, sha = _approved(root, world, capsys)
+    _after_our_comment(world, 10, lambda: world.add_event(10, event, world.tick()))
+    assert _apply(root, sweep, world, sha) == 0
+    assert _guards(sweep, 10) == ["pre", "post"]
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        "comment",
+        "comment_same_second",
+        "comment_edited",
+        "body",
+        "label",
+        "label_reverted",
+        "label_before_our_comment",
+        "closed",
+        "reopened",
+        "unknown_event",
+    ],
+)
+def test_change_by_someone_after_own_comment_exit_4(
+    root: Path, capsys: pytest.CaptureFixture[str], change: str
+) -> None:
+    world = _followup_world()
+    world.issues[10]["comments"] = [
+        {"body": "old", "created_at": "2026-11-02T00:00:00Z", "html_url": "https://x/10#old"}
+    ]
+    sweep, sha = _approved(root, world, capsys)
+
+    def someone() -> None:
+        issue = world.issues[10]
+        comments: list[dict[str, str]] = issue["comments"]  # type: ignore[assignment]
+        if change == "comment_edited":
+            comments[0]["updated_at"] = world.tick()
+        elif change.startswith("comment"):
+            same = change == "comment_same_second"
+            at = comments[-1]["created_at"] if same else world.tick()
+            comments.append({"body": "待って", "created_at": at, "html_url": "https://x/10#other"})
+        elif change == "body":
+            world.touch(10, body=f"{issue['body']}\n- [ ] 新しい要件")
+        elif change == "label":
+            world.touch(10, labels=["state:hold"])
+        elif change == "label_reverted":
+            world.touch(10, labels=["state:hold"])
+            world.touch(10, labels=[])
+        elif change == "label_before_our_comment":
+            # between the pre guard and our comment: only the current labels show it
+            issue["labels"] = ["state:hold"]
+        elif change == "closed":
+            world.touch(10, state="closed")
+        elif change == "reopened":
+            world.touch(10, state="closed")
+            world.touch(10, state="open")
+        else:
+            world.add_event(10, "some_new_event", world.tick())
+        if change != "label_before_our_comment":
+            world.touch(10)  # GitHub bumps updated_at for each of them
+
+    _after_our_comment(world, 10, someone)
+    assert _apply(root, sweep, world, sha) == 4
+    assert [(w[0], w[1]) for w in world.writes] == [("comment", 10)]
+    assert _guards(sweep, 10) == ["pre", "conflict"]
+    world.hooks.clear()
+    assert _apply(root, sweep, world, sha) == 4  # the conflict stays
+    assert len(world.writes) == 1
+
+
+def test_own_comment_missing_from_timeline_is_exit_3_then_retried(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A timeline that does not show our comment yet proves nothing: stop, record no guard."""
+    world = _followup_world()
+    sweep, sha = _approved(root, world, capsys)
+    held: list[dict[str, str]] = []
+
+    def hide(event: str, number: int) -> None:
+        if event == "list_timeline" and number == 10:
+            held.append(world.issues[10]["comments"].pop())  # type: ignore[attr-defined]
+
+    world.hooks.append(hide)
+    assert _apply(root, sweep, world, sha) == 3
+    assert _guards(sweep, 10) == ["pre"]
+    world.hooks.clear()
+    world.issues[10]["comments"] = held
+    assert _apply(root, sweep, world, sha) == 0
+    assert _guards(sweep, 10) == ["pre", "post"]
+    assert sum(1 for w in world.writes if w[0] == "comment" and w[1] == 10) == 1
 
 
 def test_intent_only_later_op_is_reconciled_without_rewrite(

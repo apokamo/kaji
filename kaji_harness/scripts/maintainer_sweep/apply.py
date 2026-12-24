@@ -46,6 +46,13 @@ EXIT_INVALID_INPUT = 2
 EXIT_RUNTIME_ERROR = 3
 EXIT_CONFLICT = 4
 
+#: Timeline events that do not change the Issue (GitHub does not bump ``updated_at`` for a
+#: reference from elsewhere; our own comment can add mentions). Any other event, including an
+#: unknown one, counts as a change.
+_PASSIVE_EVENTS = frozenset(
+    {"cross-referenced", "referenced", "mentioned", "subscribed", "unsubscribed"}
+)
+
 #: Runs ``mark-done`` for an Issue (``watch_labels.apply_action`` in production).
 MarkDone = Callable[[IssueProvider, int], None]
 
@@ -295,19 +302,58 @@ class Applier:
             ) from exc
         self.journal.op(first, "result", {"url": posted.ref})
 
+    def _changes_since_comment(self, number: int, own: CommentSnapshot) -> list[str]:
+        """Return the timeline events at or after our comment that change the Issue.
+
+        The actor is not used: the maintainer may work with the same account as the sweep.
+        """
+        try:
+            timeline = self.reader.list_timeline(number)
+        except SweepGitHubError as exc:
+            raise ApplyStopError(
+                EXIT_RUNTIME_ERROR, f"#{number}: cannot list the timeline: {exc}"
+            ) from exc
+        if all(item.url != own.url for item in timeline):
+            raise ApplyStopError(
+                EXIT_RUNTIME_ERROR,
+                f"#{number}: the timeline does not show our comment yet; rerun apply",
+            )
+        own_at = _parse_time(own.created_at)
+        return [
+            f"{item.event} at {item.at}"
+            for item in timeline
+            if item.url != own.url
+            and item.event not in _PASSIVE_EVENTS
+            and _parse_time(item.at) >= own_at
+        ]
+
     def _post_guard(self, number: int, first: Op) -> None:
+        """Check, once after our first comment, that nobody else changed the Issue.
+
+        ``updated_at`` cannot decide this: GitHub can bump it a second after ``created_at`` of
+        our own comment (Issue #708). The timeline shows changes that were undone as well; the
+        comparison with ``collected.json`` covers body edits, which have no timeline event.
+        """
         own = self._find_own_comment(first)
         if own is None:
             raise ApplyStopError(
                 EXIT_RUNTIME_ERROR, f"#{number}: own comment (seq {first.seq}) not found"
             )
-        updated_at, _, _, _ = self._get_issue(number)
-        if _parse_time(updated_at) > _parse_time(own.created_at):
+        problems = self._changes_since_comment(number, own)
+        updated_at, body, labels, state = self._get_issue(number)
+        collected = self.collected.issue(number)
+        if sha256_text(body) != collected.body_sha256:
+            problems.append("body")
+        if sorted(labels) != sorted(collected.labels):
+            problems.append("labels")
+        if state != "open":
+            problems.append(f"state ({state})")
+        if problems:
             self.journal.guard(number, "conflict", updated_at)
             raise ApplyStopError(
                 EXIT_CONFLICT,
                 f"#{number}: changed by someone after our comment "
-                f"({own.created_at} < {updated_at}); start a new sweep",
+                f"({', '.join(problems)}); start a new sweep",
             )
         self.journal.guard(number, "post", updated_at)
 

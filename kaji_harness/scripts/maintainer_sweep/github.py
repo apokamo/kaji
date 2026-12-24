@@ -46,12 +46,29 @@ class CommentSnapshot:
     url: str
 
 
+@dataclass(frozen=True)
+class TimelineItem:
+    """One item of the Issue timeline.
+
+    Attributes:
+        event: The event name (``commented``, ``labeled``, ...).
+        at: When it last changed (``updated_at`` of an edited comment, else ``created_at``).
+        url: ``html_url`` (comments only, else empty).
+    """
+
+    event: str
+    at: str
+    url: str
+
+
 class SweepReader(Protocol):
     """GET operations ``apply`` needs (injected in tests)."""
 
     def get_issue(self, number: int) -> IssueSnapshot: ...
 
     def list_comments(self, number: int) -> list[CommentSnapshot]: ...
+
+    def list_timeline(self, number: int) -> list[TimelineItem]: ...
 
 
 def _default_runner(args: list[str]) -> subprocess.CompletedProcess[str]:
@@ -180,3 +197,18 @@ class SweepGitHub:
             )
             for item in items
         ]
+
+    def list_timeline(self, number: int) -> list[TimelineItem]:
+        """Return every timeline item of Issue ``number``.
+
+        Raises:
+            SweepGitHubError: If a GET fails or an item has no time (it cannot be ordered).
+        """
+        timeline: list[TimelineItem] = []
+        for item in self._get_all(f"repos/{self.repo}/issues/{number}/timeline?per_page=100"):
+            event = _str(item, "event")
+            at = _str(item, "updated_at") or _str(item, "created_at")
+            if not at:
+                raise SweepGitHubError(f"timeline item {event!r} of #{number} has no time")
+            timeline.append(TimelineItem(event=event, at=at, url=_str(item, "html_url")))
+        return timeline
