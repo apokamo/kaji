@@ -183,43 +183,16 @@ When re-entering from `kaji-i-dev-final-check`'s `BACK_IMPLEMENT`, answer the se
 (whether there is no `step=implement status=PASS` marker after the latest `step=final-check status=BACK_IMPLEMENT` marker).
 
 ```bash
-# rebuttal: implement-reentry
-# Match the whole of body line 1 against the CLI's marker grammar (kaji_harness.providers.markers) (a line followed by more characters is not a marker).
-# A line with a duplicated metadata key is not a marker either, the same as the CLI's parse_kaji_verdict_marker.
-# Check the exit status of the fetch (kaji issue view) and of jq separately. If either fails, REENTRY stays empty (ABORT below)
-REENTRY=""
-if COMMENTS_JSON=$(kaji issue view [issue_id] --json comments); then
-    REENTRY=$(printf '%s\n' "$COMMENTS_JSON" | jq -r '
-      def marker: split("\n")[0] | rtrimstr("\r")
-        | capture("^<!-- kaji-verdict: step=(?<step>[a-z][a-z0-9_-]*) status=(?<status>PASS|RETRY|ABORT|BACK|BACK_[A-Z0-9_]+)(?<meta>(?: [a-z][a-z0-9_]*=[A-Za-z0-9][A-Za-z0-9._/-]*)*) -->$")?
-        | select([.meta | scan(" ([a-z][a-z0-9_]*)=") | .[0]] | length == (unique | length));
-      [.comments[].body | marker]
-      | to_entries
-      | (map(select(.value.step == "final-check" and .value.status == "BACK_IMPLEMENT")) | last | .key // -1) as $back
-      | (map(select(.value.step == "implement" and .value.status == "PASS")) | last | .key // -1) as $done
-      | if $back < 0 then "none" elif $back > $done then "open" else "closed" end
-') || REENTRY=""
-fi
-if [ -z "$REENTRY" ]; then
-    cat <<'VERDICT_BLOCK'
----VERDICT---
-status: ABORT
-reason: |
-  Cannot decide whether this is a re-entry from a final-check send-back (kaji issue view / jq failed).
-evidence: |
-  Evaluating kaji issue view [issue_id] --json comments | jq ... failed, and REENTRY became an empty string.
-  Going on with the normal flow without knowing whether the send-back is open would skip the Disposition table (_shared/rebuttal.md § 1).
-suggestion: |
-  Check the connection of the kaji CLI and the GitHub API, and re-run /kaji-issue-implement.
----END_VERDICT---
-VERDICT_BLOCK
-    exit 1
-fi
-# open → a final-check send-back is open (build a Disposition table). none / closed → normal implementation
+kaji issue read-verdicts [issue_id] --for implement
 ```
 
-- **`open`**: build a Disposition table from the Remaining items of the latest `step=final-check status=BACK_IMPLEMENT` comment.
-  Do not implement the `Rebuttal` rows. Put the Disposition table in the completion report of Step 9.
+| Result | Handling |
+|--------|----------|
+| `state` is `open` | A final-check send-back is open. Build a Disposition table from the Remaining items in `latest_open.body` |
+| `state` is `none` / `closed` | Normal implementation |
+| Exit code other than 0 | Do not go on. Print a `---VERDICT---` block with `status: ABORT`, with the exit code and stderr in the evidence (going on without knowing whether the send-back is open would skip the Disposition table) |
+
+- **`open`**: do not implement the `Rebuttal` rows. Put the Disposition table in the completion report of Step 9.
 - **`none` / `closed`**: proceed as a normal implementation (no Disposition table needed).
 - **When a pre-deadline checkpoint comes in between**: the checkpoint of Step 1.5 (`step=implement status=RETRY|ABORT`) is not a consuming marker;
   the send-back stays open as long as there is no `implement PASS`. Put the Disposition table as of that moment (including rows not yet started) in the checkpoint comment.

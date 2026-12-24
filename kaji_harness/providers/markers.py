@@ -139,6 +139,45 @@ def parse_kaji_verdict_marker(line: str) -> KajiVerdictMarker | None:
     )
 
 
+def is_verdict_marker_candidate(line: str, *, step: str | None = None) -> bool:
+    """Return whether ``line`` starts like a verdict marker, valid or not.
+
+    Consumers that must not skip a malformed marker use this to keep it as a
+    candidate and then validate it with :func:`parse_kaji_verdict_marker`.
+
+    Args:
+        line: The first line of an Issue comment.
+        step: Only accept markers of this exact step. ``None`` accepts any step.
+
+    Returns:
+        ``True`` when the line starts with the marker prefix (and the step).
+    """
+    prefix = _KAJI_VERDICT_MARKER_PREFIX
+    if step is not None:
+        prefix = f"{prefix}step={step} "
+    return line.startswith(prefix)
+
+
+def has_loose_verdict_marker(line: str, *, step: str) -> bool:
+    """Return whether ``line`` starts with a marker of ``step`` that has some status.
+
+    This is looser than the marker grammar on purpose: the status vocabulary, the
+    metadata and the closing ``-->`` are not checked. Use it only to tell whether a
+    step has reported at all, never to read a verdict.
+
+    Args:
+        line: The first line of an Issue comment.
+        step: The producing workflow step.
+
+    Returns:
+        ``True`` when an uppercase status word follows the step.
+    """
+    if not is_verdict_marker_candidate(line, step=step):
+        return False
+    rest = line.removeprefix(f"{_KAJI_VERDICT_MARKER_PREFIX}step={step} ")
+    return re.match(r"status=[A-Z_]+(?:[ -]|$)", rest) is not None
+
+
 def resolve_verdict_marker(
     step: str | None,
     status: str | None,

@@ -69,16 +69,18 @@ From here on, `[worktree_dir]` is the injected value or the resolved absolute pa
 Do not read or require design documents (`draft/design/**`), the standard dev implementation procedure, the per-type guides, or the Pre-Handoff Review materials.
 Do not reread the Issue's whole comment history unconditionally.
 
-Getting the latest `RETRY` report (strictly match the verdict marker on the first line and take the latest one):
+Getting the latest `RETRY` report (run only the line of this step):
 
 ```bash
-# fix-change: latest review-side RETRY
-kaji issue view [issue_id] --json comments \
-  | jq -r '[.comments[] | select(.body | test("^<!-- kaji-verdict: step=(review-change|verify-change) status=RETRY -->"))] | last | .body'
-# RETRY re-entry of change: latest RETRY of this step
-kaji issue view [issue_id] --json comments \
-  | jq -r '[.comments[] | select(.body | test("^<!-- kaji-verdict: step=change status=RETRY -->"))] | last | .body'
+kaji issue read-verdicts [issue_id] --for change      # when this step is change
+kaji issue read-verdicts [issue_id] --for fix-change  # when this step is fix-change
 ```
+
+| Result | Handling |
+|--------|----------|
+| `inputs` has one comment | `inputs[0].body` is the report. For `change`, this is a RETRY re-entry |
+| `inputs` is empty (`change` only) | First run of `change`: there is no `RETRY` of this step |
+| Exit code other than 0 | Do not go on. Print a `---VERDICT---` block with `status: ABORT`, with the exit code and stderr in the evidence. Exit code 4 means that `fix-change` has no input `RETRY` report |
 
 ## Procedure (change)
 

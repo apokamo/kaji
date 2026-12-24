@@ -79,38 +79,12 @@ Before the judgment (the later Steps), count how many `BACK`-family verdicts fin
 Count only comments whose body line 1 is a `BACK`-family marker with `step=final-check`. Reruns caused by `RETRY` are not counted.
 
 ```bash
-# rebuttal: final-check-back-count
-# Match the whole body line 1 with the CLI marker grammar (kaji_harness.providers.markers) (a line with trailing characters is not a marker).
-# A line with duplicated metadata keys is not a marker either, the same as the CLI parse_kaji_verdict_marker.
-# Check the exit status of the fetch (kaji issue view) and of jq separately. If either fails, PRIOR stays empty (ABORT below)
-PRIOR=""
-if COMMENTS_JSON=$(kaji issue view [issue_id] --json comments); then
-    PRIOR=$(printf '%s\n' "$COMMENTS_JSON" | jq '
-      def marker: split("\n")[0] | rtrimstr("\r")
-        | capture("^<!-- kaji-verdict: step=(?<step>[a-z][a-z0-9_-]*) status=(?<status>PASS|RETRY|ABORT|BACK|BACK_[A-Z0-9_]+)(?<meta>(?: [a-z][a-z0-9_]*=[A-Za-z0-9][A-Za-z0-9._/-]*)*) -->$")?
-        | select([.meta | scan(" ([a-z][a-z0-9_]*)=") | .[0]] | length == (unique | length));
-      [.comments[] | select(.body | marker | .step == "final-check" and (.status | IN("BACK", "BACK_DESIGN", "BACK_IMPLEMENT")))]
-      | length
-') || PRIOR=""
-fi
-if [ -z "$PRIOR" ]; then
-    cat <<'VERDICT_BLOCK'
----VERDICT---
-status: ABORT
-reason: |
-  Cannot count the final-check BACK verdicts (kaji issue view / jq failed).
-evidence: |
-  Evaluating kaji issue view [issue_id] --json comments | jq ... failed and PRIOR became an empty string.
-  Treating an unknown count as the first time would drop the limit on reasons from the second time on (_shared/rebuttal.md § 6).
-suggestion: |
-  Check the kaji CLI and the connection to the GitHub API, then rerun final-check.
----END_VERDICT---
-VERDICT_BLOCK
-    exit 1
-fi
-# PRIOR == 0 → the BACK-family verdict about to be returned is the first (reasons are not limited)
-# PRIOR >= 1 → the BACK-family verdict about to be returned is the second or later (reasons are limited to 3)
+kaji issue read-verdicts [issue_id] --for final-check
 ```
+
+On exit code 0, `PRIOR` below is `back_count` of the result. It includes send-backs of past runs and send-backs that were already answered.
+On any other exit code: do not go on, and do not treat an unknown count as the first time. Print a `---VERDICT---` block with `status: ABORT`,
+with the exit code and stderr in the evidence.
 
 - **`PRIOR == 0`**: the `BACK`-family verdict about to be returned is the first, and its reasons are not limited (whether this is the first run or a rerun caused by `RETRY`).
 - **`PRIOR >= 1`**: do the following.

@@ -186,12 +186,39 @@ Issue の状態を読み取りだけで参照する（Issue #612）。
 
 ### 2.1 `kaji issue comment` の verdict マーカー付与
 
-`kaji issue comment` に `--verdict-step <step> --verdict-status <STATUS>` を渡すと、CLI が comment body の **1 行目**に決定的な HTML コメントマーカー `<!-- kaji-verdict: step=<step> status=<STATUS> -->` を付与してから投稿する（GitHub UI 上では HTML コメントとして不可視）。cross-skill 契約（`kaji-issue-design` の BACK 再入検出）を SKILL.md 散文ではなく CLI 層に置くための機構（ADR 008 決定 3）。
+`kaji issue comment` に `--verdict-step <step> --verdict-status <STATUS>` を渡すと、CLI が comment body の **1 行目**に決定的な HTML コメントマーカー `<!-- kaji-verdict: step=<step> status=<STATUS> -->` を付与してから投稿する（GitHub UI 上では HTML コメントとして不可視）。cross-skill 契約（BACK 再入の検出など。§ 2.1.1）を SKILL.md 散文ではなく CLI 層に置くための機構（ADR 008 決定 3）。
 
 - **両フラグ同時必須**: 片方のみの指定は exit 2（stderr にエラー）。両方なしの従来呼び出しは一切変更しない（gh passthrough のまま）
 - **語彙検証（fail-loud）**: `--verdict-step` は `^[a-z][a-z0-9_-]*$`、`--verdict-status` は `PASS` / `RETRY` / `ABORT` / `BACK` / `BACK_<UPPER>`（`BACK_[A-Z0-9_]+`）。不正値は exit 2 で gh を起動しない
 - `--commit` は受理されるが github では silent に無視される
 - 例: `kaji issue comment 261 --verdict-step review-code --verdict-status BACK --body-file - <<'EOF' ... EOF`
+
+### 2.1.1 過去の判定を読む `kaji issue read-verdicts`
+
+`kaji issue read-verdicts <issue_id> --for <step_id>` は、workflow の step が始めるときに読む過去の判定を、Issue コメントの verdict marker から選んで出力する。読み取り専用（Issue #720）。
+
+- **`--for`** には、判定を書いた step ではなく、読む側の step を渡す。`review-ready`、`design`、`implement`、`doc-update`、`final-check`、`fix-ready`、`fix-design`、`fix-code`、`change`、`fix-change`、`review-change`、`verify-change` のどれか。それぞれが読む内容は [shared_skill_rules.ja.md](../dev/shared_skill_rules.ja.md#verdict-マーカー契約producer--consumer) を参照。
+- **stdout**: 成功したときだけ、JSON を 1 行出す。
+
+  | `--for` | JSON |
+  |---|---|
+  | `review-ready` | `{"for": "review-ready", "state": "rereview"}`（`rereview` / `normal`） |
+  | `design` / `implement` / `doc-update` | `{"for": "implement", "state": "open", "open_count": 1, "latest_open": {...}}`。`state` は `none`（差し戻しなし）/ `open` / `closed`（すべて処理済み）。`open` 以外では `open_count` は `0`、`latest_open` は `null` |
+  | `final-check` | `{"for": "final-check", "back_count": 1}` |
+  | その他 | `{"for": "fix-code", "inputs": [{...}]}`。`verify-change` は 2 件（`fix-change` の `PASS`、レビュー側の `RETRY` の順）。空の配列になりうるのは `change` だけ |
+
+  コメントは `{"step", "status", "created_at", "body"}`。`body` は marker の行を含む全文。
+- **終了コード**: 失敗したときは stdout に何も出さず、理由を stderr に出す。
+
+  | 終了コード | 意味 |
+  |---|---|
+  | 0 | 成功。「差し戻しなし」と「初回」はここでだけ報告する |
+  | 2 | 引数または設定の誤り（知らない `--for` を含む） |
+  | 3 | コメントを取得できない、または応答が壊れている（ページやコメントの形が想定と違うなど）。一部が正常でも使わない |
+  | 4 | 必要な判定がない。`fix-ready` では、最新の判定が `RETRY` でない場合も含む |
+  | 5 | `fix-ready` だけ: 最新の `review-ready` の marker が不正 |
+
+- `kaji issue resolve-verdict` と違い、artifact の `verdict.yaml` は読まない。`KAJI_VERDICT_PATH` があっても結果は変わらない。
 
 ## 3. トラブルシューティング
 

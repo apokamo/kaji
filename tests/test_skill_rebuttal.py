@@ -331,7 +331,7 @@ def test_design_fail_safe_does_not_suggest_reposting_consumed_back() -> None:
     start = text.index(
         "**fail-safe ABORT (design document present + post-design commits present + no marker)**"
     )
-    end = text.index("> **Single source for the marker and preventing false detection**", start)
+    end = text.index("> **Single source for the rule**", start)
     section = text[start:end]
     assert "No send-back comment after the latest `design PASS`" in section
     assert "Do not repost any verdict comment" in section
@@ -387,7 +387,7 @@ def test_final_check_limits_second_back(name: str) -> None:
     ):
         assert reason in text, (name, reason)
     assert "are not counted" in text
-    assert "# rebuttal: final-check-back-count" in text
+    assert "kaji issue read-verdicts [issue_id] --for final-check" in text
     assert "an ancestor of HEAD" in text, name
 
 

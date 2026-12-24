@@ -267,7 +267,7 @@ When `kaji issue comment` receives `--verdict-step <step> --verdict-status <STAT
 the CLI deterministically prepends an HTML comment marker on **line 1** of the
 comment body before posting it:
 `<!-- kaji-verdict: step=<step> status=<STATUS> -->` (invisible in GitHub UI).
-This keeps the cross-skill contract (BACK re-entry detection in `kaji-issue-design`)
+This keeps the cross-skill contract (such as the BACK re-entry detection, section 2.1.1)
 in the CLI layer rather than prose in SKILL.md (ADR 008 decision 3).
 
 - **Both flags are required together**: one without the other exits 2 (stderr
@@ -279,6 +279,37 @@ in the CLI layer rather than prose in SKILL.md (ADR 008 decision 3).
   launching `gh`.
 - `--commit` is accepted and silently ignored on GitHub.
 - Example: `kaji issue comment 261 --verdict-step review-code --verdict-status BACK --body-file - <<'EOF' ... EOF`
+
+### 2.1.1 Reading past verdicts: `kaji issue read-verdicts`
+
+`kaji issue read-verdicts <issue_id> --for <step_id>` prints the past verdicts that a workflow step reads when it
+starts, selected from the verdict markers of the Issue comments. It is read-only (Issue #720).
+
+- **`--for`** is the step that reads, not the step that wrote the verdict: `review-ready`, `design`, `implement`,
+  `doc-update`, `final-check`, `fix-ready`, `fix-design`, `fix-code`, `change`, `fix-change`, `review-change` or
+  `verify-change`. What each one reads:
+  [shared_skill_rules.md](../dev/shared_skill_rules.md#verdict-marker-contract-producer--consumer).
+- **stdout**: one JSON line, only on success.
+
+  | `--for` | JSON |
+  |---|---|
+  | `review-ready` | `{"for": "review-ready", "state": "rereview"}` (`rereview` / `normal`) |
+  | `design` / `implement` / `doc-update` | `{"for": "implement", "state": "open", "open_count": 1, "latest_open": {...}}`. `state` is `none` (no send-back), `open` or `closed` (all consumed); unless it is `open`, `open_count` is `0` and `latest_open` is `null` |
+  | `final-check` | `{"for": "final-check", "back_count": 1}` |
+  | the others | `{"for": "fix-code", "inputs": [{...}]}`. `verify-change` has two entries (`fix-change` `PASS`, then the review-side `RETRY`). Only `change` can have an empty list |
+
+  A comment is `{"step", "status", "created_at", "body"}`; `body` is the whole comment, including the marker line.
+- **Exit codes**: every failure leaves stdout empty and writes the reason to stderr.
+
+  | Exit code | Meaning |
+  |---|---|
+  | 0 | Success. "No send-back" and "first run" are reported only here |
+  | 2 | Invalid argument or configuration (including an unknown `--for`) |
+  | 3 | The comments could not be fetched, or the response is broken (for example a page or comment that is not of the expected form). A partly valid response is not used |
+  | 4 | A required verdict does not exist. For `fix-ready`, also when the latest verdict is not `RETRY` |
+  | 5 | `fix-ready` only: the latest `review-ready` marker is invalid |
+
+- Unlike `kaji issue resolve-verdict`, it never reads `verdict.yaml` artifacts, and `KAJI_VERDICT_PATH` has no effect.
 
 ## 3. Troubleshooting
 

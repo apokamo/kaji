@@ -78,35 +78,14 @@ Read the following documents with the Read tool before starting the work.
    the source of truth for the input is this comment.
 
 ```bash
-# rebuttal: fix-input
-# Match the whole body line 1 with the CLI marker grammar (kaji_harness.providers.markers) (a line with trailing characters is not a marker).
-# A line with duplicated metadata keys is not a marker either, the same as the CLI parse_kaji_verdict_marker.
-# Check the exit status of the fetch (kaji issue view) and of jq separately. If either fails, INPUT stays empty (ABORT below)
-INPUT=""
-if COMMENTS_JSON=$(kaji issue view [issue_id] --json comments); then
-    INPUT=$(printf '%s\n' "$COMMENTS_JSON" | jq -r '
-      def marker: split("\n")[0] | rtrimstr("\r")
-        | capture("^<!-- kaji-verdict: step=(?<step>[a-z][a-z0-9_-]*) status=(?<status>PASS|RETRY|ABORT|BACK|BACK_[A-Z0-9_]+)(?<meta>(?: [a-z][a-z0-9_]*=[A-Za-z0-9][A-Za-z0-9._/-]*)*) -->$")?
-        | select([.meta | scan(" ([a-z][a-z0-9_]*)=") | .[0]] | length == (unique | length));
-      [.comments[] | select(.body | marker | (.step == "review-design" or .step == "verify-design") and .status == "RETRY")]
-      | if length == 0 then "NONE" else (last | .body) end
-') || INPUT=""
-fi
-if [ -z "$INPUT" ] || [ "$INPUT" = "NONE" ]; then
-    cat <<'VERDICT_BLOCK'
----VERDICT---
-status: ABORT
-reason: |
-  Cannot identify the input of the fix (the RETRY comment of review-design / verify-design).
-evidence: |
-  kaji issue view [issue_id] --json comments | jq ... failed, or there is no matching marker-bearing RETRY comment.
-suggestion: |
-  Check the kaji CLI, the connection to the GitHub API, and whether a RETRY comment of review-design / verify-design exists, then rerun.
----END_VERDICT---
-VERDICT_BLOCK
-    exit 1
-fi
+kaji issue read-verdicts [issue_id] --for fix-design
 ```
+
+   | Result | Handling |
+   |--------|----------|
+   | Exit code 0 | The input is `inputs[0].body` |
+   | Exit code 4 | There is no marker-carrying `RETRY` comment of review-design / verify-design. Print a `---VERDICT---` block with `status: ABORT` |
+   | Any other exit code | Do not go on. Print a `---VERDICT---` block with `status: ABORT`, with the exit code and stderr in the evidence |
 
    Record the HEAD at the start of the fix as the pre-fix SHA (the version in the Disposition table; § 1.1).
 

@@ -33,9 +33,11 @@ from ..providers.github import GitHubProviderError
 from ..providers.markers import (
     KajiVerdictMarker,
     build_kaji_verdict_marker,
+    is_verdict_marker_candidate,
     parse_kaji_verdict_marker,
     resolve_verdict_marker,
 )
+from ..verdict_history import READ_RULES, read_verdicts
 from .config import _load_config_for_dispatch
 from .exit_codes import EXIT_INVALID_INPUT, EXIT_OK, EXIT_RUNTIME_ERROR
 from .output import _emit_json, _read_body_arg
@@ -89,10 +91,9 @@ def resolve_latest_verdict(
         VerdictMarkerMetaMissingError: A required metadata key is absent.
     """
     build_kaji_verdict_marker(step, "PASS")  # fail-loud step grammar validation
-    marker_prefix = f"<!-- kaji-verdict: step={step} "
     for comment in reversed(comments):
         first_line = comment.body.splitlines()[0] if comment.body.splitlines() else ""
-        if not first_line.startswith(marker_prefix):
+        if not is_verdict_marker_candidate(first_line, step=step):
             continue
         marker = parse_kaji_verdict_marker(first_line)
         if marker is None or marker.step != step:
@@ -169,6 +170,8 @@ def _handle_issue(raw_args: list[str]) -> int:
             args[1:],
             artifacts_dir_resolver=lambda: resolve_artifacts_dir(config),
         )
+    if args and args[0] == "read-verdicts":
+        return _handle_issue_read_verdicts(provider, args[1:])
 
     # verdict marker 付与要求（`--verdict-step` / `--verdict-status`）は gh へ
     # passthrough せず構造化経路へ振り分ける。gh issue comment は verdict
@@ -330,6 +333,55 @@ def _handle_issue_resolve_verdict(
         sys.stderr.write(f"Error: {exc}\n")
         return EXIT_INVALID_INPUT
     return _emit_json(dataclasses.asdict(resolved), jq_expr=None)
+
+
+def _read_verdicts_parser() -> argparse.ArgumentParser:
+    """``kaji issue read-verdicts`` の引数。``--for`` の値の正本は ``READ_RULES``。"""
+    parser = argparse.ArgumentParser(prog="kaji issue read-verdicts", add_help=True)
+    parser.add_argument("issue_id", type=str)
+    parser.add_argument(
+        "--for",
+        dest="for_step",
+        required=True,
+        choices=tuple(READ_RULES),
+        help="Workflow step id that is about to read the past verdicts.",
+    )
+    return parser
+
+
+def _handle_issue_read_verdicts(provider: IssueProvider, rest: list[str]) -> int:
+    """Print the past verdicts that one step reads when it starts (Issue #720).
+
+    Unlike ``resolve-verdict``, this never consults ``verdict.yaml`` artifacts, and it
+    rejects any irregular API response: a dropped comment would look like "no send-back".
+
+    Args:
+        provider: Active provider implementation.
+        rest: Arguments after ``kaji issue read-verdicts``.
+
+    Returns:
+        Zero with one JSON line on stdout; otherwise a non-zero code and an empty stdout.
+    """
+    namespace = _read_verdicts_parser().parse_args(rest)
+    try:
+        issue_id = normalize_id(namespace.issue_id)
+    except ValueError as exc:
+        sys.stderr.write(f"Error: {exc}\n")
+        return EXIT_INVALID_INPUT
+    try:
+        comments = provider.list_issue_comments_strict(issue_id)
+    except GitHubProviderError as exc:
+        sys.stderr.write(f"Error: {exc}\n")
+        return EXIT_RUNTIME_ERROR
+    try:
+        result = read_verdicts(comments, namespace.for_step)
+    except VerdictMarkerNotFoundError as exc:
+        sys.stderr.write(f"Error: {exc}\n")
+        return EXIT_VERDICT_NOT_FOUND
+    except VerdictMarkerMalformedError as exc:
+        sys.stderr.write(f"Error: {exc}\n")
+        return EXIT_VERDICT_MALFORMED
+    return _emit_json(result, jq_expr=None)
 
 
 def _explicit_run_context(namespace: argparse.Namespace, issue_id: str) -> RunContext | None:

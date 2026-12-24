@@ -96,6 +96,7 @@ kaji_harness/
     _builder.py   # allowlist の検証、plan_bundle / check_sources / write_bundle (保守者と setup.py 用)
     allowlist.toml  # 配る workflow / skill / agent / docs / プロファイルを決める唯一の一覧
   verdict.py      # Verdict パーサ (3段階フォールバック) と round-trip 保証付き直列化 (dump_verdict_yaml)
+  verdict_history.py  # `kaji issue read-verdicts` の規則。step が読む過去の判定を選ぶ（Issue #720）
   verdict_publish.py  # agent step の verdict 公開契約と `kaji verdict publish` 本体 (#568)
   adapters.py     # CLI イベントアダプタ (Claude/Codex/Antigravity)
   cli.py          # CLI 引数構築 & サブプロセス実行
@@ -116,7 +117,7 @@ kaji_harness/
     models.py     # Issue / Comment / Label / IssueContext / PRContext
     github.py     # GitHubProvider (gh CLI 委譲)
     context.py    # branch / worktree / design path / issue ref / NOTE 本文の決定的合成
-    markers.py    # kaji-verdict marker の生成 / optional flag 解決
+    markers.py    # kaji-verdict marker の文法・生成・解析 / optional flag 解決
     _mappings.py  # label → branch_prefix mapping (private。facade 経由で公開)
     _worktree.py  # main worktree 解決 (private。facade 経由で公開)
   commands/       # kaji CLI subcommand dispatcher の実体 (Issue #283/#286 で分割・分離。verdict.py は #568)
@@ -633,6 +634,8 @@ triage（`kaji run` 終了時の handler と `--retry-failed-step` なしの `ka
 #### `kaji issue resolve-verdict` の解決規則（Issue #426）
 
 `resolve-verdict` は provenance を返す読み取り専用 CLI で、runner の `resolve_verdict()` とは独立している。
+`kaji issue read-verdicts`（Issue #720）は別のコマンドで、`verdict_history.py` の規則を複数の step の marker に当てはめる。
+artifact は読まず、取得には、壊れた要素を捨てずに失敗する `list_issue_comments_strict()` を使う。
 
 - **marker 優先**: Issue コメントの verdict marker が存在すれば従来どおり解決し、artifact は一切読まない。
   出力は `{step, status, meta, created_at}` で不変。最新 marker 不正（exit 5）・必須 meta 欠落（exit 6）も

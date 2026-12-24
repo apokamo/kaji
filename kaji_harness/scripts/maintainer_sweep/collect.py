@@ -6,6 +6,7 @@ import re
 from datetime import date, datetime
 from pathlib import Path
 
+from kaji_harness.providers.markers import has_loose_verdict_marker
 from kaji_harness.recovery.incident import parse_occurrence_markers
 from kaji_harness.scripts.maintainer_sweep.checklist import parse_checklist
 from kaji_harness.scripts.maintainer_sweep.github import SweepGitHub, to_snapshot
@@ -20,7 +21,6 @@ from kaji_harness.scripts.maintainer_sweep.models import (
 from kaji_harness.scripts.maintainer_sweep.timing import judge_timing
 
 _FOLLOWUP_MARKER_RE = re.compile(r"<!-- kaji-follow-up-parent: #(\d+) -->")
-_REPORT_MARKER_RE = re.compile(r"<!-- kaji-verdict: step=report status=[A-Z_]+[ -]")
 
 
 def sweep_root(artifacts_dir: Path) -> Path:
@@ -57,7 +57,7 @@ def find_followup_parent(body: str) -> int | None:
 def _has_report(comment_bodies: list[str]) -> bool:
     for body in comment_bodies:
         first = body.split("\n", 1)[0].rstrip("\r")
-        if _REPORT_MARKER_RE.match(first + " "):
+        if has_loose_verdict_marker(first, step="report"):
             return True
     return False
 

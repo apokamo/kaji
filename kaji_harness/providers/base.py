@@ -74,6 +74,13 @@ class IssueProvider(Protocol):
         """対象 Issue の全コメントを投稿順で取得する。"""
         ...
 
+    def list_issue_comments_strict(self, issue_id: str) -> list[Comment]:
+        """全コメントを投稿順で取得し、応答に少しでも異常があれば失敗する。
+
+        コメントの欠落が誤った判定になる用途（``kaji issue read-verdicts``）で使う。
+        """
+        ...
+
     # --- Labels ---
     def list_labels(self) -> list[Label]:
         """ラベル一覧。"""
