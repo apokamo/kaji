@@ -47,6 +47,14 @@ feature worktree から実行しても同じ artifact を読む）。
   `end_status` / `ended_at` / `last_step`（`id` / `attempt` / `agent` / `session_id`）/ `failed_step` /
   `failure`（`cause` / `source` / `recoverability_hint`）/ `worktree_dir` / `branch_name` / `pane` / `recovery`
 
+`pane` は `backend` / `pane_id` / `origin_pane` / `kaji_run`（最新 attempt の pane の記録が無ければ null）。step の
+結果が決まった後に書かれる `pane-metadata.json` から作る。`termination` が `running` でまだこのファイルが無い間は、
+runner が pane の起動時に `continue-ledger.json` へ書く所有の記録から作るので、実行中の Herdr の step でも値が入る
+（Issue #709）。headless と exec の step には無い。台帳を読めなければ `pane` は null で `read_errors` に載り、再開の
+ゲートは変わらない。`kaji_run` は runner が attempt ごとに作る UUID（pane の所有 token）で、`run_id` とは**別の値**。
+`kaji status` は Herdr を呼ばないので、その step の pane として扱う前に、`herdr pane get` の token
+`kaji_origin` / `kaji_run` と `origin_pane` / `kaji_run` を比べる。
+
 最新の run は `<issue>/runs/` の run_id の文字列順で最大のもの。呼び出し側の時計とは比較しない。
 
 `termination`:

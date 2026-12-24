@@ -115,8 +115,8 @@ class _RecordingHerdr:
     def pane_foreground(self, pane_id: str) -> tuple[str, list[str]]:
         raise AssertionError("unexpected pane_foreground")
 
-    def agent_status(self, pane_id: str, origin_pane: str | None, run_id: str | None) -> str:
-        raise AssertionError("unexpected agent_status")
+    def owned_agent_status(self, pane_id: str, origin_pane: str, run_id: str) -> str | None:
+        raise AssertionError("unexpected owned_agent_status")
 
 
 def _executor(

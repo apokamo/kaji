@@ -372,8 +372,8 @@ def owned_pane_agent_status(
 ) -> str | None:
     """Issue #661: return ``agent_status`` only for a pane whose ownership is confirmed.
 
-    Unlike ``read_pane_agent_status`` a failure is never folded into ``unknown``: a failed
-    query, a missing or mistyped field, or an ownership mismatch is ``None``.
+    A failure is never folded into Herdr's own ``unknown``: a failed query, a missing or
+    mistyped field, or an ownership mismatch is ``None``.
     """
     return _owned_pane_agent_status(herdr, pane_id, origin_pane=origin_pane, run_id=run_id)
 
@@ -2563,31 +2563,6 @@ def pane_foreground(herdr: str, pane_id: str) -> tuple[str, list[str]]:
                 commands.append(" ".join(str(arg) for arg in argv))
     state = {"active": "active", "confirmed_shell_only": "shell_only"}.get(liveness, "unknown")
     return state, commands
-
-
-def read_pane_agent_status(pane_id: str, *, origin_pane: str | None, run_id: str | None) -> str:
-    """Issue #543: step の pane の ``agent_status`` を読み取り専用で返す。
-
-    ``inspect_agent_pane`` と同じ所有の確認（tokens の ``kaji_run`` / ``kaji_origin``）を行い、
-    所有が確認できない pane は ``unknown`` とする。
-
-    Returns:
-        ``working`` / ``idle`` / ``done`` / ``blocked`` 等の Herdr の値、または ``unknown``。
-    """
-    if not _is_nonempty_str(origin_pane) or not _is_nonempty_str(run_id):
-        return "unknown"
-    try:
-        herdr = _resolve_herdr()
-        pane = _get_herdr_pane(herdr, pane_id)
-    except (CLINotFoundError, CLIExecutionError, OSError):
-        return "unknown"
-    tokens = pane.get("tokens")
-    if not isinstance(tokens, dict):
-        return "unknown"
-    if tokens.get("kaji_origin") != origin_pane or tokens.get("kaji_run") != run_id:
-        return "unknown"
-    status = pane.get("agent_status")
-    return status if isinstance(status, str) and status else "unknown"
 
 
 def _close_owned_herdr_pane(

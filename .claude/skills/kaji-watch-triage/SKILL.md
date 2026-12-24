@@ -41,6 +41,9 @@ Write human-readable output in the output language: follow [_shared/output-langu
    on exit 0**. On exit 5 (limit) / exit 2 (fails validation), do not operate; go to reporting (step 3).
    Send `continue` only through `kaji watch send-continue` (Issue #661); on its exit 6 send nothing (see
    continue-sent below).
+7. **Before you read the step's pane, and again before each input to it, confirm its ownership** (see "Confirm the
+   pane ownership" below). Never read, type into, or draw conclusions from a pane whose ownership is not confirmed: it
+   may belong to another run.
 
 <!-- watch-triage-forbidden:start -->
 | ID | Forbidden operation |
@@ -91,8 +94,25 @@ Exclusion conditions (if one matches, do not recover automatically; report and h
 - The Issue body (especially `## Decisions`): `kaji issue view <issue> --json body -q .body`
 - The latest facts: `kaji status --json <issue>`
 - `prompt.txt` and the logs under `artifacts.attempt_dir`, and `run.log` under `artifacts.run_dir` (only those that exist)
-- When `kind` is `pane_idle` / `log_stall`: `herdr pane read <pane.pane_id> --source recent --lines 200`
+- When `kind` is `pane_idle` / `log_stall`, and only after confirming the pane ownership (below):
+  `herdr pane read <pane.pane_id> --source recent --lines 200`
 - The automatic recoveries so far: `kaji watch recoveries --issue <issue>`
+
+#### Confirm the pane ownership
+
+Time passes between the detection and your start, and the pane can change in between. Run
+`herdr pane get <pane.pane_id>` and compare `result.pane.tokens` with the event's `pane`:
+
+- `tokens.kaji_origin` equals `pane.origin_pane`, and
+- `tokens.kaji_run` equals `pane.kaji_run` (the pane's UUID token, not the event's `run_id`).
+
+The ownership is **not confirmed** when the event's `pane` is null, `pane.kaji_run` is missing (an event written before
+Issue #709), the query fails, or a token differs. Then do not read the pane, do not send input to it, and do not use it
+as evidence. Do not substitute the `pane` of `status_document` or of a fresh `kaji status` either. Investigate with the
+logs under `artifacts.attempt_dir` and `run.log` only, do none of the automatic recoveries that need the pane
+(`continue-sent` / `dialog-answered` / `question-answered`), and write in the report that the pane ownership could not
+be confirmed. For `log_stall`, record `not-stalled` only when the logs alone show progress; otherwise go to step 3 and
+hand it to the maintainer.
 
 ### 2. Classify the cause and make the first-level decision (automatic recovery)
 
@@ -104,7 +124,8 @@ If the agent was working for `pane_idle`, record `still-working`; if it was prog
 `not-stalled` (change the `--outcome` of step 4), close your own tab, and stop.
 
 Decide which of the 5 kinds of the automatic recovery list it matches; if it matches, do the following. If not, go to
-step 3.
+step 3. Before each input to the step's pane (including `kaji watch send-continue`), confirm the pane ownership again
+(step 1).
 
 **A confirmation screen for a dangerous operation or a permission matches none of the 5 kinds.** If the pane shows the
 agent asking whether to run a command or edit (for example a dangerous `rm`) or asking for a permission, do not choose

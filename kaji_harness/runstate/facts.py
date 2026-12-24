@@ -14,6 +14,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
 
+from pydantic import ValidationError
+
+from .. import continue_ledger
 from ..recovery.classify import classify_failure
 from ..recovery.models import (
     RECOVERY_CHAIN_FILE,
@@ -72,7 +75,12 @@ class StepRef:
 
 @dataclass(frozen=True)
 class PaneRef:
-    """最新 attempt の Herdr pane（``pane-metadata.json``）。"""
+    """最新 attempt の Herdr pane。
+
+    ``pane-metadata.json``（step の結果が決まった後に書かれる）か、実行中は
+    ``continue-ledger.json`` の ``owner``（起動時に書かれる）から作る。``run_id`` は pane の
+    token ``kaji_run``（attempt ごとの UUID）で、run ディレクトリの ID とは別の値。
+    """
 
     pane_id: str
     origin_pane: str | None
@@ -301,6 +309,7 @@ def collect_run_facts(
 
     _collect_session_state(facts, artifacts_dir=artifacts_dir, issue_id=issue_id)
     _collect_pane(facts, artifacts_dir=artifacts_dir)
+    _collect_running_pane(facts, artifacts_dir=artifacts_dir)
     _collect_recovery(facts, artifacts_dir=artifacts_dir)
 
     if events is not None and (
@@ -405,6 +414,38 @@ def _collect_pane(facts: RunFacts, *, artifacts_dir: Path) -> None:
     )
 
 
+def _collect_running_pane(facts: RunFacts, *, artifacts_dir: Path) -> None:
+    """実行中の step の pane を、runner が起動時に台帳へ書いた ``owner`` から得る（#709）。
+
+    ``pane-metadata.json`` があればそちらが優先（``_collect_pane``）。実行中に限るので、
+    終了した run の ``agent_pane`` ゲートの入力は変わらない。台帳が壊れていても
+    ``read_errors`` に積むだけで、``pane_unreadable`` / ``blocking_errors`` にはしない。
+    """
+    step = facts.last_step
+    if facts.termination != "running" or step is None:
+        return
+    if facts.pane is not None or facts.pane_unreadable:
+        return
+    attempt_dir_path = attempt_dir(facts.run_dir, step.id, step.attempt)
+    if attempt_dir_path is None:
+        return
+    kind: ReadErrorKind
+    try:
+        owner = continue_ledger.peek_owner(attempt_dir_path)
+    except (OSError, UnicodeDecodeError) as exc:
+        kind, message = "unreadable", str(exc)
+    except ValidationError as exc:
+        kind, message = "invalid", str(exc)
+    else:
+        if owner is not None:
+            facts.pane = PaneRef(
+                pane_id=owner.pane_id, origin_pane=owner.origin_pane, run_id=owner.kaji_run
+            )
+        return
+    path = continue_ledger.ledger_path(attempt_dir_path)
+    facts.read_errors.append(ReadError(_relative(artifacts_dir, path), kind, message))
+
+
 def _collect_recovery(facts: RunFacts, *, artifacts_dir: Path) -> None:
     chain_path = facts.run_dir / RECOVERY_CHAIN_FILE
     try:
@@ -498,10 +539,13 @@ def collect_issue_facts(
         ):
             facts.run_liveness[launch_run_id] = liveness
             if facts.latest_run is not None and facts.latest_run.run_id == launch_run_id:
+                was_running = facts.latest_run.termination == "running"
                 facts.latest_run.liveness = liveness
                 facts.latest_run.termination = decide_termination(
                     facts.latest_run.events, liveness.alive
                 )
+                if not was_running:
+                    _collect_running_pane(facts.latest_run, artifacts_dir=artifacts_dir)
 
     facts.any_run_alive = _merge_alive(
         [value.alive for value in facts.run_liveness.values()]

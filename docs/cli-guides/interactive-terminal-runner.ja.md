@@ -328,7 +328,7 @@ step を終える。出力があれば 120 秒の窓は最初からになる。�
 - 壊れた台帳では、送信も早期終了も許さない
 
 runner は起動時に pane の ownership token（`owner`）も台帳に書き、`kaji watch send-continue` が送る前に
-所有を確かめられるようにする。
+所有を確かめられるようにする。`kaji status` も同じ記録を読み、実行中の step の `pane` を出す（Issue #709）。
 
 **記録**: `continue-ledger.json` に各送信（`sender` が `runner` / `watch-triage`、`claimed_at`、`result`、
 `settled_at`）が残る。`pane-metadata.json` には `provider_stall`（次の節）が入る。kaji の console には再送ごとと

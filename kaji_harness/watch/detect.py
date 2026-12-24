@@ -196,7 +196,8 @@ def detect_events(
     Args:
         issues: 対象の Issue の事実。
         targets: ``compute_target`` の結果（Issue → 目標）。
-        pane_status: step の pane の ``agent_status``（観測できなければ ``None``）。
+        pane_status: 所有を確認できた step の pane の ``agent_status``（確認できなければ
+            ``None``。idle の回数を変えず、``pane_idle`` も出さない。#709）。
         tracking: 前の周の追跡状態。
         ledger: 既知の event と record。
         now: 現在時刻（tz 付き）。
@@ -221,17 +222,25 @@ def detect_events(
         termination = run.get("termination") if run is not None else None
         running = issue.is_open and termination == "running" and run_id is not None
 
-        # pane の idle 回数（headless の run は pane が null で対象外。D4）
+        # pane の idle 回数（headless の run は pane が null で対象外。D4）。同じ attempt の途中で
+        # pane の記録を読めない周は、回数と episode を引き継ぐ（失うと失効した wait が復活する。#709）
         counter: PaneIdleCounter | None = None
-        agent_status = pane_status.get(number)
         has_pane = run is not None and run.get("pane") is not None
-        if running and has_pane and step is not None and run_id is not None:
-            previous = tracking.pane_idle.get(number)
-            if previous is None or (previous.run_id, previous.step, previous.attempt) != (
-                run_id,
-                step,
-                attempt,
-            ):
+        agent_status = pane_status.get(number) if has_pane else None
+        previous = tracking.pane_idle.get(number)
+        if previous is not None and (previous.run_id, previous.step, previous.attempt) != (
+            run_id,
+            step,
+            attempt,
+        ):
+            previous = None
+        if (
+            running
+            and step is not None
+            and run_id is not None
+            and (has_pane or previous is not None)
+        ):
+            if previous is None:
                 previous = PaneIdleCounter(run_id=run_id, step=step, attempt=attempt)
             previous = _apply_recovered(previous, number, ledger)
             if agent_status is None:
@@ -274,7 +283,9 @@ def detect_events(
         current_run = target.run_id if target is not None and _failed(target) else run_id
         scope = _WaitScope(
             run_id=current_run,
-            pane=(counter.step, counter.attempt, counter.episode) if counter is not None else None,
+            pane=(counter.step, counter.attempt, counter.episode)
+            if counter is not None and has_pane
+            else None,
             failed=_failed(target),
         )
         active_wait = _active_wait(number, scope, ledger, now)
@@ -301,9 +312,18 @@ def detect_events(
                     )
                 )
         if active_wait is None:
-            candidates.extend(_waited_events(number, scope, ledger, now))
+            candidates.extend(
+                event
+                for event in _waited_events(number, scope, ledger, now)
+                if event.kind != "pane_idle" or agent_status is not None
+            )
         quiet = tab_open or active_wait is not None
-        if not quiet and counter is not None and counter.idle_polls >= PANE_IDLE_POLLS:
+        if (
+            not quiet
+            and agent_status is not None
+            and counter is not None
+            and counter.idle_polls >= PANE_IDLE_POLLS
+        ):
             base = f"{number}:pane_idle:{run_id}:{step}:{attempt}:{counter.episode}"
             key_or_none = _next_rerun_key(
                 base, ledger, now, "still-working", STILL_WORKING_SNOOZE_SECONDS, ":r"

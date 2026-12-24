@@ -33,6 +33,16 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **`kaji watch` detects a running Herdr step that waits for input** (#709).
+  `pane_idle` was never raised for a running step, so a step stopped at a trust
+  dialog or a question stayed unnoticed until its timeout. `latest_run.pane` of
+  `kaji status --json` is now filled while the step runs, from the ownership the
+  runner records at launch, and has the optional field `kaji_run` (the pane's
+  ownership token; `schema_version` stays 1). `kaji watch` confirms the
+  ownership with that token instead of the run directory ID. A pane whose
+  ownership cannot be confirmed is no longer counted as idle, raises no
+  `pane_idle`, and is left out of `log_stall` event files;
+  `/kaji-watch-triage` checks the tokens again before it uses the pane.
 - **`/kaji-maintainer-sweep` no longer mistakes its own comment for a change by
   someone else** (#708). GitHub can set an Issue's `updated_at` a second after
   the `created_at` of the comment that `apply` just posted, and `apply` then

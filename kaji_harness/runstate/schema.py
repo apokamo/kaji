@@ -75,6 +75,7 @@ def run_to_json(run: RunFacts) -> JsonDict:
                 "backend": run.pane.backend,
                 "pane_id": run.pane.pane_id,
                 "origin_pane": run.pane.origin_pane,
+                "kaji_run": run.pane.run_id,
             }
         ),
         "recovery": (

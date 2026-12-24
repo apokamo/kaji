@@ -127,7 +127,7 @@ class FakeHerdr:
     def pane_foreground(self, pane_id: str) -> tuple[str, list[str]]:
         return self.foreground.get(pane_id, ("unknown", []))
 
-    def agent_status(self, pane_id: str, origin_pane: str | None, run_id: str | None) -> str:
+    def owned_agent_status(self, pane_id: str, origin_pane: str, run_id: str) -> str | None:
         return "working"
 
 

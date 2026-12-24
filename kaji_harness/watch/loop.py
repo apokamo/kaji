@@ -142,6 +142,7 @@ class Facts:
     issues: list[WatchIssue]
     series: list[JsonDict]
     tabs: list[TabRef] | None
+    #: 所有を確認できた step の pane の ``agent_status``（確認できなければ ``None``。#709）
     pane_status: dict[int, str | None]
     generated_at: str
 
@@ -158,6 +159,19 @@ class PollResult:
 
 def _state_labels(labels: list[str]) -> tuple[str, ...]:
     return tuple(sorted(name for name in labels if name.startswith(STATE_LABEL_PREFIX)))
+
+
+def _owned_pane_status(herdr: HerdrClient, pane: JsonDict) -> str | None:
+    """所有を確認できた step の pane の ``agent_status`` を返す（#709）。
+
+    ``kaji_run`` は pane の token（attempt ごとの UUID）で、run ディレクトリの ID ではない。
+    所有の確認に要る値が欠けていれば照会せず、確認できない pane と同じく ``None`` にする。
+    """
+    values = [pane.get(key) for key in ("pane_id", "origin_pane", "kaji_run")]
+    pane_id, origin_pane, kaji_run = (v if isinstance(v, str) else "" for v in values)
+    if not (pane_id and origin_pane and kaji_run):
+        return None
+    return herdr.owned_agent_status(pane_id, origin_pane, kaji_run)
 
 
 def collect_facts(deps: WatchDeps, state: WatchState) -> Facts:
@@ -215,11 +229,7 @@ def collect_facts(deps: WatchDeps, state: WatchState) -> Facts:
             pane = run.get("pane") if run is not None else None
             if run is None or run.get("termination") != "running" or not isinstance(pane, dict):
                 continue
-            pane_id = pane.get("pane_id")
-            if isinstance(pane_id, str):
-                pane_status[issue.issue] = deps.herdr.agent_status(
-                    pane_id, pane.get("origin_pane"), run.get("run_id")
-                )
+            pane_status[issue.issue] = _owned_pane_status(deps.herdr, pane)
     return Facts(
         issues=issues,
         series=list_series(deps.artifacts_dir),
@@ -364,8 +374,14 @@ def build_event_file(
     now: datetime,
     generated_at: str,
     anchor: str | None = None,
+    *,
+    pane_confirmed: bool,
 ) -> WatchEventFile:
-    """検知時点の事実を event ファイルに固定する。"""
+    """検知時点の事実を event ファイルに固定する。
+
+    ``pane_confirmed`` は、その周に step の pane の所有を確認できたか。triage は ``pane_idle`` /
+    ``log_stall`` の ``pane`` の画面を読むので、確認できなければ ``None`` にする（#709）。
+    """
     run = issue.latest_run or {}
     located = locate_step_artifacts(
         deps.artifacts_dir, str(issue.issue), event.run_id, event.step, event.attempt
@@ -381,7 +397,7 @@ def build_event_file(
         attempt=event.attempt,
         failed_step=run.get("failed_step"),
         failure=run.get("failure"),
-        pane=run.get("pane"),
+        pane=run.get("pane") if event.kind == "aborted" or pane_confirmed else None,
         artifacts=StepArtifactsModel(
             run_dir=str(located.run_dir) if located.run_dir else None,
             attempt_dir=str(located.attempt_dir) if located.attempt_dir else None,
@@ -475,7 +491,13 @@ def run_once(deps: WatchDeps, *, dry_run: bool = False) -> PollResult:
     for event in result.events:
         anchor = anchor_text(resolve_anchor(event.issue, facts.series, state.baselines))
         event_file = build_event_file(
-            event, issues_by_id[event.issue], deps, now, facts.generated_at, anchor
+            event,
+            issues_by_id[event.issue],
+            deps,
+            now,
+            facts.generated_at,
+            anchor,
+            pane_confirmed=facts.pane_status.get(event.issue) is not None,
         )
         path = store.write_event(event_file)
         state.events[event.key] = EventState(
