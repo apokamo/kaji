@@ -75,7 +75,8 @@ kaji issue view [issue_id] --json labels --jq '[.labels[].name] | map(select(sta
 | `type:bug` / `type:refactor` | Read `.claude/skills/_shared/design-by-type/bug.md` / `refactor.md` |
 | `type:feature`, or any other type | Read `.claude/skills/_shared/design-by-type/feat.md` |
 
-The guide sets the sections, required items, and test strategy of the design document in Step 2.
+The guide says what the type adds to the template in Step 2: extra sections, and what to write in the sections of the
+template.
 
 ### Step 1.55: Classify key decisions and decide whether to stop
 
@@ -151,6 +152,9 @@ not change the design document; the next `kaji-i-dev-final-check` decides whethe
 
 Write it to `[worktree_dir]/[design_path]`, with the headings in the output language
 ([_shared/output-language.md](../_shared/output-language.md) § 5 "Design document"):
+
+The template is the base for every type, including "Constraints and assumptions" and "Key decision provenance". Add the
+sections and the contents that the guide of Step 1.5 gives.
 
 ```markdown
 # [Design] Title
