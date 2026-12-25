@@ -33,7 +33,7 @@ based on whether a comment exists.
 ## artifact schema
 
 The artifact is validated with Pydantic v2 on both read and write. It holds `schema_version: 1`, the Issue / branch,
-`measured_commit`, `measured_at` in UTC, the pytest exit code, a summary, the status, the stop_reason, and the
+`measured_commit` (a full commit ID), `measured_at` in UTC, the pytest exit code, a summary, the status, the stop_reason, and the
 list of failures. The regression comparison key of a failure is
 `(nodeid, kind, error_type)`. `kind` is `FAILED` for a call failure, and `ERROR` for a setup / teardown / collection
 error.

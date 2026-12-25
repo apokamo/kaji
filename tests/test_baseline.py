@@ -109,7 +109,7 @@ def _artifact(*, failures: list[BaselineFailure] | None = None) -> BaselineArtif
         schema_version=1,
         issue_id="346",
         branch="feat/346",
-        measured_commit="abc123",
+        measured_commit="a" * 40,
         measured_at="2026-07-16T03:00:00+00:00",
         pytest_exit_code=1 if records else 0,
         summary=_summary(failed=len(records)),
@@ -793,7 +793,7 @@ def test_measure_aborts_when_remote_base_ref_is_missing(
 # ---------------------------------------------------------------------------
 
 
-def _artifact_with_status(status: str, measured_commit: str = "abc123") -> BaselineArtifact:
+def _artifact_with_status(status: str, measured_commit: str = "a" * 40) -> BaselineArtifact:
     """Build a valid artifact of the given status."""
     if status == "invalid":
         return baseline_precheck._build_invalid_artifact(
@@ -874,6 +874,15 @@ class _MeasureHarness:
         if kind == "malformed":
             self.artifact_path.write_text("{", encoding="utf-8")
             return
+        if kind.startswith("commit_id_"):
+            payload = json.loads(self.artifact_path.read_text(encoding="utf-8"))
+            payload["measured_commit"] = {
+                "commit_id_with_nul": "abc\0def",
+                "commit_id_too_long": "a" * 200_000,  # 1 引数の上限を超え、git を起動できない
+                "commit_id_is_ref_name": "HEAD",  # 祖先と判定されるが、測定した commit を示さない
+            }[kind]
+            self.artifact_path.write_text(json.dumps(payload), encoding="utf-8")
+            return
         measured_commit = "0" * 40
         if kind == "not_ancestor":
             tree = _git_run(self.project, "rev-parse", "HEAD^{tree}")
@@ -901,7 +910,15 @@ def measure(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> _MeasureHarness:
     return _MeasureHarness(tmp_path, monkeypatch)
 
 
-UNUSABLE_BASELINES = ("malformed", "not_ancestor", "unknown_commit", "unreadable")
+UNUSABLE_BASELINES = (
+    "malformed",
+    "commit_id_with_nul",
+    "commit_id_too_long",
+    "commit_id_is_ref_name",
+    "not_ancestor",
+    "unknown_commit",
+    "unreadable",
+)
 
 
 @pytest.mark.medium
@@ -975,9 +992,9 @@ def test_measure_does_not_reuse_unusable_baseline(measure: _MeasureHarness, kind
     assert verdict["status"] == "ABORT"
     assert verdict["reason"] == "baseline_unrecoverable_post_implement"
     assert verdict["evidence"] == (
-        "implementation commit exists and no valid baseline artifact can be reused"
-        if kind in ("malformed", "unreadable")
-        else "artifact measured_commit is not an ancestor of current HEAD"
+        "artifact measured_commit is not an ancestor of current HEAD"
+        if kind in ("not_ancestor", "unknown_commit")
+        else "implementation commit exists and no valid baseline artifact can be reused"
     )
 
 

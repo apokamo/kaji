@@ -33,7 +33,7 @@ baseline step は計測対象の場合に全 pytest を一度実行し、判定�
 ## artifact schema
 
 artifact は Pydantic v2 で読み書きの両方を検証する。`schema_version: 1`、Issue / branch、
-`measured_commit`、UTC の `measured_at`、pytest exit code、summary、status、stop_reason、
+`measured_commit`（省略しない commit ID）、UTC の `measured_at`、pytest exit code、summary、status、stop_reason、
 failure 一覧を持つ。failure の regression 比較キーは
 `(nodeid, kind, error_type)`。`kind` は call failure が `FAILED`、setup / teardown / collection
 error が `ERROR` となる。

@@ -39,7 +39,7 @@ def _not_applicable_artifact(**overrides: object) -> BaselineArtifact:
         "schema_version": BASELINE_SCHEMA_VERSION,
         "issue_id": "669",
         "branch": "feat/669",
-        "measured_commit": "abc123",
+        "measured_commit": "a" * 40,
         "measured_at": datetime(2026, 12, 13, tzinfo=UTC),
         "pytest_exit_code": None,
         "summary": _ZERO,
