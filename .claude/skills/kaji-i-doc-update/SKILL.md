@@ -43,6 +43,8 @@ Otherwise, use the first argument of `$ARGUMENTS` as `issue_id`.
 
 Via the harness, `issue_ref` is injected into the prompt automatically (formatted per provider in `prompt.py`). In a manual run, derive `#<issue_id>` from `issue_id`.
 
+`[design_dir]` is the directory part of `design_path`; in a manual run, it is the output of `kaji config design-dir`.
+
 ## Background reading
 
 1. The `develop` procedure resolved with [_shared/project-procedures.md](../_shared/project-procedures.md) (read only the linked sections)
@@ -74,7 +76,7 @@ Use this path in the following steps.
    ```bash
    # Show the design document only if it exists. Does not fail when nothing matches
    shopt -s nullglob
-   files=([worktree_dir]/draft/design/issue-[issue_id]-*.md)
+   files=([worktree_dir]/[design_dir]/issue-[issue_id]-*.md)
    if (( ${#files[@]} > 0 )); then
      cat "${files[@]}"
    else

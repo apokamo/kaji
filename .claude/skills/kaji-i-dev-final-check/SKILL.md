@@ -45,6 +45,8 @@ Otherwise use the first argument of `$ARGUMENTS` as `issue_id`.
 
 Through the harness, `issue_ref` is injected into the prompt automatically (formatted per provider in `prompt.py`). In a manual run, derive `#<issue_id>` from `issue_id`.
 
+`[design_dir]` is the directory part of `design_path`; in a manual run, it is the output of `kaji config design-dir`.
+
 ## Background to load
 
 1. The `develop` / `test` procedures of the repository, resolved with
@@ -191,7 +193,7 @@ When a specific marker or a change-type-specific check is needed, run it in addi
 ## Step 6 details: decide on design document promotion
 
 Following [_shared/promote-design.md](../_shared/promote-design.md),
-decide whether to promote `draft/design/issue-[issue_id]-*.md` to permanent documentation or to merge it into existing docs.
+decide whether to promote `[design_dir]/issue-[issue_id]-*.md` to permanent documentation or to merge it into existing docs.
 
 Criteria:
 
@@ -252,7 +254,7 @@ skills were translated (the second alternative of the pattern), skip (do not mov
 | Condition | What to attach |
 |-----------|----------------|
 | Step 6 promoted it to permanent docs | The final promoted version (under `docs/...`) |
-| Not promoted | The `draft/design/` version |
+| Not promoted | The `[design_dir]/` version |
 
 ### 7.5-3. Decide the attachment position (rule for inserting right below NOTE)
 

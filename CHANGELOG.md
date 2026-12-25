@@ -170,6 +170,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **The skills after the design step follow `[paths] design_dir`** (#751). The
+  design review and its fix, the code review, the final check, the docs-only
+  skills, `/kaji-review` and a manual `/kaji-issue-implement` looked for the
+  design document in `draft/design/` even when `design_dir` named another
+  directory, so they missed it or read an old one left there. They now use the
+  directory of the `design_path` that kaji passes, or the output of
+  `kaji config design-dir` in a manual run.
+  Only repositories that changed `design_dir` are affected; the default is still
+  `draft/design`.
 - **A config file or `SKILL.md` that is not UTF-8 text is reported with its name
   and the reason** (#725). `kaji validate` stopped with a traceback when
   `.kaji/config.toml`, `.kaji/config.local.toml` or the `SKILL.md` of a workflow

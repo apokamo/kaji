@@ -48,6 +48,8 @@ If the context variable `issue_id` exists, use it. Otherwise use the first argum
 `issue_id`. `pr_id` is looked up from `kaji pr list --search` in Step 1
 (same convention as kaji-pr-verify).
 
+`[design_dir]` is the directory part of `design_path`; in a manual run, it is the output of `kaji config design-dir`.
+
 ## Load prerequisite knowledge
 
 Before starting work, resolve the `develop` and `test` procedures of the repository with
@@ -180,7 +182,7 @@ body.
 
 Inherit the review aspects of `kaji-issue-review-code`:
 
-1. **Design document consistency**: does the diff match `draft/design/issue-[issue_id]-*.md`?
+1. **Design document consistency**: does the diff match `[design_dir]/issue-[issue_id]-*.md`?
 2. **Code quality**: naming / separation of responsibilities / removal of duplication / error handling
 3. **Test evidence**: was the verification defined in the design document's "Test strategy" performed?
 4. **Docs updates**: were the items marked "yes" in the design document's "Affected documents" updated?
@@ -188,7 +190,7 @@ Inherit the review aspects of `kaji-issue-review-code`:
 
 Judge each aspect as ✅ / ⚠️ / ❌, and list the items with ❌ or ⚠️ as Must Fix / Should Fix.
 
-**dev-small path without a design document**: only when `draft/design/issue-[issue_id]-*.md` does not exist and
+**dev-small path without a design document**: only when `[design_dir]/issue-[issue_id]-*.md` does not exist and
 `kaji issue resolve-verdict [issue_id] --step verify-change` or `--step review-change` returns
 `status: PASS` (when started by the harness, add `--current-verdict-path [verdict_path]` so that it falls back to
 the same run's `verdict.yaml` when the marker is missing; in a manual run without context variables, do not add it),

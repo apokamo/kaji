@@ -1,16 +1,18 @@
-"""``kaji-issue-design`` の分岐と、``kaji-issue-review-design`` との取り決めを検証する（Issue #745）。
+"""設計書を扱う skill の取り決めを検証する（Issue #745、#751）。
 
 skill は agent 向けの手順書で kaji のコードではないため、文章の完全一致ではなく、節の中の要点の語で照合する
 （ファイル I/O のため medium）。
 
 - 既存の設計書を上書きしないための Step 1.6 の分岐と、設計書を探す場所・書く場所の一致
 - 「長時間 acceptance の配置」の節を、該当する検証があるときだけ求めること
+- 設計書を扱う skill が、``[paths] design_dir`` で設定した場所を見ること
 """
 
 from __future__ import annotations
 
+import re
 import subprocess
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import pytest
 
@@ -153,3 +155,158 @@ def test_review_design_judges_long_running_acceptance_by_applicability() -> None
     assert "even when the subsection is missing" in applies
     nothing = item[item.index("Nothing applies") :]
     assert "not a finding" in nothing
+
+
+# ============================================================
+# 設計書の場所: 設定した ``design_dir`` に従う（Issue #751）
+# ============================================================
+
+_SKILLS_READING_DESIGN = [
+    "kaji-issue-review-design",
+    "kaji-issue-fix-design",
+    "kaji-issue-verify-design",
+    "kaji-issue-review-code",
+    "kaji-i-doc-review",
+    "kaji-i-doc-update",
+]
+_CONFIGURED_DIR = "designs/issues"
+_DEFAULT_DIR = "draft/design"
+
+
+def _skill_text(skill: str) -> str:
+    return (_SKILLS / skill / "SKILL.md").read_text(encoding="utf-8")
+
+
+def _only(commands: list[str]) -> str:
+    assert len(commands) == 1, commands
+    return commands[0]
+
+
+def _read_command(skill: str) -> str:
+    """設計書を読むコマンドブロックを返す。"""
+    blocks = extract_shell_blocks(_skill_text(skill))
+    return _only([block for block in blocks if "issue-[issue_id]-*.md" in block])
+
+
+def _run_skill_command(
+    command: str, worktree: Path, design_dir: str, **placeholders: str
+) -> subprocess.CompletedProcess[str]:
+    """skill のコマンドを、``design_path`` が渡されたときの値に置き換えて実行する。"""
+    # 後半を実在するファイル名と変え、設計の後に Issue のタイトルが変わった状態にする
+    design_path = PurePosixPath(design_dir) / "issue-42-renamed-title.md"
+    values = {
+        "[worktree_dir]": str(worktree),
+        "[design_dir]": str(design_path.parent),
+        "[issue_id]": "42",
+        "[issue_ref]": "#42",
+        **placeholders,
+    }
+    for placeholder, value in values.items():
+        command = command.replace(placeholder, value)
+    return subprocess.run(["bash", "-c", command], cwd=worktree, capture_output=True, text=True)
+
+
+def _write_design(worktree: Path, design_dir: str, content: str) -> None:
+    path = worktree / design_dir / "issue-42-original-title.md"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(content, encoding="utf-8")
+
+
+def _git(worktree: Path, *args: str) -> str:
+    identity = ["-c", "user.name=t", "-c", "user.email=t@example.com"]
+    result = subprocess.run(
+        ["git", *identity, *args], cwd=worktree, check=True, capture_output=True, text=True
+    )
+    return result.stdout.strip()
+
+
+@pytest.fixture
+def configured_repo(tmp_path: Path) -> Path:
+    """設定先に設計書、既定の場所に同じ Issue の古い設計書がある git repo。"""
+    _write_design(tmp_path, _CONFIGURED_DIR, "current design\n")
+    _write_design(tmp_path, _DEFAULT_DIR, "old design\n")
+    _git(tmp_path, "init")
+    _git(tmp_path, "add", ".")
+    _git(tmp_path, "commit", "-m", "design")
+    return tmp_path
+
+
+@pytest.mark.parametrize("skill", _SKILLS_READING_DESIGN)
+def test_skill_reads_the_design_in_the_configured_directory(
+    configured_repo: Path, skill: str
+) -> None:
+    result = _run_skill_command(_read_command(skill), configured_repo, _CONFIGURED_DIR)
+    assert (result.returncode, result.stdout) == (0, "current design\n"), result.stderr
+
+
+@pytest.mark.parametrize("skill", _SKILLS_READING_DESIGN)
+def test_skill_reads_the_design_in_the_default_directory(tmp_path: Path, skill: str) -> None:
+    _write_design(tmp_path, _DEFAULT_DIR, "default design\n")
+    result = _run_skill_command(_read_command(skill), tmp_path, _DEFAULT_DIR)
+    assert (result.returncode, result.stdout) == (0, "default design\n"), result.stderr
+
+
+def test_doc_update_continues_without_a_design_document(tmp_path: Path) -> None:
+    command = _read_command("kaji-i-doc-update")
+    result = _run_skill_command(command, tmp_path, _CONFIGURED_DIR)
+    assert result.returncode == 0, result.stderr
+    assert "skipping" in result.stdout
+
+
+def test_fix_design_stages_the_design_in_the_configured_directory(configured_repo: Path) -> None:
+    _write_design(configured_repo, _CONFIGURED_DIR, "fixed design\n")
+    blocks = extract_shell_blocks(_skill_text("kaji-issue-fix-design"))
+    command = _only([block for block in blocks if "git add" in block])
+    stage, separator, _ = command.partition(" && git commit")
+    assert separator
+    result = _run_skill_command(stage, configured_repo, _CONFIGURED_DIR)
+    assert result.returncode == 0, result.stderr
+    staged = _git(configured_repo, "diff", "--cached", "--name-only")
+    assert staged == f"{_CONFIGURED_DIR}/issue-42-original-title.md"
+
+
+def test_verify_design_shows_the_fix_in_the_configured_directory(configured_repo: Path) -> None:
+    before = _git(configured_repo, "rev-parse", "HEAD")
+    _write_design(configured_repo, _CONFIGURED_DIR, "fixed design\n")
+    _git(configured_repo, "commit", "-am", "fix design")
+    text = _skill_text("kaji-issue-verify-design")
+    command = _only(re.findall(r"`(git -C \[worktree_dir\] diff [^`]*)`", text))
+    result = _run_skill_command(
+        command,
+        configured_repo,
+        _CONFIGURED_DIR,
+        **{"<pre-fix SHA>": before, "<post-fix SHA>": "HEAD"},
+    )
+    assert result.returncode == 0, result.stderr
+    assert "+fixed design" in result.stdout
+
+
+def test_skills_do_not_hardcode_the_design_directory() -> None:
+    """コマンドではない記述も守る。固定の場所は、設定が既定値の kaji 自身では誤りに気づけない。"""
+    # 設計書を読まないことを述べるために既定の場所を挙げている
+    exempt = _SKILLS / "kaji-issue-small-change-execute" / "SKILL.md"
+    documents = sorted(_SKILLS.rglob("*.md"))
+    assert exempt in documents
+    hardcoded = [
+        str(path.relative_to(_SKILLS))
+        for path in documents
+        if path != exempt and _DEFAULT_DIR in path.read_text(encoding="utf-8")
+    ]
+    assert hardcoded == []
+
+
+def test_skills_using_design_dir_say_how_to_resolve_it() -> None:
+    """workflow からの起動と手での起動のどちらかの決め方が欠けると、場所が定まらない。"""
+    users = {
+        path.parent.name: text
+        for path in sorted(_SKILLS.glob("*/SKILL.md"))
+        if "[design_dir]" in (text := path.read_text(encoding="utf-8"))
+    }
+    assert set(_SKILLS_READING_DESIGN) <= set(users)
+    unresolved = [
+        name
+        for name, text in users.items()
+        if "directory part of `design_path`" not in _flat(text)
+        or "output of `kaji config design-dir`" not in _flat(text)
+    ]
+    assert unresolved == []
