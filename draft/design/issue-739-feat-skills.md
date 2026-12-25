@@ -55,15 +55,22 @@ Report everything you find, then sort it. A finding is `Must Fix` only when at l
 Every other finding is `Should Fix`: keep it in the report, but not in the Remaining items or as a reason for a
 send-back.
 
-- Judge by 2 and 3 a deviation only from a detail of the design document, and a violation that appears only with an
-  input or state that the violated text does not name. For example, a value that no known source sends, in a response
-  field the code does not use, is `Should Fix`.
+- Condition 1 needs neither proof of harm nor an input that the requirement names one by one: a general requirement
+  covers every case in its scope. It needs a basis that the case is in that scope. Without one (for example, a value
+  that no known source sends, in a response field the code does not use), judge by 2 and 3.
+- Judge by 2 and 3 a deviation only from a detail of the design document.
 - The weight or result of a review viewpoint shows where to look closely; it does not make a finding `Must Fix`.
-- Send-backs that a skill states directly (missing sources, provenance, labels, tests, or evidence, and failed gates)
-  stay as they are.
+- Send-backs a skill states directly (missing sources, provenance, labels, tests, evidence; failed gates) stay as is.
 
 Write the Remaining items row of each `Must Fix` as follows.
 ```
+
+条件 1 は、次のように分ける。違反が確認できれば、実害の立証も、個別の入力の列挙も求めない。
+
+| 場合 | 扱い |
+|------|------|
+| 要件の対象に入ると確認できる。「すべての正常終了で」のような包括的な要件も含む | 条件 1 で Must Fix |
+| 要件の文言には関わるが、その入力が対象に入る根拠がない。発生元を示せない仮説 | 条件 1 に当たらない。2 と 3 で判定する |
 
 この後に、残件表の行の書き方（今の § 2 の箇条書きと例）が続く。節の番号 § 1〜§ 6 は変えない。
 修正側と確認側の skill が § 3、§ 4、§ 5 を番号で参照しているためである。
@@ -93,7 +100,7 @@ context 変数、引数、workflow YAML は変えない。
 
 | Finding | Disposition | Reason | Evidence |
 |---------|-------------|--------|----------|
-| Finding 2: 使わない項目の `NaN` を拒否する | Rebuttal | Not a Must Fix。1: 完了条件は `NaN` を挙げていない。2: 送ってくる相手がない。3: 失うものがない | 証拠: （応答の仕様と呼び出し元）。代替: なし。残るリスク: 仕様外の応答を受理する |
+| Finding 2: 使わない項目の `NaN` を拒否する | Rebuttal | Not a Must Fix。1: `NaN` を送る相手がなく、完了条件の「取得の失敗」の対象に入る根拠がない。2: 送ってくる相手がない。3: 失うものがない | 証拠: （応答の仕様と呼び出し元）。代替: なし。残るリスク: 仕様外の応答を受理する |
 ```
 
 ### 判定の例
@@ -102,8 +109,10 @@ context 変数、引数、workflow YAML は変えない。
 
 | 例 | 判定 | 当たる条件 |
 |----|------|------------|
-| 使わない項目の `NaN`。発生元を示せない（#720） | Should Fix | なし。完了条件に関わるが、`NaN` は条件に書かれていない |
-| 取得の失敗を「差し戻しなし」と扱う。回線の切断で起こる | Must Fix | 2（完了条件が取得の失敗を挙げていれば 1 も） |
+| 使わない項目の `NaN`。発生元を示せない（#720） | Should Fix | なし。発生元がなく、完了条件の対象に入る根拠がない |
+| 人が「すべての正常終了で件数を表示する」と決めたのに、0 件のときだけ表示がない | Must Fix | 1。0 件は正常終了に含まれる。明記も実害の立証も要らない |
+| 完了条件が「外部の応答に `NaN` があれば止まる」と明記し、止まらない | Must Fix | 1。発生元を示さなくてよい |
+| 取得の失敗を「差し戻しなし」と扱う。回線の切断で起こる | Must Fix | 2。完了条件が取得の失敗を対象にしていれば 1 も |
 | 確認後に別のプロセスが保存した編集を、上書きして失う。まれにしか起こらない | Must Fix | 3 |
 | 完了条件が求める機能がない | Must Fix | 1 |
 | 設計書のテスト戦略にあるテストがない | Must Fix | 1 |
@@ -118,10 +127,11 @@ context 変数、引数、workflow YAML は変えない。
 
 | 状態 | 扱い |
 |------|------|
-| 経路はありそうだが、レビュー役が確かめられない | 3 に当たれば Must Fix。当たらなければ、不確かな点を書いて Should Fix |
+| 経路はありそうだが、レビュー役が確かめられない | 要件の対象に入ると確認できれば、経路や実害を示せなくても 1 で Must Fix。3 に当たるときも Must Fix。どちらでもなければ、不確かな点を書いて Should Fix |
 | 未決の one-way door | 今と同じ `ABORT`。`critical-decision-checklist.md` は変えない |
 | 修正が新しい欠陥を生んだ | `Regression N` は「Must Fix 相当の欠陥」なので、同じ定義で判定する。verdict に含めるかどうかは `rebuttal.md` § 5 のまま |
-| `Not a Must Fix` の反論 | 確認側が § 2 で判定し直す。1〜3 のどれにも当たらなければ `Rebuttal accepted / finding withdrawn`。1 つでも当たれば `Rebuttal rejected / remains` |
+| `Not a Must Fix` の反論 | 4 条件に当たらなくても、これだけで反論できる。確認側が § 2 で判定し直す。1〜3 のどれにも当たらなければ `Rebuttal accepted / finding withdrawn`。1 つでも当たれば `Rebuttal rejected / remains` |
+| 対象外のレビュー（readiness、docs、PR、軽量経路、incident、final-check）の指摘への `Not a Must Fix` | 認めない。今と同じ 4 条件だけで反論する |
 | 導入済みの repo で対象の skill を編集している | `kaji update` の既存の `edited` の衝突として扱われる。新しい処理は加えない |
 
 ## 制約・前提条件
@@ -141,10 +151,10 @@ context 変数、引数、workflow YAML は変えない。
 | パス | 変更 | 行数（変更前 → 試作） |
 |------|------|------|
 | `.claude/skills/_shared/review-proportionality.md` | § 1、§ 2、§ 4、§ 5 | 143 → 163 |
-| `.claude/skills/_shared/rebuttal.md` | § 2 の最後の段落 | 252 → 252 |
+| `.claude/skills/_shared/rebuttal.md` | § 2 の冒頭の文と最後の段落 | 252 → 253 |
 | `.claude/skills/kaji-issue-review-design/SKILL.md` | 判定の記述と雛形、重複の削除 | 415 → 400 |
-| `.claude/skills/kaji-issue-review-code/SKILL.md` | 判定の記述と雛形、重複の削除 | 348 → 342 |
-| 合計 | | 1,158 → 1,157 |
+| `.claude/skills/kaji-issue-review-code/SKILL.md` | 判定の記述と雛形、重複の削除 | 348 → 339 |
+| 合計 | | 1,158 → 1,155 |
 | `docs/dev/shared_skill_rules.md` / `.ja.md` | 6 skill の説明と、共通参照の表 | — |
 | `docs/dev/development_workflow.md` / `.ja.md` | 「設計書を確かめる場所」の表に、Must Fix の定義の行を加える | — |
 | `docs/rfc/review-proportionality.md` | B2 の状態 | — |
@@ -165,12 +175,26 @@ fix と verify の 4 つの skill は変えない。反論の可否は `rebuttal
 
 ### 2. `_shared/rebuttal.md`
 
-§ 2 の最後の段落（定義の所在）を、次の内容に置き換える。
+§ 2 の 2 か所を直す。
 
-- 設計とコードのレビューでは、`review-proportionality.md` § 2 が `Must Fix` を定義する。`Not a Must Fix` も反論の条件として認める。
-- ほかのレビューは、今までどおり各 skill の定義に従う。
+- 冒頭の「次の 4 条件のどれかに当たる場合だけ」という限定に、設計・コードのレビューだけの例外を加える。文案は次のとおり。
 
-4 条件の番号と本文は変えない。修正側の skill にある「条件に当たらなければ反論しない」という指示と矛盾しないように、反論を認める側の正本であるこの節に書く。
+  ```markdown
+  A Rebuttal is allowed only when one of the following four conditions applies or, in the design and code review cycles
+  only, when the finding is `Not a Must Fix` (last paragraph).
+  ```
+
+- 最後の段落（定義の所在）を、次の文案に置き換える。
+
+  ```markdown
+  In the design and code review cycles (review, fix, verify), [review-proportionality.md](review-proportionality.md) § 2
+  defines `Must Fix`; `Not a Must Fix` means that a finding meets none of it. Other reviews follow their own skill.
+  ```
+
+これで、修正側の「条件に当たらなければ反論しない」と、確認側の § 4「主張する条件（§ 2）に当たるか」「条件の外なら却下」は、どちらも § 2 を見て、
+`Not a Must Fix` だけの反論を認められた根拠として扱う。§ 4 の文は変えない。
+
+4 条件の番号と本文は変えない。
 
 ### 3. `kaji-issue-review-design/SKILL.md`
 
@@ -193,9 +217,9 @@ Step 1.5 の「Order of the Gate Check decision」、「Key decision audit」の
 | 観点 1 の Pre-Handoff Review の項目 | 残した不足の理由が成り立たないとき、一律に Must Fix にせず、不足そのものを § 2 で判定する |
 | Step 3 の雛形 | 設計レビューと同じ |
 | 「Choosing the status」の `BACK` | 「設計の問題」を「設計の `Must Fix`」にする。Should Fix だけで設計に戻さないため |
-| 重複の削除 | type を決められない場合の再掲、Step 2.5 の一般的な例 |
+| 重複の削除 | type を決められない場合の再掲、Step 1.4 の目的の再掲（同じ節の冒頭にある）、Step 2.5 の一般的な例 |
 
-観点 4 の「テストや検証がなければ Changes Requested」と、Step 1.4、Step 1.5 は変えない。
+観点 4 の「テストや検証がなければ Changes Requested」と、Step 1.4 の判定、Step 1.5 は変えない。
 
 ### 5. docs と CHANGELOG
 
@@ -218,7 +242,7 @@ Step 1.5 の「Order of the Gate Check decision」、「Key decision audit」の
 | 採用の決め方 | 事前の比較を条件にせず、merge 後の実案件で比べ、問題があれば戻す | 人の決定: Issue #739「重要判断」2 行目 | 戻し方を方針 6 に書いた |
 | High の不足を自動で Must Fix にしない | やめる。RFC も直す | AI の仮定（Issue #739「重要判断」3 行目に明記。後から変えられる）。確認: `review-design`、実案件 5 件 | type 別の観点の ❌ も同じ扱いにした |
 | 設計書の細部にだけ反する指摘 | 経路を示せなければ Should Fix | AI の仮定（同 4 行目に明記）。確認: 同上 | 定義の下の 1 項目目 |
-| 特定の入力や状態でだけ現れる違反の扱い | 違反したとされる文言がその入力や状態を挙げていなければ、2 と 3 で判定する | AI の仮定。根拠: #720 の指摘は完了条件にも結び付けられており、この扱いがないと同じ指摘が 1 に当たる。確認: `review-design`、実案件 5 件 | 完了条件が挙げた異常系の未達は、1 のまま Must Fix になる |
+| 要件の対象に入る根拠がない仮説の扱い | 1 に当てず、2 と 3 で判定する。対象に入ると確認できた違反は、列挙や実害の立証がなくても 1 で Must Fix | 後半は人の決定: Issue #739 の完了条件 4。前半は AI の仮定。根拠: 完了条件 2 と、#720 の指摘が完了条件にも結び付けられていたこと。確認: `verify-design`、実案件 5 件 | 0 件の表示と `NaN` を、両側の例として「判定の例」に置いた |
 | 必須のテスト | 設計書か規約が求めるテストの欠落は 1 に当たる | 人の決定: Issue #739 の完了条件 4。文言は AI の具体化。確認: `review-design` | 設計書の細部への違反（Should Fix になりうる）と区別するため、定義に明記した |
 | 反論の根拠の置き方 | 4 条件に番号を足さず、`Not a Must Fix` という名前で設計・コードのレビューだけに認める | AI の仮定。根拠: `rebuttal.md` は対象外のレビューも使う。確認: `review-design` / `review-code` | `rebuttal.md` § 2 と `review-proportionality.md` § 4、§ 5 |
 | Pre-Handoff Review で残した不足 | 一律の Must Fix をやめ、不足そのものを § 2 で判定する | AI の仮定。根拠: Issue のスコープ「Must Fix の決め方に触れる記述を合わせる」と完了条件 2。テストや完了条件の不足は 1 に当たるので、差し戻しのまま。確認: `review-design` | 記録の書き方と、証跡がない場合の `BACK_IMPLEMENT` は変えない |
@@ -246,8 +270,9 @@ docs-only に準じる変更（skill と docs の文章）。`kaji_harness/` の
 - § 2 に 3 つの条件があり、2 は経路、3 は損失を Basis に求める。3 はまれな場合も含む。
 - 定義に当たらない指摘は `Should Fix` として報告に残り、残件表と差し戻しの理由に入らない。
 - 完了条件、人の決定、品質ゲート、必須のテストが条件 1 に挙がっている。既存の直接の差し戻しを変えないことが書かれている。
+- 条件 1 に、実害の立証と入力の列挙が要らないこと、対象に入る根拠が要ることの両方が書かれている。
 - 2 つのレビュー skill の、重み・観点・雛形が § 2 を参照する。`review-design` に、High の不足を自動で Must Fix にする規則がない。
-- `rebuttal.md` § 2 が定義と `Not a Must Fix` を指し、4 条件の番号は変わらない。§ 4 と § 5 に、書き方と判定の仕方がある。
+- `rebuttal.md` § 2 の冒頭の文が、4 条件に加えて `Not a Must Fix` を認め、設計・コードのレビューに限っている。最後の段落が定義を指し、4 条件の番号は変わらない。§ 4 と § 5 に、書き方と判定の仕方がある。
 
 変更に合わせて直す既存のテスト:
 
@@ -280,7 +305,7 @@ docs-only に準じる変更（skill と docs の文章）。`kaji_harness/` の
 | `make verify-docs` | 文書のリンクと anchor が切れていない |
 | `git diff --numstat be4f06b2 -- .claude/skills` | 追加行が削除行を超えない |
 | `git grep -nE "Must Fix" -- .claude/skills/_shared .claude/skills/kaji-issue-review-design .claude/skills/kaji-issue-review-code` | 定義と食い違う記述が残っていない |
-| 「判定の例」の 11 件を、変更後の文面だけで判定する | 表の判定と一致する。結果を実装の完了報告に書く |
+| 「判定の例」の 13 件を、変更後の文面だけで判定する | 表の判定と一致する。結果を実装の完了報告に書く |
 
 ### 長時間 acceptance の配置
 
