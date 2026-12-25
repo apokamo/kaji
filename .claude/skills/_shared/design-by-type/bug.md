@@ -88,7 +88,7 @@ Follow the size definitions in the repository's `test` conventions (resolve the 
 - File I/O / subprocess / internal service integration → Medium
 - External API / E2E → Large
 
-Write the reproduction test so that it asserts the OB; the design is verified when it changes from FAIL before the fix
+Write the reproduction test so that it asserts the EB; the design is verified when it changes from FAIL before the fix
 to PASS after the fix.
 
 ### 9. Affected documents

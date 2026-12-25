@@ -196,7 +196,9 @@ kaji issue read-verdicts [issue_id] --for implement
 
 Follow "Test strategy" in the design document and the type-specific guide.
 
-- For runtime code changes, write the designed tests first and confirm that they fail as expected.
+- For runtime code changes, write the designed tests before changing the code, and confirm the expected result first:
+  feat and bug tests fail; refactor safety-net tests pass, because they pin down the current behavior.
+  For a bug, a real failure log can replace the failure before the fix (conditions: the bug guide).
 - For docs-only / metadata-only / packaging-only changes, do not mechanically add permanent tests when the designed change-specific verification is enough.
 - Decide the test size by resource constraints, and mark it `small` / `medium` / `large` the way the repository's `test` conventions say.
 - Omitting tests the design requires, adding tests on your own that the design marked unnecessary, and skipping because of environment problems are forbidden.
@@ -214,7 +216,8 @@ finally reports no regressions.
 
 ### Step 5: Refactor
 
-Improve readability and structure, and confirm that the tests still pass. Keep the additional measurements and safety-net contract of the type-specific guide.
+Improve readability and structure, and confirm that the tests still pass. For a bug, make no such improvements;
+only confirm that the tests still pass. Keep the additional measurements and safety-net contract of the type-specific guide.
 
 ### Step 6: Update docs
 
