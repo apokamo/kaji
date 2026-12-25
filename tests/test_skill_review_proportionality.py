@@ -1,4 +1,6 @@
-"""設計・コードのレビューで必須の結果と手段を分ける共有規則（Issue #696）を skill の文言で検証する。
+"""設計・コードのレビューの共有規則を skill の文言で検証する。
+
+必須の結果と手段の分離（Issue #696）と、``Must Fix`` の定義（Issue #739）を対象とする。
 
 skill は agent 向けの手順書で kaji のコードではないため、正本 ``_shared/review-proportionality.md`` の節・語と、
 対象 6 skill からの参照・テンプレートの文言をキー文字列で確かめる（ファイル I/O のため medium）。
@@ -15,6 +17,7 @@ import pytest
 _ROOT = Path(__file__).resolve().parent.parent
 _SKILLS = _ROOT / ".claude" / "skills"
 _RULE = _SKILLS / "_shared" / "review-proportionality.md"
+_REBUTTAL = _SKILLS / "_shared" / "rebuttal.md"
 _REF = "_shared/review-proportionality.md"
 _FILE_NAME = "review-proportionality.md"
 
@@ -25,7 +28,7 @@ TARGET_SKILLS = REVIEW_SKILLS + FIX_SKILLS + VERIFY_SKILLS
 
 SECTION_HEADINGS = (
     "## 1. Scope",
-    "## 2. Writing a required outcome (review side)",
+    "## 2. `Must Fix`: definition and required outcome (review side)",
     "## 3. Scope of an agreed fix (fix side)",
     "## 4. Rejecting the request itself",
     "## 5. Verifying the fix (verify side)",
@@ -100,7 +103,7 @@ def test_rule_scope_is_limited_to_six_skills_and_keeps_rebuttal(rule: str) -> No
 
 @pytest.mark.medium
 def test_rule_b1_writes_required_outcome_and_reason(rule: str) -> None:
-    section = _flat(_section(rule, "## 2. Writing a required outcome", "\n## "))
+    section = _flat(_section(rule, "## 2. `Must Fix`", "\n## "))
     assert "**required outcome**" in section and "**reason**" in section
     assert "only when the governing contract" in section
     assert "one piece of evidence" in section
@@ -118,6 +121,95 @@ def test_rule_b1_writes_required_outcome_and_reason(rule: str) -> None:
     for word in ("`Unresolved / remains`", "`Rebuttal rejected / remains`", "`Partially accepted`"):
         assert word in section, word
     assert "outcome that is not met yet" in section
+
+
+def _must_fix_conditions(rule: str) -> dict[int, str]:
+    """§ 2 の番号付きの条件 1〜3 を、番号ごとの本文で返す。"""
+    section = _section(rule, "## 2. `Must Fix`", "\n## ")
+    listed = section[: section.index("Every other finding is `Should Fix`")]
+    items = re.split(r"^(\d)\. ", listed, flags=re.MULTILINE)[1:]
+    return {int(n): _flat(body) for n, body in zip(items[::2], items[1::2], strict=True)}
+
+
+@pytest.mark.medium
+def test_must_fix_has_three_conditions(rule: str) -> None:
+    conditions = _must_fix_conditions(rule)
+    assert sorted(conditions) == [1, 2, 3]
+    # 1: 今までどおり差し戻すもの
+    for word in (
+        "Completion criteria",
+        "human decision",
+        "required convention",
+        "quality gate",
+        "lacks a test that the design or the conventions require",
+        "implementation cannot start",
+    ):
+        assert word in conditions[1], word
+    # 2: 起こる経路を Basis に書く
+    assert "supported use" in conditions[2]
+    assert "Write in the Basis whose operation, or input from where, leads to it" in conditions[2]
+    # 3: まれでもよい。失うものを Basis に書く
+    assert "cannot be undone" in conditions[3] and "safety problem" in conditions[3]
+    assert "even rarely" in conditions[3]
+    assert "Write in the Basis what is lost or exposed, and how" in conditions[3]
+
+
+@pytest.mark.medium
+def test_finding_outside_definition_stays_as_should_fix(rule: str) -> None:
+    section = _flat(_section(rule, "## 2. `Must Fix`", "\n## "))
+    assert "Report everything you find, then sort it" in section
+    assert "only when at least one of these holds" in section
+    assert (
+        "Every other finding is `Should Fix`: keep it in the report, but not in the Remaining items "
+        "or as a reason for a send-back." in section
+    )
+    assert "does not make a finding `Must Fix`" in section
+
+
+@pytest.mark.medium
+def test_condition_1_covers_general_requirements_but_needs_a_basis(rule: str) -> None:
+    """違反が確認できれば列挙も実害の立証も求めず、対象に入る根拠がない仮説は 2 と 3 で判定する。"""
+    section = _flat(_section(rule, "## 2. `Must Fix`", "\n## "))
+    assert "Condition 1 needs neither proof of harm nor an input" in section
+    assert "a general requirement covers every case in its scope" in section
+    assert "It needs a basis that the case is in that scope" in section
+    assert "judge by 2 and 3" in section
+    assert "only from a detail of the design document" in section
+
+
+@pytest.mark.medium
+def test_direct_send_backs_are_unchanged(rule: str) -> None:
+    section = _flat(_section(rule, "## 2. `Must Fix`", "\n## "))
+    begin = section.index("Send-backs a skill states directly")
+    item = section[begin : section.index("stay as is", begin)]
+    for word in ("sources", "provenance", "labels", "tests", "evidence", "failed gates"):
+        assert word in item, word
+
+
+@pytest.mark.medium
+def test_rebuttal_accepts_not_a_must_fix_only_in_design_and_code_cycles(rule: str) -> None:
+    text = _REBUTTAL.read_text(encoding="utf-8")
+    section = _section(text, "## 2. When a rebuttal is allowed", "\n## ")
+    # 4 条件の番号は変えない
+    assert re.findall(r"^(\d)\. \*\*", section, flags=re.MULTILINE) == ["1", "2", "3", "4"]
+    opening = _flat(section[: section.index("1. **Factual error**")])
+    assert "only when one of the following four conditions applies or" in opening
+    assert "in the design and code review cycles only" in opening
+    assert "`Not a Must Fix`" in opening
+    last = _flat(section.strip().split("\n\n")[-1])
+    assert "In the design and code review cycles (review, fix, verify)" in last
+    assert "[review-proportionality.md](review-proportionality.md) § 2 defines `Must Fix`" in last
+    assert "Other reviews follow their own skill" in last
+
+    # 書き方（§ 4）と判定（§ 5）
+    writing = _flat(_section(rule, "## 4. Rejecting the request itself", "\n## "))
+    assert "`Not a Must Fix`" in writing
+    assert "why each of the three conditions of § 2 does not apply" in writing
+    judging = _flat(_section(rule, "## 5. Verifying the fix", "\n## "))
+    begin = judging.index("`Rebuttal` rows that claim `Not a Must Fix`")
+    item = judging[begin : judging.index(" - ", begin)]
+    assert "yourself" in item and "§ 2" in item
+    assert "only when none of the three conditions applies" in item
 
 
 @pytest.mark.medium
@@ -249,13 +341,16 @@ def test_rule_has_no_issue_numbers_or_unbundled_docs(rule: str) -> None:
 
 @pytest.mark.medium
 def test_rule_is_referenced_only_by_target_skills() -> None:
-    """他の利用先（doc / incident / PR / ready / small-change / final-check など）に影響しない。"""
+    """他の利用先（doc / incident / PR / ready / small-change / final-check など）は直接参照しない。
+
+    共通の ``rebuttal.md`` は、設計・コードのレビューに限って定義の場所を示す。
+    """
     referrers = {
         str(path.relative_to(_SKILLS))
         for path in _SKILLS.rglob("*.md")
         if path != _RULE and _FILE_NAME in path.read_text(encoding="utf-8")
     }
-    assert referrers == {f"{name}/SKILL.md" for name in TARGET_SKILLS}
+    assert referrers == {f"{name}/SKILL.md" for name in TARGET_SKILLS} | {"_shared/rebuttal.md"}
 
 
 # ============================================================
@@ -283,6 +378,55 @@ def test_review_skill_template_requires_outcome(name: str) -> None:
     row = next(line for line in remaining.splitlines() if line.startswith("| Finding 1 |"))
     assert "required outcome" in row and "reason" in row
     assert "only when the contract specifies it" in row
+
+
+@pytest.mark.medium
+@pytest.mark.parametrize("name", REVIEW_SKILLS)
+def test_review_skill_sorts_findings_by_definition(name: str) -> None:
+    """共通ルール・観点・雛形のどこからも、必須かどうかは § 2 で決める。"""
+    text = _skill(name)
+    common = _section(text, "## Common rules", "\n## ")
+    rule_line = next(line for line in common.splitlines() if f"[{_REF}]" in line)
+    assert "definition of `Must Fix`" in rule_line and "§ 2" in rule_line
+    step2 = _flat(_section(text, "### Step 2:", "\n### Step 2.5"))
+    assert f"[{_REF}](../{_REF}) § 2" in step2
+    template = _section(
+        text, "## Findings (Must Fix)", "## Staged check of the Completion criteria"
+    )
+    findings = _section(template, "## Findings (Must Fix)", "## Remaining items")
+    assert "condition" in findings and f"{_REF} § 2" in findings
+    row = next(line for line in template.splitlines() if line.startswith("| Finding 1 |"))
+    basis = row.split(" | ")[2]
+    assert "path" in basis and "loss" in basis
+    suggestions = template[template.index("(Should Fix)") :]
+    assert "every finding that is not a Must Fix" in suggestions
+    assert "uncertain" in suggestions
+    assert "no Must Fix" in next(line for line in text.splitlines() if "[ ] Approve" in line)
+
+
+@pytest.mark.medium
+def test_review_design_weight_does_not_decide_must_fix() -> None:
+    text = _flat(_skill("kaji-issue-review-design"))
+    begin = text.index("**Applying the weighting**")
+    note = text[begin : text.index("#### Key decision audit", begin)]
+    assert "where to look closely" in note
+    assert "decide CR with a Must Fix" not in text
+
+
+@pytest.mark.medium
+def test_review_code_aspects_are_sorted_by_definition() -> None:
+    """type 別の観点の ❌ も含め、共通観点の冒頭で § 2 による振り分けを求める。"""
+    text = _skill("kaji-issue-review-code")
+    intro = _flat(_section(text, "#### Common aspects", "\n1. **"))
+    assert "For every finding, including a ❌ of the type-specific aspects" in intro
+    assert f"decide Must / Should by [{_REF}](../{_REF}) § 2" in intro
+
+
+@pytest.mark.medium
+def test_review_code_back_needs_design_must_fix() -> None:
+    status = _section(_skill("kaji-issue-review-code"), "### Choosing the status", "\n> ")
+    row = next(line for line in status.splitlines() if line.startswith("| BACK |"))
+    assert "`Must Fix` in the design" in row
 
 
 @pytest.mark.medium

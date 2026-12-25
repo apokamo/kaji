@@ -100,10 +100,13 @@ def test_review_code_judges_recorded_reason_of_open_gaps() -> None:
     assert "When the latest Pre-Handoff Review comment leaves a gap uncorrected" in aspect
     assert "[_shared/rebuttal.md](../_shared/rebuttal.md) § 4" in aspect
     assert "[_shared/review-proportionality.md](../_shared/review-proportionality.md) § 4" in aspect
+    # 理由が成り立たなくても一律に必須とせず、不足そのものを Must Fix の定義で判定する
     assert (
         "When the reason does not hold, or the condition, the evidence, or the remaining risk is "
-        "missing, the gap is a `Must Fix`." in aspect
+        "missing, judge the gap itself by" in aspect
     )
+    assert "[_shared/review-proportionality.md](../_shared/review-proportionality.md) § 2" in aspect
+    assert "the gap is a `Must Fix`" not in aspect
 
 
 def test_review_code_asks_nothing_without_open_gaps() -> None:

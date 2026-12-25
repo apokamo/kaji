@@ -131,7 +131,8 @@ There is no fallback to the old format (ADR 008 decision 1).
 
 ## 2. When a rebuttal is allowed
 
-A Rebuttal is allowed only when one of the following four conditions applies.
+A Rebuttal is allowed only when one of the following four conditions applies or, in the design and code review cycles
+only, when the finding is `Not a Must Fix` (last paragraph).
 
 1. **Factual error**: a fact the finding relies on (code, documents, behavior) differs from the actual state
 2. **Already satisfies the governing contract**: the state the finding asks for is already satisfied, measured against
@@ -143,8 +144,8 @@ Governing contract = the Issue's decisions and Completion criteria, the approved
 source-of-truth documents.
 Preference or lack of time is not a rebuttal.
 
-The definition of `Must Fix` follows each review skill (the "Findings (Must Fix)" of `kaji-issue-review-design` /
-`kaji-issue-review-code` / `kaji-i-doc-review`).
+In the design and code review cycles (review, fix, verify), [review-proportionality.md](review-proportionality.md) § 2
+defines `Must Fix`; `Not a Must Fix` means that a finding meets none of it. Other reviews follow their own skill.
 
 ## 3. What a rebuttal must contain
 

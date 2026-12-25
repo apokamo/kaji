@@ -68,7 +68,7 @@ Read the following documents with the Read tool before starting work.
 
 - [_shared/report-unrelated-issues.md](../_shared/report-unrelated-issues.md) — rules for reporting unrelated problems found during the work
 - [_shared/rebuttal.md](../_shared/rebuttal.md) — format of the Remaining items table to include in a `RETRY` report (§ 1.2)
-- [_shared/review-proportionality.md](../_shared/review-proportionality.md) — how to write each Must Fix row of the Remaining items: the required outcome and its reason, a means only when the contract specifies it, optional implementation examples in the body (§ 2)
+- [_shared/review-proportionality.md](../_shared/review-proportionality.md) — the definition of `Must Fix`, and how to write each of its rows in the Remaining items: the required outcome and its reason, a means only when the contract specifies it, optional implementation examples in the body (§ 2)
 - [_shared/critical-decision-checklist.md](../_shared/critical-decision-checklist.md) — source of truth for the classification of human key decisions, AI assumptions, and one-way doors, and for the stop conditions. Always load it before the review
 
 ## Procedure
@@ -190,12 +190,8 @@ undecided one-way door.
 
 #### When a primary source cannot be accessed
 
-If a primary source cannot be accessed, ask the designer to address it as **Changes Requested**.
-
-For how to address it, see the "Accessibility rule for primary sources" in `kaji-issue-design`:
-- Public URL → list it as is
-- Login required / paid → download it and place it in the repository, or quote the relevant part
-- Internal only / NDA → not allowed; substitute a public version or a quote
+If a primary source cannot be accessed, ask the designer to address it as **Changes Requested**, following the
+"Accessibility rule for primary sources" in `kaji-issue-design`.
 
 #### Get the type and weight the viewpoints
 
@@ -233,7 +229,7 @@ kaji issue view [issue_id] --json labels --jq '[.labels[].name] | map(select(sta
 - **refactor**: the baseline measurement command is stated / improvement metrics are measurable / there is a declaration that the public interface is unchanged / the safety-net test approach is clear
 - **docs**: type=docs is basically the territory of `/kaji-i-doc-review`. Arriving at review-design of the dev workflow is a wrong route → consider a send-back to `/kaji-i-doc-update`
 
-> **Applying the weighting**: if a viewpoint marked "High" in the table above has a gap, decide CR with a Must Fix. For "Low", keep it as a Should Fix. For findings on viewpoints unrelated to the type (common ones), decide Must / Should by content as before.
+> **Applying the weighting**: the weight shows where to look closely. Whatever the weight, decide Must / Should by [_shared/review-proportionality.md](../_shared/review-proportionality.md) § 2.
 
 #### Key decision audit
 
@@ -247,11 +243,8 @@ general design quality review.
 5. Referring to "Decision axes that tend to be one-way doors" in the same source of truth, whether the AI has not filled
    an undecided representative axis with its own interpretation
 
-Decide as follows.
-
-- Truly undecided matters or a contradiction in the source of truth → `ABORT`
-- A decision exists but the provenance transcription or referencing is insufficient, or the design deviates from an explicitly stated approach → `RETRY`
-- Only refinement of decided approaches and checkable two-way-door assumptions → continue with the normal review
+Decide by "Order of the Gate Check decision" in Step 1.5. When only refinement of decided approaches and checkable
+two-way-door assumptions remain, continue with the normal review.
 
 #### Review criteria
 
@@ -269,8 +262,6 @@ Review based on the following general principles.
 
 3. **Reliability and edge cases (Reliability)**:
    - **Source of Truth**: is the design consistent with the content of the primary sources? (Is it based on understanding rather than copy-paste?)
-   - **Decision Provenance**: are the source of human decisions, AI assumptions, and the refinements made in the design separated?
-   - **No Downgrade**: is the source of truth designated by a human not overwritten, weakened, or demoted?
    - **Error Handling**: is the behavior defined not only for the normal path but also for abnormal paths (errors, boundary values)?
    - **Divergence from primary sources**: is there anything stated in the primary sources that the design does not take into account?
 
@@ -295,12 +286,6 @@ Review based on the following general principles.
 ### Step 2.5: Staged check of the Completion criteria
 
 If the Issue body has a `## Completion criteria` section, check that the design is structured so it can meet the Completion criteria.
-
-Examples of what to check:
-- Whether the test approach of the design document meets what the Completion criteria require
-- Whether the assessment of Affected documents is consistent with the Completion criteria
-- Whether no condition that should be handled at the design stage is missing
-
 Include the result in the Issue comment of Step 3 as evidence for later steps.
 
 ### Step 3: Comment the review result
@@ -337,7 +322,7 @@ kaji issue comment [issue_id] --commit \
 ## Findings (Must Fix)
 
 - [ ] **Finding 1 — item**: content of the finding
-  - (Missing requirements, logical contradictions, unclear interfaces, etc.)
+  - (Which condition of _shared/review-proportionality.md § 2 it meets: 1, 2, or 3)
   - **Relation to primary sources**: (if applicable)
   - (Optional implementation examples go here or under Suggestions, not in the Remaining items)
 
@@ -347,12 +332,11 @@ kaji issue comment [issue_id] --commit \
 
 | ID | Summary | Basis | Origin |
 |----|---------|-------|--------|
-| Finding 1 | (The required outcome and its reason; a means is required only when the contract specifies it. A counterexample is one piece of evidence, not the whole pass condition) | (Section/line of the design document and commit SHA) | `Initial` |
+| Finding 1 | (The required outcome and its reason; a means is required only when the contract specifies it. A counterexample is one piece of evidence, not the whole pass condition) | (Section/line of the design document and commit SHA. For condition 2, also the path that leads to it; for 3, the loss or exposure) | `Initial` |
 
 ## Suggestions (Should Fix)
 
-- **Item**: content of the suggestion
-  - (Better naming, a structure that considers future needs, etc.)
+- **Item**: (every finding that is not a Must Fix, with what is uncertain about it)
 
 ## Staged check of the Completion criteria
 
@@ -363,7 +347,7 @@ Whether the design-stage Completion criteria are met:
 
 ## Verdict
 
-[ ] Approve (implementation can start)
+[ ] Approve (no Must Fix; implementation can start)
 [ ] Changes Requested (design fix needed)
 EOF
 ```

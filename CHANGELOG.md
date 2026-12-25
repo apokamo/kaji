@@ -69,6 +69,20 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- **Design and code reviews send back only important problems that can really
+  occur** (#739). `_shared/review-proportionality.md` § 2 now defines `Must Fix`
+  for `kaji-issue-{review,fix,verify}-{design,code}`: a violation (completion
+  criteria, a human decision, a required convention, a quality gate, a missing
+  required test, or a design that leaves the central behavior undecided), real
+  harm on a path that occurs in supported use, or an irreversible loss or safety
+  problem even if rare. Every other finding stays in the report as `Should Fix`
+  and is not a reason for a send-back. A gap in a viewpoint weighted High is no
+  longer `Must Fix` by itself, and a design problem found in the code review
+  returns `BACK` only when it is `Must Fix`. The fix can rebut a finding as
+  `Not a Must Fix`, and the verify judges it by the same definition.
+  - Unchanged: the send-backs for missing primary sources, provenance, type
+    labels, Pre-Handoff Review evidence or required tests, and for failed quality
+    gates; the verdict values, the report columns, and all other reviews.
 - **`/kaji-issue-close` and `_shared/skill-tmp-resolve.md` call the new commands**
   (#721). The new skills need a `kaji` that has these commands: update kaji before,
   or together with, the skills. With an older kaji they stop at the first command,

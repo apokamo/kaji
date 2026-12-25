@@ -65,7 +65,7 @@ Before starting work, resolve the `develop` and `test` procedures of the reposit
 
 - [_shared/report-unrelated-issues.md](../_shared/report-unrelated-issues.md) — rules for reporting unrelated issues found during the work
 - [_shared/rebuttal.md](../_shared/rebuttal.md) — the format of the Remaining items included in a `RETRY` report (§ 1.2)
-- [_shared/review-proportionality.md](../_shared/review-proportionality.md) — how to write each Must Fix row of the Remaining items: the required outcome and its reason, a means only when the contract specifies it, optional implementation examples in the body (§ 2)
+- [_shared/review-proportionality.md](../_shared/review-proportionality.md) — the definition of `Must Fix`, and how to write each of its rows in the Remaining items: the required outcome and its reason, a means only when the contract specifies it, optional implementation examples in the body (§ 2)
 
 ## Procedure
 
@@ -106,9 +106,6 @@ PHR_ROUTE_COUNT=$(kaji issue view [issue_id] --comments 2>/dev/null | grep -cE '
 - `PHR_COUNT == 0` or `PHR_ROUTE_COUNT == 0` → **BACK_IMPLEMENT** (→ implement step). Judge that `/kaji-issue-implement` Step 8.5 was not run / its output is missing, post the following as a Must Fix, and do not start the review:
   - "There is no Pre-Handoff Review comment on the Issue (or it has no `Route:` line). Re-run `/kaji-issue-implement`, complete Step 8.5, and then hand it to review again."
 - `PHR_COUNT ≥ 1` and `PHR_ROUTE_COUNT ≥ 1` → go to Step 1.5
-
-> **Purpose**: a hard boundary that holds back the self-assessment bypass of the pre-handoff review introduced in this Issue (gl:9).
-> Even on runtimes where the capability decision (subagent / self-check) does not work, review-code always stops it.
 
 ### Step 1.5: Independent test run (required)
 
@@ -182,11 +179,10 @@ In addition to the common aspects (1–4, below), check the following per type.
 
 **Handling of type=docs**: the source of truth for a docs-only review is `/kaji-i-doc-review`. Coming to this skill is a wrong route → consider a send-back to `/kaji-i-doc-review`.
 
-**When the type cannot be decided**: if, by the "order of precedence of the decision" above, the array had ≥ 2 elements or was empty, do not start the review; ask for a send-back to `/kaji-issue-review-ready`.
-
 #### Common aspects (independent of type)
 
-Review strictly from the following aspects.
+Review strictly from the following aspects. For every finding, including a ❌ of the type-specific aspects, decide
+Must / Should by [_shared/review-proportionality.md](../_shared/review-proportionality.md) § 2.
 
 1. **Consistency with the design**:
    - Does it fully meet the requirements of the design document?
@@ -194,7 +190,8 @@ Review strictly from the following aspects.
    - When the latest Pre-Handoff Review comment leaves a gap uncorrected, judge the recorded reason as
      [_shared/rebuttal.md](../_shared/rebuttal.md) § 4 says (for condition 4, also
      [_shared/review-proportionality.md](../_shared/review-proportionality.md) § 4), and write the result in the Summary of the report.
-     When the reason does not hold, or the condition, the evidence, or the remaining risk is missing, the gap is a `Must Fix`.
+     When the reason does not hold, or the condition, the evidence, or the remaining risk is missing, judge the gap
+     itself by [_shared/review-proportionality.md](../_shared/review-proportionality.md) § 2.
      A comment that leaves no gap uncorrected, including one in the earlier format, asks for nothing here.
 
 2. **Safety and robustness**:
@@ -220,11 +217,6 @@ Review strictly from the following aspects.
 ### Step 2.5: Staged check of the Completion criteria
 
 If the Issue body has a `## Completion criteria` section, check the conditions that can be confirmed at the code review stage.
-
-Examples of what to check:
-- Is the implementation consistent with the design document, and does it cover the features required by the Completion criteria?
-- Do the test results (S/M/L) meet the test requirements of the Completion criteria?
-- Do the docs updates meet the requirements of the Completion criteria?
 
 Include the results in the Issue comment of Step 3 as evidence for later steps.
 
@@ -268,6 +260,7 @@ Target type: `type:___`
 ## Findings (Must Fix)
 
 - [ ] **Finding 1 — file name:line**: concrete finding
+  - (Which condition of _shared/review-proportionality.md § 2 it meets: 1, 2, or 3)
   - (Optional implementation examples go here or under Improvement suggestions, not in the Remaining items)
 - [ ] ...
 
@@ -277,11 +270,11 @@ Target type: `type:___`
 
 | ID | Summary | Basis | Origin |
 |----|---------|-------|--------|
-| Finding 1 | (The required outcome and its reason; a means is required only when the contract specifies it. A counterexample is one piece of evidence, not the whole pass condition) | (path:line and commit SHA) | `Initial` |
+| Finding 1 | (The required outcome and its reason; a means is required only when the contract specifies it. A counterexample is one piece of evidence, not the whole pass condition) | (path:line and commit SHA. For condition 2, also the path that leads to it; for 3, the loss or exposure) | `Initial` |
 
 ## Improvement suggestions (Should Fix)
 
-- **file name**: suggestion of a better implementation pattern
+- **file name**: (every finding that is not a Must Fix, with what is uncertain about it)
 
 ## Good points
 
@@ -296,7 +289,7 @@ Whether the Completion criteria are met at the code review stage:
 
 ## Decision
 
-[ ] Approve (can be merged without fixes)
+[ ] Approve (no Must Fix; can be merged without fixes)
 [ ] Changes Requested (fixes needed)
 EOF
 )"
@@ -341,7 +334,7 @@ suggestion: |
 |--------|-----------|
 | PASS | Approve |
 | RETRY | Changes Requested |
-| BACK | The code review found a design-level problem (→ design). **Can be issued only when the workflow's `review-code.on` has a `BACK` key** |
+| BACK | The code review found a `Must Fix` in the design (→ design). **Can be issued only when the workflow's `review-code.on` has a `BACK` key** |
 | BACK_IMPLEMENT | The Step 1.4 hard gate fired (Pre-Handoff Review evidence missing). implement Step 8.5 was not run (→ implement) |
 | ABORT | Serious problem (no type label, several type labels, etc.) |
 
