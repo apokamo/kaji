@@ -60,7 +60,7 @@ flowchart TB
 | 起票 | `/kaji-issue-create` | Issue 作成、ラベル付与 |
 | レディネスレビュー | `/kaji-issue-review-ready` → `/kaji-issue-fix-ready` ループ | Issue 本文の記述品質ゲート |
 | 着手 | `/kaji-issue-start` | worktree 作成、Issue 本文 NOTE ブロックに Worktree / Branch を追記 |
-| 設計 | `/kaji-issue-design` | 設計書作成（`draft/design/issue-XXX-*.md`）、影響ドキュメント整理、テスト方針整理、ハンドオフ前 **design self-check**（review-design rubric 単一情報源） |
+| 設計 | `/kaji-issue-design` | 設計書作成（`draft/design/issue-XXX-*.md`）、影響ドキュメント整理、テスト方針整理 |
 | 設計レビュー | `/kaji-issue-review-design` | 一次情報・設計整合性・影響評価の確認 |
 | Baseline | `kaji-baseline-precheck` | agent を起動せず変更前 pytest を構造化し、clean / known_failures / not_applicable / blocked / invalid を判定 |
 | 実装 | `/kaji-issue-implement` | 実装、docs 更新、品質ゲート（`make check`）実行、ハンドオフ前 **pre-handoff review**（設計書の項目と実装・テストの照合） |
@@ -113,11 +113,10 @@ dev workflow のフローそのものは type に依存しないが、各スキ�
 
 ## Pre-Handoff Review
 
-`design → review-design` と `implement → review-code` の hand-off の直前に、作業した session が自分の結果を確かめる。どちらも必須とする。
+`implement → review-code` の hand-off の直前に、作業した session が自分の結果を確かめる。この確認は必須とする。
 
 | フェーズ | スキル内ステップ | 確認すること |
 |---------|------------------|------------------------|
-| design hand-off | `/kaji-issue-design` Step 2.6 (Self-Check) | 設計書を、review 側の rubric（review-design SKILL.md Step 1.5 / Step 2 § type 重み付け / § 重要判断 audit / § レビュー基準 1〜5）と突き合わせる。重複チェックリストは作らず、同 SKILL.md を rubric の単一情報源とする |
 | implement hand-off | `/kaji-issue-implement` Step 8.5 (Pre-Handoff Review) | 設計書のインターフェース・エラー処理・テスト戦略の全項目を、commit の後に 1 回、実装・テストと照合する |
 
 implement 側は、見つけた不足を直す。不足を残せるのは、`_shared/rebuttal.md` § 2 の反論の 4 条件のどれかに当たるときだけで、条件・証跡・残るリスクを記録する。結果は Issue コメント 1 件に残す。
@@ -136,13 +135,26 @@ implement 側は、この時点でほかの確認をしない。各確認の場�
 dev-small は Pre-Handoff Review の独立工程・報告を持たない。実装者の差分確認は `kaji-issue-small-change-execute` が行い、
 要件の充足・範囲の混在・自動 close の規約は `kaji-issue-small-change-review` の独立レビューが確かめる。本節の必須化は標準 dev に適用する。
 
-どちらの確認も、kaji workflow の正式 verdict（`PASS` / `RETRY` / `BACK` / `ABORT`）を独自には発行しない。後段の `/kaji-issue-review-design` / `/kaji-issue-review-code` が、結果を独立にレビューする。
+この確認は、kaji workflow の正式 verdict（`PASS` / `RETRY` / `BACK` / `ABORT`）を独自には発行しない。後段の `/kaji-issue-review-code` が、結果を独立にレビューする。
 
 詳細は以下を参照:
 
 - [workflow_completion_criteria.md](./workflow_completion_criteria.md) — フェーズ別確認項目、証跡責務、Issue 本文更新プロトコル
 - [documentation_update_criteria.md](./documentation_update_criteria.md)
 - [shared_skill_rules.md](./shared_skill_rules.md)
+
+### 設計書を確かめる場所
+
+設計の session は自分の設計書を採点しない。書き始める前に基準を読み、判定は独立レビューが行う。
+
+| 確認すること | 場所 |
+|---------|------------------|
+| 一次情報と、重要判断の出典の有無 | `/kaji-issue-review-design` Step 1.5（Gate Check） |
+| type ごとの重み付け | `/kaji-issue-review-design` Step 2「Get the type and weight the viewpoints」 |
+| 重要判断（人の決定、AI の仮定、正本の扱い） | `/kaji-issue-review-design` Step 2「Key decision audit」 |
+| 未決の one-way door | `/kaji-issue-review-ready`、`/kaji-issue-design` Step 1.55、`/kaji-issue-review-design` Step 1.5 と Step 2 |
+| レビュー基準 1〜5（責務の分離、インターフェース、信頼性、テスト、影響文書） | `/kaji-issue-review-design` Step 2「Review criteria」 |
+| 必要な節と、設計で確かめられる完了条件 | `/kaji-issue-design` Step 2.5、`/kaji-issue-review-design` Step 2.5 |
 
 ## 重要判断と one-way door
 

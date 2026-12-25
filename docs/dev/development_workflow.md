@@ -60,7 +60,7 @@ flowchart TB
 | Filing | `/kaji-issue-create` | Create the Issue, add labels |
 | Readiness review | `/kaji-issue-review-ready` → `/kaji-issue-fix-ready` loop | Quality gate for how the Issue body is written |
 | Start | `/kaji-issue-start` | Create the worktree, add Worktree / Branch to the NOTE block in the Issue body |
-| Design | `/kaji-issue-design` | Write the design document (`draft/design/issue-XXX-*.md`), sort out affected documents, sort out the test policy, **design self-check** before hand-off (review-design rubric as the single source of truth) |
+| Design | `/kaji-issue-design` | Write the design document (`draft/design/issue-XXX-*.md`), sort out affected documents, sort out the test policy |
 | Design review | `/kaji-issue-review-design` | Check primary sources, design consistency, and impact assessment |
 | Baseline | `kaji-baseline-precheck` | Without starting an agent, structure the pre-change pytest run and judge clean / known_failures / not_applicable / blocked / invalid |
 | Implementation | `/kaji-issue-implement` | Implement, update docs, run the quality gate (`make check`), **pre-handoff review** before hand-off (compare the design document with the implementation and tests, item by item) |
@@ -113,11 +113,10 @@ The dev workflow flow itself does not depend on type, but the processing inside 
 
 ## Pre-Handoff Review
 
-Right before the `design → review-design` and `implement → review-code` hand-offs, the session that did the work checks its own result. Both checks are mandatory.
+Right before the `implement → review-code` hand-off, the session that did the work checks its own result. This check is mandatory.
 
 | Phase | Step inside the skill | What it checks |
 |---------|------------------|------------------------|
-| design hand-off | `/kaji-issue-design` Step 2.6 (Self-Check) | The design document against the review side's rubric (review-design SKILL.md Step 1.5 / Step 2 § type weighting / § critical decision audit / § review criteria 1 to 5). No duplicate checklist is created; that SKILL.md is the single source of truth for the rubric |
 | implement hand-off | `/kaji-issue-implement` Step 8.5 (Pre-Handoff Review) | Every item of the design document's interface, error handling, and test strategy against the implementation and tests, in one pass after the commit |
 
 The implement side corrects the gaps it finds. A gap may stay only when one of the four rebuttal conditions of `_shared/rebuttal.md` § 2 applies, with the condition, the evidence, and the remaining risk recorded. The result is one Issue comment.
@@ -136,13 +135,26 @@ At start, `/kaji-issue-implement` reads [implement-quickref.md](./implement-quic
 dev-small has no separate Pre-Handoff Review step or report. `kaji-issue-small-change-execute` checks the implementer's diff,
 and the independent review of `kaji-issue-small-change-review` checks the requirements, scope mixing, and the auto-close rules. The mandate in this section applies to standard dev.
 
-Neither check issues a formal kaji workflow verdict (`PASS` / `RETRY` / `BACK` / `ABORT`) of its own. `/kaji-issue-review-design` / `/kaji-issue-review-code` review the result independently afterwards.
+This check does not issue a formal kaji workflow verdict (`PASS` / `RETRY` / `BACK` / `ABORT`) of its own. `/kaji-issue-review-code` reviews the result independently afterwards.
 
 For details, see:
 
 - [workflow_completion_criteria.md](./workflow_completion_criteria.md) — items to check per phase, evidence duties, Issue body update protocol
 - [documentation_update_criteria.md](./documentation_update_criteria.md)
 - [shared_skill_rules.md](./shared_skill_rules.md)
+
+### Where the design document is checked
+
+The design session does not score its own design document. It reads the criteria before it starts writing, and the independent review makes the judgment.
+
+| What is checked | Where |
+|---------|------------------|
+| Primary sources, and whether key decisions have a source | `/kaji-issue-review-design` Step 1.5 (Gate Check) |
+| Weighting per type | `/kaji-issue-review-design` Step 2 "Get the type and weight the viewpoints" |
+| Key decisions (human decisions, AI assumptions, handling of the source of truth) | `/kaji-issue-review-design` Step 2 "Key decision audit" |
+| Undecided one-way doors | `/kaji-issue-review-ready`, `/kaji-issue-design` Step 1.55, `/kaji-issue-review-design` Step 1.5 and Step 2 |
+| Review criteria 1 to 5 (separation of responsibilities, interface, reliability, tests, affected documents) | `/kaji-issue-review-design` Step 2 "Review criteria" |
+| Required sections, and the completion criteria that can be checked at the design stage | `/kaji-issue-design` Step 2.5, `/kaji-issue-review-design` Step 2.5 |
 
 ## Critical decisions and one-way doors
 

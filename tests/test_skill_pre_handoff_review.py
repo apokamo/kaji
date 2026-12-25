@@ -1,4 +1,7 @@
-"""Pre-Handoff Review を設計書との照合だけにした契約（Issue #711）を skill の文言で検証する。
+"""hand-off 前の確認を絞った契約を skill の文言で検証する。
+
+実装側は Pre-Handoff Review を設計書との照合だけにした（Issue #711）。設計側は自己採点を外し、判定の基準の
+場所だけを案内する（Issue #736）。
 
 skill は agent 向けの手順書で kaji のコードではないため、照合の手順・残した不足の判断・廃止した仕組みの不在を
 キー文字列で確かめる（ファイル I/O のため medium）。機械照合トークンを読む Step 1.4 の bash は
@@ -16,6 +19,8 @@ _SKILLS = _ROOT / ".claude" / "skills"
 _IMPLEMENT = _SKILLS / "kaji-issue-implement"
 _REFERENCE = _IMPLEMENT / "references" / "pre-handoff-review.md"
 _REVIEW_CODE = _SKILLS / "kaji-issue-review-code" / "SKILL.md"
+_DESIGN = _SKILLS / "kaji-issue-design" / "SKILL.md"
+_REVIEW_DESIGN = _SKILLS / "kaji-issue-review-design" / "SKILL.md"
 _INCIDENT_REVIEW = _SKILLS / "kaji-incident-review" / "SKILL.md"
 
 pytestmark = pytest.mark.medium
@@ -29,6 +34,20 @@ def _flat(path: Path, begin: str = "", end: str = "") -> str:
     if end:
         text = text[: text.index(end, len(begin))]
     return " ".join(text.split())
+
+
+# ============================================================
+# 設計書を判定する基準への案内: kaji-issue-design
+# ============================================================
+
+
+def test_design_points_to_existing_review_criteria() -> None:
+    """案内が指す Step の見出しが変わると、設計の session は基準にたどり着けない。"""
+    background = _flat(_DESIGN, "## Background knowledge to load", "\n## ")
+    assert "`.claude/skills/kaji-issue-review-design/SKILL.md` Step 1.5 and Step 2." in background
+    headings = _REVIEW_DESIGN.read_text(encoding="utf-8").splitlines()
+    for step in ("### Step 1.5: ", "### Step 2: "):
+        assert [line for line in headings if line.startswith(step)], step
 
 
 # ============================================================
