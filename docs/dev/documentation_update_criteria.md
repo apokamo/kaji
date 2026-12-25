@@ -61,5 +61,3 @@ A quickref is limited to the minimum discipline needed every time and to pointer
 - When changing a normative statement in a quickref, update the corresponding source-of-truth docs first and make the quickref follow
 - Do not duplicate the same rule text in a quickref and in the source of truth. Put only short invariants and when to read in the quickref
 - In addition to the link check, confirm in review that each pointer points to the intended source-of-truth section
-
-The current quickref for implementation is [implement-quickref.md](./implement-quickref.md). The sync responsibility lies with whoever changes docs or skills involved in `/kaji-issue-implement`, `/kaji-issue-review-code`, or `/kaji-i-dev-final-check`.

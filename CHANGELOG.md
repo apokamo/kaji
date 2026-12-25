@@ -88,6 +88,19 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- **`/kaji-issue-implement` is shorter, and `docs/dev/implement-quickref.md` is
+  removed** (#752). The skill drops rules that repeat the source-of-truth
+  documents or the step prompt, and instructions on how to read files. Each Step
+  now points to the document it uses. In a workflow the skill works in the
+  `worktree_dir` that kaji passes; a manual run still reads it from the Issue body.
+  - Unchanged: the conditions that stop the implementation, the handling of each
+    baseline result, the pre-deadline checkpoint, the verdict values, the Step
+    numbers and the comment formats. A missing `test` or `commit` procedure now
+    stops the step in Step 2.7, before the tests are written.
+  - `kaji update` deletes the installed `.kaji/docs/dev/implement-quickref.md` if
+    you have not edited it. If you have, it reports an `edited` conflict, changes
+    nothing and exits 1; resolve it as described in `docs/guides/adopting-kaji.md`
+    § Resolving update conflicts, then run `kaji update` again.
 - **`fix-design` and `fix-change` use the same tier as the other fix steps.**
   `fix-design` of the official dev workflow and `fix-change` of `dev-small` move
   from `create-standard` to `create-strong`, like `fix-ready`, `fix-code`,

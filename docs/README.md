@@ -27,7 +27,6 @@ Documents are managed as "base name = English (source of truth), `.ja.md` = opti
 | [Completion criteria](dev/workflow_completion_criteria.md) | Concrete checklists for treating each phase as PASS ([日本語](dev/workflow_completion_criteria.ja.md)) |
 | [Testing convention](dev/testing-convention.md) | Test strategy per S/M/L size and the Given-When-Then principle ([日本語](dev/testing-convention.ja.md)) |
 | [Baseline Check](dev/baseline-check.md) | Source of truth for the dev workflow's pre-change pytest artifact, stop criteria, and regression comparison ([日本語](dev/baseline-check.ja.md)) |
-| [Implementation quick reference](dev/implement-quickref.md) | Minimal discipline of `/kaji-issue-implement` and pointers to the source of truth per situation ([日本語](dev/implement-quickref.ja.md)) |
 | [Documentation update criteria](dev/documentation_update_criteria.md) | Framework for deciding whether docs need an update for each code change ([日本語](dev/documentation_update_criteria.ja.md)) |
 | [Shared skill rules](dev/shared_skill_rules.md) | Separation of duties in the review / fix / verify cycle, and handling of rebuttals and regressions caused by fixes ([日本語](dev/shared_skill_rules.ja.md)) |
 | [GitHub label operations](dev/labels.md) | Managing `.github/labels.yml`, adding and removing labels, and the boundary with bot-owned labels ([日本語](dev/labels.ja.md)) |

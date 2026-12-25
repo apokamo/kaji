@@ -16,8 +16,6 @@ Write human-readable output in the output language: follow [_shared/output-langu
 | After the design review is complete and approved | ✅ Required |
 | Design review not yet complete | ❌ Wait |
 
-**Position in the workflow**: design → review-design → **implement** → review-code → kaji-i-dev-final-check → kaji-i-pr → close
-
 ## Input
 
 ### Via the harness (context variables)
@@ -27,6 +25,7 @@ Write human-readable output in the output language: follow [_shared/output-langu
 | `issue_id` | str | Normalized Issue ID (GitHub number) |
 | `issue_ref` | str | Human-readable Issue reference (`#<issue_id>` on GitHub) |
 | `step_id` | str | Current step ID |
+| `worktree_dir` | str | Absolute path of the worktree |
 
 ### Manual run (slash command)
 
@@ -41,16 +40,6 @@ On a manual run, `issue_ref` is `#<issue_id>`.
 
 `[design_dir]` is the directory part of `design_path`; in a manual run, it is the output of `kaji config design-dir`.
 
-## Loading policy (progressive disclosure)
-
-At the start, Read **only** [implement-quickref.md](../../../docs/dev/implement-quickref.md).
-Read the source-of-truth docs, references, and templates when they become necessary, following the quickref's mapping table and the instructions of each Step.
-
-- Do not re-Read the whole of a file you have already read. Locate the needed part with `rg -n '^##? '` or similar, and read only the target section.
-- Re-Reading a whole file is allowed only when (a) its content is not in the current session, (b) the file has changed since the last Read, or (c) the target range alone is not enough to decide. Record the reason in your working notes.
-- Do not get the same content through both shell `cat` and the Read tool.
-- For rule text, the source-of-truth docs take precedence. The quickref and this skill hold only rule summaries, loading timing, and procedures.
-
 ## Prerequisites
 
 - `/kaji-issue-start` has been run
@@ -60,18 +49,19 @@ Read the source-of-truth docs, references, and templates when they become necess
 ## Common rules
 
 - [_shared/report-unrelated-issues.md](../_shared/report-unrelated-issues.md) — rules for reporting unrelated issues
+- Do not mix in changes outside the scope of the Issue.
+- For rule text, the source-of-truth docs take precedence over the summaries in this skill.
 
 ## Procedure
 
 ### Step 1: Get the worktree information
 
-Resolve the absolute path following [_shared/worktree-resolve.md](../_shared/worktree-resolve.md), and use that path from here on.
+Use `[worktree_dir]` from the context variables. In a manual run, resolve it with [_shared/worktree-resolve.md](../_shared/worktree-resolve.md).
+If the directory does not exist, stop with `ABORT` and point to `/kaji-issue-start [issue_id]`.
 
 ### Step 1.5: Check the execution deadline
 
-The hard deadline of an agent step is not extended; if `verdict_path` has not been published when it is reached, the harness
-force-terminates the session (source of truth: [workflow-authoring.md § timeout and attempt deadline](../../../docs/dev/workflow-authoring.md#timeout-and-attempt-deadline)).
-So that progress is not lost to a deadline even while work moves forward normally, manage the remaining time with the following rules.
+So that progress is not lost to the deadline given in the prompt, manage the remaining time with the following rules.
 
 1. **At the start**: record the context variables `attempt_deadline_utc` / `step_timeout_seconds`.
    If the variables are absent (manual run, etc.), do not apply the rules of this Step.
@@ -87,17 +77,11 @@ So that progress is not lost to a deadline even while work moves forward normall
 
    When a human resumes a checkpoint that ended with ABORT via `kaji run … --from implement`, it is taken over by the same rule.
 3. **Reserve time R** (spent on commit, Issue comment, and saving the verdict):
-   `R = min(max(300 seconds, 0.1 × T), 0.25 × T)` (T = `step_timeout_seconds`). R is always at most 25% of T, so
-   working time remains even with a short timeout. Examples: T=120 → R=30 seconds, T=300 → R=75 seconds, T=1800 → R=300 seconds,
-   T=3600 → R=360 seconds, T=6000 → R=600 seconds.
+   `R = min(max(300 seconds, 0.1 × T), 0.25 × T)` (T = `step_timeout_seconds`).
 4. **Check points**: (i) before starting a long-running task such as the full test run / the `commit` gate (Step 7) / a nested workflow / calling an external agent,
-   (ii) each boundary of Steps 3–8.5. Compute the remaining time (`attempt_deadline_utc` − current time) with `date -u +%Y-%m-%dT%H:%M:%SZ`,
-   and if "estimated duration + R > remaining time", do not start a new long-running task; move to the checkpoint of item 7.
-   For the estimate, prefer measurements from the same session / Issue comments; otherwise estimate conservatively. If the remaining time is
-   already < R at a boundary, do no new commit or verification and move immediately to a minimal checkpoint. The displayed deadline is an
-   estimate based on the wall clock at the start; if the wall clock runs faster than the monotonic clock during the run, it looks shorter than
-   the real remaining time (the safe side), and if it runs slower, it looks longer. The error on the late side is meant to be absorbed by R,
-   but arbitrary clock corrections are not guaranteed. So wrap up before eating into R.
+   (ii) each boundary of Steps 3–8.5. If "estimated duration + R > remaining time", do not start a new long-running task; move to the
+   checkpoint of item 7. For the estimate, prefer measurements from the same session / Issue comments; otherwise estimate conservatively.
+   If the remaining time is already < R at a boundary, do no new commit or verification and move immediately to a minimal checkpoint.
 5. **Stopping when completion is impossible or there is no progress** (do not spend cycles repeating the same checkpoint):
    - If the estimate of one required task + R exceeds **the whole of T** (it fits in no attempt), do not repeat the checkpoint, and
      do not choose RETRY in the status decision of item 6. If it is caused by the design, use BACK; otherwise use ABORT, and in the
@@ -128,20 +112,18 @@ So that progress is not lost to a deadline even while work moves forward normall
    stops with `on_exhaust: ABORT`. Do not fake the status as `PASS` or similar to avoid the limit. Even on the attempt where
    `cycle_count` == `max_iterations`, return `RETRY` with the same procedure (a human decides whether to resume with `--reset-cycle`).
 
-### Step 2: Resolve the design document and read it only once
+### Step 2: Resolve the design document
 
 1. If the context has `design_path`, use `[worktree_dir]/[design_path]`.
-2. Otherwise, list only the file names of `[design_dir]/issue-[issue_id]-*.md` and resolve the candidate. Do not `cat` the content.
+2. Otherwise, resolve the candidate from the file names of `[design_dir]/issue-[issue_id]-*.md`.
 3. If there are 0 candidates or several and one cannot be determined uniquely, do not start implementing; send it back to the design phase.
-4. Read the resolved design document **only once** with Read, and take "Interface", "Test strategy", and "Affected documents" as the working contract.
-
-When re-entering through BACK or similar and the design document has changed since the last Read, first read only the diff and the changed sections. Re-Read the whole only when the changed range is not enough to decide.
+4. Read the resolved design document, and take "Interface", "Test strategy", and "Affected documents" as the working contract.
 
 ### Step 2.5: Baseline Check
 
-Only at this point, Read [docs/dev/baseline-check.md § At the start of implement](../../../docs/dev/baseline-check.md#at-the-start-of-implement) and
+Following [docs/dev/baseline-check.md § At the start of implement](../../../docs/dev/baseline-check.md#at-the-start-of-implement) and
 [§ artifact schema](../../../docs/dev/baseline-check.md#artifact-schema),
-and check `[worktree_dir]/.kaji-artifacts/baseline/baseline.json`. Do not search comments as the source of truth.
+check `[worktree_dir]/.kaji-artifacts/baseline/baseline.json`. Do not search comments as the source of truth.
 
 - If the artifact is missing, fails Pydantic validation, or `measured_commit` is not an ancestor of HEAD, stop and
   advise re-running the baseline step
@@ -161,21 +143,28 @@ kaji issue view [issue_id] --json labels --jq '[.labels[].name] | map(select(sta
 |----------|--------|
 | 0 or several type labels | Do not implement; send back to `/kaji-issue-review-ready` and return `ABORT` |
 | `type:docs` | Direct to `/kaji-i-doc-update` and return `ABORT` |
-| `type:feature` | Read `_shared/implement-by-type/feat.md` at this point |
-| `type:bug` | Read `_shared/implement-by-type/bug.md` at this point |
-| `type:refactor` | Read `_shared/implement-by-type/refactor.md` at this point |
+| `type:feature` | Read `_shared/implement-by-type/feat.md` |
+| `type:bug` | Read `_shared/implement-by-type/bug.md` |
+| `type:refactor` | Read `_shared/implement-by-type/refactor.md` |
 | Any other `type:*` | Read the feat guide as the fallback |
 
 The type-specific guide makes Steps 3–5 concrete; the text of this skill is the common framework.
 
-### Step 2.7: Read the source of truth needed just before implementing
+### Step 2.7: Resolve the development procedures and the source of truth
 
-Following the quickref's "situation → source of truth" table, first locate the needed sections and Read them partially.
+Resolve `develop` / `test` / `commit` / `worktree` with [_shared/project-procedures.md](../_shared/project-procedures.md).
 
-- Before implementing tests: resolve the `test` procedure with [_shared/project-procedures.md](../_shared/project-procedures.md) and read only the linked sections (the repository's test size definitions and test strategy conventions), and the sections that apply to the design
-- **Before writing code**: resolve the `develop` procedure with [_shared/project-procedures.md](../_shared/project-procedures.md) and read the linked conventions (only the linked sections) before you write code. If it is not defined, write `develop: not defined` in the report and continue. Do not re-Read files whose identical content you have already read
-- When deciding on docs updates: the relevant section of `docs/dev/documentation_update_criteria.md`
-- When checking the Completion criteria: the relevant section of `docs/dev/workflow_completion_criteria.md`
+- If `test` or `commit` is missing, stop before running the tests or committing and return `ABORT` with the missing-procedure report of that document.
+- If `develop` is missing, write `develop: not defined` in the report and continue.
+- Before the first `test` / `commit` command, run the `worktree` procedure
+  ([§ Worktree preparation](../_shared/project-procedures.md#worktree-preparation)).
+
+Use the source of truth for each situation:
+
+- Before implementing tests: the conventions the `test` procedure links to (the repository's test size definitions and test strategy conventions), and the sections that apply to the design
+- **Before writing code**: the conventions the `develop` procedure links to
+- When deciding on docs updates: `docs/dev/documentation_update_criteria.md` (Step 6)
+- When checking the Completion criteria: `docs/dev/workflow_completion_criteria.md` (Step 7.5)
 - Only when the whole workflow or the return destination is unclear: the relevant section of `docs/dev/workflow_guide.md`
 
 ### Step 2.8: Re-entry from a final-check send-back
@@ -212,8 +201,7 @@ Follow "Test strategy" in the design document and the type-specific guide.
 - Decide the test size by resource constraints, and mark it `small` / `medium` / `large` the way the repository's `test` conventions say.
 - Omitting tests the design requires, adding tests on your own that the design marked unnecessary, and skipping because of environment problems are forbidden.
 
-Run the `test` procedure resolved with [_shared/project-procedures.md](../_shared/project-procedures.md) in `[worktree_dir]` (`cd [worktree_dir] && <resolved test command>`).
-If a required procedure (`test` / `commit`) is missing, stop before running the tests or committing and return `ABORT` with the missing-procedure report of [_shared/project-procedures.md](../_shared/project-procedures.md).
+Run the resolved `test` procedure in `[worktree_dir]` (`cd [worktree_dir] && <resolved test command>`).
 
 ### Step 4: Implement the feature (Green)
 
@@ -221,7 +209,7 @@ Follow the interface of the design document and make the tests pass with a minim
 
 Run the resolved `test` procedure again (same command as Step 3).
 
-If the baseline is `known_failures`, keep fixing at the Green check too until the comparison procedure of Step 7b
+If the baseline is `known_failures`, keep fixing at the Green check too until the comparison procedure of Step 7
 finally reports no regressions.
 
 ### Step 5: Refactor
@@ -230,38 +218,26 @@ Improve readability and structure, and confirm that the tests still pass. Keep t
 
 ### Step 6: Update docs
 
-Update the documents marked as needing an update in "Affected documents" of the design document. Read the relevant section of `documentation_update_criteria.md` only when you need the decision boundary.
+Update the documents marked as needing an update in "Affected documents" of the design document. When it is unclear whether a document needs an update, use
+[documentation_update_criteria.md § Cases that often require an update](../../../docs/dev/documentation_update_criteria.md#cases-that-often-require-an-update) and
+[§ Cases where docs-only should stop](../../../docs/dev/documentation_update_criteria.md#cases-where-docs-only-should-stop).
 
 ### Step 7: Quality check (required before committing)
 
-Pass the repository's pre-commit gate, and keep the output as the evidence for Step 9.
+Run every command of the resolved `commit` gate in `[worktree_dir]` (`cd [worktree_dir] && <resolved gate command>`).
+A failing command is a failed gate: do not commit. If a command only checks (for example a format check), fix with the command the repository documents and run it again.
+Keep the commands, their sources, exit codes and full output of this one run as the evidence for Step 9; do not run them again to get evidence.
 
-Run the `commit` procedure resolved with [_shared/project-procedures.md](../_shared/project-procedures.md) in `[worktree_dir]` (`cd [worktree_dir] && <resolved gate command>`), and quote the resolved commands and their sources in the evidence.
-If a required procedure (`test` / `commit`) is missing, stop before running the tests or committing and return `ABORT` with the missing-procedure report of [_shared/project-procedures.md](../_shared/project-procedures.md).
-A failing gate command is a failed gate, never a success.
+How the baseline artifact changes the gate: [_shared/project-procedures.md § Baseline artifact](../_shared/project-procedures.md#baseline-artifact).
+With `known_failures`, also:
 
-If the baseline artifact is `clean` or `not_applicable`, run every resolved gate command as is and record exit 0 and the full output (`not_applicable` gives no known-failure allowance). 7a / 7b below are its breakdown; do not run the same commands twice. The test output and the output of the other gate commands that Step 9 requires are cut out of this output (do not re-run to get evidence).
-
-Only when the artifact is `known_failures`, split into 7a / 7b. Even in this exception, do not omit any command or target of the resolved gate.
-
-#### 7a. Non-test gate commands (exit 0 required)
-
-Run every resolved gate command other than the plain test run, as is, on the same targets.
-
-All items are required. If a command only checks (for example a format check), fix with the command the repository documents and run it again.
-
-#### 7b. Test regression comparison
-
-Replace the plain test run with the comparison procedure the repository documents, reached from the `commit` procedure
-(see [_shared/project-procedures.md § Baseline artifact](../_shared/project-procedures.md#baseline-artifact)). If no comparison procedure is documented, stop with `ABORT` as a missing required procedure (`no_entry`).
-
-The comparison must report no regressions; do not treat an empty result or the exit code alone as success. A result saying that the comparison is impossible (for example a missing or stale baseline) means: stop.
-
-7a / 7b above are the resolved gate, run separately on the same targets, only when there are baseline failures. If any of them does not meet the criteria, do not commit.
+- Only the plain test run is replaced. Do not omit any other command or target of the gate.
+- The comparison must report no regressions. An empty result or the exit code alone is not success.
+- If the comparison is impossible (for example a missing or stale baseline), stop.
 
 ### Step 7.5: Staged check of the Completion criteria
 
-Of the `## Completion criteria` in the Issue body, check the conditions that can be confirmed by the implementation, tests, and docs. Only when needed for the decision, partially Read the part around [workflow_completion_criteria.md § Evidence duties of each step](../../../docs/dev/workflow_completion_criteria.md#evidence-duties-of-each-step), and include the result in Step 9.
+Of the `## Completion criteria` in the Issue body, check the conditions that can be confirmed by the implementation, tests, and docs. Which step owes which evidence: [workflow_completion_criteria.md § Evidence duties of each step](../../../docs/dev/workflow_completion_criteria.md#evidence-duties-of-each-step). Include the result in Step 9.
 
 ### Step 8: Commit
 
@@ -273,11 +249,11 @@ Match the prefix to the Issue type, and do not stage unrelated changes.
 
 ### Step 8.5: Pre-Handoff Review (MANDATORY)
 
-After the commit, Read [references/pre-handoff-review.md](references/pre-handoff-review.md) for the first time at this point. Compare the design document with the committed result once, close the gaps, and post the one comment as written there. Then go to Step 9.
+After the commit, follow [references/pre-handoff-review.md](references/pre-handoff-review.md): compare the design document with the committed result once, close the gaps, and post the one comment as written there. Then go to Step 9.
 
 ### Step 9: Implementation completion report
 
-After the Pre-Handoff Review is complete, Read [templates/implement-report.md](templates/implement-report.md) for the first time at this point. Fill in the kept output of the resolved `test` / `commit` gate commands, the changed files, the Pre-Handoff Review, and the Completion criteria, and post it.
+After the Pre-Handoff Review is complete, use [templates/implement-report.md](templates/implement-report.md). Fill in the kept output of the resolved `test` / `commit` gate commands, the changed files, the Pre-Handoff Review, and the Completion criteria, and post it.
 If Step 8.5 corrected a gap, use the output of the last Step 7 run, not the one from before the correction.
 If the send-back was `open` in Step 2.8, also include the Disposition table (all rows).
 
