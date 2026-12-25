@@ -139,6 +139,18 @@ def test_unknown_subheading_is_transferred_and_named(world: World) -> None:
     assert "\n- [ ] x\n" in world.issue("731")["body"]
 
 
+@pytest.mark.parametrize(
+    "lines",
+    [["~~~md", "    ~~~", "~~~"], ["- [x] example", "  ## Example"]],
+    ids=["indented fence in code", "heading in a list item"],
+)
+def test_item_after_a_nested_block_is_transferred(world: World, lines: list[str]) -> None:
+    section = ["", "## Completion criteria", "", "### Post-workflow checks", "", *lines]
+    launcher = _prepare(world, note(extra="\n".join([*section, "- [ ] verify deployment", ""])))
+    _assert_finished(world, _finish(world, launcher), "created: 731")
+    assert "\n- [ ] verify deployment\n" in world.issue("731")["body"]
+
+
 def test_nothing_to_transfer_does_not_look_at_the_markers(world: World) -> None:
     body = note(extra=f"\n## 完了条件\n\n### 後で\n\n- [x] 済み\n\n{_MARKER}\n{_MARKER}\n")
     launcher = _prepare(world, body)
@@ -153,6 +165,7 @@ def test_nothing_to_transfer_does_not_look_at_the_markers(world: World) -> None:
         ("\n## Criterios\n\n- [ ] x\n", "has no `## Completion criteria`"),
         (f"{_CHECKS}\n{_CHECKS}", "2 headings that mean"),
         (f"{_CHECKS}- [ ] x\n", "below the heading"),
+        (f"{_CHECKS}\n### 後で\n\n- a\n  ```\n  x\n```\n- [ ] x\n", "closed outside the item"),
     ],
 )
 def test_unreadable_parent_stops_before_any_write(world: World, extra: str, reason: str) -> None:

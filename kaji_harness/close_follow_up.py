@@ -13,16 +13,16 @@ from dataclasses import dataclass, field
 from pathlib import PurePosixPath
 from typing import Literal
 
-from .errors import HarnessError
-from .scripts.maintainer_sweep.checklist import parse_checklist
-from .scripts.maintainer_sweep.collect import find_followup_parent
-from .scripts.maintainer_sweep.sections import (
+from kaji_harness.errors import HarnessError
+from kaji_harness.scripts.maintainer_sweep.checklist import parse_checklist
+from kaji_harness.scripts.maintainer_sweep.collect import find_followup_parent
+from kaji_harness.scripts.maintainer_sweep.sections import (
     CHECKLIST_HEADINGS,
     TIMING_HEADINGS,
     find_sections,
     split_lines,
 )
-from .scripts.maintainer_sweep.timing import is_standard_line
+from kaji_harness.scripts.maintainer_sweep.timing import is_standard_line
 
 # output-language.md § 5 の英語と日本語の見出し
 _CRITERIA_HEADINGS = ("Completion criteria", "完了条件")
@@ -31,7 +31,10 @@ _TIMING_HEADINGS = ("When it can be checked", "確認できる時期")
 
 _FOLLOW_UP_MARKER_RE = re.compile(r"<!-- kaji-follow-up-issue: ([0-9]+) -->")
 _HEADING_RE = re.compile(r" {0,3}(#{1,6})[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*")
-_FENCE_RE = re.compile(r" {0,3}(`{3,}|~{3,})(.*)")
+_FENCE_RE = re.compile(r"(`{3,}(?!.*`)|~{3,})(.*)")  # 後ろに ` がある ``` は inline code
+_THEMATIC_RE = re.compile(r"([-*_])(?:[ \t]*\1){2,}[ \t]*")
+_UNDERLINE_RE = re.compile(r"-+|=+")
+_LIST_RE = re.compile(r"(?:[-*+]|([0-9]{1,9})[.)])(?: +|$)")
 _CHECKBOX_RE = re.compile(r"\s*[-*+][ \t]+\[([ xX])\](?:\s(.*))?")
 # 段落の続き（折り返し）にならず、前の項目を終わらせる行
 _NOT_LAZY_RE = re.compile(
@@ -144,7 +147,8 @@ def read_checks(body: str) -> Checks:
     return reader.finish()
 
 
-_LineKind = Literal["fence", "code", "heading", "text"]
+# block は、開きフェンスと、リスト項目の中の見出し。doubtful は、コードかどうかが疑わしい項目
+_LineKind = Literal["block", "code", "doubtful", "heading", "text"]
 
 
 def _indent(line: str) -> int:
@@ -157,44 +161,95 @@ def _expand(line: str) -> str:
     return line[: len(line) - len(text)].expandtabs(4) + text
 
 
-def _classify(lines: Sequence[str]) -> Iterator[tuple[str, _LineKind]]:
-    """各行に、開きフェンス・コード・見出し・本文の区別を付ける。
+def _closes(line: str, fence: str) -> bool:
+    text = line.strip()
+    return text.startswith(fence) and not text.strip(fence[0])
 
-    項目の中のフェンスは、その項目の中身の位置から数える。閉じていなくても、項目が終われば終わる。
+
+def _classify(lines: Sequence[str]) -> Iterator[tuple[str, _LineKind]]:
+    """各行に、見出し・コード・本文などの区別を付ける。
+
+    節の境界になる見出しと、コードの終わりを取り違えると、後の項目を落とす。このため、リスト項目の範囲を
+    CommonMark の規則で追う。リスト項目の中のフェンスは、閉じていなくても、項目が終われば終わる。
     """
+    items: list[int] = []  # 開いているリスト項目の、中身が始まる列
     fence = ""
-    owner: int | None = None  # フェンスを含む項目の字下げ
-    items: list[int] = []  # 開いている項目の字下げ
+    doubtful = False  # 項目の外にずれた閉じフェンスが、新しいコードの始まりになっている
+    in_comment = False
+    in_paragraph = False
+    in_quote = False  # 段落が引用の中にある
+    empty_item = False  # 直前の行が、中身のないリスト項目
     for raw in lines:
         line = _expand(raw)
-        indent = _indent(line)
-        if fence:
-            closing = _FENCE_RE.fullmatch(line.lstrip(" "))
-            if closing and closing.group(1).startswith(fence) and not closing.group(2).strip():
+        text = raw.expandtabs(4)
+        indent = _indent(text)
+        blank = not text.strip()
+        inside = blank or indent >= (items[-1] if items else 0)
+        if fence and inside:
+            unchecked = _is_unchecked(line)
+            yield line, "doubtful" if doubtful and unchecked else "code"
+            if indent - (items[-1] if items else 0) < 4 and _closes(text, fence):
                 fence = ""
-                if owner is not None and indent <= owner:  # 項目の中で閉じる位置にそろえる
-                    raw = " " * (owner + 2) + line.lstrip(" ")
-                yield raw, "code"
-                continue
-            if owner is None or not line.strip() or indent > owner:
-                yield raw, "code"
-                continue
-            fence = ""
-        while items and line.strip() and indent <= items[-1]:
-            items.pop()
-        opening = _FENCE_RE.fullmatch(line[min(items[-1] + 2 if items else 0, indent) :])
-        # バッククォートの後ろにもバッククォートがある行は、開きフェンスではなく inline code
-        if opening and not (opening.group(1)[0] == "`" and "`" in opening.group(2)):
-            fence = opening.group(1)
-            owner = items[-1] if items else None
-            yield line, "fence"
-        elif _HEADING_RE.fullmatch(line):
-            items.clear()
-            yield line, "heading"
-        else:
-            if _CHECKBOX_RE.fullmatch(line):
-                items.append(indent)
+            continue
+        if in_comment and inside:
+            in_comment = "-->" not in text
             yield line, "text"
+            continue
+        ended, fence, in_comment = fence, "", False
+        if blank:
+            if empty_item:
+                items.pop()
+            in_paragraph = empty_item = False
+            yield line, "text"
+            continue
+
+        kept = [column for column in items if column <= indent]
+        if indent - (kept[-1] if kept else 0) >= 4:  # 段落の続きか、字下げのコード
+            items = items if in_paragraph else kept
+            empty_item = False
+            yield line, "text"
+            continue
+        # 段落に割り込めるのは、中身があり、番号なら 1 から始まるリスト項目だけ
+        interrupting = in_paragraph and not in_quote and len(kept) == len(items)
+        underline = interrupting and _UNDERLINE_RE.fullmatch(text.strip()) is not None
+        rest, column, opened = text[indent:].rstrip(), indent, list(kept)
+        while (marker := _LIST_RE.match(rest)) and not _THEMATIC_RE.fullmatch(rest):
+            if interrupting and (marker.end() == len(rest) or marker.group(1) not in (None, "1")):
+                break
+            interrupting = False
+            width = marker.end()
+            bullet = len(marker.group().rstrip())
+            if width == len(rest) or width - bullet > 4:  # 中身がないか、字下げのコードで始まる
+                width = bullet + 1
+            column += width
+            opened.append(column)
+            rest = rest[width:]
+        empty_item = not rest
+        opening = _FENCE_RE.fullmatch(rest)
+        lazy = in_paragraph and opened == kept
+        in_paragraph = False
+        kind: _LineKind = "text"
+        if opening:
+            fence, kind = opening.group(1), "block"
+            doubtful = bool(ended) and _closes(rest, ended)
+        elif _HEADING_RE.fullmatch(rest):
+            kind = "block" if opened else "heading"
+        elif rest.startswith("<!--"):
+            in_comment = "-->" not in rest
+        elif rest.startswith(">"):
+            in_paragraph = in_quote = True
+        elif rest[:1].strip() and not underline and not _THEMATIC_RE.fullmatch(rest):
+            in_paragraph = True
+            in_quote = in_quote and lazy
+            if lazy:
+                opened = items
+        items = opened
+        yield line, kind
+
+
+def _is_unchecked(line: str) -> bool:
+    box = _CHECKBOX_RE.fullmatch(line)
+    return box is not None and box.group(1) == " "
 
 
 class _Reader:
@@ -209,6 +264,7 @@ class _Reader:
         self.timing_headings = 0
         self.unchecked_anywhere: list[str] = []
         self.unchecked_in_timing: list[str] = []
+        self.doubtful: list[str] = []
         self.timing: list[str] = []
         self.other_headings: list[str] = []
         self.doc_refs: list[str] = []
@@ -222,10 +278,12 @@ class _Reader:
         if kind == "heading":
             self._heading(line)
             return
+        if kind == "doubtful":
+            self.doubtful.append(line.strip())
         if self.in_criteria:
             self.doc_refs.extend(_DOC_RE.findall(line))
         box = _CHECKBOX_RE.fullmatch(line) if kind == "text" else None
-        unchecked = box is not None and box.group(1) == " "
+        unchecked = box is not None and _is_unchecked(line)
         if unchecked:
             self.unchecked_anywhere.append(line.strip())
         if self.in_timing:
@@ -288,7 +346,7 @@ class _Reader:
             self.other_headings.append(self.section)
 
     def _continuation(self, line: str, kind: _LineKind) -> None:
-        if kind != "code" and line.strip():
+        if kind not in ("code", "doubtful") and line.strip():
             lazy = kind == "text" and self.in_paragraph and not _NOT_LAZY_RE.match(line.lstrip())
             if not lazy:
                 self._close_items(_indent(line))
@@ -302,6 +360,15 @@ class _Reader:
 
     def finish(self) -> Checks:
         """読み取った内容を、正本の表の順に判定する。"""
+        if self.doubtful:
+            raise FollowUpError(
+                "a code block in a list item of the parent Issue body is closed outside the item, "
+                f"so these unchecked items are shown as code: {'; '.join(self.doubtful)}",
+                fix=(
+                    "In the parent Issue body, indent the closing fence of that code block to the "
+                    "text of its list item"
+                ),
+            )
         if not self.found_criteria:
             if self.unchecked_anywhere:
                 raise FollowUpError(

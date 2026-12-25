@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from markdown_it import MarkdownIt
 
 from kaji_harness.close_follow_up import (
     Checks,
@@ -152,6 +153,50 @@ def test_timing_is_read_at_any_level(level: str) -> None:
     assert (checks.items, checks.timing) == ((_ITEM,), ("- 即時（理由）",))
 
 
+@pytest.mark.small
+@pytest.mark.parametrize(
+    "lines",
+    [
+        # コードの終わり: 閉じフェンスは、含むリスト項目の中身から 3 列までの字下げに限る
+        ["~~~md", "    ~~~", "~~~"],
+        ["```md", "    ```", "```"],
+        ["- 補足", "  ~~~", "      ~~~", "  ~~~"],
+        ["- 補足", "  ~~~", "  閉じ忘れ"],
+        ["1. 補足", "   ~~~", "   閉じ忘れ"],
+        ["- 補足", "折り返し", "  ~~~"],
+        ["- ~~~", "  x", "  ~~~"],
+        ["- > 引用", "  ~~~"],
+        # 節の境界: リスト項目とコメントの中の見出しは、境界ではない
+        ["- [x] 済み", "  ## 例"],
+        ["- [x] 済み", "", "  ## 例", ""],
+        ["1. 補足", "   # 例"],
+        ["- # 例"],
+        ["- [x] 済み", "  - 内側", "    # 例"],
+        ["<!--", "## 例", "~~~", "-->"],
+    ],
+)
+def test_item_after_a_nested_block_is_not_lost(lines: list[str]) -> None:
+    body = _criteria(*lines, _ITEM)
+    tokens = MarkdownIt("commonmark").parse(body)
+    assert "[ ] リリース後に確認する" in [token.content for token in tokens]  # GitHub でも項目
+    assert read_checks(body).items == (_ITEM,)
+
+
+@pytest.mark.small
+def test_heading_beside_a_list_item_still_ends_the_criteria() -> None:
+    assert read_checks(_criteria("- [x] 済み", " ## 次の節", _ITEM)).items == ()
+
+
+@pytest.mark.small
+def test_item_hidden_by_a_misplaced_closing_fence_stops() -> None:
+    lines = ["- [x] 済み", "  ```", "  x", "```"]
+    assert read_checks(_criteria(*lines, "地の文")).items == ()
+    with pytest.raises(FollowUpError, match="closed outside the item") as raised:
+        read_checks(_criteria(*lines, _ITEM))
+    assert _ITEM in str(raised.value)
+    assert "indent the closing fence" in raised.value.fix
+
+
 # ============================================================
 # 項目の範囲
 # ============================================================
@@ -170,9 +215,10 @@ def test_timing_is_read_at_any_level(level: str) -> None:
         ),
         (["- [ ] a", "  ```", "  # 例", "", "  x", "  ```", "地の文"],
          ["- [ ] a\n  ```\n  # 例\n\n  x\n  ```"]),
-        (["- [ ] a", "  ```", "  x", "```", "- [ ] b"], ["- [ ] a\n  ```\n  x\n  ```", "- [ ] b"]),
         (["- [ ] a", "  ```", "  x", "- [ ] b"], ["- [ ] a\n  ```\n  x", "- [ ] b"]),
         (["- [ ] a", "```", "x", "```", "地の文"], ["- [ ] a"]),
+        (["- [ ] a", "  - [x] 済み", "  ## 例", "  補足", "- [ ] b"],
+         ["- [ ] a\n  ## 例\n  補足", "- [ ] b"]),
         (["- [x] 済み", "  補足", "- [ ] a"], ["- [ ] a"]),
         (["- [x] 済み", "  - [ ] a", "    補足", "", "  済みの補足"], ["- [ ] a\n  補足"]),
         (["- [ ] a", "  - [x] 済み", "    補足", "    - [ ] b", "", "  a の補足"],

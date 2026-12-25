@@ -19,8 +19,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
 
-from .artifact_verdict import RunContext, resolve_artifact_verdict, run_context_from_verdict_path
-from .close_follow_up import (
+from kaji_harness.close_follow_up import (
     Checks,
     FollowUpError,
     build_follow_up_body,
@@ -30,6 +29,8 @@ from .close_follow_up import (
     follow_up_title,
     read_checks,
 )
+
+from .artifact_verdict import RunContext, resolve_artifact_verdict, run_context_from_verdict_path
 from .close_launcher import LauncherContext, prepare_launcher
 from .config import KajiConfig
 from .errors import (

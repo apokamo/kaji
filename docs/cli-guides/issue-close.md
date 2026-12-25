@@ -132,6 +132,8 @@ heading (`## 完了条件`, `### ワークフロー完了後の確認項目`, `#
 
 - the search, the creation, the label, or the marker fails
 - the follow-up body it made cannot be read back by `/kaji-maintainer-sweep` (nothing is created)
+- a `- [ ]` is shown as code because the code block of a list item is closed outside that item (nothing is created).
+  Indent the closing fence to the text of the item
 - the parent body was edited between the first reading and the marker. It is not overwritten. If a follow-up was already
   created, it keeps the earlier content: correct it by hand when the edit changed the checks or their timing
 
