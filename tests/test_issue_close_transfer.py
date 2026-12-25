@@ -161,6 +161,17 @@ def test_item_after_a_nested_block_is_transferred(world: World, lines: list[str]
     assert "\n- [ ] verify deployment\n" in world.issue("731")["body"]
 
 
+@pytest.mark.parametrize("heading", ["## Completion criteria", "## Checks"])
+@pytest.mark.parametrize("lines", [["    - [ ] example only"], ["<!--", "- [ ] obsolete", "-->"]])
+def test_items_in_indented_code_or_a_comment_do_not_stop_the_close(
+    world: World, heading: str, lines: list[str]
+) -> None:
+    section = ["", heading, "", "### Post-workflow checks", "", *lines, ""]
+    launcher = _prepare(world, note(extra="\n".join(section)))
+    _assert_finished(world, _finish(world, launcher), "none")
+    assert world.gh_calls("issue", "create") == []
+
+
 def test_nothing_to_transfer_does_not_look_at_the_markers(world: World) -> None:
     body = note(extra=f"\n## 完了条件\n\n### 後で\n\n- [x] 済み\n\n{_MARKER}\n{_MARKER}\n")
     launcher = _prepare(world, body)

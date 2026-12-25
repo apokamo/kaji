@@ -150,7 +150,8 @@ def read_checks(body: str) -> Checks:
     return reader.finish()
 
 
-# block は、開きフェンスと、リスト項目の中の見出し。doubtful は、コードかどうかが疑わしい項目
+# block は、開きフェンスと、リスト項目の中の見出し。code は、コード（字下げを含む）と HTML コメントの中。
+# doubtful は、コードかどうかが疑わしい項目
 _LineKind = Literal["block", "code", "doubtful", "heading", "text"]
 
 
@@ -196,7 +197,7 @@ def _classify(lines: Sequence[str]) -> Iterator[tuple[str, _LineKind]]:
             continue
         if in_comment and inside:
             in_comment = "-->" not in text
-            yield line, "text"
+            yield line, "code"
             continue
         ended, fence, in_comment = fence, "", False
         if blank:
@@ -210,7 +211,7 @@ def _classify(lines: Sequence[str]) -> Iterator[tuple[str, _LineKind]]:
         if indent - (kept[-1] if kept else 0) >= 4:  # 段落の続きか、字下げのコード
             items = items if in_paragraph else kept
             empty_item = False
-            yield line, "text"
+            yield line, "text" if in_paragraph else "code"
             continue
         # 段落に割り込めるのは、中身があり、番号なら 1 から始まるリスト項目だけ
         interrupting = in_paragraph and not in_quote and len(kept) == len(items)
@@ -557,8 +558,8 @@ def _require_readable(body: str, checks: Checks, timing: list[str], parent_id: s
         "the follow-up body made from the parent Issue cannot be read back by "
         "/kaji-maintainer-sweep (the parent, the items, or the timing would differ)",
         fix=(
-            "In the parent Issue body, remove headings and checkboxes from the code blocks and "
-            "the continuation lines of the unchecked items"
+            "In the parent Issue body, remove headings and checkboxes from the code blocks, "
+            "the HTML comments, and the continuation lines of the unchecked items"
         ),
     )
 

@@ -103,8 +103,8 @@ kaji close cleanup <issue_id> --pr <n>
 follow-up Issue へ移す。follow-up と marker の定義は、
 [follow-up Issue への移管](../dev/workflow_completion_criteria.ja.md#follow-up-issue-への移管)にある。
 
-親 Issue の状態を、上から順に判定する。コードブロックの中は読まない。見出しは、英語名（`## Completion criteria`、
-`### Post-workflow checks`、`#### When it can be checked`）と日本語名を同じものとして扱う。
+親 Issue の状態を、上から順に判定する。コードブロック（字下げのコードを含む）と HTML コメントの中は読まない。
+見出しは、英語名（`## Completion criteria`、`### Post-workflow checks`、`#### When it can be checked`）と日本語名を同じものとして扱う。
 
 | 親 Issue の状態 | `finish` の動作 |
 |-----------------|-----------------|

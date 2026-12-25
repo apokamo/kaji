@@ -94,6 +94,17 @@ def test_items_below_a_subheading_are_transferred(body: str) -> None:
         _criteria("- [x] 済み", "## 次の節", _ITEM),
         _criteria("- [x] 済み", "  ```", f"  {_ITEM}", "  ```"),
         _criteria("- [x] 済み", "  - [x] 内側", "    ```", f"    {_ITEM}", "    ```"),
+        # 字下げのコード
+        _criteria("例:", "", f"    {_ITEM}"),
+        _criteria(f"    {_ITEM}"),
+        _criteria("", f"\t{_ITEM}", "", f"\t{_ITEM}"),
+        _criteria("- [x] 済み", "", f"      {_ITEM}"),
+        f"例:\n\n    {_ITEM}",
+        # HTML コメント
+        _criteria("<!--", _ITEM, "", _ITEM, "-->"),
+        _criteria("<!-- 古い項目", f"{_ITEM} -->"),
+        _criteria("- [x] 済み", "  <!--", f"  {_ITEM}", "  -->"),
+        f"<!--\n{_ITEM}\n-->",
         "## 完了条件\n- [ ] 前の項目",
         f"## 完了条件\n\n## 概要\n{_CHECKS}\n{_ITEM}",
     ],
@@ -154,6 +165,12 @@ def test_timing_is_read_at_any_level(level: str) -> None:
 
 
 @pytest.mark.small
+def test_timing_in_code_or_a_comment_is_not_read() -> None:
+    hidden = ["<!--", "- 即時", "-->", "", "    - 即時", ""]
+    assert read_checks(_criteria(_ITEM, _TIMING, *hidden, "- その他: x")).timing == ("- その他: x",)
+
+
+@pytest.mark.small
 @pytest.mark.parametrize(
     "lines",
     [
@@ -182,6 +199,11 @@ def test_timing_is_read_at_any_level(level: str) -> None:
         ["- # 例"],
         ["- [x] 済み", "  - 内側", "    # 例"],
         ["<!--", "## 例", "~~~", "-->"],
+        # 字下げのコードと HTML コメントの終わり
+        ["例:", "", "    - [ ] 例"],
+        ["<!--", "- [ ] 例", "-->"],
+        ["<!-- 1 行 -->"],
+        ["- 補足", "  <!--", "  閉じ忘れ"],
     ],
 )
 def test_item_after_a_nested_block_is_not_lost(lines: list[str]) -> None:
@@ -220,10 +242,16 @@ def test_item_hidden_by_a_misplaced_closing_fence_stops() -> None:
         (["- [ ] a", "  - 補足", "  - [ ] b"], ["- [ ] a\n  - 補足\n  - [ ] b"]),
         (
             ["- [ ] a", "  ```bash", "  # 例", "  - [ ] 例", "", "  ```", "地の文"],
-            None,  # 読み手がコードの中の `- [ ]` を数えるので、本文を作るときに止まる
+            None,  # 読み手がコードやコメントの中の `- [ ]` を数えるので、本文を作るときに止まる
         ),
         (["- [ ] a", "  ```", "  # 例", "", "  x", "  ```", "地の文"],
          ["- [ ] a\n  ```\n  # 例\n\n  x\n  ```"]),
+        (["- [ ] a", "", "      x", "", "  補足"], ["- [ ] a\n\n      x\n\n  補足"]),
+        (["- [ ] a", "<!--", "- [ ] 例", "-->", "- [ ] b"], ["- [ ] a", "- [ ] b"]),
+        (["- [ ] a", "  <!-- 注記", "  続き -->", "  補足"],
+         ["- [ ] a\n  <!-- 注記\n  続き -->\n  補足"]),
+        (["- [ ] a", "  <!--", "  - [ ] 例", "  -->"], None),
+        (["- [ ] a", "", "      - [ ] 例"], None),
         (["- [ ] a", "  ```", "  x", "- [ ] b"], ["- [ ] a\n  ```\n  x", "- [ ] b"]),
         (["- [ ] a", "```", "x", "```", "地の文"], ["- [ ] a"]),
         (["- [ ] a", "  - [x] 済み", "  ## 例", "  補足", "- [ ] b"],

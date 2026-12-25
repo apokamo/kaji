@@ -104,8 +104,8 @@ The directory of the running attempt (`KAJI_TMP_DIR`) and the directories above 
 to a follow-up Issue, before it closes the parent. What the follow-up and the markers are:
 [Transfer to a follow-up Issue](../dev/workflow_completion_criteria.md#transfer-to-a-follow-up-issue).
 
-It decides from the parent Issue, from top to bottom. Code blocks are not read, and the English and Japanese names of a
-heading (`## 完了条件`, `### ワークフロー完了後の確認項目`, `#### 確認できる時期`) mean the same.
+It decides from the parent Issue, from top to bottom. Code blocks (also indented ones) and HTML comments are not read,
+and the English and Japanese names of a heading (`## 完了条件`, `### ワークフロー完了後の確認項目`, `#### 確認できる時期`) mean the same.
 
 | State of the parent Issue | What `finish` does |
 |---------------------------|--------------------|
