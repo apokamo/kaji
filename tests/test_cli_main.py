@@ -37,6 +37,7 @@ from kaji_harness.errors import (
     WorkflowValidationError,
 )
 from kaji_harness.models import Verdict
+from kaji_harness.skill import load_skill_metadata
 from tests.conftest import checkout_env
 
 
@@ -402,6 +403,41 @@ class TestCmdRunMedium:
         exit_code = cmd_run_with_args(str(bad_yaml), "1", "--workdir", str(workdir))
         assert exit_code == 2
         assert f"Error: could not read {bad_yaml}: not UTF-8 text: " in capsys.readouterr().err
+
+    @pytest.mark.medium
+    def test_non_utf8_config_exit_2(
+        self, workflow_file: Path, workdir: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """Issue #725: an undecodable config is a definition error, not a traceback."""
+        config = workdir / ".kaji" / "config.toml"
+        with config.open("ab") as f:
+            f.write(b"# \xff\n")
+        exit_code = cmd_run_with_args(str(workflow_file), "1", "--workdir", str(workdir))
+        assert exit_code == 2
+        assert f"Error: Error loading {config}: not UTF-8 text: " in capsys.readouterr().err
+
+    @pytest.mark.medium
+    def test_non_utf8_skill_exit_2(
+        self, workflow_file: Path, workdir: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """Issue #725: the runner's preflight names the undecodable SKILL.md."""
+        skill_md = workdir / ".claude" / "skills" / "test-skill" / "SKILL.md"
+        skill_md.parent.mkdir(parents=True)
+        skill_md.write_bytes(b"---\nname: \xff\n---\n")
+        with (
+            # conftest の autouse stub を外し、実 SKILL.md を読ませる
+            patch("kaji_harness.runner.load_skill_metadata", load_skill_metadata),
+            # preflight を通り抜けても gh を呼ばない
+            patch(
+                "kaji_harness.runner.WorkflowRunner._resolve_run_issue_context",
+                side_effect=AssertionError("the preflight must fail first"),
+            ),
+        ):
+            exit_code = cmd_run_with_args(str(workflow_file), "1", "--workdir", str(workdir))
+        assert exit_code == 2
+        err = capsys.readouterr().err
+        assert "Error: 1 validation error(s): Skill 'test-skill' frontmatter invalid: " in err
+        assert f"could not read {skill_md}: not UTF-8 text: " in err
 
     @pytest.mark.medium
     def test_nonexistent_workflow_file(

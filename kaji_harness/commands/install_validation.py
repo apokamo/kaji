@@ -112,8 +112,8 @@ def validate_installed(root: Path, workflow_dir: str) -> list[str]:
         config = KajiConfig.discover(root)
     except (ConfigLoadError, ConfigNotFoundError) as exc:
         return [str(exc)]
-    except (OSError, UnicodeDecodeError) as exc:
-        # tomllib は不正な UTF-8 を UnicodeDecodeError で、読み込み失敗は OSError で返す。
+    except OSError as exc:
+        # 読み込み失敗（権限など）は ConfigLoadError にならず OSError のまま届く。
         # 例外を漏らすと呼び出し側の「検証失敗」（manifest を書かず復旧を案内する）を通らない。
         return [f"cannot read the configuration: {exc}"]
     print("validation:")
