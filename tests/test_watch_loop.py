@@ -908,6 +908,11 @@ def _held_log_stall_step_named_none(tmp_path: Path) -> Held:
     return _held_log_stall(tmp_path, step="None")
 
 
+def _held_log_stall_step_with_colon(tmp_path: Path) -> Held:
+    """step ID が event key の区切りと同じ ``:`` を含む。"""
+    return _held_log_stall(tmp_path, step="build:linux")
+
+
 def _handoff_then_recovered(held: Held) -> None:
     held.record("handoff")
     held.record("recovered")
@@ -948,7 +953,7 @@ def test_held_event_is_skipped_when_stop_is_resolved(
     assert held.status() == "skipped"
 
 
-@pytest.mark.parametrize("setup", [_held_aborted, _held_log_stall])
+@pytest.mark.parametrize("setup", [_held_aborted, _held_log_stall, _held_log_stall_step_with_colon])
 def test_held_event_still_stopped_is_launched_exactly_once(
     tmp_path: Path, setup: Callable[[Path], Held]
 ) -> None:

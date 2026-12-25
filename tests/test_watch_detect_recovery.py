@@ -24,12 +24,14 @@ RUN = "261115000000"
 BASE = f"101:pane_idle:{RUN}:implement:1"
 
 
-def _issue(*, termination: str = "running", end_status: str | None = None) -> WatchIssue:
+def _issue(
+    *, termination: str = "running", end_status: str | None = None, step: str = "implement"
+) -> WatchIssue:
     run: dict[str, Any] = {
         "run_id": RUN,
         "termination": termination,
         "end_status": end_status,
-        "last_step": {"id": "implement", "attempt": 1},
+        "last_step": {"id": step, "attempt": 1},
         "pane": {"backend": "herdr", "pane_id": "p_9", "origin_pane": "p_1"},
     }
     return WatchIssue(
@@ -163,6 +165,19 @@ def test_wait_suppresses_pane_idle_until_then_reemits() -> None:
     assert after.waiting == {}
     # 同じ周の再実行で重ねて出さない
     assert driver.poll("idle", _t(66)).events == []
+
+
+def test_wait_applies_to_step_id_with_colon() -> None:
+    # step ID の ":" で key の要素がずれると、wait が失効したとみなされる（PR #748）
+    driver = Driver()
+    issue = _issue(step="build:linux")
+    driver.poll("idle", _t(0), issue)
+    key = driver.poll("idle", _t(3), issue).events[0].key
+    until = _t(60)
+    progress = ("state:running", RUN, "build:linux", 1, 0)
+    driver.records.append(RecordEntry(key, 101, "wait", _t(4), progress, until))
+    assert driver.poll("idle", _t(6), issue).waiting == {101: until}
+    assert [e.key for e in driver.poll("idle", _t(63), issue).events] == [f"{key}:w1"]
 
 
 def test_second_wait_on_reemitted_event_uses_next_suffix() -> None:

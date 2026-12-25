@@ -127,6 +127,8 @@ $ kaji watch events
 - **条件 1 に `Ledger.has()` を使わない**。`has()` は保存済みの event key でも真になるため、全 event が `skip` になる。
   record だけを見る `last_record()` を使う。
 - **step と attempt は event key から得る**。`EventState` は両方を持たない。`wait` の失効判定（`_wait_applies()`）も key の要素で比べている。
+  step ID は `:` を含んでも `kaji validate` を通るため、`_key_parts()` は前の 3 要素と後ろの attempt・episode・接尾辞を除いた残りを step とする
+  （key の形式は変えない。PR #748 の指摘）。
 - **行 8 が要る理由**: `run.log` を読めず process が生きている周は、`termination` が `running`、`last_step` が null になる。
   そのまま比べると「別の step に進んだ」と誤って `skip` になる。同じ run で、始まった step が消えることはない。
   step ID が文字列 `None` の場合もあるため、未開始かどうかは step・attempt の組で見分ける（review-code の Finding 1、修正 `42f1b510`）。
@@ -203,6 +205,7 @@ for event in detected / launching:
 - 判定表の各行の結果。`aborted` では行 6〜9 を見ないことを含む。
 - 保存済みの event key だけがあり record がないとき、`skip` にならない。
 - `log_stall` の key の step が `None` で、`last_step` も null のとき、`skip` にも `hold` にもならない。
+- step ID が `:` を含む `pane_idle` / `log_stall` の key でも、同じ step・attempt なら `launch` になる。接尾辞付きの key を含む。
 - `handoff` の進み具合が違うとき、または後に `recovered` があるとき、条件 5 が成立しない。
 - 判定に使わない `read_errors` だけがあるとき、`hold` にならない。
 

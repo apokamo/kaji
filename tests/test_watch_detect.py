@@ -389,6 +389,17 @@ def test_decide_launch_reads_step_from_rerun_and_waited_keys() -> None:
         assert decide_launch(IDLE + suffix, _issue(attempt=2), Ledger(), None).action == "skip"
 
 
+@pytest.mark.parametrize("step", ["build:linux", "build:1:0", "build:r1"])
+@pytest.mark.parametrize("kind", ["pane_idle", "log_stall"])
+def test_decide_launch_keeps_colons_in_step_id(kind: str, step: str) -> None:
+    # validate_workflow() は ":" を含む step ID も受け付ける（PR #748）
+    base = f"101:{kind}:{RUN}:{step}:1:0"
+    for key in (base, f"{base}:r1", f"{base}:w1", f"{base}:w1:r1"):
+        assert decide_launch(key, _issue(step=step), Ledger(), None).action == "launch"
+        assert decide_launch(key, _issue(step=step, attempt=2), Ledger(), None).action == "skip"
+        assert decide_launch(key, _issue(step="build"), Ledger(), None).action == "skip"
+
+
 def test_decide_launch_compares_active_handoff_progress() -> None:
     ledger = _handoff_on(IDLE, RUNNING_PROGRESS)
     assert decide_launch(STALL, _issue(), ledger, RUNNING_PROGRESS).action == "skip"  # 行 11

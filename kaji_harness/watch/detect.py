@@ -451,13 +451,24 @@ def _failed(target: Target | None) -> bool:
     )
 
 
-def _key_parts(key: str) -> list[str]:
-    """event key を ``:`` で分ける（``<issue>:<kind>:<run_id>:<step>:<attempt>:<episode>...``）。"""
-    return key.split(":")
-
-
 #: event の種類ごとの、接尾辞のない key の要素数（``<issue>:<kind>:<run_id>[:<step>:<attempt>:<episode>]``）
 _BASE_KEY_PARTS: Mapping[str, int] = {"pane_idle": 6, "aborted": 3, "log_stall": 6}
+
+
+def _key_parts(key: str) -> list[str]:
+    """event key を要素に分ける（``<issue>:<kind>:<run_id>:<step>:<attempt>:<episode>...``）。
+
+    step ID は ``:`` を含みうるので、前の 3 要素と、後ろの attempt・episode・接尾辞を
+    除いた残りを step の 1 要素にまとめる（PR #748）。
+    """
+    parts = key.split(":")
+    base = _BASE_KEY_PARTS.get(parts[1], 3) if len(parts) > 1 else len(parts)
+    if base < 6 or len(parts) <= base:
+        return parts
+    end = len(parts)
+    while end > base and _is_rerun_suffix(parts[end - 1]):
+        end -= 1
+    return [*parts[:3], ":".join(parts[3 : end - 2]), *parts[end - 2 :]]
 
 
 def _is_rerun_suffix(part: str) -> bool:
