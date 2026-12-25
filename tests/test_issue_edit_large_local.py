@@ -12,10 +12,12 @@ body from the standard input is documented, and ``GitHubProvider.edit_issue`` re
 from __future__ import annotations
 
 import os
+import select
 import subprocess
 import sys
 import tempfile
 import threading
+import time
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -148,6 +150,35 @@ def test_long_body_arrives_unchanged(world: _World, source: str) -> None:
     proc = world.kaji("edit", "1", "--commit", "--body-file", source, stdin=_LONG)
     assert proc.returncode == 0, proc.stderr
     assert world.body == _LONG
+
+
+def test_non_blocking_stdin_is_read_to_the_end(world: _World) -> None:
+    read_end, write_end = os.pipe()
+    os.set_blocking(read_end, False)
+    os.write(write_end, b"first chunk\n")
+    command = [
+        sys.executable,
+        "-m",
+        "kaji_harness.cli_main",
+        "issue",
+        "edit",
+        "1",
+        "--body-file",
+        "-",
+    ]
+    with subprocess.Popen(command, cwd=world.repo, env=world.env, stdin=read_end) as proc:
+        try:
+            deadline = time.monotonic() + 60
+            while select.select([read_end], [], [], 0)[0]:
+                assert time.monotonic() < deadline, "kaji did not read the first chunk"
+                time.sleep(0.05)
+            time.sleep(0.2)
+            os.write(write_end, b"second chunk\n")
+        finally:
+            os.close(write_end)
+            os.close(read_end)
+        assert proc.wait(timeout=60) == 0
+    assert world.body == b"first chunk\nsecond chunk\n"
 
 
 def test_edit_without_a_body_returns_what_gh_returns(world: _World) -> None:

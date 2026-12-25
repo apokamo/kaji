@@ -11,8 +11,10 @@ some values that start with ``-`` for options.
 from __future__ import annotations
 
 import contextlib
+import io
 import os
 import re
+import select
 import stat
 import sys
 import tempfile
@@ -54,6 +56,8 @@ _SHORT_OPTIONS = {"b": "body", "F": "body-file", "m": "milestone", "R": "repo", 
 
 #: Names of an input that is already open. They can often be read only once.
 _OPEN_INPUT_RE = re.compile(r"-|/dev/stdin|/dev/fd/[0-9]+|/proc/self/fd/[0-9]+")
+
+_READ_SIZE = 65_536
 
 _Delivery = Literal["same-path", "stdin", "stored-file"]
 
@@ -289,9 +293,24 @@ def _with_value(args: list[str], option: _Option, value: str) -> list[str]:
 def _read_body_file(path: str) -> tuple[bytes, bool]:
     """Return the content, and whether ``path`` is a regular file."""
     # File descriptor 0 instead of sys.stdin, which is None when the input is closed.
-    with open(0 if path == "-" else path, "rb", closefd=path != "-") as stream:
+    with open(0 if path == "-" else path, "rb", buffering=0, closefd=path != "-") as stream:
         is_regular = stat.S_ISREG(os.fstat(stream.fileno()).st_mode)
-        return stream.read(), is_regular
+        return _read_to_end(stream), is_regular
+
+
+def _read_to_end(stream: io.FileIO) -> bytes:
+    """Read until EOF, also when the input is non-blocking.
+
+    A plain ``read()`` of a non-blocking input stops at the first pause of the writer. The input
+    is not switched to blocking, because other processes that hold it share that setting.
+    """
+    content = bytearray()
+    while (chunk := stream.read(_READ_SIZE)) != b"":
+        if chunk is None:
+            select.select([stream], [], [])
+        else:
+            content += chunk
+    return bytes(content)
 
 
 def _store_with_base_dir(tmp_dir: str, original: str, content: bytes) -> str:

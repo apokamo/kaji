@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import tempfile
 import threading
+import time
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -125,6 +126,20 @@ def _feed(write_end: int, data: bytes) -> None:
     os.close(write_end)
 
 
+def _feed_with_pauses(write_end: int, chunks: list[bytes]) -> None:
+    """Make the standard input non-blocking, and pause before each chunk and before EOF."""
+    os.set_blocking(0, False)
+
+    def write() -> None:
+        for chunk in chunks:
+            time.sleep(0.1)
+            os.write(write_end, chunk)
+        time.sleep(0.1)
+        os.close(write_end)
+
+    threading.Thread(target=write, daemon=True).start()
+
+
 _EMPTY = [b"", b"\n", b" \t\r\n\n", "\u3000\n".encode()]
 
 
@@ -171,6 +186,18 @@ class TestEmptyBodyIsRefused:
     ) -> None:
         _feed(stdin_fd, body)
         rc = _handle_issue(["edit", "1", "--commit", option, "-"])
+        self._assert_refused(rc, gh, capsys)
+
+    @pytest.mark.parametrize("chunks", [[], [b"\n", b" \n"]])
+    def test_non_blocking_standard_input(
+        self,
+        gh: _FakeGh,
+        stdin_fd: int,
+        capsys: pytest.CaptureFixture[str],
+        chunks: list[bytes],
+    ) -> None:
+        _feed_with_pauses(stdin_fd, chunks)
+        rc = _handle_issue(["edit", "1", "--commit", "--body-file", "-"])
         self._assert_refused(rc, gh, capsys)
 
     @pytest.mark.parametrize("attach", [[], ["--attach", "shot.png"]])
@@ -293,6 +320,14 @@ class TestBodyFile:
         assert _handle_issue(["edit", "1", "--body-file", name, *attach]) == 0
         args = ["issue", "edit", "1", "--body-file", "-", *attach, *_REPO_FLAG]
         assert gh.calls == [_Call(args, _BODY, _BODY)]
+
+    def test_non_blocking_stdin_is_read_to_the_end(self, gh: _FakeGh, stdin_fd: int) -> None:
+        # The first chunk is blank, and the second one ends inside a character.
+        _feed_with_pauses(stdin_fd, [_BODY[:2], _BODY[2:4], _BODY[4:]])
+        assert _handle_issue(["edit", "1", "--body-file", "-"]) == 0
+        assert [call.body for call in gh.calls] == [_BODY]
+        # The flag is shared with the other processes that hold the same input.
+        assert not os.get_blocking(0)
 
     @pytest.mark.parametrize("name", ["missing.md", "."])
     def test_unreadable_file(
