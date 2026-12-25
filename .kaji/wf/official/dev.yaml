@@ -84,7 +84,7 @@ steps:
 
   - id: fix-design
     skill: kaji-issue-fix-design
-    tier: create-standard
+    tier: create-strong
     resume: design
     on:
       PASS: verify-design

@@ -94,7 +94,7 @@ steps:
 
   - id: fix-change
     skill: kaji-issue-small-change-execute
-    tier: create-standard
+    tier: create-strong
     on:
       PASS: verify-change
       ABORT: end

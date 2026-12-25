@@ -561,7 +561,7 @@ agent を持たない exec_script の step。
 | fix-ready | `create-strong` | claude / opus / high | claude / opus / xhigh |
 | design | `create-strong` | claude / opus / high | claude / opus / xhigh |
 | review-design | `check-strong` | codex / gpt-6.3-astra / medium | codex / gpt-6.3-astra / high |
-| fix-design | `create-standard` | claude / opus / medium | claude / opus / high |
+| fix-design | `create-strong` | claude / opus / high | claude / opus / xhigh |
 | verify-design | `check-strong` | codex / gpt-6.3-astra / medium | codex / gpt-6.3-astra / high |
 | implement | `create-strong` | claude / opus / high（6000s） | claude / opus / xhigh（6000s） |
 | review-code | `check-strong` | codex / gpt-6.3-astra / medium | codex / gpt-6.3-astra / high |
@@ -574,7 +574,7 @@ agent を持たない exec_script の step。
 | pr-verify | `check-standard` | codex / gpt-6.1-sol / medium | codex / gpt-6.3-astra / medium |
 
 `official/docs.yaml` は doc-update / doc-review / doc-fix / doc-verify を design 系 4 step に対応させる。
-設計系と tier が異なるのは `doc-fix`（`create-strong`）と `doc-verify`（`check-standard`）の 2 つ。
+設計系と tier が異なるのは `doc-verify`（`check-standard`）だけである。
 定型 step（pr / close）は `routine`。
 `official/incident.yaml` は investigate / fix を `create-strong`、report を `create-standard`、review を `check-strong`、verify を `check-standard` に置く。
 

@@ -590,7 +590,7 @@ Each agent step declares a tier; the values below are what the `default` profile
 | fix-ready | `create-strong` | claude / opus / high | claude / opus / xhigh |
 | design | `create-strong` | claude / opus / high | claude / opus / xhigh |
 | review-design | `check-strong` | codex / gpt-6.3-astra / medium | codex / gpt-6.3-astra / high |
-| fix-design | `create-standard` | claude / opus / medium | claude / opus / high |
+| fix-design | `create-strong` | claude / opus / high | claude / opus / xhigh |
 | verify-design | `check-strong` | codex / gpt-6.3-astra / medium | codex / gpt-6.3-astra / high |
 | implement | `create-strong` | claude / opus / high (6000s) | claude / opus / xhigh (6000s) |
 | review-code | `check-strong` | codex / gpt-6.3-astra / medium | codex / gpt-6.3-astra / high |
@@ -603,7 +603,7 @@ Each agent step declares a tier; the values below are what the `default` profile
 | pr-verify | `check-standard` | codex / gpt-6.1-sol / medium | codex / gpt-6.3-astra / medium |
 
 `official/docs.yaml` maps doc-update / doc-review / doc-fix / doc-verify to the 4 design steps.
-Two tiers differ from the design steps. `doc-fix` uses `create-strong` and `doc-verify` uses `check-standard`.
+Only `doc-verify` differs from the design steps: it uses `check-standard`.
 Routine steps (pr / close) use `routine`.
 `official/incident.yaml` puts investigate / fix on `create-strong`, report on `create-standard`, review on `check-strong`, and verify on `check-standard`.
 

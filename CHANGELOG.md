@@ -88,6 +88,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- **`fix-design` and `fix-change` use the same tier as the other fix steps.**
+  `fix-design` of the official dev workflow and `fix-change` of `dev-small` move
+  from `create-standard` to `create-strong`, like `fix-ready`, `fix-code`,
+  `pr-fix`, and `doc-fix`, because each of them decides whether to accept or
+  rebut a finding. With the `default` profile they now run at `high` effort
+  instead of `medium`, and with `thorough` at `xhigh` instead of `high`.
+
 - **`/kaji-issue-design` is shorter, and the design document needs the section on
   long-running acceptance only when it applies** (#745). The skill drops outdated
   notes, repeated explanations and the checklist for reviewing its own sections
