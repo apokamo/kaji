@@ -37,6 +37,7 @@ from kaji_harness.errors import (
     WorkflowValidationError,
 )
 from kaji_harness.models import Verdict
+from tests.conftest import checkout_env
 
 
 def _stub_github_config() -> KajiConfig:
@@ -656,6 +657,7 @@ class TestCLILarge:
             pytest.skip("kaji entrypoint not installed (run pip install -e .)")
         result = subprocess.run(
             ["kaji", "run", "--help"],
+            env=checkout_env(),
             capture_output=True,
             text=True,
             timeout=30,

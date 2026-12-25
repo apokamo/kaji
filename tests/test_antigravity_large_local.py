@@ -13,6 +13,7 @@ import pytest
 from kaji_harness.cli import execute_cli
 from kaji_harness.verdict import parse_verdict
 from kaji_harness.workflow import load_workflow_from_str, validate_workflow
+from tests.conftest import checkout_env
 
 pytestmark = [pytest.mark.large, pytest.mark.large_local]
 
@@ -99,6 +100,7 @@ def test_kaji_validate_rejects_antigravity_resume_with_context(tmp_path: Path) -
     result = subprocess.run(
         [*_KAJI_CMD, "validate", str(workflow_path)],
         cwd=tmp_path,
+        env=checkout_env(),
         capture_output=True,
         text=True,
         timeout=30,

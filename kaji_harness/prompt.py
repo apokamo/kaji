@@ -128,6 +128,7 @@ def build_prompt(
     attempt_deadline: AttemptDeadline | None = None,
     output_language: str = DEFAULT_OUTPUT_LANGUAGE,
     language_rules_path: str = DEFAULT_LANGUAGE_RULES_PATH,
+    skill_root: str | None = None,
 ) -> str:
     """ステップ実行用のプロンプトを構築する。
 
@@ -157,6 +158,9 @@ def build_prompt(
             ``output_language`` と ``## Output language`` 節に入れる。runner は config 値を常に渡す。
         language_rules_path: Issue #582。見出しの書き方・読み方を定める規則文書の
             repo root 相対パス（``<paths.skill_dir>/_shared/output-language.md``）。
+        skill_root: Issue #728。step を起動した checkout の skill directory の絶対パス。
+            ``## Skill source`` 節で、従う skill files の写しとして示す。runner は agent step で
+            常に渡す。``None`` の場合は節を出力しない（直接呼び出し / legacy 互換）。
 
     Returns:
         CLI に渡すプロンプト文字列
@@ -209,6 +213,14 @@ def build_prompt(
     verdict_example = _verdict_example_yaml(status_choices)
     publish_command = _verdict_publish_command()
     heredoc_delimiter = _PUBLISH_HEREDOC_DELIMITER
+    skill_source_section = ""
+    if skill_root is not None:
+        skill_source_section = f"""## Skill source
+- Follow the skill files (`SKILL.md` and `_shared/`) under `{skill_root}`, the checkout that started this step. Read them by this absolute path, even after you move to `worktree_dir`
+- A copy of these files in another checkout, such as `worktree_dir`, is a deliverable: read it to review, check, or edit it, but do not follow it as the procedure of this step. It may call commands that the running `kaji` does not have yet
+- This rule covers only the skill files. Read the repository's own procedures (`AGENTS.md` and the documents it links) and run the quality gate where the skill tells you to
+
+"""
     deadline_section = ""
     if attempt_deadline is not None:
         deadline_section = f"""## Execution deadline
@@ -231,7 +243,7 @@ The hard deadline of this attempt is {variables["attempt_deadline_utc"]} (UTC) (
 ## Context variables
 {header}
 
-## Output language
+{skill_source_section}## Output language
 - Write the human-readable artifacts of this step in `{output_language}`: Issue comments, Issue and PR titles and bodies, design documents, and the verdict reason / evidence / suggestion
 - Do not translate code, identifiers, commands, verdict status values, HTML markers, or machine-matched tokens
 - Follow `{language_rules_path}` for how to write and read headings

@@ -6,6 +6,7 @@ runner / CLI テスト群が共有する fixture と helper。
 from __future__ import annotations
 
 import logging
+import os
 import shutil
 import subprocess
 import tempfile
@@ -135,6 +136,30 @@ def bare_with_two_worktrees(tmp_path: Path) -> tuple[Path, Path, Path]:
         check=True,
     )
     return bare, main_wt, feat_wt
+
+
+_CHECKOUT_ROOT = Path(__file__).resolve().parents[1]
+
+
+def checkout_env() -> dict[str, str]:
+    """子プロセスの ``kaji`` が、テスト対象の checkout のコードを読む環境変数を返す。
+
+    Issue #728: worktree の ``.venv`` は main の環境への symlink なので、環境を渡さずに
+    起動した ``kaji`` は main のコードで動く。``PYTHONPATH`` の項目は editable install より
+    先に探されるため、checkout の root を先頭に足す。隔離した環境に入れた配布物を検査する
+    テストには使わない（配布物の代わりに checkout のコードを読んでしまう）。
+
+    Raises:
+        RuntimeError: root が ``PYTHONPATH`` の区切り文字を含む場合。項目として書けず、
+            そのまま渡すと子プロセスが黙って main のコードで動く。
+    """
+    root = str(_CHECKOUT_ROOT)
+    if os.pathsep in root:
+        raise RuntimeError(
+            f"cannot put the checkout root in PYTHONPATH, it contains {os.pathsep!r}: {root}"
+        )
+    existing = os.environ.get("PYTHONPATH")
+    return {**os.environ, "PYTHONPATH": f"{root}{os.pathsep}{existing}" if existing else root}
 
 
 def make_issue_context(

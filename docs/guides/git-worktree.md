@@ -188,6 +188,33 @@ ln -s /home/user/dev/kaji/.venv /home/user/dev/kaji-feat-42/.venv
 
 > **⚠️ Caution**: Because `.venv` is shared, `uv pip install` inside a worktree also affects the main repository's environment. When changing dependencies in `pyproject.toml`, create a separate venv to verify them.
 
+### Which version of kaji and the skills runs
+
+Because `.venv` is shared, a plain `kaji` runs the code of the main checkout even inside a worktree. kaji's own development therefore follows one principle (Issue #728):
+
+> The `kaji` and the skills that carry the work forward are the version of the checkout that started the step (main). The `kaji` under inspection is the version of the worktree.
+
+If the worktree's version carried the work forward, code that has not been reviewed yet would check its own approval and run its own merge.
+
+| What runs | Version | How it is decided |
+|---|---|---|
+| `kaji` commands typed in a worktree (`kaji issue`, `kaji pr`, ...) | main | The console script reads the editable install, which points at main |
+| Skill files an agent follows (`SKILL.md`, `_shared/`) | The checkout that started the step | The `## Skill source` section of the step prompt gives the absolute path. The worktree's copy is a deliverable: read it to review, check, or edit it |
+| `AGENTS.md` and the documents it links | worktree | The skills read `[worktree_dir]/AGENTS.md` |
+| `ruff` / `mypy` in `make check` | worktree | They read the files under the current directory |
+| `make validate-workflows` (also in `make check`) | worktree | The recipe puts `.`, the checkout root it runs in, first in `PYTHONPATH` |
+| `pytest`: the tests themselves | worktree | pytest puts the repository root first in `sys.path` |
+| `pytest`: `kaji` started as a child process | worktree | The test passes an environment such as `checkout_env()` ([testing convention](../dev/testing-convention.md#tests-that-start-kaji-as-a-child-process)) |
+
+To run the worktree's `kaji validate` by hand, use the same setting as the recipe, at the root of the worktree:
+
+```bash
+cd ../kaji-feat-42 && source .venv/bin/activate
+PYTHONPATH=".${PYTHONPATH:+:$PYTHONPATH}" kaji validate .kaji/wf/official/dev.yaml
+```
+
+Set it for that one command only. With `PYTHONPATH=$PWD make check`, the tests that inspect an installed distribution read the worktree's code instead and fail.
+
 ### Config overlay (.kaji/config.local.toml) is not carried over to a new worktree
 
 `.kaji/config.local.toml` (the machine-local overlay) is listed in `.gitignore`. `git worktree add` **checks out only committed (tracked) files**, so the gitignored overlay is not copied into a new worktree.

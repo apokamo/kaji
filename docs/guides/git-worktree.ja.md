@@ -188,6 +188,33 @@ ln -s /home/user/dev/kaji/.venv /home/user/dev/kaji-feat-42/.venv
 
 > **⚠️ 注意**: `.venv` を共有しているため、worktree 内での `uv pip install` はメインリポジトリの環境にも影響する。`pyproject.toml` の依存関係を変更する場合は、個別の venv を作成して検証すること。
 
+### どの版の kaji と手順が動くか
+
+`.venv` を共有しているため、`kaji` をそのまま実行すると、worktree の中でも main checkout のコードで動く。kaji 自身の開発では、次の原則に従う（Issue #728）。
+
+> 作業を進める `kaji` と手順は、step を起動した checkout（main）の版を使う。検査の対象にする `kaji` は、worktree の版を使う。
+
+worktree の版で作業を進めると、レビュー前のコードが、自分自身の承認の確認や merge を行うことになるためである。
+
+| 動くもの | 版 | 決まり方 |
+|---|---|---|
+| worktree で入力した `kaji` コマンド（`kaji issue`、`kaji pr` など） | main | console script は editable install を読み、その参照先が main である |
+| agent が従う skill files（`SKILL.md`、`_shared/`） | step を起動した checkout | step の prompt の `## Skill source` 節が絶対パスで示す。worktree 側の写しは成果物で、レビュー・確認・編集のために読む |
+| `AGENTS.md` と、そこからリンクされた文書 | worktree | skill が `[worktree_dir]/AGENTS.md` を読む |
+| `make check` の `ruff` / `mypy` | worktree | カレントディレクトリのファイルを読む |
+| `make validate-workflows`（`make check` の中でも同じ） | worktree | recipe が、実行場所である checkout の root を、`.` として `PYTHONPATH` の先頭に入れる |
+| `pytest` のテスト本体 | worktree | pytest が repository の root を `sys.path` の先頭に入れる |
+| `pytest` が子プロセスで起動する `kaji` | worktree | テストが `checkout_env()` などの環境を渡す（[テスト規約](../dev/testing-convention.ja.md#kaji-を子プロセスで起動するテスト)） |
+
+worktree の `kaji validate` を手で動かすときは、worktree の root で、recipe と同じ指定を使う。
+
+```bash
+cd ../kaji-feat-42 && source .venv/bin/activate
+PYTHONPATH=".${PYTHONPATH:+:$PYTHONPATH}" kaji validate .kaji/wf/official/dev.yaml
+```
+
+指定するのは、このコマンドだけにする。`PYTHONPATH=$PWD make check` とすると、インストールした配布物を検査するテストが、配布物の代わりに worktree のコードを読んで失敗する。
+
 ### config overlay (`.kaji/config.local.toml`) は新規 worktree に引き継がれない
 
 `.kaji/config.local.toml`（machine-local overlay）は `.gitignore` 管理されている。`git worktree add` は **コミット済み（tracked）ファイルだけを checkout** するため、gitignored な overlay は新規 worktree にコピーされない。
