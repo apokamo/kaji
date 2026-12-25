@@ -154,6 +154,7 @@ The design session does not score its own design document. It reads the criteria
 | Key decisions (human decisions, AI assumptions, handling of the source of truth) | `/kaji-issue-review-design` Step 2 "Key decision audit" |
 | Undecided one-way doors | `/kaji-issue-review-ready`, `/kaji-issue-design` Step 1.55, `/kaji-issue-review-design` Step 1.5 and Step 2 |
 | Review criteria 1 to 5 (separation of responsibilities, interface, reliability, tests, affected documents) | `/kaji-issue-review-design` Step 2 "Review criteria" |
+| Whether a finding is `Must Fix` (the same definition applies to the code review) | [`_shared/review-proportionality.md`](../../.claude/skills/_shared/review-proportionality.md) § 2 |
 | Required sections, and the completion criteria that can be checked at the design stage | `/kaji-issue-design` Step 2.5, `/kaji-issue-review-design` Step 2.5 |
 
 ## Critical decisions and one-way doors

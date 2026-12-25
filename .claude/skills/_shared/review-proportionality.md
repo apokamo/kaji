@@ -1,7 +1,7 @@
-# Required outcomes and proportionate fixes in design and code reviews (shared)
+# `Must Fix`, required outcomes, and proportionate fixes in design and code reviews (shared)
 
-How the design and code review, fix, and verify skills state what a `Must Fix` finding requires, keep an agreed fix
-proportionate to the finding, and verify a fix that solves the finding differently from its example.
+How the design and code review, fix, and verify skills decide whether a finding is `Must Fix`, state what it requires,
+keep an agreed fix proportionate to it, and verify a fix that solves it differently from its example.
 
 Write human-readable output in the output language: follow [output-language.md](output-language.md).
 The headings and terms below are the English names; write them in the output language as that file says.
@@ -13,14 +13,34 @@ The headings and terms below are the English names; write them in the output lan
   Other reviews, fixes, and verifications do not apply this file.
 - This file does not replace [rebuttal.md](rebuttal.md). Its definitions stay in force as they are: the Disposition
   table and its two values, the conditions for a Rebuttal and the three items of a `Rebuttal` row, the result
-  categories, the handoff rules, and the handling of regressions from the fix. This file only makes concrete how the
-  six skills apply them.
-- It does not change the criteria that make a finding `Must Fix`, the verdict values, the columns of the Remaining
-  items and the Disposition table, or the stop rules for findings that need a human decision.
+  categories, the handoff rules, and the handling of regressions from the fix. Apart from the definition of `Must Fix`
+  (§ 2), this file only makes concrete how the six skills apply them.
+- It does not change the verdict values, the columns of the Remaining items and the Disposition table, or the stop
+  rules for findings that need a human decision.
 
-## 2. Writing a required outcome (review side)
+## 2. `Must Fix`: definition and required outcome (review side)
 
-After the existing criteria have judged a finding `Must Fix`, write its Remaining items row as follows.
+Report everything you find, then sort it. A finding is `Must Fix` only when at least one of these holds:
+
+1. **Violation**: it breaks the Issue's Completion criteria, a human decision, a required convention, or a quality gate;
+   it lacks a test that the design or the conventions require; or the design leaves the central behavior undecided, so
+   implementation cannot start.
+2. **Real harm**: on a path that occurs in supported use, it causes harm such as a wrong result, a stop, or data loss.
+   Write in the Basis whose operation, or input from where, leads to it.
+3. **Irreversible loss or safety**: it can lead to a loss that cannot be undone or to a safety problem, even rarely.
+   Write in the Basis what is lost or exposed, and how.
+
+Every other finding is `Should Fix`: keep it in the report, but not in the Remaining items or as a reason for a
+send-back.
+
+- Condition 1 needs neither proof of harm nor an input that the requirement names one by one: a general requirement
+  covers every case in its scope. It needs a basis that the case is in that scope. Without one (for example, a value
+  that no known source sends, in a response field the code does not use), judge by 2 and 3.
+- Judge by 2 and 3 a deviation only from a detail of the design document.
+- The weight or result of a review viewpoint shows where to look closely; it does not make a finding `Must Fix`.
+- Send-backs a skill states directly (missing sources, provenance, labels, tests, evidence; failed gates) stay as is.
+
+Write the Remaining items row of each `Must Fix` as follows.
 
 - In the Summary, write the **required outcome** and the **reason**. The required outcome is the state that must hold
   after the fix, on every path the finding concerns. The reason is the contract or condition that is violated, or who
@@ -33,11 +53,9 @@ After the existing criteria have judged a finding `Must Fix`, write its Remainin
   Remaining items.
 - Keep the Basis path and version, the ID, the Origin, and the handoff rules exactly as
   [rebuttal.md](rebuttal.md) § 1.2 says.
-- The early `RETRY` of `kaji-issue-review-design` for missing primary sources or provenance is written the same way.
-  The means (adding the sources and the provenance) is fixed by the contract, but the fixing side reads only the
-  Remaining items, so name the decision or design claim whose basis cannot be verified (required outcome: the reviewer
-  can verify that basis) and the reason (which decision is made without a source). Do not write only a generic list
-  of missing items.
+- Write the early `RETRY` of `kaji-issue-review-design` for missing primary sources or provenance the same way: name
+  the decision or design claim whose basis cannot be verified (required outcome: the reviewer can verify it) and the
+  reason (which decision is made without a source), not only a generic list of missing items.
 - When a verify skill writes the minimum fix required for a row with `Unresolved / remains`,
   `Rebuttal rejected / remains`, or `Partially accepted`, write it the same way, as the outcome that is not met yet.
 
@@ -76,7 +94,8 @@ when you claim that the finding needs no change. Any of the four conditions of [
 support this claim, and it does not require claiming that the required outcome itself is unneeded. For example, a
 required protection is still needed, but the finding missed existing handling that already meets it on every path the
 finding concerns (condition 1 or condition 2), so no change is made. Resolving a real problem with a means different
-from the example stays `Agree` (§ 3).
+from the example stays `Agree` (§ 3). `Not a Must Fix` also supports this claim, even when none of the four conditions
+applies: write it in the Reason, with why each of the three conditions of § 2 does not apply.
 
 For condition 4 (the cost or side effects of the fix outweigh the benefit), compare these three in the `Rebuttal` row:
 
@@ -123,6 +142,8 @@ A finding that needs a human decision (including an undecided one-way door) is n
 - `Rebuttal` rows under condition 4: check independently whether the three-item comparison of § 4 holds, and whether
   the evidence, the alternative, and the remaining risk can be verified (a concrete form of the three viewpoints of
   [rebuttal.md](rebuttal.md) § 4).
+- `Rebuttal` rows that claim `Not a Must Fix`: judge the finding by § 2 yourself, and accept the row only when none of
+  the three conditions applies.
 - **Cumulative comparison (conditional)**: only when the Basis of a `Regression N` row in the input Remaining items
   shows that a fix for a regression introduced the next regression in the same place. If you can identify the
   initially reviewed version (the version in the Basis of the initial review of the `Finding N` that started the
