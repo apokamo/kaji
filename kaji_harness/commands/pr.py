@@ -49,6 +49,14 @@ def _user_specified_repo(args: list[str]) -> bool:
 def _forward_to_gh(group: str, raw_args: list[str], *, repo: str | None = None) -> int:
     """`gh <group> ...` に引数を転送する wrapper。
 
+    引数の整え方は :func:`_prepare_gh_args`、実行は :func:`_run_gh` を参照。
+    """
+    return _run_gh(group, _prepare_gh_args(group, raw_args, repo=repo))
+
+
+def _prepare_gh_args(group: str, raw_args: list[str], *, repo: str | None = None) -> list[str]:
+    """`gh <group>` に実際に渡す引数を返す。
+
     `pr merge` の method flag は露出せず常に `--merge` (= no-ff) 固定で渡す。
     詳細: ``docs/guides/git-commit-flow.md``。
 
@@ -62,14 +70,6 @@ def _forward_to_gh(group: str, raw_args: list[str], *, repo: str | None = None) 
     - 用途: ``provider.type='github'`` の `[provider.github] repo` を
       尊重し、worktree の git remote / fork による silent な書き先誤りを防ぐ
     """
-    if not shutil.which("gh"):
-        print(
-            "Error: 'gh' CLI not found in PATH. "
-            "Install GitHub CLI to use 'kaji issue' / 'kaji pr'.",
-            file=sys.stderr,
-        )
-        return EXIT_RUNTIME_ERROR
-
     args = list(raw_args)
     if args and args[0] == "--":
         args = args[1:]
@@ -84,10 +84,31 @@ def _forward_to_gh(group: str, raw_args: list[str], *, repo: str | None = None) 
     if repo and not _user_specified_repo(args):
         # gh は --repo を sub の前後どちらでも受理する。末尾追加で副作用最小
         args = [*args, "--repo", repo]
+    return args
+
+
+def _run_gh(group: str, args: list[str], *, stdin_data: bytes | None = None) -> int:
+    """`gh <group> <args>` を実行し、終了コードを返す。
+
+    Args:
+        group: ``gh`` の command group（``issue`` / ``pr``）。
+        args: 整え終えた引数。変更せずに渡す。
+        stdin_data: 標準入力に渡す内容。None なら kaji の標準入力をそのまま引き継ぐ。
+    """
+    if not shutil.which("gh"):
+        print(
+            "Error: 'gh' CLI not found in PATH. "
+            "Install GitHub CLI to use 'kaji issue' / 'kaji pr'.",
+            file=sys.stderr,
+        )
+        return EXIT_RUNTIME_ERROR
 
     cmd = ["gh", group, *args]
     try:
-        result = subprocess.run(cmd, check=False)
+        if stdin_data is None:
+            result = subprocess.run(cmd, check=False)
+        else:
+            result = subprocess.run(cmd, check=False, input=stdin_data)
     except OSError as exc:
         print(f"Error: failed to invoke 'gh': {exc}", file=sys.stderr)
         return EXIT_RUNTIME_ERROR

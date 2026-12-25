@@ -8,6 +8,21 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### BREAKING CHANGE
 
+- **`kaji issue edit` refuses an empty body** (#719). A script that failed to
+  fetch or edit the body could still run the update and clear the Issue. This
+  happened to 10 Issues of kaji's own repository.
+  - What breaks: when the body from `--body` / `-b`, `--body-file` / `-F` or the
+    standard input is empty or whitespace only, the command now exits 2 without
+    calling `gh`, and updates nothing. It used to clear the body and exit 0. A
+    `--body-file` that cannot be read also exits 2 instead of 1. Other edits are
+    unchanged.
+  - How to tell if you are affected: search your skills and scripts with
+    `rg -n 'kaji issue edit' .claude/skills scripts`, and check whether one of them
+    clears a body on purpose or compares the exit code with 1.
+  - How to adapt: to clear a body on purpose, use `gh issue edit <id> --body ""`
+    directly. When an edit is refused, fetch the current body again and redo it.
+    See `docs/cli-guides/github-mode.md` § 2.
+
 - **`kaji issue resolve-verdict` rejects broken run history** (#721).
   - What breaks: when no Issue verdict marker takes precedence, an empty step
     directory, a broken latest attempt, or a recovery chain that ends before its
