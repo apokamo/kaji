@@ -69,11 +69,14 @@ pane の消失が確かめられ、agent が中断で終わっていれば `Agen
 判定は次の表のとおり。対象は `step.agent == "codex"` で、recorder の状態が `complete`、`terminal.log` を
 読める場合に限る（従来どおり。それ以外は中断と判定しない）。
 
-| rollout による判定 | 条件 | 結果 |
+| rollout による判定 | 条件（番号は「方針」の段階） | 結果 |
 |---|---|---|
-| 中断 | 下の「方針」1〜3 がそろい、最後のターンイベントが中断 | `AgentPaneInterruptedError`（起票しない） |
-| 中断でない | 1・2 がそろい、最後のターンイベントが中断以外 | `CLIExecutionError`（起票する）。画面の判定は使わない |
-| 不明 | 1・2 のどれかが欠ける、または 3 でイベントを読み取れない | 現在の画面の判定に従う。それも中断を示さなければ `CLIExecutionError`（起票する） |
+| 中断 | 1・2 がそろい、3 で最後のターンイベントが中断、4 で障害の表示が無い | `AgentPaneInterruptedError`（起票しない） |
+| 中断でない | 1・2 がそろい、3 で最後のターンイベントが中断以外 | `CLIExecutionError`（起票する）。画面の判定は使わない |
+| 不明 | 上のどちらでもない（1・2 が欠ける、3 で読み取れない、4 で障害の表示がある、または 4 で確かめられない） | 現在の画面の判定に従う。それも中断を示さなければ `CLIExecutionError`（起票する） |
+
+4 で障害の表示がある場合も現在の画面の判定に回すのは、その判定が障害の表示を行単位で検査し、障害があれば
+中断としないためである。
 
 ### 使用例
 
@@ -92,8 +95,10 @@ def _agent_was_interrupted(terminal_log, *, prompt_path, verdict_path) -> bool:
 ## 制約・前提条件
 
 - 判定できないものは起票する側に倒す（#579 の方針）。判定の処理は例外を外に出さない
-- rollout の形式を Codex が互換性のある契約として扱うかは確認できていない。イベント名が変わった場合は
-  「不明」になり、画面の判定に移る。障害を中断と誤る方向には倒れない
+- rollout の形式を Codex が互換性のある契約として扱うかは確認できていない。中断のイベント名が変わった
+  場合は中断と判定できず、起票側に倒れる。開始・完了のイベント名だけが変わると、中断の後の新しいターンを
+  見落としうる。Codex が互換のために受け付ける別名（`turn_started` / `turn_complete`）も扱い、このリスクを
+  小さくする
 - 外部入力なので、rollout の行は Pydantic で検証する（AGENTS.md）。知らないフィールドは無視する
 - `interactive_terminal_common.py` は recorder / Herdr / dispatch を import しない（既存の境界テスト）
 - `_resolve_abnormal_exit_session()` と `_unique_codex_session_id_from_store()` は変えない。
@@ -103,7 +108,7 @@ def _agent_was_interrupted(terminal_log, *, prompt_path, verdict_path) -> bool:
 
 | ファイル | 変更 |
 |---|---|
-| `kaji_harness/interactive_terminal_common.py` | rollout による判定（終了案内の抽出、rollout の特定、最後のターンイベントの判定）を追加する |
+| `kaji_harness/interactive_terminal_common.py` | rollout による判定（終了案内の抽出、rollout の特定、最後のターンイベントの判定、中断後の障害表示の検査）を追加する |
 | `kaji_harness/interactive_terminal_herdr.py` | `_terminal_log_ends_with_agent_interrupt()` を上の `_agent_was_interrupted()` に置き換える |
 | `kaji_harness/errors.py`、`kaji_harness/recovery/models.py` | `AgentPaneInterruptedError` の docstring と、抑止理由の固定文のうち画面表示の例の部分を、新しい判定に合わせる |
 | tests / docs / `CHANGELOG.md` | 「テスト戦略」「影響ドキュメント」のとおり |
@@ -112,17 +117,15 @@ def _agent_was_interrupted(terminal_log, *, prompt_path, verdict_path) -> bool:
 
 ## 方針
 
-rollout による判定は、次の 3 段階で行う。1・2 のどれかが欠ければ「不明」とする。
+rollout による判定は、次の 4 段階で行う。1〜3 で「この attempt の最後のターンが中断で終わった」ことを確かめ、
+4 で「その後に障害で終わっていない」ことを確かめる。
 
-1. **Codex が正常な終了処理を通ったこと**: 制御文字を除いた `terminal.log` の最後の `Shutting down...` より
-   後ろに `codex resume <UUID>` があり、その間に `ERROR:` が無い。`Shutting down...` より後の最初の UUID を採る
-   - Codex は致命的なエラーで終わるときも、`ERROR: <内容>` の後に同じ再開案内を出す。案内があるだけでは
-     正常終了と言えないので、`ERROR:` が無いことも条件にする
-   - 表示の途中で行がつながるため、`ERROR:` は行頭に限らず、大文字と小文字を区別して探す
+1. **終了案内から session を知る**: 制御文字を除いた `terminal.log` の最後の `Shutting down...` より後ろで、
+   最初に現れる `codex resume <UUID>` の UUID を採る。無ければ「不明」とする
    - 中断した後に Codex が panic や強制終了で落ちた場合は、案内が出ないので「不明」になる
 2. **rollout が当該 attempt のものと一意に決まること**: ファイル名の末尾がその UUID の rollout がちょうど
    1 件あり、更新時刻が `prompt.txt` 以降で、本文に当該 attempt の `prompt.txt` か `verdict.yaml` の
-   絶対 path を含む
+   絶対 path を含む。満たさなければ「不明」とする
    - `_unique_codex_session_id_from_store()` は使わない。kaji を Codex から起動した場合や、別の Codex が
      同じ attempt を調べている場合は、複数の rollout が path を含み、一意に決まらないためである。
      attempt 自身の端末に出た UUID を使えば、この場合も 1 件に決まる
@@ -139,9 +142,34 @@ rollout による判定は、次の 3 段階で行う。1・2 のどれかが欠
      新しいターンの開始かもしれないためである
    - 行は `\n` だけで分ける。`str.splitlines()` は、JSON 文字列の中の U+2028 などでも分割してしまう
 
-中断の後に新しいターンが失敗した場合は、`task_started` 以降が rollout に残るので「中断でない」になる。
-Codex は `turn_aborted` を書いた直後に rollout を flush し、終了案内はその後の終了処理で出す。そのため、
-案内がある時点で中断の記録はファイルにある。
+4. **中断の後に障害の表示が無いこと**: 3 が「中断」のときだけ検査する。制御文字を除いた `terminal.log` の
+   最初の `■ Conversation interrupted` から最後の `Shutting down...` までを「中断後の区間」とし、次の
+   どれかに当たれば「不明」とする
+
+   | 条件 | 理由 |
+   |---|---|
+   | 区間を決められない（中断の表示が無い、または終了表示より後にしか無い） | 障害の有無を確かめられない |
+   | 区間に改行がある | 行に分かれた画面は、行単位で検査する現在の画面の判定に任せる。TUI の外から書かれた文も、ここで当たる |
+   | 中断の通知以外の `■` がある | `■` は Codex がエラー項目に付ける印なので、文言によらず障害とみなせる |
+   | transient pattern、高確信の sensitive marker、エラーの見出し（`error:`、`<Name>Error:`、`fatal:`、`panic:`、`panicked at` など）がある | 現在の画面の判定と同じ障害語を使う。差分描画では行頭が失われるので、見出しは行頭に限らず探す |
+   | 終了表示から案内までの間に `ERROR:` がある | Codex は致命的なエラーで終わるときも、`ERROR: <内容>` の後に同じ再開案内を出す |
+
+   - 区間は**最初の**中断の表示から始める。Codex は履歴を描き直すたびに中断の表示も出す（run
+     `260731015744` では 22 回）。最後の表示から始めると、その前に出た障害を見落とす
+   - `■` に続く文字が中断の通知かどうかは、空白を除いた先頭の 18 文字が `Conversationinterrupted` から
+     文字を間引いたものかで判定する。差分描画では通知の文字が欠けるためである（`Convrsation interupted`）
+   - `•` と `⚠` だけでは障害としない。描き直された会話や、`⚠ weekly 18% left` のような利用枠の案内にも
+     付くためである。新しいターンは 3 で、capacity の警告は transient pattern で見分ける
+   - `Token usage:` の数値が `401` / `403` と一致しないよう、障害語は終了表示より前だけで探す
+
+中断の後に新しいターンが失敗した場合は、`task_started` 以降が rollout に残るので 3 で「中断でない」になる。
+ターンを伴わない障害は rollout に残らないので、4 で端末の表示から見つける。
+
+Codex は `turn_aborted` を書いた直後に rollout の flush を試み、終了案内はその後の終了処理で出す。通常は、
+案内が出た時点で中断の記録がファイルにある。flush に失敗して記録が無ければ、3 は「中断」にならない。
+
+残るリスクは、`■` も障害語も改行も伴わずに出た障害の表示を見落とすことである。Codex のエラー項目には
+`■` が付き、TUI の外からの出力は通常は改行を伴うので、許容する。
 
 採らなかった案:
 
@@ -149,7 +177,7 @@ Codex は `turn_aborted` を書いた直後に rollout を flush し、終了案
 - **画面の判定を削除する**: 規則は減るが、rollout を読めない環境で現在できている判定が失われる
 - **rollout のイベントだけで決める**: 中断の後、待機中に Codex が落ちた場合を中断と誤る
 
-試作で確かめた結果（2026-12-26、このマシンの実ログ）:
+試作で確かめた結果（2026-12-26、このマシンの実ログ。最終的な判定の値）:
 
 | 入力 | 現在 | 新しい判定 |
 |---|---|---|
@@ -158,6 +186,10 @@ Codex は `turn_aborted` を書いた直後に rollout を flush し、終了案
 | run `261223180033` の rollout の後に、新しいターンの開始 / 失敗したターン / 正常な完了を追加 | False | False |
 | 同じ run で、rollout が無い / 末尾の行が壊れている | False | False |
 | 同じ run の `terminal.log` で、案内の前に `ERROR: ...` を挿入 / `Shutting down...` 以降を削除 | False | False |
+| 同じ run の `Shutting down...` の前に、`error: connection reset by peer`（改行あり / なし）、`■ stream disconnected before completion`、`⚠ Selected model is at capacity.`、改行で区切った障害語の無い文を挿入 | False | False |
+
+さらに、画面の判定の既存テスト（`TestTranscriptEndsWithAgentInterrupt`、30 件）を、「rollout は常に中断で終わる」と
+仮定した新しい判定に通した。期待値はすべて変わらなかった。
 
 ## 重要判断 provenance
 
@@ -166,7 +198,7 @@ Codex は `turn_aborted` を書いた直後に rollout を flush し、終了案
 | 中断と障害の分け方 | 中断で終わる消失だけを起票の対象外にする | Issue「重要判断」1 行目（#579「期待する動き」第 3 項、「完了条件」第 7 項） | 方針は変えない。判定の表を「出力」に示した |
 | 判定に使う情報 | rollout を主、画面の文字列を予備にする | AI の仮定。Issue が「設計で決める」とし、この案を推奨している。内部の判定方法なので後から変えられる。検査先: review-design | rollout が「中断でない」と示す場合は、画面の判定より優先する |
 | 根拠が得られない場合の意味 | rollout も画面も中断を示さない場合とする。rollout が無くても、現在の画面の判定が中断を示せば中断とする | AI の仮定。完了条件 3（現在の判定を維持）と 5（根拠が無ければ起票）を両立する読み方。検査先: review-design | Issue の不一致 1〜4 を含む画面で rollout が使えなければ、`dispatch_failure` になる |
-| 正常な終了の証拠 | `Shutting down...` の後に、`ERROR:` を挟まず再開案内があること | AI の仮定。根拠は Codex 0.180.0 / 0.172.0 のソースと実ログ。検査先: review-code | 証拠が欠ければ「不明」とする |
+| 中断の後に障害で終わっていないことの確認 | 終了案内があり、中断後の区間と案内の前に障害の表示が無いこと | 完了条件 4 の詳細化。検査の項目は AI の仮定で、根拠は Codex 0.180.0 / 0.172.0 のソース、実ログ、既存の負例テスト。検査先: verify-design / review-code | 障害の表示があるか、確かめられなければ「不明」とし、現在の画面の判定に回す |
 | rollout の特定 | 端末に出た UUID で探し、更新時刻と attempt の path で確かめる | AI の仮定。根拠は「方針」2。検査先: review-code | 既存の session ID の解決規則は変えない |
 
 未決の one-way door は無い。公開 CLI、保存形式、cause の値を変えないためである。
@@ -187,12 +219,16 @@ fixture は実ログの末尾の形から作り、ANSI 制御文字を含める�
 
 ### Small テスト
 
-- 終了案内の抽出: 0.180.0 と 0.172.0 の形、案内が同じ行に続く古い形から UUID を取れる。`ERROR:` を挟む形、
+- 終了案内の抽出: 0.180.0 と 0.172.0 の形、案内が同じ行に続く古い形から UUID を取れる。
   `Shutting down...` が無い形、案内が無い形では取れない。案内の後のタイトルに別の `codex resume` があっても、
   最初の UUID を採る
 - 最後のターンイベントの判定: 「方針」3 の表の各行。中断の後ろにターン以外のイベント（0.180.0 の
   `item_completed`）が続く形、壊れた末尾行、ターンイベントが無い記録、文字列に U+2028 を含む行
-- 画面の判定の既存テストは変えずに通る
+- 中断後の障害表示の検査: 「方針」4 の表の各行を 1 つずつ加えると「不明」になる。0.180.0 / 0.172.0 の形、
+  通知の文字が欠けた再描画、`⚠` の利用枠の案内、`total=401` の使用量では、障害としない。障害の表示の後に
+  中断の表示が描き直されても見落とさない
+- 画面の判定の既存テストは変えずに通る。そのうち障害を含む負例は、rollout が中断で終わる場合の判定にも通し、
+  中断にならないことを確かめる
 
 ### Medium テスト
 
@@ -209,7 +245,9 @@ fixture は実ログの末尾の形から作り、ANSI 制御文字を含める�
   | 0.180.0 の形 / 0.172.0 の形 | `turn_aborted` で終わる | `agent_pane_interrupted`、起票なし |
   | 現在判定できている 2 つの形 | `turn_aborted` で終わる / 無い | `agent_pane_interrupted`、起票なし |
   | 0.180.0 の形 | 中断の後に新しいターン / 失敗したターン / 正常な完了 | `dispatch_failure`、起票あり |
-  | 0.180.0 の形で `ERROR:` を挟む | `turn_aborted` で終わる | `dispatch_failure`、起票あり |
+  | 0.180.0 の形で、案内の前に `ERROR:` を挟む | `turn_aborted` で終わる | `dispatch_failure`、起票あり |
+  | 0.180.0 の形で、中断と `Shutting down...` の間に `error: connection reset by peer` / `■ stream disconnected before completion` を挟む | `turn_aborted` で終わる | `dispatch_failure`、起票あり |
+  | 既存の `test_plain_error_line_after_blank_is_not_interrupt` の形 | `turn_aborted` で終わる | `dispatch_failure`、起票あり |
   | 0.180.0 の形 | 無い / 読めない / attempt の path を含まない | `dispatch_failure`、起票あり |
 
 ### Large テスト
@@ -243,8 +281,9 @@ fixture は実ログの末尾の形から作り、ANSI 制御文字を含める�
 | 現在の実装 | `kaji_harness/interactive_terminal_common.py`、`kaji_harness/interactive_terminal_herdr.py` | `transcript_ends_with_agent_interrupt()`、`_unique_codex_session_id_from_store()`、`_raise_agent_pane_vanished()` |
 | Codex のイベント定義（0.180.0） | https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/protocol/src/protocol.rs | `TurnAbortReason` は `Interrupted` / `Replaced` / `ReviewEnded` / `BudgetLimited`。`TurnAbortedEvent.error` は "Optional error describing why the turn was interrupted."。`#[serde(rename = "task_started", alias = "turn_started")]`、`#[serde(rename = "task_complete", alias = "turn_complete")]` |
 | rollout に残すイベント（0.180.0） | https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/rollout/src/policy.rs | `TurnAborted` / `TurnStarted` / `TurnComplete` は保存される。`Error` / `StreamError` / `ShutdownComplete` は保存されない（"Transient, non-durable events."）。このため、rollout だけでは待機中の異常終了を見分けられない |
-| 中断の記録と flush（0.180.0） | https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/core/src/tasks/mod.rs | `handle_task_abort` は `TurnAborted` を送った直後に `flush_rollout()` を呼ぶ |
+| 中断の記録と flush（0.180.0） | https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/core/src/tasks/mod.rs | `handle_task_abort` は `TurnAborted` を送った直後に `flush_rollout()` を呼ぶ。失敗した場合は警告を出して続ける |
+| エラー項目と中断の通知の表示（0.180.0 / 0.172.0） | https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/tui/src/history_cell/notices.rs 、https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/tui/src/history_cell/notices.rs | `new_error_event` はメッセージの前に `■ ` を付ける。`InterruptionNotice` は `■ Conversation interrupted - use /feedback if something went wrong` を出す。`new_warning_event` は `⚠ ` を付ける |
 | 終了時の出力（0.180.0 / 0.172.0） | https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/cli/src/main.rs 、https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/cli/src/main.rs | `handle_app_exit` は `ExitReason::Fatal` のとき `eprintln!("ERROR: {message}")` を出し、その後に終了案内も出す。0.172.0 には `format_exit_messages_includes_resume_hint_for_fatal_exit` というテストがある |
-| 実ログ（git 管理外。main checkout の `.kaji-artifacts/`） | `601/runs/261223180033/steps/park/attempt-001/terminal.log`、`572/runs/261128124134/steps/review-ready/attempt-001/terminal.log`、`404/runs/260822045554/steps/review-ready/attempt-001/terminal.log`、`391/runs/260731015744/steps/implement/attempt-001/terminal.log` | 4 件とも最後の `Shutting down...` の後に `codex resume <UUID>` があり、間に `ERROR:` は無い。末尾の文字列は Issue 本文に引用がある |
+| 実ログ（git 管理外。main checkout の `.kaji-artifacts/`） | `601/runs/261223180033/steps/park/attempt-001/terminal.log`、`572/runs/261128124134/steps/review-ready/attempt-001/terminal.log`、`404/runs/260822045554/steps/review-ready/attempt-001/terminal.log`、`391/runs/260731015744/steps/implement/attempt-001/terminal.log` | 4 件とも最後の `Shutting down...` の後に `codex resume <UUID>` があり、間に `ERROR:` は無い。中断後の区間の改行は、前の 2 件が 0、後の 2 件が 43 と 1,170。末尾の文字列は Issue 本文に引用がある |
 | 実際の rollout（git 管理外。`~/.codex/sessions/`） | `2026/12/23/rollout-2026-12-23T18-00-35-01a2a221-86a8-7323-a676-b231698ba212.jsonl`、`2026/11/28/rollout-2026-11-28T12-41-37-01a2203e-8227-74f3-9bb5-8a16655bc684.jsonl`、`2026/08/22/rollout-2026-08-22T04-55-55-01a025e4-edb2-71d3-a17c-864c51aa2c09.jsonl`、`2026/07/31/rollout-2026-07-31T01-57-45-019fb3f5-ea3b-72f3-b7ea-1310da18c980.jsonl` | 最後のターンイベントは 4 件とも `{"type":"turn_aborted","reason":"interrupted"}`。0.180.0 では、その後に `item_completed` が 1 行続く |
 | テスト規約 | `docs/dev/testing-convention.md` | 実行時コード変更では S / M / L の観点を定義する |
