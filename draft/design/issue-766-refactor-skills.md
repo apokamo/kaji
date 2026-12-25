@@ -140,7 +140,7 @@ wc -lc $D/*.md
 | | 削るもの | 残すものと、その場所 |
 |---|---|---|
 | ⑥ | 3 つの Common findings（`feat.md` 86〜92、`bug.md` 105〜110、`refactor.md` 91〜96） | なし |
-| ⑦ | `feat.md` 60〜69、`bug.md` 84〜89、`refactor.md` 68〜69 と、77 の「Large」の指定 | feat: インターフェースと use case の両方を確かめる。bug: 再現テストが 1 つ以上要る（73〜74、91〜92）。refactor: 今のテストで保証できるかを調べ、足りなければ先に足す。性能の改善では変更前後の測定を比べる |
+| ⑦ | `feat.md` 60〜69、`bug.md` 84〜89、`refactor.md` 68〜69 と、77 の「Large」の指定 | feat: インターフェースと use case の両方を確かめる。bug: 再現テストが 1 つ以上要る（73〜74、91〜92）。refactor: 67 の 1 文目と 71〜76 をそのまま残す（カバレッジの測定、足りないときに先に足すテスト、同じ入力と同じ出力の確認、足りるときの根拠）。性能の改善では変更前後の測定を比べる |
 | ⑧ | `bug.md` 76〜82 の条件の本文 | 代えられること、回帰テストは省けないこと、正本へのリンク |
 | ⑨ | `feat.md` 71〜79、`refactor.md` 79〜84 | `bug.md` 96〜97（OB を正しい動作として書いている文書を直す）と **98（CHANGELOG）** |
 | ⑩ | 「3.」の表 | 「4.」の表 |
@@ -174,6 +174,7 @@ wc -lc $D/*.md
 
 - 3 つの案内の 5〜7 行（feat は 6〜7 行）: 節の名前を英語で書いていることの断り。案内を読むときに要る
 - `refactor.md` 24〜34、38〜46: 問題と改善指標の例、測定の項目。その種類でだけ求める内容である
+- `refactor.md` 71〜76: 動作が変わらないことの確かめ方。⑦ の対象はテストの大きさの決め方で、これらの行は当たらない
 - 「Change scope」: 3 つの案内にあるが、ひな形にはない。ひな形に移すと ② の範囲を超えるので、案内に残す
 
 ### 4. 設計書へ書く内容の対応
@@ -260,13 +261,14 @@ itself still cannot be omitted.
 
 **`refactor.md` Test strategy**
 
-```text
-Assess whether the existing tests can guarantee that behavior does not change (for example, measure the test coverage of
-the modules being changed):
+67 行の 1 文目と 71〜76 行は、一字も変えずに残す。カバレッジの測定、カバレッジが低い箇所に先にテストを足すこと、同じ入力に対する出力が変更前後で一致することを保証するテストを 1 つ以上置くことは、どれも今と同じく求める。今のテストで足りるときに、根拠を書いて足さずに済ませられることも変わらない。
+変えるのは次の 2 か所だけである。
 
-- Not enough: add tests that pin down the current behavior first, then start the refactoring
-- Enough: add none, and write the evidence
-- Performance refactoring: compare the measurements before and after the change
+- 68〜69 行（`test` 規約への案内）を削る。`SKILL.md` の「Background knowledge to load」1 が、同じ `test` 手順を読むよう求めている
+- 77 行から、テストの大きさの指定を外す
+
+```text
+- **For performance refactoring**: include a baseline vs. after benchmark
 ```
 
 ### 6. 進め方と戻し方
