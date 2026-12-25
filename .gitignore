@@ -23,6 +23,9 @@ wheels/
 # Distribution data generated into the build output only (Issue #670)
 kaji_harness/distribution/data/
 
+# Source tree that an sdist build creates and removes in the repository root (Issue #731)
+/kaji-[0-9]*/
+
 # Virtual environments
 .venv
 .venv/
