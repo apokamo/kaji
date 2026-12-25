@@ -116,7 +116,7 @@ $ kaji watch events
 | 5 | `latest_run.run_id` が event の run と違う（条件 3） | `skip` |
 | 6 | `pane_idle` / `log_stall` で、`termination` が `ended` / `vanished`（条件 4） | `skip` |
 | 7 | 同じく、`termination` が `running` 以外（`unknown` / null） | `hold` |
-| 8 | 同じく、key に step があるのに `last_step` が null | `hold` |
+| 8 | 同じく、key の step・attempt が未開始の `None:None` ではないのに `last_step` が null | `hold` |
 | 9 | 同じく、step か attempt が key と違う（条件 4） | `skip` |
 | 10 | `handoff_progress()` が値を返し、event の進み具合を読めない | `hold` |
 | 11 | `handoff_progress()` が event の進み具合と等しい（条件 5） | `skip` |
@@ -129,6 +129,7 @@ $ kaji watch events
 - **step と attempt は event key から得る**。`EventState` は両方を持たない。`wait` の失効判定（`_wait_applies()`）も key の要素で比べている。
 - **行 8 が要る理由**: `run.log` を読めず process が生きている周は、`termination` が `running`、`last_step` が null になる。
   そのまま比べると「別の step に進んだ」と誤って `skip` になる。同じ run で、始まった step が消えることはない。
+  step ID が文字列 `None` の場合もあるため、未開始かどうかは step・attempt の組で見分ける（review-code の Finding 1、修正 `42f1b510`）。
 - **`read_errors` の有無だけでは `hold` にしない**。`read_errors` には pane の記録や `session-state.json` の破損も入る。
   判定に使わない破損が残っているだけで、起動が止まり続けてしまう。
 - **`handoff_progress()` の判定は変えない**。`handoff` を記録した event の進み具合を読めないときは、検知側と同じく抑止なしになる。
@@ -248,7 +249,7 @@ for event in detected / launching:
 | docs/reference/ | なし | 設定と規約は変わらない |
 | docs/cli-guides/watch.md | あり | § Events and triage に取りやめの条件・判定できない周の扱い・`skipped` を書く。§ JSON の版と Schema history に v3 と移行方法を加える |
 | docs/cli-guides/watch.ja.md | あり | 同じ内容。`events --json` を v2 とする記述も直す |
-| CHANGELOG.md | あり | `[Unreleased]` の Fixed に、修正の内容と `events --json` の版の移行方法を書く |
+| CHANGELOG.md | あり | `[Unreleased]` の `BREAKING CHANGE` に、修正の内容、`events --json` の契約変更、影響の判定方法、移行方法を書く（ADR 008 に従い final-check で確定） |
 | `.claude/skills/kaji-watch-triage/SKILL.md` | なし | `launch_status` を使わない |
 | AGENTS.md | なし | 規約は変わらない |
 
