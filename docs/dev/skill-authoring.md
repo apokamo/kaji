@@ -75,9 +75,9 @@ and that skills above the repo root are not injected. #489). No minimum version 
   (`kaji-run-verify` keeps its name); the vendored `show-and-grill` and the internal `_shared`
   are not renamed. There are no aliases for old names. Workflow step IDs do not carry the prefix.
 - A skill does not hardcode the development procedures of one repository (environment
-  activation, test commands, the pre-commit gate, commit rules, worktree preparation, coding
-  conventions). It resolves the `develop` / `test` / `commit` / `worktree` procedures from the
-  repository's `AGENTS.md` (or `CLAUDE.md`) with
+  activation, test commands, the pre-commit gate (quality checks), commit rules including how to
+  split changes into commits, worktree preparation, coding conventions). It resolves the `develop` /
+  `test` / `commit` / `worktree` procedures from the repository's `AGENTS.md` (or `CLAUDE.md`) with
   [`.claude/skills/_shared/project-procedures.md`](../../.claude/skills/_shared/project-procedures.md),
   and a step that runs tests or commits stops with `ABORT` when a required procedure is missing.
   `tests/test_project_procedures.py` checks the distributed skills for leftover kaji-specific
@@ -95,7 +95,7 @@ forbidden skill stops `make check`. Procedure: [distribution.md](distribution.md
 
 ## Progressive disclosure and lazy loading
 
-`SKILL.md` is limited to the step's responsibility, required invariants, execution order, and which material to read when. Long procedures and output templates that are not always needed are split out under the skill and explicitly Read right before use.
+`SKILL.md` is limited to the step's responsibility, required invariants, execution order, and which material to read when. Long procedures and output templates that are not always needed are split out under the skill and read in the Step that uses them.
 
 ```text
 .claude/skills/kaji-issue-implement/
@@ -108,10 +108,10 @@ forbidden skill stops `make check`. Procedure: [distribution.md](distribution.md
 - `templates/`: templates read right before generating a comment or report. Do not include them in the up-front prerequisite knowledge
 - Source-of-truth conventions referenced across the repo are placed in `docs/`. Do not copy rule text under a skill
 - If a quickref is provided, put only the minimal discipline and pointers to the source of truth in it, and define the sync responsibility in `documentation_update_criteria.md`
-- For a file already read, Read only the target section. State in the skill the exception conditions for re-Reading the whole file
+- Name the range to refer to (a section, a version, a diff) only when the range changes the judgment. Leave how to read to the agent: do not write whether to read a file in part or in full, when to re-read it, or that it is read for the first time
 - Externalization must not remove responsibilities such as gates, evidence, verdicts, and stop criteria
 
-The mere existence of a reference file does not guarantee that the agent reads it, so state in the relevant Step of `SKILL.md`: "Read this for the first time at this point and carry out the procedure it describes".
+The mere existence of a reference file does not guarantee that the agent reads it, so state in the relevant Step of `SKILL.md` which material to use and what to use it for.
 
 ## Skill language and output language
 
@@ -409,25 +409,13 @@ raises no error, and zero detections behave as "nothing applicable").
 
 For detailed operation, see [`shared_skill_rules.md`](shared_skill_rules.md) § Verdict marker contract.
 
-## Recommended patterns
+## Writing review skills
 
-### Devil's Advocate preamble (review skills)
+State what to check and the criteria for the verdict. Do not add a preamble that only stresses a critical attitude, such as one that starts with `CRITICAL`.
 
-Review skills include a preamble that forces a "critical viewpoint".
-
-```markdown
-> **CRITICAL**: The purpose of this review is to find implementation defects, not to propose improvements.
-> Even if it seems "probably fine", always check boundary conditions, type mismatches, and gaps in error propagation.
-```
-
-### Incremental commits (implementation skills)
-
-Implementation skills split commits into logical units.
-
-```bash
-git add <files> && git commit -m "feat: implement X component"
-git add <files> && git commit -m "test: add tests for X"
-```
+For design and code reviews, the source of truth for what counts as `Must Fix` is
+[`.claude/skills/_shared/review-proportionality.md`](../../.claude/skills/_shared/review-proportionality.md) § 2.
+It applies only to the six design and code review, fix, and verify skills listed in its § 1.
 
 ## Writing skills that work both manually and via the harness
 
@@ -479,16 +467,6 @@ In `kaji-issue-fix-code` and `kaji-issue-fix-design`, whether via the harness or
 
 1. Get the latest review result from the Issue comments
 2. If the context variable `previous_verdict` exists, check it as supplementary information
-```
-
-### Generalizing quality check commands
-
-When writing quality check commands in a skill, do not hardcode project-specific paths (e.g. `bugfix_agent/`). Instead, reference AGENTS.md.
-
-```markdown
-**Quality checks (required before commit)**:
-
-Run the pre-commit contract in AGENTS.md (`source .venv/bin/activate && make check`).
 ```
 
 ## Related documents
