@@ -237,7 +237,8 @@ quickref の削除と、それを指す記述の修正は、同じ commit に入
 
 | 判断 | 方針 | 出典または仮定 | 設計での具体化 |
 |------|------|----------------|----------------|
-| 何を基準に整理するか | skill の規約に照らして候補を選び、動作は変えない | 人の決定: Issue #752「重要判断」1 行目（保守者の承認、2026-12-25）。#710 の「外す要素 1 つ」という数え方は、同じ行にある AI の仮定 | 候補ごとの削るもの・残すものと、条件の対応表 |
+| 何を基準に整理するか | skill の規約に照らして候補を選び、動作は変えない | 人の決定: Issue #752「重要判断」1 行目（保守者の承認、2026-12-25） | 候補ごとの削るもの・残すものと、条件の対応表 |
+| ①〜⑨ を、#710 の「外す要素 1 つ」と数えること | 1 つと数え、比較の結果と採否も ①〜⑨ をまとめて 1 件で記録する | AI の仮定（同 1 行目）。根拠: #710「段階 4」の「1 つの skill の、動作を変えない整理を、外す要素 1 つと数える」。確認: `review-code` が、この前提（対象が 1 つの skill で、動作が変わらない）を差分で確かめる | 対象が 1 つの skill であることは「変更スコープ」、動作が変わらないことは「方針」4 の対応表と照合する。前提に合わない変更は、本 Issue から外す |
 | 行数の扱い | 目標にも完了条件にもしない | 人の決定: 同 2 行目（保守者の指摘、2026-12-25） | 行数とバイト数は参考値だけにする |
 | quickref の存廃 | 廃止する | AI の仮定（同 3 行目「廃止を第一候補とし、設計で決める」）。根拠: 固有の決まりが少なく、すべて移せる。確認: `review-design`、`review-code`。revert で戻せる | 決まりの移し先の表、`kaji update` での扱い |
 | 実案件 5 件を待たないこと | 待たない。問題が出たら記述の単位で戻す | 進めることは人の決定（同 4 行目、保守者の指示、2026-12-25）。戻し方は AI の仮定 | 「方針」7 |
@@ -327,6 +328,7 @@ Step の番号、baseline の結果の種類、予備時間の式を確かめる
 | 情報源 | URL / パス | 根拠（引用・要約） |
 |--------|------------|--------------------|
 | Issue #752 の本文 | https://github.com/apokamo/kaji/issues/752 | 候補 ①〜⑨、完了条件、対象スコープ、重要判断の正本。試作は「そのまま採用しない」 |
+| 親 Issue #710「段階 4」「進める条件」「完了条件」 | https://github.com/apokamo/kaji/issues/710 | 「1 つの skill の、動作を変えない整理を、外す要素 1 つと数える」「1 つの子 Issue で外す要素は 1 つにする」「外した要素ごとに、比較の対象・結果・採否の記録がある」 |
 | 現在の手順 | `.claude/skills/kaji-issue-implement/SKILL.md`（`3d78d5a3`） | 変更前の条件。対応表の「今の扱い」の出典 |
 | 廃止する文書 | `docs/dev/implement-quickref.md` | 「Do not duplicate the details, exceptions, or thresholds of rules here」。正本ではなく案内である |
 | skill の規約 | `docs/dev/skill-authoring.md` § Progressive disclosure and lazy loading | 「Leave how to read to the agent: do not write whether to read a file in part or in full, when to re-read it, or that it is read for the first time」「Name the range to refer to … only when the range changes the judgment」 |
