@@ -306,7 +306,7 @@ starts, selected from the verdict markers of the Issue comments. It is read-only
   | `--for` | JSON |
   |---|---|
   | `review-ready` | `{"for": "review-ready", "state": "rereview"}` (`rereview` / `normal`) |
-  | `design` / `implement` / `doc-update` | `{"for": "implement", "state": "open", "open_count": 1, "latest_open": {...}}`. `state` is `none` (no send-back), `open` or `closed` (all consumed); unless it is `open`, `open_count` is `0` and `latest_open` is `null` |
+  | `design` / `implement` / `doc-update` | `{"for": "implement", "state": "open", "open_count": 1, "latest_open": {...}, "latest_open_after_pass": true}`. `state` is `none` (no send-back), `open` or `closed` (all consumed); unless it is `open`, `open_count` is `0` and `latest_open` is `null`. `latest_open_after_pass` is `true` when `latest_open` was posted after the last `PASS` of the `--for` step, or when that step has no `PASS`; it is `false` when `latest_open` is `null` |
   | `final-check` | `{"for": "final-check", "back_count": 1}` |
   | the others | `{"for": "fix-code", "inputs": [{...}]}`. `verify-change` has two entries (`fix-change` `PASS`, then the review-side `RETRY`). Only `change` can have an empty list |
 

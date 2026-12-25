@@ -129,7 +129,13 @@ _RECEIVERS = pytest.mark.parametrize(
 @_RECEIVERS
 def test_receiver_none_open_closed(receiver: str, back: str) -> None:
     passed, sent_back = _marker(receiver, "PASS"), _marker("final-check", back)
-    none = {"for": receiver, "state": "none", "open_count": 0, "latest_open": None}
+    none = {
+        "for": receiver,
+        "state": "none",
+        "open_count": 0,
+        "latest_open": None,
+        "latest_open_after_pass": False,
+    }
     assert _read(receiver, []) == none
     assert _read(receiver, [passed, _marker("final-check", "BACK_DESIGN")]) == none
     assert _read(receiver, [passed, sent_back]) == {
@@ -142,6 +148,7 @@ def test_receiver_none_open_closed(receiver: str, back: str) -> None:
             "created_at": "2026-12-25T00:00:01Z",
             "body": sent_back,
         },
+        "latest_open_after_pass": True,
     }
     assert _read(receiver, [passed, sent_back, passed]) == {**none, "state": "closed"}
 
@@ -172,6 +179,7 @@ def test_design_consumed_final_check_back_is_closed() -> None:
         "state": "closed",
         "open_count": 0,
         "latest_open": None,
+        "latest_open_after_pass": False,
     }
 
 
@@ -194,6 +202,36 @@ def test_design_bare_back_is_never_consumed() -> None:
     assert _latest_open(bodies) == bodies[0]
     # final-check の BACK（BACK_DESIGN ではない）も処理済みにならない
     assert _state("design", [_marker("final-check", "BACK"), _marker("design", "PASS")]) == "open"
+
+
+@pytest.mark.parametrize(
+    ("verdicts", "open_count", "expected"),
+    [
+        ([("design", "PASS"), ("implement", "BACK")], 1, True),
+        ([("design", "PASS"), ("implement", "BACK"), ("design", "PASS")], 1, False),
+        ([("design", "PASS"), ("implement", "BACK"), ("design", "ABORT")], 1, True),
+        (
+            [
+                ("design", "PASS"),
+                ("implement", "BACK"),
+                ("design", "PASS"),
+                ("implement", "BACK"),
+            ],
+            2,
+            True,
+        ),
+        ([("implement", "BACK")], 1, True),
+        ([("design", "PASS")], 0, False),
+    ],
+    ids=["back", "handled", "abort-does-not-handle", "new-back", "no-pass", "no-back"],
+)
+def test_design_latest_open_after_pass(
+    verdicts: list[tuple[str, str]], open_count: int, expected: bool
+) -> None:
+    """対応済みの差し戻しも数え続けるため、最後の design PASS より後かどうかを別に返す（Issue #763）。"""
+    result = _read("design", [_marker(step, status) for step, status in verdicts])
+    assert result["open_count"] == open_count
+    assert result["latest_open_after_pass"] is expected
 
 
 def test_design_ignores_other_statuses() -> None:

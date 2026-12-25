@@ -1,4 +1,4 @@
-"""設計書を扱う skill の取り決めを検証する（Issue #745、#751）。
+"""設計書を扱う skill の取り決めを検証する（Issue #745、#751、#763）。
 
 skill は agent 向けの手順書で kaji のコードではないため、文章の完全一致ではなく、節の中の要点の語で照合する
 （ファイル I/O のため medium）。
@@ -70,6 +70,25 @@ def test_design_branches_on_open_send_back(observations: list[str], expected: st
     actions = [action for cells, action in _branch_rows() if cells == observations]
     assert len(actions) == 1
     assert expected in actions[0]
+
+
+def test_design_restarts_on_new_send_back_without_implementation_commits() -> None:
+    """実装の commit の前に戻されたときも、初回として設計書を書き直さない（Issue #763）。"""
+    rows = _branch_rows()
+    restarts = [
+        index
+        for index, (cells, action) in enumerate(rows)
+        if cells[:2] == ["✓", "✗"] and "Step 1.7" in action
+    ]
+    assert len(restarts) == 1
+    condition = rows[restarts[0]][0][2]
+    assert condition.startswith("✓")
+    assert "`latest_open_after_pass` is `true`" in condition
+    # 最初に合った行を採るため、初回の行より後ろにあると使われない
+    first_runs = [i for i, (cells, _) in enumerate(rows) if cells == ["any", "any", "any"]]
+    assert first_runs == [len(rows) - 1]
+    assert restarts[0] < first_runs[0]
+    assert "Step 2" in rows[first_runs[0]][1]
 
 
 def test_design_commands_use_the_injected_design_path() -> None:

@@ -92,8 +92,8 @@ existing design document, by the three categories of `_shared/critical-decision-
 
 ### Step 1.6: Detect a restart via BACK and branch
 
-A later step can send the work back here (`BACK` / `BACK_DESIGN`), when the design document and later commits already
-exist. Observe three things before writing:
+A later step can send the work back here (`BACK` / `BACK_DESIGN`), before or after the implementation is committed. The
+design document already exists then. Observe three things before writing:
 
 ```bash
 # 1. A design document exists (under any short name)
@@ -113,7 +113,11 @@ Take the first row that matches:
 | any | any | exit code other than 0 | `ABORT`, with the exit code and stderr in the evidence. A failed read does not mean "no send-back" |
 | ✓ | ✓ | ✓ | Restart via BACK: go to Step 1.7 |
 | ✓ | ✓ | ✗ | `ABORT`: writing now would overwrite an existing design (see below) |
+| ✓ | ✗ | ✓, and `latest_open_after_pass` is `true` | Restart via BACK: go to Step 1.7 |
 | any | any | any | First run: go to Step 2 |
+
+`latest_open_after_pass` is `true` when the latest open send-back was posted after the last `design` `PASS`. An older
+send-back that is already handled can still count as open; it does not match the fourth row.
 
 For the third row, look for a send-back comment after the latest `design` `PASS` comment, and write in `suggestion`:
 

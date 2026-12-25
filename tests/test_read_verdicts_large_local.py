@@ -94,6 +94,7 @@ def test_success(tmp_path: Path) -> None:
             "created_at": "2026-12-25T00:00:00Z",
             "body": _BACK["body"],
         },
+        "latest_open_after_pass": True,
     }
 
 

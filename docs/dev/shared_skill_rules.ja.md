@@ -122,7 +122,7 @@ cross-skill 契約（BACK 再入検出など）は SKILL.md の散文ではな�
   | `--for` | skill | 読み取ること |
   |---|---|---|
   | `review-ready` | `kaji-issue-review-ready` | 再レビューかどうか。最新の `review-ready` の `RETRY` の後に `fix-ready` の `PASS` があり、`review-ready` の marker がない（`state`: `rereview` / `normal`） |
-  | `design` | `kaji-issue-design` | 未処理の差し戻し。全 step の `BACK` / `BACK_DESIGN`。後の `design` の `PASS` で処理済みになるのは `final-check` の `BACK_DESIGN` だけ |
+  | `design` | `kaji-issue-design` | 未処理の差し戻し。全 step の `BACK` / `BACK_DESIGN`。後の `design` の `PASS` で処理済みになるのは `final-check` の `BACK_DESIGN` だけ。それ以外は、最新の 1 件が最後の `design` の `PASS` より後かどうかを `latest_open_after_pass` で見分ける |
   | `implement` | `kaji-issue-implement` | 未処理の差し戻し。後に `implement` の `PASS` がない `final-check` の `BACK_IMPLEMENT` |
   | `doc-update` | `kaji-i-doc-update` | 未処理の差し戻し。後に `doc-update` の `PASS` がない `final-check` の `BACK` |
   | `final-check` | `kaji-i-dev-final-check` / `kaji-i-doc-final-check` | 自分が返した `BACK` / `BACK_DESIGN` / `BACK_IMPLEMENT` の通算。過去の run の分も処理済みの分も含む |
