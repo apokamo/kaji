@@ -11,7 +11,6 @@ import shutil
 import subprocess
 import tempfile
 import threading
-import time
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -21,6 +20,7 @@ import pytest
 
 from kaji_harness.commands.issue import _handle_issue
 from kaji_harness.commands.main import main
+from tests.conftest import feed_stdin_with_pauses
 
 pytestmark = pytest.mark.medium
 
@@ -90,21 +90,6 @@ def gh(repo: Path) -> Iterator[_FakeGh]:
 
 
 @pytest.fixture
-def stdin_fd() -> Iterator[int]:
-    """Give the write end of a pipe connected to the process's standard input."""
-    saved = os.dup(0)
-    read_end, write_end = os.pipe()
-    os.dup2(read_end, 0)
-    os.close(read_end)
-    try:
-        with open(0, encoding="utf-8", closefd=False) as stream, patch("sys.stdin", stream):
-            yield write_end
-    finally:
-        os.dup2(saved, 0)
-        os.close(saved)
-
-
-@pytest.fixture
 def os_tmp(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Use an empty directory as the temporary area of the OS."""
     path = tmp_path / "os-tmp"
@@ -124,20 +109,6 @@ def _write_to_pipe(path: Path, data: bytes) -> threading.Thread:
 def _feed(write_end: int, data: bytes) -> None:
     os.write(write_end, data)
     os.close(write_end)
-
-
-def _feed_with_pauses(write_end: int, chunks: list[bytes]) -> None:
-    """Make the standard input non-blocking, and pause before each chunk and before EOF."""
-    os.set_blocking(0, False)
-
-    def write() -> None:
-        for chunk in chunks:
-            time.sleep(0.1)
-            os.write(write_end, chunk)
-        time.sleep(0.1)
-        os.close(write_end)
-
-    threading.Thread(target=write, daemon=True).start()
 
 
 _EMPTY = [b"", b"\n", b" \t\r\n\n", "\u3000\n".encode()]
@@ -196,7 +167,7 @@ class TestEmptyBodyIsRefused:
         capsys: pytest.CaptureFixture[str],
         chunks: list[bytes],
     ) -> None:
-        _feed_with_pauses(stdin_fd, chunks)
+        feed_stdin_with_pauses(stdin_fd, chunks)
         rc = _handle_issue(["edit", "1", "--commit", "--body-file", "-"])
         self._assert_refused(rc, gh, capsys)
 
@@ -323,7 +294,7 @@ class TestBodyFile:
 
     def test_non_blocking_stdin_is_read_to_the_end(self, gh: _FakeGh, stdin_fd: int) -> None:
         # The first chunk is blank, and the second one ends inside a character.
-        _feed_with_pauses(stdin_fd, [_BODY[:2], _BODY[2:4], _BODY[4:]])
+        feed_stdin_with_pauses(stdin_fd, [_BODY[:2], _BODY[2:4], _BODY[4:]])
         assert _handle_issue(["edit", "1", "--body-file", "-"]) == 0
         assert [call.body for call in gh.calls] == [_BODY]
         # The flag is shared with the other processes that hold the same input.

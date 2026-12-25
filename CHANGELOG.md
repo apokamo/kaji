@@ -132,6 +132,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **A comment body from a non-blocking standard input is posted in full** (#738).
+  `kaji issue comment --verdict-*` and `kaji pr review` with `--body-file -`
+  stopped reading when the writer paused, posted only the first part and exited
+  0, so the `---VERDICT---` block at the end could be missing. When the first
+  data was late, they ended with a traceback and posted nothing. They now read
+  until the writer closes the input, as `kaji issue edit` does.
 - **`kaji watch` no longer exits right after it starts because of the previous
   watch** (#729). The count of consecutive empty polls stayed in
   `_watch/state.json`, so a new watch whose first poll saw no target (for example

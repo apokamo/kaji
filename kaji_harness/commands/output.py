@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import io
+import select
 import sys
 from pathlib import Path
 
 from ..providers.models import Issue
 from .exit_codes import EXIT_OK, EXIT_RUNTIME_ERROR
+
+_READ_SIZE = 65_536
 
 
 def _read_body_arg(body: str | None, body_file: str | None) -> str | None:
@@ -21,8 +25,26 @@ def _read_body_arg(body: str | None, body_file: str | None) -> str | None:
     if body_file is None:
         return None
     if body_file == "-":
-        return sys.stdin.read()
+        # ``sys.stdin.read()`` は非ブロッキングの入力を EOF まで読まない（Issue #738）。
+        with open(0, "rb", buffering=0, closefd=False) as stream:
+            content = _read_to_end(stream)
+        return content.decode(sys.stdin.encoding, sys.stdin.errors or "strict")
     return Path(body_file).read_text(encoding="utf-8")
+
+
+def _read_to_end(stream: io.FileIO) -> bytes:
+    """Read until EOF, also when the input is non-blocking.
+
+    A plain ``read()`` of a non-blocking input stops at the first pause of the writer. The input
+    is not switched to blocking, because other processes that hold it share that setting.
+    """
+    content = bytearray()
+    while (chunk := stream.read(_READ_SIZE)) != b"":
+        if chunk is None:
+            select.select([stream], [], [])
+        else:
+            content += chunk
+    return bytes(content)
 
 
 def _apply_jq(json_text: str, expr: str) -> tuple[str, int]:

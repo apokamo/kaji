@@ -10,6 +10,8 @@ import os
 import shutil
 import subprocess
 import tempfile
+import threading
+import time
 from collections.abc import Iterator
 from pathlib import Path
 from typing import NamedTuple
@@ -160,6 +162,39 @@ def checkout_env() -> dict[str, str]:
         )
     existing = os.environ.get("PYTHONPATH")
     return {**os.environ, "PYTHONPATH": f"{root}{os.pathsep}{existing}" if existing else root}
+
+
+@pytest.fixture
+def stdin_fd() -> Iterator[int]:
+    """Give the write end of a pipe connected to the process's standard input."""
+    saved = os.dup(0)
+    read_end, write_end = os.pipe()
+    os.dup2(read_end, 0)
+    os.close(read_end)
+    try:
+        # Like the sys.stdin that Python opens on POSIX, newline="\n" keeps "\r\n".
+        with (
+            open(0, encoding="utf-8", newline="\n", closefd=False) as stream,
+            patch("sys.stdin", stream),
+        ):
+            yield write_end
+    finally:
+        os.dup2(saved, 0)
+        os.close(saved)
+
+
+def feed_stdin_with_pauses(write_end: int, chunks: list[bytes]) -> None:
+    """Make the standard input non-blocking, and pause before each chunk and before EOF."""
+    os.set_blocking(0, False)
+
+    def write() -> None:
+        for chunk in chunks:
+            time.sleep(0.1)
+            os.write(write_end, chunk)
+        time.sleep(0.1)
+        os.close(write_end)
+
+    threading.Thread(target=write, daemon=True).start()
 
 
 def make_issue_context(
