@@ -56,6 +56,25 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
     `docs/ARCHITECTURE.md` (Choosing run / attempt) and the implementation in
     upstream commit `b941e3b8` of Issue 721.
 
+- **`kaji close finish` transfers the post-workflow checks itself, and
+  `--follow-up` and `kaji close mark-follow-up` are removed** (#767). Moving the
+  unchecked checks to a follow-up Issue was bash in `/kaji-issue-close`, and a
+  copying mistake could stop a close after the merge.
+  - What breaks: `kaji close finish --follow-up ...` and
+    `kaji close mark-follow-up` exit 2 without changing anything. Neither was in a
+    release (0.32.0 has no `kaji close`), so this affects only skills copied from
+    the main branch after #721.
+  - How to tell if you are affected: run
+    `rg -n 'close finish|mark-follow-up' .claude/skills scripts` and look for
+    `--follow-up` and `mark-follow-up`.
+  - How to adapt: copy `kaji-issue-close/SKILL.md` again if you have not
+    customized it. In a customized skill, remove the steps between
+    `kaji close cleanup` and `kaji close finish` that search for, create, label,
+    and mark the follow-up Issue, call `finish` without `--follow-up`, and report
+    `follow_up_result` from its JSON. See the change of `SKILL.md` in the upstream
+    PR for #767 and `docs/cli-guides/issue-close.md` (Transfer of the post-workflow
+    checks).
+
 - **Starting a watched series or `kaji watch` requires
   `[execution] herdr_workspace`** (#705). `run_watched execute`
   (`/kaji-run-watched`), `kaji watch start` and `kaji watch once` (without
@@ -81,13 +100,27 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
-- **`kaji close` (`merge`, `cleanup`, `finish`, `mark-follow-up`, `mark-done`) and
+- **`kaji close` (`merge`, `cleanup`, `finish`, `mark-done`) and
   `kaji issue tmp-dir`** (#721). They do the fixed parts of `/kaji-issue-close` and
   of resolving a skill's temporary directory, which were bash in the skills. See
   `docs/cli-guides/issue-close.md` for what stops a close and how to continue.
 
 ### Changed
 
+- **The transfer of post-workflow checks at close follows fixed rules** (#767).
+  `kaji close finish` makes the same follow-up Issue as before, except for these
+  points. See `docs/cli-guides/issue-close.md`.
+  - Only the English and Japanese headings of the Issue templates are recognized.
+    When `## Completion criteria` is not found and a `- [ ]` is left in the Issue,
+    the close stops and shows the names to use. The agent used to read headings in
+    any language.
+  - A follow-up found by its title is used only when it has the marker of the
+    parent, because `/kaji-maintainer-sweep` does not find it without one.
+  - A `- [ ]` below `#### When it can be checked` stops the close, because it can be
+    a check or a timing.
+  - The follow-up is written in English unless `[output] language` is `ja`.
+  - The reference docs are only the existing documents that the completion criteria
+    name, not every `docs/` path in the Issue body.
 - **The type guides of `/kaji-issue-design` no longer contradict or repeat the
   skill** (#766). The template of the skill is the base of the design document for
   every type, and the guides for feat, bug and refactor say only what the type adds.

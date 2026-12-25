@@ -52,12 +52,12 @@ whatever the output language is.
 |-------|---------------------|
 | `<!-- kaji-verdict: step=<step> status=<STATUS> ... -->` (first line of a comment) | harness, `kaji issue comment --verdict-*`, re-entry checks in skills |
 | `---VERDICT---` / `---END_VERDICT---` and the status values (`PASS`, `RETRY`, `BACK`, `BACK_*`, `ABORT`) | harness verdict parser |
-| `<!-- kaji-follow-up-issue: N -->` / `<!-- kaji-follow-up-parent: #N -->` | `kaji-issue-close` |
+| `<!-- kaji-follow-up-issue: N -->` / `<!-- kaji-follow-up-parent: #N -->` | `kaji close finish`, `/kaji-maintainer-sweep` |
 | `<!-- kaji-design-attachment -->` (the line just before the attached design heading) | `kaji-i-dev-final-check` (duplicate attachment check) |
 | `## Pre-Handoff Review` | `kaji-issue-review-code` Step 1.4 (written by `kaji-issue-implement` Step 8.5) |
 | `- **Route**:` (existing comments may have `- **経路**:`; read both) | `kaji-issue-review-code` Step 1.4 |
-| The five check-timing formats `- 即時` / `- 日付: YYYY-MM-DD 以降` / `- close: #<n> の close の後` / `- release: vX.Y.Z の後` / `- その他: <free text>` | `kaji-issue-close` § 3. Source of truth: [workflow_completion_criteria.md § Check timing formats](../../../docs/dev/workflow_completion_criteria.md#check-timing-formats). Only the `<free text>` after `その他:` and the reason note in `（…）` at the end of a line follow the output language |
-| The fixed parts of the `kaji-issue-close` § 3 replacement lines: `- その他: 親の記載「` … `」は標準の書き方ではない` and `- その他: 親 Issue ` … `に確認できる時期の記載がない` | `kaji-issue-close` § 3 |
+| The five check-timing formats `- 即時` / `- 日付: YYYY-MM-DD 以降` / `- close: #<n> の close の後` / `- release: vX.Y.Z の後` / `- その他: <free text>` | `kaji close finish`, `/kaji-maintainer-sweep`. Source of truth: [workflow_completion_criteria.md § Check timing formats](../../../docs/dev/workflow_completion_criteria.md#check-timing-formats). Only the `<free text>` after `その他:` and the reason note in `（…）` at the end of a line follow the output language |
+| The fixed parts of the lines that replace a missing or non-standard timing: `- その他: 親の記載「` … `」は標準の書き方ではない` and `- その他: 親 Issue ` … `に確認できる時期の記載がない` | Written by `kaji close finish` |
 | `> **Worktree**:` / `> **Branch**:` (the NOTE the harness writes) | `_shared/worktree-resolve.md`, `kaji-issue-close` |
 | Labels such as `type:feature` / `type:bug` / `type:refactor` / `type:docs` | `startswith("type:")` in skills |
 | `## [Unreleased]` / `### BREAKING CHANGE` (CHANGELOG) | `kaji-release` |

@@ -435,7 +435,7 @@ The section is **not overlaid**: only tracked `.kaji/config.toml` is read. A `[w
 `kaji watch` never creates labels at runtime, and `kaji init` does not create the `state:*` labels (it
 creates only the missing `type:*` and incident labels): when `[watch]` is declared, the six `state:*`
 contract labels must exist on GitHub (sync them from `.github/labels.yml`), otherwise `kaji watch`,
-`kaji close mark-done` / `mark-follow-up`, and `watch_labels` exit 2.
+`kaji close mark-done`, and `watch_labels` exit 2, and `kaji close finish` stops with exit 1.
 Poll periods and thresholds are fixed constants, not configuration.
 
 ### `[output]`

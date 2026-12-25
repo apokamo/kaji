@@ -31,7 +31,7 @@ from tests.issue_close_helpers import (
 pytestmark = [pytest.mark.large, pytest.mark.large_local]
 
 _UNCHECKED = "\n## 完了条件\n\n### ワークフロー完了後の確認項目\n\n- [ ] 後で確認する\n"
-_MARKER = "\n<!-- kaji-follow-up-issue: 731 -->\n"
+_MARKER = "<!-- kaji-follow-up-issue: 731 -->"
 _VERDICT = "---VERDICT---\nstatus: PASS\nreason: r\nevidence: e\nsuggestion:\n---END_VERDICT---\n"
 
 
@@ -67,29 +67,19 @@ def _merge_and_cleanup(world: World, env: dict[str, str]) -> Path:
     return Path(done.report["next_kaji"])
 
 
-def _transfer(world: World, launcher: Path, env: dict[str, str]) -> None:
-    """skill の引き継ぎと同じ順に、起動スクリプトだけで follow-up を作る。"""
-    found = _ok(world.kaji("issue", "tmp-dir", ISSUE, launcher=launcher, env=env))
-    tmp = Path(found.stdout.strip())
-    assert tmp.is_relative_to(world.tmp)
-    body = tmp / "follow-up.md"
-    body.write_text(f"<!-- kaji-follow-up-parent: #{ISSUE} -->\n", encoding="utf-8")
-    args = ("--title", "[follow-up]", "--body-file", str(body))
-    created = _ok(world.kaji("issue", "create", *args, launcher=launcher, env=env))
-    assert created.stdout.strip().endswith("/731")
-    _ok(world.kaji("close", "mark-follow-up", "731", launcher=launcher, env=env))
-    view = ("issue", "view", ISSUE, "--json", "body", "-q", ".body")
-    current = _ok(world.kaji(*view, launcher=launcher, env=env)).stdout
-    parent = tmp / "parent.md"
-    parent.write_text(current + _MARKER, encoding="utf-8")
-    edit = ("issue", "edit", ISSUE, "--commit", "--body-file", str(parent))
-    _ok(world.kaji(*edit, launcher=launcher, env=env))
-
-
-def _finish(world: World, launcher: Path, env: dict[str, str], follow_up: str = "731") -> Result:
+def _finish(world: World, launcher: Path, env: dict[str, str]) -> Result:
     how = ["--current-verdict-path", str(world.verdict_path())] if env else ["--manual"]
-    args = ("close", "finish", ISSUE, "--pr", str(PR), *how, "--follow-up", follow_up)
+    args = ("close", "finish", ISSUE, "--pr", str(PR), *how)
     return world.kaji(*args, launcher=launcher, env=env)
+
+
+def _assert_transferred(world: World) -> None:
+    follow_up = world.issue("731")
+    assert follow_up["labels"] == ["state:needs-maintainer"]
+    assert follow_up["body"].startswith(f"<!-- kaji-follow-up-parent: #{ISSUE} -->\n")
+    assert "\n- [ ] 後で確認する\n" in follow_up["body"]
+    assert world.issue()["body"] == note(extra=_UNCHECKED) + f"\n{_MARKER}\n"
+    assert len(world.gh_calls("issue", "create")) == 1
 
 
 def _comment(world: World, launcher: Path, env: dict[str, str]) -> None:
@@ -120,9 +110,12 @@ def test_runs_from_merge_to_the_completion_report(
 
     launcher = _merge_and_cleanup(world, env)
     assert (world.kaji("--version").code != 0) is breaking
-    _transfer(world, launcher, env)
-    assert world.issue("731")["labels"] == ["state:needs-maintainer"]
+    (world.tmp / "0001").mkdir(parents=True)
+    # 更新後の main に skill のファイルがなくても、写しだけで進む
+    assert not (world.main / ".claude").exists()
     result = _ok(_finish(world, launcher, env))
+    assert result.results["follow_up_result"] == "created: 731"
+    _assert_transferred(world)
     kept = f"deleted (kept the running attempt dir: {world.tmp / '0002'})"
     assert result.results["tmp_cleanup_result"] == (kept if via_harness else "deleted")
     _comment(world, launcher, env)
@@ -140,10 +133,14 @@ def test_starts_in_the_harness_and_continues_by_hand(outside_project_tmp_path: P
     env = _write_contract(world)
     (world.tmp / "0001").mkdir()
     launcher = _merge_and_cleanup(world, env)
-    assert _finish(world, launcher, env).code == 1  # 引き継ぎの途中で止まる
+    world.update(fail=["issue edit"])
+    stopped = _finish(world, launcher, env)  # 起票の後、ラベルで止まる
+    assert (stopped.code, stopped.results["follow_up_result"]) == (1, "created: 731")
 
-    _transfer(world, launcher, {})
+    world.update(fail=[])
     result = _ok(_finish(world, launcher, {}))
+    assert result.results["follow_up_result"] == "reused: 731"
+    _assert_transferred(world)
     assert result.results["tmp_cleanup_result"] == "deleted"
     assert not world.tmp.exists()
     _comment(world, launcher, {})
@@ -161,7 +158,7 @@ def test_failed_label_is_repaired_by_the_printed_command_only(
     launcher = _merge_and_cleanup(world, env)
     labels = world.state["labels"]
     world.update(**({"labels": []} if code == 2 else {"fail": ["issue edit"]}))
-    result = _finish(world, launcher, env, "none")
+    result = _finish(world, launcher, env)
     assert result.code == 1
     assert result.report["mark_done_exit_code"] == code
 
@@ -195,10 +192,7 @@ def run(command):
 
 pr = json.loads(run(f"{kaji} close merge 721 --current-verdict-path '{verdict_path}'"))["pr"]
 next_kaji = json.loads(run(f"{kaji} close cleanup 721 --pr {pr}"))["next_kaji"]
-run(
-    f"'{next_kaji}' close finish 721 --pr {pr} --current-verdict-path '{verdict_path}' "
-    "--follow-up none"
-)
+run(f"'{next_kaji}' close finish 721 --pr {pr} --current-verdict-path '{verdict_path}'")
 run(
     f"'{next_kaji}' issue comment 721 --commit --verdict-step close --verdict-status PASS "
     "--body-file - <<'EOF'\n## done\nEOF"
@@ -267,7 +261,7 @@ def test_launcher_keeps_local_settings_and_handles_quoted_paths(
     copied = launcher.parent / ".kaji/config.local.toml"
     assert copied.read_text(encoding="utf-8") == overlay.read_text(encoding="utf-8")
     assert oct(launcher.parent.stat().st_mode & 0o777) == "0o700"
-    _ok(_finish(world, launcher, {}, "none"))
+    _ok(_finish(world, launcher, {}))
     _assert_closed(world)
     assert BRANCH not in world.local_branches()
     assert os.access(launcher, os.X_OK)

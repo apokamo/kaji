@@ -142,7 +142,7 @@ not rewritten. Their headings are:
 2. `kaji-issue-review-ready` checks that normal completion criteria can be decided within the workflow and that the separation section is placed correctly
 3. When `kaji-issue-fix-ready` / `kaji-issue-design` finds a misclassification, it moves the item to the correct side
 4. `kaji-i-dev-final-check` / `kaji-i-doc-final-check` match and update only normal completion criteria
-5. `kaji-issue-close` transfers unchecked post-workflow checks to a follow-up Issue before closing the parent Issue
+5. `kaji close finish`, run by `kaji-issue-close`, transfers unchecked post-workflow checks to a follow-up Issue before closing the parent Issue
 
 Existing open Issues are not migrated in bulk. The rule applies when an Issue is newly created or when each workflow
 handles that Issue.
@@ -331,33 +331,29 @@ When there are unmet conditions, leave the checkboxes of the Issue body as `[ ]`
 
 ## Transfer to a follow-up Issue
 
-Before closing the parent Issue, `kaji-issue-close` checks `### Post-workflow checks`.
+Before closing the parent Issue, `kaji close finish` (run by `kaji-issue-close`) transfers the unchecked items of
+`### Post-workflow checks`. This section defines what is transferred and what a marker is. When it transfers, reuses, creates,
+or stops, and how to continue, is defined in
+[`kaji close` § Transfer of the post-workflow checks](../cli-guides/issue-close.md#transfer-of-the-post-workflow-checks).
 
 - When there is no section, it is `- None`, or all items are `[x]`, no follow-up is created
-- Only when there are unchecked items, create a follow-up Issue using `.claude/skills/kaji-issue-close/templates/follow-up-issue.md`.
-  The whole template file is the body itself
-  (line 1 is the `<!-- kaji-follow-up-parent: ... -->` marker), and only the placeholders are replaced with actual values
+- Unchecked items below another `###` subheading of the completion criteria are transferred too
+- Line 1 of the follow-up body is the `<!-- kaji-follow-up-parent: ... -->` marker
 - The follow-up body includes the parent Issue, the unfinished items, when they can be checked, the reference docs, where to record evidence,
   and the close policy (the maintainer reviews the evidence and closes it, including a close by `/kaji-maintainer-sweep` after approval). When they can be checked is copied from the parent's `#### When it can be checked`
   in the format of [§ Check timing formats](#check-timing-formats)
-- Search for an existing open Issue with an exactly matching title and reuse it, and prevent duplicates on re-runs with the
-  `<!-- kaji-follow-up-issue: <issue-id> -->` marker in the parent body
+- The reference docs are the `docs/` Markdown files that the completion criteria name and that exist in the updated main.
+  Without any, it is this document
+- An existing follow-up is found by the `<!-- kaji-follow-up-issue: <issue-id> -->` marker in the parent body, or else by the
+  exact title among the open Issues, so a re-run does not create a duplicate
 - A marker is **only a line that is the marker and nothing else**. In the parent body only a line that is entirely
   `<!-- kaji-follow-up-issue: <digits> -->`, and in the follow-up body only a line that is entirely
   `<!-- kaji-follow-up-parent: <parent issue_ref> -->`, is a marker. Lines that contain the same string as part of the line
   (tables, inline code, descriptive text), lines whose ID is not digits, and lines containing a CR inside the line are not counted. Before comparing,
   remove only the CR at the end of each line (CRLF bodies are accepted)
-- The Issue a marker refers to can be reused only when that Issue is **open** and its title and parent marker
-  match. A closed Issue is not reused
-- If appending the parent marker fails after the follow-up is created, the re-run reuses the existing open Issue
-- When there are several Issues with the same title, creating the follow-up fails, appending the parent marker fails, or
-  the Issue a marker refers to is closed, return `ABORT` and do not close the parent Issue
-  (a closed referenced Issue is an inconsistency where unfinished items remain in the parent but the tracking Issue is closed;
-  a human resolves it by updating the parent body, reopening the follow-up, or deleting the marker line)
-
-`kaji close finish` closes the parent Issue only when the reported transfer matches the parent body: with `--follow-up <id>`,
-exactly one marker, for that ID; with `--follow-up none`, no unchecked item in `### Post-workflow checks`
-([`kaji close`](../cli-guides/issue-close.md)). Whether an item needs a transfer is still decided in the skill.
+- An existing follow-up is used only when it is **open** and its title and parent marker match
+- When the Issue a marker refers to is closed, unfinished items remain in the parent but the tracking Issue is closed.
+  A human resolves it by updating the parent body, reopening the follow-up, or deleting the marker line
 
 A transfer does not mean the checks are complete. For each item of the follow-up Issue, the person carrying it out records concrete evidence in a comment
 and updates it to `[x]`. After all items are complete, the maintainer reviews the evidence and closes the Issue.
@@ -368,7 +364,7 @@ writes the evidence comment, checks the items, and closes the Issue (that close 
 
 The source of truth for the format of `## When it can be checked` in a follow-up Issue, or of `#### When it can be checked`
 placed inside `### Post-workflow checks` of the parent Issue. The watching skill (`/kaji-maintainer-sweep`) reads this format by machine and checks only the follow-ups
-whose time has come. kaji-issue-close and kaji-issue-create do not duplicate the table; they refer to this section.
+whose time has come. kaji-issue-create does not duplicate the table; it refers to this section. `kaji close finish` decides with the same code as the watching skill.
 
 Right below the heading, write one condition per line as bullets. With several lines, the time has come when all of them are met (AND).
 A full-width parenthesis `（…）` at the end of a line is a note on the reason and is not used in the decision. If there is no condition to wait for, write `- 即時`.
@@ -390,9 +386,9 @@ A full-width parenthesis `（…）` at the end of a line is a note on the reaso
   When all other lines have come, a person or an LLM decides from the body
 - **Non-standard forms**: forms not in the table (for example `営業日:` / `deploy:` in a consuming repo) are not used in kaji's standard.
   If you write one, write it as free text of `その他:`
-- **When the parent has no entry**: `kaji-issue-close` does not default to `- 即時`; it writes the grounds with `- その他:`
-  (the source of truth for the procedure is [`kaji-issue-close/SKILL.md`](../../.claude/skills/kaji-issue-close/SKILL.md)
-  "Common: transfer of Post-workflow checks")
+- **What the transfer writes**: `kaji close finish` copies a line in one of these forms as it is, with its note. A line in
+  another form becomes `- その他: 親の記載「<元の行の本文>」は標準の書き方ではない`. When the parent has no entry, it does not
+  default to `- 即時`; it writes `- その他: 親 Issue #<n> に確認できる時期の記載がない。` with a note to decide from the items
 
 Example:
 

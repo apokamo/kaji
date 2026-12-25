@@ -23,7 +23,7 @@ from ..issue_close import (
     run_merge,
 )
 from ..providers import GitHubProvider, get_provider, normalize_id
-from ..scripts.watch_labels import LabelAction, mark_for_checkout
+from ..scripts.watch_labels import mark_for_checkout
 from .config import _load_config_for_dispatch
 from .exit_codes import EXIT_ABORT, EXIT_INVALID_INPUT, EXIT_OK
 from .output import _emit_json
@@ -37,7 +37,7 @@ def cmd_close(args: argparse.Namespace) -> int:
 
     Returns:
         ``merge`` / ``cleanup`` / ``finish``: 0 = 終わった、1 = 止まった、2 = 引数か設定の誤り。
-        ``mark-done`` / ``mark-follow-up``: 0・2・3（``watch_labels`` と同じ）。
+        ``mark-done``: 0・2・3（``watch_labels`` と同じ）。
     """
     try:
         run_command = _prepare(args)
@@ -77,14 +77,12 @@ def _prepare(args: argparse.Namespace) -> Callable[[], int]:
         request = FinishRequest(
             pr_number=args.pr,
             via_harness=run is not None,
-            follow_up=None if args.follow_up == "none" else normalize_id(args.follow_up),
             environ=os.environ,
         )
         return lambda: _emit(
             run_finish(config, provider, issue_id, launcher=launcher, request=request)
         )
-    action: LabelAction = "mark-done" if command == "mark-done" else "mark-follow-up"
-    return lambda: mark_for_checkout(launcher.main_checkout, provider, action, issue_id).emit()
+    return lambda: mark_for_checkout(launcher.main_checkout, provider, "mark-done", issue_id).emit()
 
 
 def _load() -> tuple[KajiConfig, GitHubProvider]:

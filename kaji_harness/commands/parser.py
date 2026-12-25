@@ -273,9 +273,9 @@ def _register_close(
     def pr_number(value: str) -> int:
         return int(parse_pr_number(value))
 
-    def add(name: str, help_text: str, issue_help: str = "Issue ID") -> argparse.ArgumentParser:
+    def add(name: str, help_text: str) -> argparse.ArgumentParser:
         parser = subs.add_parser(name, help=help_text)
-        parser.add_argument("issue_id", help=issue_help)
+        parser.add_argument("issue_id", help="Issue ID")
         return parser
 
     def add_pr(parser: argparse.ArgumentParser) -> None:
@@ -299,19 +299,13 @@ def _register_close(
     add_start(merge)
     cleanup = add("cleanup", "Remove the worktree and the branches, then update main")
     add_pr(cleanup)
-    finish = add("finish", "Close the Issue, add state:done, and delete its temporary directory")
+    finish = add(
+        "finish",
+        "Move unchecked post-workflow checks to a follow-up Issue, close the Issue, add state:done, "
+        "and delete its temporary directory",
+    )
     add_pr(finish)
     add_start(finish)
-    finish.add_argument(
-        "--follow-up",
-        required=True,
-        help="'none', or the ID of the follow-up Issue that took over the unchecked items",
-    )
-    add(
-        "mark-follow-up",
-        "Add state:needs-maintainer to the follow-up Issue (only with [watch])",
-        "follow-up Issue ID",
-    )
     add("mark-done", "Add only state:done again after it failed in finish (only with [watch])")
 
 

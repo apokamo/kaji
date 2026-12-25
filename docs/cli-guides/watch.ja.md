@@ -212,8 +212,9 @@ event は、別の triage タブが開いている間、`wait` の予定時刻�
 判定に要る事実を読み取れない周は、起動も `skipped` への変更もせずに待ち、次の周に確かめ直す。`skipped` の event は
 検知し直さず、監視の終了も妨げない。理由は `kaji-watch` タブのログに出る。
 
-`kaji-issue-close` のラベルの付与は [`kaji close`](issue-close.ja.md) が行う。`[watch]` の有無は、更新後の main checkout
-から読む。`state:done` の付与だけが失敗したら、出力された `<next_kaji> close mark-done <issue>` を実行する。
+`kaji-issue-close` のラベルの付与は [`kaji close finish`](issue-close.ja.md) が行う。follow-up には
+`state:needs-maintainer`、close した Issue には `state:done` を付ける。`[watch]` の有無は、更新後の main checkout
+から読む。`state:needs-maintainer` を付けられなければ、Issue は open のままなので、同じ `finish` をやり直す。`state:done` の付与だけが失敗したら、出力された `<next_kaji> close mark-done <issue>` を実行する。
 
 ラベルの契約・event の種類・通知の JSON（schema v1）・`/kaji-run-watched` の動作の詳細は英語正本
 [watch.md](watch.md) を参照する。

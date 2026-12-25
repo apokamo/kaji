@@ -1,7 +1,8 @@
 """kaji-issue-close の follow-up Issue 本文テンプレートの構造を検証する（Issue #520）。
 
 テンプレートファイル全体がそのまま follow-up 本文になるため、説明用の見出し・説明文・
-コードフェンスを含めない。用途説明は SKILL.md § 3 側に置く。
+コードフェンスを含めない。今の close はこのファイルを読まず、``kaji close finish`` が同じ本文を作る
+（一致は ``tests/test_close_follow_up.py`` で確かめる）。#767 自身の close が読むために残している。
 """
 
 from __future__ import annotations
@@ -12,7 +13,6 @@ import pytest
 
 _SKILL_DIR = Path(__file__).resolve().parent.parent / ".claude/skills/kaji-issue-close"
 _TEMPLATE = _SKILL_DIR / "templates/follow-up-issue.md"
-_SKILL = _SKILL_DIR / "SKILL.md"
 _PARENT_MARKER = "<!-- kaji-follow-up-parent: [parent_issue_ref] -->"
 _PLACEHOLDERS = (
     "[parent_issue_ref]",
@@ -24,11 +24,6 @@ _PLACEHOLDERS = (
 
 def _template_text() -> str:
     return _TEMPLATE.read_text(encoding="utf-8")
-
-
-def _between(text: str, start: str, end: str) -> str:
-    begin = text.index(start)
-    return text[begin : text.index(end, begin)]
 
 
 @pytest.mark.small
@@ -48,14 +43,3 @@ def test_template_has_no_explanatory_heading_or_fence() -> None:
 @pytest.mark.parametrize("placeholder", _PLACEHOLDERS)
 def test_template_keeps_placeholders(placeholder: str) -> None:
     assert placeholder in _template_text()
-
-
-@pytest.mark.small
-def test_skill_section_3_uses_whole_template_as_body() -> None:
-    section = _between(
-        _SKILL.read_text(encoding="utf-8"),
-        "### 3. Create the follow-up Issue",
-        "### 4. Append the marker to the parent body",
-    )
-    assert "whole template file" in section
-    assert "other than the placeholders" in section

@@ -10,8 +10,6 @@ import contextlib
 import io
 import json
 import os
-import re
-import shlex
 import shutil
 import subprocess
 import sys
@@ -118,12 +116,19 @@ def issue(number):
 
 if any(name == f for f in state["fail"]):
     fail("simulated failure: " + name)
+# "<呼び出しの先頭>": それまでに成功させる回数
+for prefix, left in state["fail_after"].items():
+    if " ".join(argv).startswith(prefix):
+        if left == 0:
+            fail("simulated failure: " + prefix)
+        state["fail_after"][prefix] -= 1
+        save()
 if name == "issue view":
     emit(issue(argv[2]))
 elif name == "issue edit":
     target = state["issues"][argv[2]]
     text = body_arg()
-    if text is not None:
+    if text is not None and not state["drop_body_edits"]:
         target["body"] = text
     labels = [n for n in target["labels"] if n not in opts("--remove-label")]
     target["labels"] = labels + [n for n in opts("--add-label") if n not in labels]
@@ -142,6 +147,8 @@ elif name == "issue create":
     state["next_issue"] += 1
     state["issues"][number] = {"title": opt("--title"), "body": body_arg(), "state": "OPEN",
                                "labels": [], "comments": []}
+    for other, changes in state["on_create"].items():
+        state["issues"][other].update(changes)
     save()
     print("https://github.com/owner/name/issues/" + number)
 elif name == "label list":
@@ -179,6 +186,13 @@ elif name == "pr merge":
         save()
     if mode == "lost":
         fail("error connecting to api.github.com")
+elif argv[0] == "api" and "/issues?state=open&" in argv[-1]:
+    # REST は PR も Issue として返す。page_size 件ごとに page を分ける
+    rows = [{"number": int(n), "title": i["title"], "body": i["body"], "state": "open", "labels": []}
+            for n, i in state["issues"].items() if i["state"] == "OPEN"]
+    rows = [{**r, "pull_request": {}} for r in state["pr_rows"]] + rows
+    size = state["page_size"]
+    print(json.dumps([rows[i:i + size] for i in range(0, len(rows), size)] or [[]]))
 elif argv[0] == "api" and "/comments" in argv[-1]:
     number = argv[-1].split("/issues/")[1].split("/")[0]
     print(json.dumps([[{"body": b, "created_at": "2026-12-25T00:00:00Z", "user": {"login": "u"}}
@@ -186,20 +200,6 @@ elif argv[0] == "api" and "/comments" in argv[-1]:
 else:
     fail("unexpected gh call: " + " ".join(argv))
 """
-
-
-def transfer_resume_commands() -> tuple[list[str], list[str]]:
-    """SKILL.md の「引き継ぎに失敗したときの続け方」から、``finish`` と ``cleanup`` の引数を返す。"""
-    skill = REPO_ROOT / ".claude/skills/kaji-issue-close/SKILL.md"
-    step = skill.read_text(encoding="utf-8").split("### Step 3: ", 1)[1].split("### Step 4: ")[0]
-    quoted = "\n".join(line[2:] for line in step.splitlines() if line.startswith("> "))
-    values = {"[issue_id]": ISSUE, "[pr_number]": str(PR), "<ID or none>": "731"}
-    for name, value in values.items():
-        quoted = quoted.replace(name, value)
-    commands = [shlex.split(text) for text in re.findall(r"`([^`]+)`", quoted)]
-    [finish] = [c[1:] for c in commands if c[0] == "[next_kaji]" and c[1:3] == ["close", "finish"]]
-    [cleanup] = [c[1:] for c in commands if c[:3] == ["kaji", "close", "cleanup"]]
-    return finish, cleanup
 
 
 def git_env() -> dict[str, str]:
@@ -520,6 +520,7 @@ def make_world(
     root: Path,
     *,
     watch: bool = True,
+    language: str = "en",
     feature_files: Mapping[str, str] | None = None,
     **checkouts: Any,
 ) -> World:
@@ -528,12 +529,14 @@ def make_world(
     Args:
         root: git の外の空のディレクトリ。
         watch: 設定で ``[watch]`` を宣言するか。
+        language: 設定の ``[output] language``。
         feature_files: feature branch の commit で置き換えるファイル。
         checkouts: ``make_checkouts()`` の引数。
     """
     remote = checkouts.get("remote", "origin")
     default = checkouts.get("default_branch", "main")
     config = CONFIG.format(default_branch=default, remote=remote) + ("\n[watch]\n" if watch else "")
+    config += f'\n[output]\nlanguage = "{language}"\n'
     files = {
         ".kaji/config.toml": config,
         ".gitignore": "/tmp/\n/.kaji-artifacts/\n__pycache__/\n/.kaji/config.local.toml\n",
@@ -563,6 +566,11 @@ def make_world(
         "merge": "ok",
         "lag": 0,
         "fail": [],
+        "fail_after": {},
+        "drop_body_edits": False,
+        "on_create": {},
+        "pr_rows": [],
+        "page_size": 100,
     }
     state_path.write_text(json.dumps(state), encoding="utf-8")
     env = {

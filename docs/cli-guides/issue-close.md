@@ -3,8 +3,8 @@
 [日本語版](issue-close.ja.md)
 
 `kaji close` does the fixed parts of closing an Issue: it merges the PR, removes the worktree and the branches,
-updates main, closes the Issue, and deletes the Issue's temporary directory. The `/kaji-issue-close` skill runs it.
-The skill itself only moves unchecked post-workflow checks to a follow-up Issue and reports the result.
+updates main, moves unchecked post-workflow checks to a follow-up Issue, closes the Issue, and deletes the Issue's
+temporary directory. The `/kaji-issue-close` skill runs it and reports the result.
 
 This page is the source of truth for what stops a close and what is skipped.
 
@@ -13,17 +13,14 @@ This page is the source of truth for what stops a close and what is skipped.
 ```bash
 kaji close merge <issue_id> (--current-verdict-path <path> | --manual)
 kaji close cleanup <issue_id> --pr <n>
-# transfer of the post-workflow checks, done by the skill with <next_kaji>
-<next_kaji> close mark-follow-up <follow_up_id>
-<next_kaji> close finish <issue_id> --pr <n> (--current-verdict-path <path> | --manual) --follow-up (none | <id>)
+<next_kaji> close finish <issue_id> --pr <n> (--current-verdict-path <path> | --manual)
 ```
 
 | Command | What it does |
 |---------|--------------|
 | `merge` | Finds the PR, checks the approval, merges it with a merge commit, and confirms that GitHub shows it as merged |
 | `cleanup` | Removes the worktree, deletes the local and remote branches, prepares `<next_kaji>`, and updates main |
-| `finish` | Compares the reported transfer with the Issue body, closes the Issue, adds `state:done`, and deletes `tmp/kaji/<issue_id>/` |
-| `mark-follow-up` | Adds `state:needs-maintainer` to the follow-up Issue |
+| `finish` | [Transfers the post-workflow checks](#transfer-of-the-post-workflow-checks), closes the Issue, adds `state:done`, and deletes `tmp/kaji/<issue_id>/` |
 | `mark-done` | Adds only `state:done` again, after it failed in `finish` |
 
 Start `merge` and `cleanup` in the checkout of the default branch.
@@ -31,8 +28,8 @@ Start `merge` and `cleanup` in the checkout of the default branch.
 `<next_kaji>` is the absolute path that `cleanup` prints. It is a script that runs a copy of `kaji` and its settings,
 taken before main was updated. In a repository where `kaji` runs from the checkout itself, the update can replace the
 running code, or even break it; the copy still finishes the close. It is kept in
-`<artifacts_dir>/<issue_id>/close-kaji/`, readable only by its owner, and is not deleted. `finish`, `mark-follow-up`,
-and `mark-done` run only through it.
+`<artifacts_dir>/<issue_id>/close-kaji/`, readable only by its owner, and is not deleted. `finish` and `mark-done`
+run only through it.
 
 ### How the close was started
 
@@ -55,6 +52,7 @@ One of them is required. Inside a `kaji run` step, `--manual` and the path of an
 |-----|---------|
 | `outcome` | `done` or `stopped` |
 | `results` | What was finished, skipped, or failed. A part that was not reached has no key |
+| `results.follow_up_result` | Only from `finish`: `none`, `created: <id>`, or `reused: <id>`. It is there even when `finish` stops after that point |
 | `reason` / `resume` | Why it stopped, and how to continue. `null` when it is done |
 | `next_kaji` | Only from a finished `cleanup` |
 | `mark_done_exit_code` | Only when adding `state:done` failed: 2 or 3, as below |
@@ -65,7 +63,7 @@ One of them is required. Inside a `kaji run` step, `--manual` and the path of an
 | 1 | Stopped. Read `reason` and `resume` |
 | 2 | Wrong arguments, environment, or settings. Nothing was changed, and there is no JSON |
 
-`mark-follow-up` and `mark-done` print one line of text. They exit 0 (done, or skipped without `[watch]`),
+`mark-done` prints one line of text. It exits 0 (done, or skipped without `[watch]`),
 2 (a contract label is missing, or the settings cannot be read), or 3 (reading or writing GitHub failed).
 
 ## What stops a close
@@ -83,7 +81,7 @@ One of them is required. Inside a `kaji run` step, `--manual` and the path of an
 | `cleanup` | The worktree has changes, belongs to another repository, does not have the branch in the NOTE checked out, or is missing while still registered |
 | `cleanup` | The copy of `kaji` cannot be made or does not start, or would be inside `tmp/kaji/<issue_id>/` |
 | `cleanup` | `git pull` fails |
-| `finish` | `--follow-up none`, but unchecked post-workflow checks are left; or `--follow-up <id>`, but the body does not have exactly one marker, for that ID |
+| `finish` | The post-workflow checks cannot be transferred (see [below](#transfer-of-the-post-workflow-checks)). The Issue stays open |
 | `finish` | Closing the Issue or adding `state:done` fails. The temporary directory is then kept |
 
 No later part runs after a stop.
@@ -100,6 +98,48 @@ No later part runs after a stop.
 
 The directory of the running attempt (`KAJI_TMP_DIR`) and the directories above it are always kept.
 
+## Transfer of the post-workflow checks
+
+`finish` moves the unchecked items (`- [ ]`) that are left below a subheading (`###` or deeper) of `## Completion criteria`
+to a follow-up Issue, before it closes the parent. What the follow-up and the markers are:
+[Transfer to a follow-up Issue](../dev/workflow_completion_criteria.md#transfer-to-a-follow-up-issue).
+
+It decides from the parent Issue, from top to bottom. Code blocks (also indented ones) and HTML comments are not read,
+and the English and Japanese names of a heading (`## 完了条件`, `### ワークフロー完了後の確認項目`, `#### 確認できる時期`) mean the same.
+
+| State of the parent Issue | What `finish` does |
+|---------------------------|--------------------|
+| No heading `## Completion criteria` | Closes when the whole body has no `- [ ]`. Otherwise stops |
+| `### Post-workflow checks` or `#### When it can be checked` appears twice or more in the completion criteria | Stops |
+| A `- [ ]` is below `#### When it can be checked` | Stops: it can be a check or a timing |
+| No `- [ ]` below a subheading of the completion criteria | Closes without a follow-up. Markers are not looked at |
+| One marker line | Uses that Issue if it is usable. Otherwise stops |
+| Two or more marker lines | Stops |
+| No marker, and one open Issue has the exact title | Uses it if it is usable. Otherwise stops |
+| No marker, and two or more open Issues have the exact title | Stops |
+| No marker, and no open Issue has the title | Creates one |
+
+- **Usable** means that the Issue is open, its title is `[follow-up] <parent title> (#<parent>)`, and its body has exactly
+  one line `<!-- kaji-follow-up-parent: #<parent> -->`. Its body is never changed
+- An item below a subheading with another name is transferred too, and `follow_up_result` ends with
+  `(includes items under "<subheading>")`. Items directly below `## Completion criteria`, before any subheading, are normal
+  completion criteria and are not looked at
+- The follow-up is written in Japanese when `[output] language` is `ja`, and in English otherwise
+- After that, `finish` adds `state:needs-maintainer` to the follow-up (only with `[watch]`), and one marker line to the end
+  of the parent body. Nothing else in the parent body changes
+
+`finish` also stops, with the parent Issue open, when:
+
+- the search, the creation, the label, or the marker fails
+- the follow-up body it made cannot be read back by `/kaji-maintainer-sweep` (nothing is created)
+- a `- [ ]` is shown as code because the code block of a list item is closed outside that item (nothing is created).
+  Indent the closing fence to the text of the item
+- the parent body was edited between the first reading and the marker. It is not overwritten. If a follow-up was already
+  created, it keeps the earlier content: correct it by hand when the edit changed the checks or their timing
+
+Run the same `finish` again after correcting the cause. It finds a follow-up that was already created by the marker or the
+title, so it does not create a second one.
+
 ## Continuing after a stop
 
 There is no state file. Each command looks at GitHub and Git again, so a command can be repeated. Follow `resume`:
@@ -109,7 +149,7 @@ There is no state file. Each command looks at GitHub and Git again, so a command
   the stopped run, so nothing would be compared. Do not switch to `--manual` to get past the check
 - Stopped before the merge, started by hand: fix the cause and run the same command again
 - Stopped after the merge: continue from `cleanup` or `finish`. Do not run `merge` again
-- The transfer failed (between `cleanup` and `finish`): finish it with the same `<next_kaji>`, then run `finish`. If the
+- Stopped during the transfer in `finish`: correct the Issue named in `resume`, then run the same `finish` again. If the
   script no longer exists, `cleanup` prints a new one
 - Only `state:done` failed: the Issue is already closed. Run the printed `<next_kaji> close mark-done <issue_id>`
 

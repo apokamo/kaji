@@ -8,7 +8,7 @@
 - ``mark-follow-up``: ``state:needs-maintainer`` を付ける（exit 0）
 - GitHub の書き込み失敗: exit 3
 
-``kaji close``（``finish`` / ``mark-done`` / ``mark-follow-up``）は ``mark_for_checkout()`` を使う。
+``kaji close``（``finish`` / ``mark-done``）は ``mark_for_checkout()`` を使う。
 main の更新後も更新前のコードで動くため、``[watch]`` の有無だけを更新後のファイルから読む（Issue #721）。
 """
 

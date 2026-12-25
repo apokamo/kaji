@@ -31,6 +31,7 @@ MODULE_LAYERS: dict[str, str] = {
     "kaji_harness.artifacts": "application",
     "kaji_harness.baseline": "application",
     "kaji_harness.cli": "application",
+    "kaji_harness.close_follow_up": "application",
     "kaji_harness.close_launcher": "application",
     "kaji_harness.config": "application",
     "kaji_harness.distribution": "application",

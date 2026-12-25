@@ -91,6 +91,14 @@ def judge_line(
     return TimingLine(text=text, form="unreadable", status="unknown", detail="unreadable line")
 
 
+def is_standard_line(text: str) -> bool:
+    """Return whether ``text`` matches one of the formats of the source of truth.
+
+    ``kaji close finish`` writes follow-ups with the same decision as this reader.
+    """
+    return judge_line(text, date.min, lambda _: None, lambda _: False).form != "unreadable"
+
+
 def judge_timing(
     body: str,
     today: date,

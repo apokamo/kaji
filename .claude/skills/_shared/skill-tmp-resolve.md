@@ -1,7 +1,7 @@
 # Resolving the temporary directory for skills (shared procedure)
 
-Resolves where to put temporary files when a skill's procedure uses them (a file for editing the Issue body, a
-follow-up body, measurement results, and so on). Fixed names directly under the host-shared `/tmp` are not used,
+Resolves where to put temporary files when a skill's procedure uses them (a file for editing the Issue body,
+measurement results, and so on). Fixed names directly under the host-shared `/tmp` are not used,
 because they collide with the workflow of another Issue running at the same time (Issue #548).
 
 | How it is started | Resolved to |
@@ -38,7 +38,7 @@ value in the form `"[skill_tmp_dir]/<file name>"`, with the whole path in double
   path contains `"` `$` `` ` `` `\`, these are expanded even inside double quotes, so stop without going on to later
   commands
 - **Stop on failure**: if the exit code is non-zero or the standard output is empty, do not go on to later commands that
-  use temporary files (fetching or editing the Issue body, creating a follow-up, and so on); stop under that skill's
+  use temporary files (fetching or editing the Issue body, and so on); stop under that skill's
   failure rules. Do not fall back to a shared place such as `/tmp` (the collisions would come back)
 - **No need to delete it yourself**: the directories of both paths are under `<main checkout>/tmp/kaji/[issue_id]/`,
   and `kaji close finish` (run by `/kaji-issue-close`) deletes them after the Issue is closed. `tmp/kaji/` is hidden from git by

@@ -21,6 +21,7 @@ _RESULT_KEYS = (
     "local_branch_result",
     "remote_branch_result",
     "pull_result",
+    "follow_up_result",
     "close_result",
     "watch_labels_result",
     "tmp_cleanup_result",
@@ -28,8 +29,6 @@ _RESULT_KEYS = (
 _VALUES = {
     "[issue_id]": "721",
     "[pr_number]": "730",
-    "[follow_up]": "none",
-    "[follow_up_issue_id]": "731",
     "[next_kaji]": "kaji",
 }
 
@@ -46,7 +45,7 @@ def _close_commands(start: str) -> list[list[str]]:
     """``kaji close`` の呼び出しを、値を入れた引数の列で返す。"""
     found = []
     for line in "\n".join(_blocks()).splitlines():
-        match = re.match(r'(?:kaji|"\$KAJI") (close .*?)(?: \|\| \{)?$', line)
+        match = re.match(r'(?:kaji|"\$KAJI") (close .*)$', line)
         if match is None:
             continue
         command = match.group(1).replace("[close_start]", start)
@@ -62,7 +61,6 @@ def test_close_commands_are_accepted_by_the_parser_in_order(start: str) -> None:
     commands = _close_commands(start)
     parsed = [create_parser().parse_args(command) for command in commands]
     assert [args.close_command for args in parsed] == [
-        "mark-follow-up",  # 引き継ぎの節は、手順より前にある
         "merge",
         "cleanup",
         "finish",
@@ -74,6 +72,16 @@ def test_blocks_do_not_repeat_what_the_command_does() -> None:
         assert not re.search(r"^\s*(git|cd|python|rm) ", block, re.MULTILINE), block
         assert "pr merge" not in block
         assert "issue close" not in block
+
+
+def test_no_transfer_by_the_agent_is_left() -> None:
+    """引き継ぎは ``finish`` が行い、follow-up の ID を書き写す箇所はない（Issue #767）。"""
+    text = _text()
+    for needle in ("[follow_up_issue_id]", "[follow_up]", "[skill_tmp_dir]", "follow-up-issue.md"):
+        assert needle not in text, needle
+    for block in _blocks():
+        for command in ("issue create", "issue edit", "issue list", "issue view", "mark-follow-up"):
+            assert command not in block, block
 
 
 def test_later_blocks_use_only_the_launcher() -> None:
@@ -89,13 +97,19 @@ def test_later_blocks_use_only_the_launcher() -> None:
 
 def test_report_and_abort_example_use_the_result_keys() -> None:
     text = _text()
-    report = text[text.index("### Step 5: Completion report") : text.index("## Verdict output")]
-    for key in (*_RESULT_KEYS, "follow_up_result"):
+    report = text[text.index("### Step 4: Completion report") : text.index("## Verdict output")]
+    for key in _RESULT_KEYS:
         assert report.count(f"| [{key}] |") == 2, key  # Issue コメントと stdout の表
     abort = text[text.index("status: ABORT") : text.index("### Status criteria")]
     for needle in ("failed (rerun needed)", "[mark_done_exit_code]", "[resume]", "[reason]"):
         assert needle in abort
     assert "On ABORT, do not post an Issue comment" in text
+
+
+def test_stop_during_the_transfer_reports_the_follow_up_and_repairs_nothing() -> None:
+    step = _text().split("### Step 3: ", 1)[1].split("\n### ", 1)[0]
+    assert "Do not create, edit, or label the follow-up Issue" in step
+    assert "`follow_up_result` in the evidence" in step
 
 
 def test_no_checkout_selection_is_left_in_skills() -> None:
