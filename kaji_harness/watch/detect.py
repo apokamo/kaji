@@ -436,8 +436,9 @@ def _decide_running_step(parts: list[str], issue: WatchIssue) -> LaunchDecision 
     if termination != "running":
         return LaunchDecision("hold", "the state of the run is unknown")
     _, step, attempt = _step_of(issue)
-    if step is None and parts[3] != str(None):
-        # run.log を読めない周。始まった step が消えることはないので、進んだとはみなさない
+    if step is None and (parts[3], parts[4]) != (str(None), str(None)):
+        # run.log を読めない周。始まった step が消えることはないので、進んだとはみなさない。
+        # ID が文字列 "None" の step もあるので、始まる前の key かは attempt と合わせて見分ける
         return LaunchDecision("hold", "the current step is unreadable")
     if (str(step), str(attempt)) != (parts[3], parts[4]):
         return LaunchDecision("skip", f"the run moved on to {step} (attempt {attempt})")

@@ -371,6 +371,18 @@ def test_decide_launch_stall_before_first_step() -> None:
     assert decide_launch(key, _issue(), Ledger(), None).action == "skip"
 
 
+def test_decide_launch_step_named_none_is_not_confused_with_unstarted() -> None:
+    # ID が文字列 "None" の step: attempt があるので、始まる前の key（None:None）とは区別できる
+    key = f"101:log_stall:{RUN}:None:1:0"
+    unreadable = _changed(_issue(), last_step=None)
+    assert decide_launch(key, unreadable, Ledger(), None).action == "hold"
+    assert decide_launch(key, _issue(step="None"), Ledger(), None).action == "launch"
+    assert decide_launch(key, _issue(step="None", attempt=2), Ledger(), None).action == "skip"
+    # 始まる前の event の後に step "None" が始まったら、進んだとみなす
+    unstarted = f"101:log_stall:{RUN}:None:None:0"
+    assert decide_launch(unstarted, _issue(step="None"), Ledger(), None).action == "skip"
+
+
 def test_decide_launch_reads_step_from_rerun_and_waited_keys() -> None:
     for suffix in (":r1", ":w1", ":w1:r1"):
         assert decide_launch(IDLE + suffix, _issue(), Ledger(), None).action == "launch"

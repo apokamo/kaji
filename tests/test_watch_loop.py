@@ -880,27 +880,32 @@ def _write_running_run(
     )
 
 
-def _held_log_stall(tmp_path: Path) -> Held:
+def _held_log_stall(tmp_path: Path, step: str = "implement") -> Held:
     """同じ周に ``pane_idle`` と ``log_stall`` が出て、後者を保留している。"""
     herdr = FakeHerdr()
     herdr.owned_agent_status = lambda *_: "idle"  # type: ignore[method-assign]
     provider = FakeProvider({101: FakeIssue(labels={"state:running"})})
     deps = _deps(tmp_path, provider, herdr)
-    _write_running_run(deps.artifacts_dir)
-    idle = PaneIdleState(run_id=RUN_A, step="implement", attempt=1, idle_polls=1)
+    _write_running_run(deps.artifacts_dir, step=step)
+    idle = PaneIdleState(run_id=RUN_A, step=step, attempt=1, idle_polls=1)
     stall = StallState(
-        signature=[RUN_A, "implement", "1", "running"],
+        signature=[RUN_A, step, "1", "running"],
         since=(NOW - timedelta(hours=2)).isoformat(),
     )
     deps.store.save_state(WatchState(pane_idle={"101": idle}, stall={"101": stall}))
     run_once(deps)
-    held = Held(provider, herdr, deps, HELD_STALL)
-    assert (len(herdr.runs), held.status(LAUNCHED_IDLE), held.status()) == (
+    held = Held(provider, herdr, deps, f"101:log_stall:{RUN_A}:{step}:1:0")
+    assert (len(herdr.runs), held.status(f"101:pane_idle:{RUN_A}:{step}:1:0"), held.status()) == (
         1,
         "launched",
         "detected",
     )
     return held
+
+
+def _held_log_stall_step_named_none(tmp_path: Path) -> Held:
+    """step ID が文字列 ``None``（step が始まる前の key と同じ表記になる）。"""
+    return _held_log_stall(tmp_path, step="None")
 
 
 def _handoff_then_recovered(held: Held) -> None:
@@ -1021,6 +1026,11 @@ def _fail_github(held: Held) -> Callable[[], None]:
         pytest.param(_held_aborted, _hide_runs, id="no-latest-run"),
         pytest.param(_held_log_stall, _break_log_and_process, id="termination-null"),
         pytest.param(_held_log_stall, lambda h: _break_log(h, RUN_A), id="last-step-null"),
+        pytest.param(
+            _held_log_stall_step_named_none,
+            lambda h: _break_log(h, RUN_A),
+            id="last-step-null-step-named-none",
+        ),
         pytest.param(_held_aborted, _fail_github, id="github-failure"),
     ],
 )
@@ -1036,6 +1046,7 @@ def test_held_event_stays_held_while_facts_are_unreadable(
     restore()
     assert held.close_tab_and_poll() == 1
     assert held.status() == "launched"
+    assert held.close_tab_and_poll() == 0
 
 
 def test_unreadable_held_event_is_held_only_when_handoff_progress_is_known(
