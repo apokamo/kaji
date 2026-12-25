@@ -183,6 +183,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **The `baseline` step reuses a valid baseline instead of measuring again** (#761).
+  When `implement` returned `BACK` and left uncommitted changes, the second
+  `baseline` run stopped the workflow with `dirty_worktree`, although a valid
+  result was already stored. The step now returns `PASS` with `reused=true`
+  without running pytest whenever the stored result is valid, also when only the
+  design document changed. To measure again on purpose, see
+  `docs/dev/baseline-check.md` (Re-measurement and resume).
 - **The skills after the design step follow `[paths] design_dir`** (#751). The
   design review and its fix, the code review, the final check, the docs-only
   skills, `/kaji-review` and a manual `/kaji-issue-implement` looked for the

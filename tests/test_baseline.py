@@ -109,7 +109,7 @@ def _artifact(*, failures: list[BaselineFailure] | None = None) -> BaselineArtif
         schema_version=1,
         issue_id="346",
         branch="feat/346",
-        measured_commit="abc123",
+        measured_commit="a" * 40,
         measured_at="2026-07-16T03:00:00+00:00",
         pytest_exit_code=1 if records else 0,
         summary=_summary(failed=len(records)),
@@ -786,3 +786,251 @@ def test_measure_aborts_when_remote_base_ref_is_missing(
     assert "origin/main" in verdict["evidence"]
     assert "git fetch origin main" in verdict["suggestion"]
     assert not (project / ".kaji-artifacts" / "baseline" / "baseline.json").exists()
+
+
+# ---------------------------------------------------------------------------
+# 有効な baseline の再利用（#761）
+# ---------------------------------------------------------------------------
+
+
+def _artifact_with_status(status: str, measured_commit: str = "a" * 40) -> BaselineArtifact:
+    """Build a valid artifact of the given status."""
+    if status == "invalid":
+        return baseline_precheck._build_invalid_artifact(
+            issue_id="346",
+            branch="feat/346",
+            measured_commit=measured_commit,
+            exit_code=127,
+            stop_reason="report_missing_or_invalid",
+        )
+    if status == "not_applicable":
+        return baseline_precheck._build_not_applicable_artifact(
+            issue_id="346",
+            branch="feat/346",
+            measured_commit=measured_commit,
+            reason="no_pytest_config",
+        )
+    failure_count = {"clean": 0, "known_failures": 1, "blocked": 11}[status]
+    failures = [_failure(nodeid=f"tests/test_x.py::test_{i}") for i in range(failure_count)]
+    artifact = _artifact(failures=failures).model_copy(update={"measured_commit": measured_commit})
+    assert artifact.status == status
+    return artifact
+
+
+@pytest.mark.small
+@pytest.mark.parametrize(
+    ("status", "expected"),
+    [
+        ("clean", "PASS"),
+        ("known_failures", "PASS"),
+        ("not_applicable", "PASS"),
+        ("blocked", "ABORT"),
+        ("invalid", "ABORT"),
+    ],
+)
+def test_verdict_status_of_each_baseline_status(status: str, expected: str) -> None:
+    assert baseline_precheck._verdict_fields(_artifact_with_status(status))["status"] == expected
+
+
+class _MeasureHarness:
+    """Real git repo with a design commit; only pytest and the Issue comment are replaced."""
+
+    def __init__(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.project = _init_baseline_repo(tmp_path)
+        self.base_commit = _git_run(self.project, "rev-parse", "HEAD")
+        self.artifact_path = self.project / ".kaji-artifacts" / "baseline" / "baseline.json"
+        self.posted: list[BaselineArtifact] = []
+        self._verdict_path = tmp_path / "verdict.yaml"
+        _commit_design_doc(self.project, "draft/design")
+        monkeypatch.setenv("KAJI_WORKTREE_DIR", str(self.project))
+        monkeypatch.setenv("KAJI_ISSUE_ID", "346")
+        monkeypatch.setenv("KAJI_BRANCH_NAME", "feat/346")
+        monkeypatch.setenv("KAJI_DEFAULT_BRANCH", "main")
+        monkeypatch.setenv("KAJI_GIT_REMOTE", "origin")
+        monkeypatch.setenv("KAJI_VERDICT_PATH", str(self._verdict_path))
+
+        def reached(*_args: object) -> int:
+            raise _PytestReached
+
+        monkeypatch.setattr(baseline_precheck, "_run_pytest", reached)
+        monkeypatch.setattr(
+            baseline_precheck,
+            "_post_comment",
+            lambda _worktree, _issue_id, artifact, _default_branch: self.posted.append(artifact),
+        )
+
+    def save(self, status: str) -> BaselineArtifact:
+        """Store an artifact measured on the commit before the design commit."""
+        artifact = _artifact_with_status(status, self.base_commit)
+        save_artifact(self.artifact_path, artifact)
+        return artifact
+
+    def save_unusable(self, kind: str) -> None:
+        """Store a baseline that must not be reused."""
+        if kind == "unreadable":
+            self.artifact_path.mkdir(parents=True)  # read_text は OSError になる
+            return
+        self.save("clean")
+        if kind == "malformed":
+            self.artifact_path.write_text("{", encoding="utf-8")
+            return
+        if kind.startswith("commit_id_"):
+            payload = json.loads(self.artifact_path.read_text(encoding="utf-8"))
+            payload["measured_commit"] = {
+                "commit_id_with_nul": "abc\0def",
+                "commit_id_too_long": "a" * 200_000,  # 1 引数の上限を超え、git を起動できない
+                "commit_id_is_ref_name": "HEAD",  # 祖先と判定されるが、測定した commit を示さない
+            }[kind]
+            self.artifact_path.write_text(json.dumps(payload), encoding="utf-8")
+            return
+        measured_commit = "0" * 40
+        if kind == "not_ancestor":
+            tree = _git_run(self.project, "rev-parse", "HEAD^{tree}")
+            measured_commit = _git_run(self.project, "commit-tree", tree, "-m", "unrelated")
+        save_artifact(self.artifact_path, _artifact_with_status("clean", measured_commit))
+
+    def leave_uncommitted_change(self) -> None:
+        (self.project / "leftover.py").write_text("VALUE = 1\n", encoding="utf-8")
+
+    def commit_implementation(self) -> None:
+        (self.project / "feature.py").write_text("VALUE = 1\n", encoding="utf-8")
+        _git_run(self.project, "add", "feature.py")
+        _git_run(self.project, "commit", "-m", "feat: implement")
+
+    def run(self) -> dict[str, str]:
+        """Run measure mode and return the published verdict."""
+        assert baseline_precheck.main([]) == 0
+        verdict = yaml.safe_load(self._verdict_path.read_text(encoding="utf-8"))
+        assert isinstance(verdict, dict)
+        return verdict
+
+
+@pytest.fixture
+def measure(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> _MeasureHarness:
+    return _MeasureHarness(tmp_path, monkeypatch)
+
+
+UNUSABLE_BASELINES = (
+    "malformed",
+    "commit_id_with_nul",
+    "commit_id_too_long",
+    "commit_id_is_ref_name",
+    "not_ancestor",
+    "unknown_commit",
+    "unreadable",
+)
+
+
+@pytest.mark.medium
+@pytest.mark.parametrize("status", ["clean", "known_failures", "not_applicable"])
+@pytest.mark.parametrize("uncommitted", [True, False], ids=["uncommitted", "no-uncommitted"])
+def test_measure_reuses_valid_baseline_before_implementation_commit(
+    measure: _MeasureHarness, status: str, uncommitted: bool
+) -> None:
+    """有効な結果があれば、未 commit の変更の有無に関係なく測り直さない（#761）。"""
+    artifact = measure.save(status)
+    original = measure.artifact_path.read_bytes()
+    if uncommitted:
+        measure.leave_uncommitted_change()
+
+    verdict = measure.run()
+
+    assert verdict["status"] == "PASS"
+    assert "reused=true" in verdict["evidence"]
+    assert measure.artifact_path.read_bytes() == original
+    assert measure.posted == ([] if status == "clean" else [artifact])
+
+
+@pytest.mark.medium
+def test_measure_reuses_valid_baseline_when_remote_base_ref_is_missing(
+    measure: _MeasureHarness,
+) -> None:
+    measure.save("clean")
+    _git_run(measure.project, "update-ref", "-d", "refs/remotes/origin/main")
+
+    verdict = measure.run()
+
+    assert verdict["status"] == "PASS"
+    assert "reused=true" in verdict["evidence"]
+
+
+@pytest.mark.medium
+@pytest.mark.parametrize("status", ["blocked", "invalid"])
+def test_measure_retries_failed_baseline_only_before_implementation(
+    measure: _MeasureHarness, status: str
+) -> None:
+    """``blocked`` / ``invalid`` は、実装 commit がなければ測り直せる（#761）。"""
+    artifact = measure.save(status)
+    with pytest.raises(_PytestReached):
+        measure.run()
+
+    measure.leave_uncommitted_change()
+    assert measure.run()["reason"] == "dirty_worktree"
+    assert measure.posted == []
+
+    measure.commit_implementation()
+    verdict = measure.run()
+    assert verdict["status"] == "ABORT"
+    assert verdict["reason"] == f"deterministic baseline classification: {status}"
+    assert "reused=true" in verdict["evidence"]
+    assert measure.posted == [artifact]
+
+
+@pytest.mark.medium
+@pytest.mark.parametrize("kind", UNUSABLE_BASELINES)
+def test_measure_does_not_reuse_unusable_baseline(measure: _MeasureHarness, kind: str) -> None:
+    """有効でない結果は、実装 commit の前なら測り直し、後なら止まる（#761）。"""
+    measure.save_unusable(kind)
+    with pytest.raises(_PytestReached):
+        measure.run()
+
+    measure.leave_uncommitted_change()
+    assert measure.run()["reason"] == "dirty_worktree"
+
+    measure.commit_implementation()
+    verdict = measure.run()
+    assert verdict["status"] == "ABORT"
+    assert verdict["reason"] == "baseline_unrecoverable_post_implement"
+    assert verdict["evidence"] == (
+        "artifact measured_commit is not an ancestor of current HEAD"
+        if kind in ("not_ancestor", "unknown_commit")
+        else "implementation commit exists and no valid baseline artifact can be reused"
+    )
+
+
+@pytest.mark.large
+@pytest.mark.large_local
+def test_entrypoint_reuses_baseline_after_design_fix_with_uncommitted_change(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Issue #761 の再現手順を、実際の pytest で測った結果を使って通す。"""
+    project = _init_baseline_repo(tmp_path)
+    # 1 回目の pytest が残す __pycache__ で dirty にならないようにする
+    (project / ".gitignore").write_text(".kaji-artifacts/\n__pycache__/\n", encoding="utf-8")
+    _git_run(project, "commit", "-am", "chore: ignore bytecode")
+    _git_run(project, "update-ref", "refs/remotes/origin/main", "HEAD")
+    verdict_path = tmp_path / "verdict.yaml"
+    monkeypatch.setenv("KAJI_WORKTREE_DIR", str(project))
+    monkeypatch.setenv("KAJI_ISSUE_ID", "346")
+    monkeypatch.setenv("KAJI_BRANCH_NAME", "feat/346")
+    monkeypatch.setenv("KAJI_DEFAULT_BRANCH", "main")
+    monkeypatch.setenv("KAJI_GIT_REMOTE", "origin")
+    monkeypatch.setenv("KAJI_VERDICT_PATH", str(verdict_path))
+
+    assert baseline_precheck.main([]) == 0
+    first = yaml.safe_load(verdict_path.read_text(encoding="utf-8"))
+    assert first["status"] == "PASS"
+    assert "reused=false" in first["evidence"]
+    assert _git_run(project, "status", "--porcelain") == ""
+    artifact_path = project / ".kaji-artifacts" / "baseline" / "baseline.json"
+    original = artifact_path.read_bytes()
+
+    _commit_design_doc(project, "draft/design")
+    (project / "leftover.py").write_text("VALUE = 1\n", encoding="utf-8")
+    assert baseline_precheck.main([]) == 0
+
+    second = yaml.safe_load(verdict_path.read_text(encoding="utf-8"))
+    assert second["status"] == "PASS", second["reason"]
+    assert "reused=true" in second["evidence"]
+    assert artifact_path.read_bytes() == original

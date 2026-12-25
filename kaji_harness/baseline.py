@@ -31,6 +31,11 @@ NOT_APPLICABLE_NOTE = (
 PYTEST_CONFIG_FILES = ("pyproject.toml", "pytest.ini", "setup.cfg", "tox.ini")
 
 
+#: Full SHA-1 or SHA-256 commit ID. The value is passed to git, so anything else in a corrupted
+#: artifact (a NUL, a ref name, ...) must fail validation instead (Issue #761).
+COMMIT_ID_PATTERN = r"^([0-9a-f]{40}|[0-9a-f]{64})$"
+
+
 class BaselineFailure(BaseModel):
     """One lossless pytest failure identity and human-readable summary."""
 
@@ -67,7 +72,7 @@ class BaselineArtifact(BaseModel):
     schema_version: Literal[1]
     issue_id: str = Field(min_length=1)
     branch: str = Field(min_length=1)
-    measured_commit: str = Field(min_length=1)
+    measured_commit: str = Field(pattern=COMMIT_ID_PATTERN)
     measured_at: datetime
     pytest_exit_code: int | None
     summary: BaselineSummary
