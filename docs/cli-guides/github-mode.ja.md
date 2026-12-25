@@ -208,7 +208,7 @@ Issue の状態を読み取りだけで参照する（Issue #612）。
   | `--for` | JSON |
   |---|---|
   | `review-ready` | `{"for": "review-ready", "state": "rereview"}`（`rereview` / `normal`） |
-  | `design` / `implement` / `doc-update` | `{"for": "implement", "state": "open", "open_count": 1, "latest_open": {...}}`。`state` は `none`（差し戻しなし）/ `open` / `closed`（すべて処理済み）。`open` 以外では `open_count` は `0`、`latest_open` は `null` |
+  | `design` / `implement` / `doc-update` | `{"for": "implement", "state": "open", "open_count": 1, "latest_open": {...}, "latest_open_after_pass": true}`。`state` は `none`（差し戻しなし）/ `open` / `closed`（すべて処理済み）。`open` 以外では `open_count` は `0`、`latest_open` は `null`。`latest_open_after_pass` は、`latest_open` が `--for` の step の最後の `PASS` より後に投稿されたとき、またはその step の `PASS` がないときに `true`。`latest_open` が `null` なら `false` |
   | `final-check` | `{"for": "final-check", "back_count": 1}` |
   | その他 | `{"for": "fix-code", "inputs": [{...}]}`。`verify-change` は 2 件（`fix-change` の `PASS`、レビュー側の `RETRY` の順）。空の配列になりうるのは `change` だけ |
 

@@ -122,7 +122,7 @@ agreed point for judgment comments. **The source of truth for the contract is th
   | `--for` | Skill | What it reads |
   |---|---|---|
   | `review-ready` | `kaji-issue-review-ready` | Whether this is the re-review: the latest `review-ready` `RETRY` is followed by a `fix-ready` `PASS` and by no `review-ready` marker (`state`: `rereview` / `normal`) |
-  | `design` | `kaji-issue-design` | Open send-backs: `BACK` / `BACK_DESIGN` of any step. Only a `final-check` `BACK_DESIGN` is consumed by a later `design` `PASS` |
+  | `design` | `kaji-issue-design` | Open send-backs: `BACK` / `BACK_DESIGN` of any step. Only a `final-check` `BACK_DESIGN` is consumed by a later `design` `PASS`; for the others, `latest_open_after_pass` tells whether the latest one came after the last `design` `PASS` |
   | `implement` | `kaji-issue-implement` | Open send-backs: `final-check` `BACK_IMPLEMENT` without a later `implement` `PASS` |
   | `doc-update` | `kaji-i-doc-update` | Open send-backs: `final-check` `BACK` without a later `doc-update` `PASS` |
   | `final-check` | `kaji-i-dev-final-check` / `kaji-i-doc-final-check` | The total number of its own `BACK` / `BACK_DESIGN` / `BACK_IMPLEMENT`, including past runs and consumed ones |

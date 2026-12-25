@@ -195,6 +195,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **`/kaji-issue-design` answers a send-back that comes before the implementation
+  is committed** (#763). When `implement` returned `BACK` without a commit, the
+  skill treated the restart as a first run, whose steps do not tell the agent to
+  answer the findings. It now goes to the restart flow when the send-back is newer
+  than the last `design` `PASS`. For this, the output of
+  `kaji issue read-verdicts --for design` / `implement` / `doc-update` has the new
+  field `latest_open_after_pass`; the other fields and the exit codes are
+  unchanged. See `docs/cli-guides/github-mode.md` § 2.1.1.
 - **The `baseline` step reuses a valid baseline instead of measuring again** (#761).
   When `implement` returned `BACK` and left uncommitted changes, the second
   `baseline` run stopped the workflow with `dirty_worktree`, although a valid

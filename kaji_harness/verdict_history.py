@@ -221,11 +221,14 @@ def _send_backs(history: Sequence[_Entry], rule: SendBackRule) -> dict[str, obje
         for entry in targets
         if entry.position > done or not rule.consumable.matches(entry.marker)
     ]
-    state = "open" if still_open else "closed" if targets else "none"
+    latest = still_open[-1] if still_open else None
+    state = "open" if latest else "closed" if targets else "none"
     return {
         "state": state,
         "open_count": len(still_open),
-        "latest_open": still_open[-1].as_json() if still_open else None,
+        "latest_open": latest.as_json() if latest else None,
+        # 処理済みにならない差し戻しは、対応した後も open に残る。それと新しい差し戻しを分ける。
+        "latest_open_after_pass": latest is not None and latest.position > done,
     }
 
 
