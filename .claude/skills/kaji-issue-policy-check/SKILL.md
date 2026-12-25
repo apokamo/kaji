@@ -49,20 +49,21 @@ default of that CLI.
 
    Then read the output of `herdr --skill`, unless it is already in context. Where it is stricter than this skill,
    follow it.
-2. Fetch the Issue with `kaji issue view <issue_id> --json state,body,comments`. Stop if it fails, if the Issue is not
-   open, or if the body has the `> **Worktree**:` NOTE (the work has started).
-3. Settle the reviewer. The author's kind is `.result.agent.agent` of `herdr agent get "$HERDR_PANE_ID"`. Settle the
-   read-only arguments of Step 2 as well. If they cannot be found for the kind, stop.
-4. Investigate what the Issue refers to. With
-   [_shared/critical-decision-checklist.md](../_shared/critical-decision-checklist.md), separate the human decisions, the
-   AI assumptions, and the open decisions.
-5. Resolve `[skill_tmp_dir]` with [_shared/skill-tmp-resolve.md](../_shared/skill-tmp-resolve.md). Save the body
-   there and copy it to `issue-draft.md`. All edits during the rounds go to `issue-draft.md`.
+2. Resolve `[skill_tmp_dir]` with [_shared/skill-tmp-resolve.md](../_shared/skill-tmp-resolve.md) and save the body there:
 
    ```bash
    kaji issue view <issue_id> --json body --jq .body > "[skill_tmp_dir]/issue-original.md"
    ```
 
+   Then fetch the rest with `kaji issue view <issue_id> --json state,comments`. Stop if a command fails, if the Issue is
+   not open, or if `issue-original.md` has the `> **Worktree**:` NOTE (the work has started). Do not overwrite
+   `issue-original.md` later: Step 5 finds work that starts after this check by comparing with it.
+3. Settle the reviewer. The author's kind is `.result.agent.agent` of `herdr agent get "$HERDR_PANE_ID"`. Settle the
+   read-only arguments of Step 2 as well. If they cannot be found for the kind, stop.
+4. Investigate what the Issue refers to. With
+   [_shared/critical-decision-checklist.md](../_shared/critical-decision-checklist.md), separate the human decisions, the
+   AI assumptions, and the open decisions.
+5. Copy `issue-original.md` to `issue-draft.md` in `[skill_tmp_dir]`. All edits during the rounds go to `issue-draft.md`.
 6. Write `request-1.md` with only the following:
    - **Role**: an independent reviewer who sees this policy for the first time and questions it.
    - **What to check**, against the real code, documents, and records: does the policy achieve the purpose, and is there a
@@ -152,8 +153,9 @@ For round `n` = 1 to 3:
 Do this for every conclusion, so that the agreed part and the record remain. If a command fails, stop and report the
 failed operation and the paths of the drafts.
 
-1. Fetch the body again with the command of Step 1 into another file and compare it with `issue-original.md`. If it differs, someone else changed it: do not overwrite
-   it, show the difference to the human, and stop.
+1. Fetch the body again with the command of Step 1 into another file and compare it with `issue-original.md`. If it
+   differs, someone else changed it or the work has started: write nothing to the Issue, show the difference to the human,
+   and stop.
 2. If the draft differs from the original, run
    `kaji issue edit <issue_id> --commit --body-file "[skill_tmp_dir]/issue-draft.md"`.
 3. Write one comment to `comment.md` and post it with
