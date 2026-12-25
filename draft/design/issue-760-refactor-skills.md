@@ -101,7 +101,7 @@ wc -lc $I/*.md
 - `refactor.md` は、`skill-tmp-resolve.md` へのリンクと、引用符で囲んだ `"[skill_tmp_dir]/…"` を残す（`tests/test_skill_tmp_paths.py`）。
 - `SKILL.md` の Step の番号と見出しは変えない（`tests/test_skill_implement_contract.py`）。
 - ①〜⑪ に当たらない記述は言い換えない。差分を項目ごとに確かめられるようにするためである。
-- 新しい決まり、停止条件、差し戻しの動作は足さない。refactor の目標未達以外の `BACK` は扱わない（Issue のコメント「着手前の独立レビュー」の 1）。
+- 新しい決まり、停止条件、差し戻しの動作は足さない。例外は、⑤ で変更を失わないための保存と、保存できないときの `ABORT` だけである（「方針」1 の c）。refactor の目標未達以外の `BACK` は扱わない（Issue のコメント「着手前の独立レビュー」の 1）。
 - `kaji-issue-review-code` の観点と `docs/dev/workflow_completion_criteria.md` は変えない。
 
 ## 変更スコープ
@@ -132,16 +132,27 @@ wc -lc $I/*.md
 | ⑤ | 下の「目標に届かないとき」 | `refactor.md` R5 |
 | ⑥ | baseline が `known_failures` なら、`SKILL.md` Step 7 の比較で判定する。安全網の失敗と新しい失敗は認めず、原因を見つけて直す。それ以外の baseline では、今と同じく全件の合格を求める | `refactor.md` R4 |
 
-**目標に届かないとき（⑤）**:
+**目標に届かないとき（⑤）**: 次の 3 つのどれかに決まる。どの場合も、設計書は書き換えず、範囲外の変更は足さない。
 
-1. 設計の範囲で直せるなら、実装を直して測り直す。範囲外の変更は足さない。
-2. 設計を変える必要があるなら、設計書は書き換えない。変更を gate（Step 7）に通して commit（Step 8）し、変更前後の測定値と理由を載せた報告（Step 9）で `BACK` を返す。
-3. 設計を変えないと gate を通せないときは、差分を `[skill_tmp_dir]` に保存し、作業ツリーを最後の commit の状態に戻してから、保存先を報告に書いて `BACK` を返す。
+| | 場合 | すること | 報告 |
+|---|---|---|---|
+| a | 設計の範囲で直せる | 実装を直して測り直す | 通常の完了報告 |
+| b | 設計を変える必要があり、今の変更は gate を通る | 共通の手順の Step 7〜9 を省かずに行い、判定だけを `BACK` にする | Step 9 の完了報告。commit があるので Step 8.5 も普段どおり行え、必須の照合結果とリンクがそろう。変更前後の測定値と、設計を変える理由を加える |
+| c | 設計を変える必要があり、変えないと gate も通せない | commit できないので、下の手順で変更を保存してから `BACK` を返す | 作業報告のコメント 1 件（下記） |
 
-2 で commit が残ると、次の `baseline` は有効な記録を再利用して合格し、`design` は Step 1.7（差し戻しからの再開）に進む。
-3 では作業ツリーがきれいなので、commit がなくても `dirty_worktree` で止まらない。
-変更は R4 でテストを通っているので、普通は 2 になる。
-2 と 3 では Step 8.5（Pre-Handoff Review）を行わない。承認済みの設計書との照合であり、その設計書を差し戻すためである。期限前の checkpoint（Step 1.5 の 7）も同じ順で報告する。
+R4 でテストは通っているので、普通は b になる。b では commit が残るので、次の `baseline` は有効な記録を再利用して合格し、`design` は Step 1.7（差し戻しからの再開）に進む。
+
+**c の手順**:
+
+1. この試行で自分が変えたファイルだけを、新規と削除も含めて挙げる。
+2. そのファイルを指定して `git stash push --include-untracked -m "<issue_id>: <内容>" -- <files>` を実行する。保存できた後に、指定したファイルだけが元に戻る。`git restore`、`git reset --hard`、`git clean` で変更を捨てない。
+3. stash はほかの worktree と共有なので、付けたメッセージで `git stash list --format='%H %gs'` から自分の SHA を引いて控える。`git stash show --include-untracked --name-status <SHA>` に 1 のファイルがすべてあること、`git status --porcelain` が空であることを確かめる。
+4. 両方を満たしたら `BACK` を返す。作業ツリーがきれいなので、実装の commit がなくても次の `baseline` は `dirty_worktree` で止まらない。
+5. 保存に失敗したか、3 を満たさないときは、それ以上何も消さず、残っているものと保存先の SHA を報告に書いて `ABORT` にする。自分のものでない変更が残っている場合も同じで、その変更には触らない。
+
+c の報告は、`SKILL.md` の「Verdict output」が求める作業報告のコメント（verdict marker と、末尾の `---VERDICT---` ブロック）だけにする。
+Step 8.5 は「After the commit」、Step 9 は「After the Pre-Handoff Review is complete」が前提で、成果を commit できない c はどちらにも当たらない。完了報告のテンプレートも使わない。
+書く内容は、その時点で手元にあるものだけである: 変更前後の測定値と目標、設計を変える理由、通らなかった gate のコマンドと出力、stash の SHA とファイルの一覧、元に戻すコマンド（`git stash apply <SHA>`）。
 
 ### 2. 重複と不要な説明 ⑦〜⑪
 
@@ -217,6 +228,23 @@ refactor.md  Nature
              R5 同じコマンドで計測し、変更前後の値を報告に載せる。届かないときの扱い
 ```
 
+**`refactor.md` R5 の「届かないとき」**
+
+```text
+If a target is not reached, never edit the design document:
+- The implementation can be fixed within the design: fix it and measure again.
+- The design has to change: complete Steps 7 to 9 of SKILL.md as usual with the status BACK, and add the measured
+  values and the reason to the report.
+- The design has to change and the gate cannot pass without that change: nothing can be committed. Save only the files
+  you changed, new and deleted ones included, with
+  `git stash push --include-untracked -m "[issue_id]: <what>" -- <files>`; never discard changes in another way.
+  Take its SHA by that message from `git stash list --format='%H %gs'` (worktrees share the stash).
+  Confirm that `git stash show --include-untracked --name-status <SHA>` lists all of them and that
+  `git status --porcelain` is empty. Then return BACK with one work report comment instead of Steps 8.5 and 9, which
+  need a commit: the measured values, the reason, the failing gate output, the stash SHA and its files.
+  If saving fails or anything is still left, remove nothing more, report what is where, and return ABORT.
+```
+
 **`design-by-type/bug.md` 91〜92**
 
 ```text
@@ -242,9 +270,10 @@ to PASS after the fix.
 | 食い違いをどちらに合わせるか | `kaji-issue-review-code` と今の規約が求めている側 | AI の仮定（Issue「重要判断」1 行目。後から変えられる）。根拠: 正本が求める動作への統一に限る。確認: `review-design`、`review-code` | 「方針」1 の表 |
 | 実際の障害ログで代える決まり | 内容を変えない | #211（Issue「重要判断」2 行目） | 条件の本文は正本だけに置き、案内はリンクにする |
 | #759 の実案件 5 件を待たないこと | 待たない。問題が出たら記述の単位で戻す | 進めることは人の決定（同 3 行目、保守者の起票の指示、2026-12-26）。戻し方は AI の仮定 | 「方針」5 |
-| ⑤ で、gate を通せるとき | commit してから `BACK` にする | AI の仮定。根拠: `SKILL.md` Step 1.5 の 7 が、gate を通る変更を commit してから止める進め方を使っている。確認: `review-design` | 「方針」1「目標に届かないとき」の 2 |
-| ⑤ で、設計を変えないと gate を通せないとき | 差分を保存し、作業ツリーを戻してから `BACK` にする | AI の仮定。根拠: 「commit の前に gate を通す」決まりと、Issue の「未 commit の変更を残さない」の両方を満たす。差分が残るので元に戻せる。確認: `review-design` | 同 3 |
-| ⑤ の `BACK` で Step 8.5 を行わないこと | 行わない | AI の仮定。根拠: checkpoint の `BACK` も行わない。照合する設計書を差し戻す場面である。確認: `review-design` | 同上 |
+| ⑤ で、gate を通せるとき | commit してから `BACK` にする | AI の仮定。根拠: `SKILL.md` Step 1.5 の 7 が、gate を通る変更を commit してから止める進め方を使っている。確認: `review-design` | 「方針」1「目標に届かないとき」の b |
+| ⑤ で、設計を変えないと gate を通せないとき | 自分の変更だけを `git stash` に保存し、確かめてから `BACK` にする | AI の仮定。根拠: 「commit の前に gate を通す」決まりと、Issue の「未 commit の変更を残さない」の両方を満たし、作業を失わない。確認: `review-design` | 「方針」1 の c |
+| 保存できない、またはほかの変更が残るとき | 何も消さずに `ABORT` にする | AI の仮定。根拠: `BACK` にすると、変更を捨てるか `baseline` が止まるかのどちらかになり、人の判断が要る。判定の種類は増えない。確認: `review-design` | 同 5 |
+| ⑤ の `BACK` の報告 | commit があれば Step 8.5 と 9 を普段どおり行う。なければ作業報告のコメントだけにする | AI の仮定。根拠: Step 8.5 と 9 は commit を前提にしている。共通の手順に例外を作らずに済む。確認: `review-design` | 「方針」1 の b と c |
 | `feat.md` 75 の「Large が要る場合」 | 限定を外し、正本の表現に合わせる | AI の仮定。根拠: Issue の完了条件「use case を受け入れテストで確かめる」と `workflow_completion_criteria.md` に限定がない。確認: `review-code` | 「方針」3 |
 | 恒久テストを足さないこと | 足さない | AI の仮定。根拠: テスト規約の 4 条件。確認: `review-design` | 「テスト戦略」 |
 
@@ -274,7 +303,8 @@ docs-only に準じる変更（skill の文章だけ）。`kaji_harness/` の処
 | `make verify-docs` | 新しいリンクと anchor が切れていない |
 | M1〜M11 の再計測 | 「改善指標」の変更後の値になる |
 | `git diff` と「方針」1〜3 の表の突き合わせ | 消えた決まりに理由があり、対象でない記述が変わっていない |
-| ①〜⑥ の読み合わせ | `SKILL.md` の Step 3・4・5・7 と案内を続けて読み、することが 1 つに決まる |
+| ⑤ の保存手順の試行 | 使い捨ての repo で `refactor.md` に書いたコマンドを実行し、変更・新規・削除が保存され、ほかの変更が残り、`git stash apply` で戻る |
+| ①〜⑥ の読み合わせ | `SKILL.md` の Step 3・4・5・7・8.5・9 と案内を続けて読み、することが 1 つに決まる |
 | 種類ごとの証跡の読み合わせ | `workflow_completion_criteria.md` の種類別の表と `kaji-issue-review-code` の観点 A〜F の証跡が、案内か `SKILL.md` から分かる |
 
 ### 恒久テストを追加しない理由
@@ -313,7 +343,9 @@ Small、Medium、Large のどれも足さない。実際の動きは、Issue の
 | 設計の案内 | `.claude/skills/_shared/design-by-type/refactor.md` § 7、`design-by-type/bug.md` 73〜92、98 | 「If existing tests are enough, none is needed (write the evidence)」。bug は「Red before the fix」と「asserts the OB」が同居している |
 | commit の分け方 | `docs/dev/skill-authoring.md` § Naming and project procedures | 「commit rules including how to split changes into commits」を skill に固定しない |
 | 開発手順の正本 | `.claude/skills/_shared/project-procedures.md` § Categories、§ Baseline artifact | テストの大きさは `test`、コード規約は `develop` が決める。`known_failures` ではテストを比較に置き換える |
-| baseline の停止条件 | `kaji_harness/scripts/baseline_precheck.py` の `_measure`、`docs/dev/baseline-check.md` § Re-measurement and resume | 実装の commit があれば有効な記録を再利用し、なければ未 commit の変更で `dirty_worktree` になる |
+| baseline の停止条件 | `kaji_harness/scripts/baseline_precheck.py` の `_measure`、`docs/dev/baseline-check.md` § Re-measurement and resume | 実装の commit があれば有効な記録を再利用し、なければ、未追跡のファイルも含む未 commit の変更で `dirty_worktree` になる |
+| 報告の前提 | `.claude/skills/kaji-issue-implement/SKILL.md` Step 8.5・9・「Verdict output」、`templates/implement-report.md` | 「After the commit, follow …」「After the Pre-Handoff Review is complete, use …」。テンプレートは対象の commit と照合のコメントへのリンクを求める。「Leave the same content at the end of the work report Issue comment」 |
+| 変更の保存 | https://git-scm.com/docs/git-stash | `push` は pathspec に合う変更だけを保存して戻し、`--include-untracked` で未追跡のファイルも含める（要約）。使い捨ての repo（git 2.43.0）で、変更・削除・新規が保存され、指定しない変更が残り、`apply` で内容が戻ることを確かめた。存在しないパスを混ぜると終了コード 1 になり、作業ツリーは変わらなかった |
 | 差し戻しからの再開 | `.claude/skills/kaji-issue-design/SKILL.md` Step 1.6・1.7 | 設計書、実装の commit、未処理の差し戻しがそろうと Step 1.7 に進む |
 | テストの大きさの規約 | `docs/reference/testing-size-guide.md` § Mocks / patches | 「Mocking an external API and testing the calling logic \| Small」「Mocks + verifying file output \| Medium」 |
 | コード規約 | `docs/reference/python/type-hints.md`、`docs/reference/python/python-style.md` | 「Avoid the `Any` type (when it is truly unavoidable, state the reason in a comment)」。ログは `RunLogger` だけを使う |
