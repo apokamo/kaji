@@ -88,6 +88,17 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- **The type guides of `/kaji-issue-design` no longer contradict or repeat the
+  skill** (#766). The template of the skill is the base of the design document for
+  every type, and the guides for feat, bug and refactor say only what the type adds.
+  - bug: a bug can be designed when it has been reproduced, or when a real-world
+    failure log shows the observed behavior and a regression test can verify the
+    expected one. The numbered steps to reproduce are still required. Refactoring is
+    not mixed in.
+  - refactor: the design stays within the scope of the Issue. A split that changes
+    the purpose or the Completion criteria follows Step 1.55 of the skill.
+  - Unchanged: what each type writes in the design document, the criteria of
+    `/kaji-issue-review-design`, the verdict values and the comment formats.
 - **The type guides of `/kaji-issue-implement` no longer contradict or repeat the
   skill** (#760). The guides for feat, bug and refactor keep only what is specific
   to the type.
