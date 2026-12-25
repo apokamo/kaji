@@ -82,7 +82,7 @@ pytest -q tests/test_issue_close*.py tests/test_skill_tmp_paths.py tests/test_re
 
 ## インターフェース
 
-既存のコマンドの引数・出力・終了コードと、`close` の verdict（`PASS`・`ABORT`）は変えない。次のコマンドを追加する。
+既存のコマンドの引数・出力・終了コードと、`close` の verdict（`PASS`・`ABORT`）は原則変えない。例外は `kaji issue resolve-verdict` の破損した記録の扱いだけで、下の「現行と異なる点」に示す。次のコマンドを追加する。
 
 ### 全体の流れ
 
@@ -242,7 +242,7 @@ git の出力はバイト列で受け取り、改行などを含む path を取�
 | harness、`PASS` 以外、または attempt がない | 照合しない（`review`・`pr-verify` の経路） |
 | marker から見つかる、または artifact を使えない | 止まる |
 
-- `resolve_latest_verdict()` は、今は command 層にある。application 層から使えるように `verdict_history.py` へ移す。`kaji issue resolve-verdict` の動作は変えない。
+- `resolve_latest_verdict()` は、今は command 層にある。application 層から使えるように `verdict_history.py` へ移す。正常な記録での `kaji issue resolve-verdict` の動作は変えない。破損した記録の終了コードの例外は「現行と異なる点」のとおり。
 - 証跡は `load_evidence()` だけで検証する。
 - 照合する経路では、必ず `--match-head-commit <証跡の SHA>` を付けて merge する。照合なしに切り替える分岐を作らない。
 - merge は、branch 名ではなく PR の番号で行う。
@@ -351,6 +351,7 @@ runner は `close` を始める前に起動した process で、verdict を読�
 
 | 違い | 理由 |
 |---|---|
+| `kaji issue resolve-verdict` は、step が空、最新 attempt が壊れている、復旧履歴が記録された root に届かない・root が食い違う場合、過去の判定を返す終了コード 0 から 4 に変わる | 実行の有無が不明なときに古い承認を使わないため。Issue 本文「重要判断」で許容した例外。空の step は保守者の承認（2026-12-25）、ほかは同じ安全上の理由による変更可能な AI の仮定。正常な記録の結果は変わらない |
 | main の更新の後も、更新前の `kaji` を使う | 「4.」のとおり。操作の順序と、`[watch]` を更新後の設定で判断する点は現行と同じ |
 | 対象の PR を 1 つに決められないと止まる。merge の後に同じ branch の `OPEN` の PR があると、`cleanup` が止まる | 別の PR を merge しないため。remote の branch の削除で、その PR を閉じないため |
 | `state:done` の失敗で案内する再実行のコマンドが、`python -m …` から `"<起動スクリプト>" close mark-done <id>` に変わる | 更新後のコードが import できないと、`python -m …` は起動できないため。付けるラベルと終了コードは同じ。`python -m …` も残す |
@@ -374,7 +375,7 @@ runner は `close` を始める前に起動した process で、verdict を読�
 | 判断 | 方針 | 出典または仮定 | 設計での具体化 |
 |---|---|---|---|
 | 安全確認の扱い | 止まる条件を緩めない | #710 の完了条件、Issue 本文「重要判断」 | 「止まる条件と、見送る条件」の表。緩い `resolve_main_worktree()` を使わない |
-| 動作と公開の interface | 既存のコマンドと `close` の verdict を変えない | Issue 本文「対象スコープの明示」 | 追加だけにした。順序などの違いは「現行と異なる点」に挙げた |
+| 動作と公開の interface | 既存のコマンドと `close` の verdict を原則変えない。破損した記録の `resolve-verdict` の終了コードだけを例外とする | Issue 本文「対象スコープの明示」「重要判断」 | 例外の範囲と判断の出典は「現行と異なる点」に挙げた |
 | 引き継ぎの扱い | agent に残し、main checkout の場所の受け取り方だけを変える | Issue 本文「含めない」 | 起動スクリプトが場所を持つ |
 | コマンドの形 | `merge`・`cleanup`・`finish` の 3 つに分ける | AI の仮定。Issue 本文が設計に委ね、「後から変えられる」としている。元に戻せない操作の区切りと、続きを始める位置が一致する。`review-design` で確かめる | 名前は `kaji close <段階>`。`kaji issue close` は `gh` への転送で既に使っている |
 | main の更新の順序と `[watch]` の判断 | 現行の順序を保ち、更新後の `[watch]` に従う | Issue 本文「動作の変更: しない」、現行の Step 5 → 5.4 → 5.5.1 | `cleanup` の最後で更新する。`[watch]` の有無だけを更新後のファイルから読む |
