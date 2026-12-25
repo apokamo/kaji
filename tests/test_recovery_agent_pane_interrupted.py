@@ -422,6 +422,24 @@ def test_turn_after_interrupt_is_recorded(
     assert result == ("dispatch_failure", True)
 
 
+def test_corrupt_turn_after_interrupt_is_recorded(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """新しいターンの行に不正な UTF-8 があれば不明とし、その前の中断を最後のターンとしない。"""
+
+    def _write(attempt_dir: Path) -> None:
+        records = (*_INTERRUPTED, samples.event("task_started", turn_id="t2"))
+        text = samples.rollout_text(*records, marker=str(attempt_dir / "prompt.txt"))
+        path = samples.write_rollout(tmp_path / _CODEX_HOME, text)
+        head, name, tail = path.read_bytes().rpartition(b"task_started")
+        assert name
+        path.write_bytes(head + b"task_\xfftarted" + tail)
+
+    result = _triage_cause(tmp_path, monkeypatch, samples.codex_0180(), _write)
+
+    assert result == ("dispatch_failure", True)
+
+
 @pytest.mark.parametrize(
     "transcript",
     [

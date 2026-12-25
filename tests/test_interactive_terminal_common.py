@@ -1523,9 +1523,12 @@ def _interrupted_redraw_transcript() -> str:
     )
 
 
-@pytest.mark.small
-class TestTranscriptEndsWithAgentInterrupt:
-    """Issue #579: 中断表示 → 終了表示 → 終了案内で終わる transcript だけを中断とみなす。"""
+class _TranscriptInterruptCases:
+    """Issue #579: 中断表示 → 終了表示 → 終了案内で終わる transcript だけを中断とみなす。
+
+    サイズの marker は継承した側に付ける。画面だけの判定は Small、ファイルを読む最終的な判定は
+    Medium であり、ここに付けると両方に付く。
+    """
 
     def test_real_failure_shape_with_ansi_is_interrupt(self) -> None:
         assert transcript_ends_with_agent_interrupt(_interrupted_shutdown_transcript())
@@ -1692,11 +1695,17 @@ class TestTranscriptEndsWithAgentInterrupt:
         assert not transcript_ends_with_agent_interrupt(text)
 
 
+@pytest.mark.small
+class TestTranscriptEndsWithAgentInterrupt(_TranscriptInterruptCases):
+    """画面の文字列だけの判定。"""
+
+
 # --- Issue #770: Codex の rollout による中断の判定 --------------------------------------------
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize("has_rollout", [True, False], ids=["rollout", "no-rollout"])
-class TestScreenCasesInFinalDecision(TestTranscriptEndsWithAgentInterrupt):
+class TestScreenCasesInFinalDecision(_TranscriptInterruptCases):
     """Issue #770: 画面の判定の全ケースは、rollout の有無によらず最終的な判定でも結果が同じ。
 
     rollout がある場合は、再開案内のどの UUID にも、中断で終わる当該 attempt の rollout を置く。
@@ -1928,27 +1937,29 @@ class TestLastTurnWasInterrupted:
         rollout = samples.rollout_text(samples.TASK_STARTED, *records)
         if expected is None:
             rollout = samples.rollout_text(*records)
-        assert _last_turn_was_interrupted(rollout) is expected
+        assert _last_turn_was_interrupted(rollout.encode()) is expected
 
     @pytest.mark.parametrize(
         "last_line",
         [
-            '{"type":"event_msg","payload":{"type":"task_sta',
-            '{"type":"event_msg"}',
-            '{"type":"event_msg","payload":{"type":1}}',
-            '{"payload":{}}',
-            "[]",
+            b'{"type":"event_msg","payload":{"type":"task_sta',
+            b'{"type":"event_msg","payload":{"type":"task_\xfftarted"}}',
+            b'{"type":"event_\xffmsg","payload":{"type":"task_started"}}',
+            b'{"type":"event_msg"}',
+            b'{"type":"event_msg","payload":{"type":1}}',
+            b'{"payload":{}}',
+            b"[]",
         ],
     )
-    def test_malformed_line_after_the_turn_event_is_unknown(self, last_line: str) -> None:
-        rollout = samples.rollout_text(samples.TURN_ABORTED) + last_line
+    def test_malformed_line_after_the_turn_event_is_unknown(self, last_line: bytes) -> None:
+        rollout = samples.rollout_text(samples.TURN_ABORTED).encode() + last_line
         assert _last_turn_was_interrupted(rollout) is None
 
     def test_unicode_line_separator_does_not_split_a_record(self) -> None:
         item = samples.event("item_completed", text="first\u2028second\u0085third")
         rollout = samples.rollout_text(samples.TURN_ABORTED, item)
         assert "\u2028" in rollout
-        assert _last_turn_was_interrupted(rollout) is True
+        assert _last_turn_was_interrupted(rollout.encode()) is True
 
 
 @pytest.mark.medium
@@ -2021,8 +2032,8 @@ class TestCodexRolloutInterruptOutcome:
         text = samples.rollout_text(samples.TURN_ABORTED, marker=str(tmp_path / "prompt.txt"))
         samples.write_rollout(codex_home, text)
 
-        def deny(self: Path, *args: object, **kwargs: object) -> str:
+        def deny(self: Path) -> bytes:
             raise PermissionError(13, "Permission denied", str(self))
 
-        monkeypatch.setattr(Path, "read_text", deny)
+        monkeypatch.setattr(Path, "read_bytes", deny)
         assert self._outcome(tmp_path) is None

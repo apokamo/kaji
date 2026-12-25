@@ -785,10 +785,10 @@ def codex_rollout_interrupt_outcome(
         ]
         if len(matched) != 1 or matched[0].stat().st_mtime < prompt_path.stat().st_mtime:
             return None
-        rollout = matched[0].read_text(encoding="utf-8", errors="replace")
+        rollout = matched[0].read_bytes()
     except OSError:
         return None
-    if str(prompt_path) not in rollout and str(verdict_path) not in rollout:
+    if os.fsencode(prompt_path) not in rollout and os.fsencode(verdict_path) not in rollout:
         return None
     return _last_turn_was_interrupted(rollout)
 
@@ -800,10 +800,11 @@ def _codex_exit_session_id(text: str) -> str | None:
     return match.group(1) if match is not None else None
 
 
-def _last_turn_was_interrupted(rollout: str) -> bool | None:
+def _last_turn_was_interrupted(rollout: bytes) -> bool | None:
     """rollout の最後のターンイベントが中断かを返す。決められなければ ``None``。"""
-    # ``splitlines()`` は JSON 文字列の中の U+2028 などでも分割するので使わない。
-    for line in reversed(rollout.split("\n")):
+    # 不正な UTF-8 を置換して復号すると、壊れたイベント名が未知のイベントとして読み飛ばされる。
+    # bytes のまま検証し、読めない行として扱う。
+    for line in reversed(rollout.split(b"\n")):
         if not line.strip():
             continue
         try:
@@ -815,7 +816,7 @@ def _last_turn_was_interrupted(rollout: str) -> bool | None:
                 aborted = _RolloutTurnAborted.model_validate(record.payload)
                 return aborted.reason == "interrupted" and aborted.error is None
         except ValidationError:
-            # 書きかけの行が新しいターンの開始かもしれない。
+            # 書きかけの行や壊れた行が、新しいターンの開始かもしれない。
             return None
         if event.type in _ROLLOUT_OTHER_TURN_EVENTS:
             return False
