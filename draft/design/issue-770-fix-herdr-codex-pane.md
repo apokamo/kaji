@@ -132,21 +132,27 @@ def _agent_was_interrupted(terminal_log, *, prompt_path, verdict_path) -> bool:
    | 中断後の区間を決められない | — | 障害の有無を確かめられない |
    | 中断の通知以外の `■` がある | 両方の区間 | `■` は Codex がエラー項目に付ける印なので、文言によらず障害とみなせる |
    | transient pattern、高確信の sensitive marker、エラーの見出し（`error:`、`ERROR:`、`<Name>Error:`、`fatal:`、`panic:`、`panicked at` など）がある | 両方の区間 | 現在の画面の判定と同じ障害語を使う。差分描画では行頭が失われるので、見出しは行頭に限らず探す。Codex が致命的なエラーで終わるときは、`ERROR: <内容>` の後に正常時と同じ再開案内を出す |
-   | 行頭から始まる新しい行がある | 中断後の区間 | 障害語も `■` も無い文を見つける。下で説明する |
+   | 許した形に当たらない行がある | 両方の区間 | 障害語も `■` も無い文を見つける。許す形は下で定める |
 
    - **区間の始点**: 最初の中断の表示から始める。Codex は履歴を描き直すたびに中断の通知も出す（run
      `260731015744` では 22 回）。最後の通知から始めると、その前に出た障害を見落とす。現在の画面の判定は
      最後の通知から見るので、段階 1 をその前にも必ず通す
-   - **行頭から始まる新しい行**: 区間を `\n` で分け、次のどれにも当たらない行を指す
-     - 空行、文字も数字も含まない行（罫線）、空白で始まる行（Codex の項目の続き）
+   - **中断後の区間で許す行**: 区間を `\n` で分け、次の行だけを許す。中断の前に同じ文が出ていたかどうかは
+     使わない。引用と障害の再発を区別できないためである
+     - 空行と、入力欄（空白を除くと `›` で始まる行）
      - 中断の通知と、その折り返し。折り返しは、通知の文の終わり（`something went wrong` または
-       `report the issue`）か空行までとする
-     - 入力欄（`›` で始まる行）
-     - 最初の中断の表示より前にも出ていた文字列（履歴の再描画）。空白を除いて部分一致で比べる
+       `report the issue`）か空行までとする。通知と同じ行の前に別の文があれば、その文も 1 行として調べる
+     - 履歴の再描画の中の行のうち、空白、`•`、`⚠`、`▸`、罫線の文字のどれかで始まるもの。再描画は、Codex の
+       起動時の枠の上端（`╭─`）から次の中断の通知までとする。Codex の項目はこれらの文字か字下げで始まり、
+       TUI の外から書かれた文は行頭から始まるので、再描画の途中に障害の文が入っても見つかる
+   - **終了後の区間で許す行**: 案内がある場合、`Shutting down...` の行を除き、空行、`Token usage:` の項目、
+     `To continue this session, run` だけを許す。案内が無い場合は rollout を使わず、現在の画面の判定が末尾まで
+     検査する
    - **通知かどうかの判定**: `■` に続く文字から空白を除き、先頭の 18 文字が `Conversationinterrupted` から文字を
      間引いたものなら、中断の通知とする。差分描画では文字が欠けるためである（`Convrsation interupted`）
    - **`•` と `⚠`**: 記号だけでは障害としない。描き直された会話や、`⚠ weekly 18% left` のような利用枠の案内にも
-     付くためである。新しいターンは段階 4 で、capacity の警告は transient pattern で見分ける
+     付くためである。新しいターンは段階 4 で、capacity の警告は transient pattern で見分ける。改行で分かれた
+     画面では、再描画の外にあるこれらの行も、許した形に当たらないので中断としない
    - **使用量の数値**: `Token usage:` の項目は、終了後の区間から除いて検査する。`total=401` などを sensitive
      marker と誤らないためである
 2. **終了案内から session を知る**: 制御文字を除いた `terminal.log` の最後の `Shutting down...` より後ろで、
@@ -182,12 +188,11 @@ Codex は `turn_aborted` を書いた直後に rollout の flush を試み、終
 
 残るリスク:
 
-- **障害の見落とし**: `■` も障害語も無い障害の文が、改行を伴わない、字下げされている、または中断の前にも同じ
-  文字列で出ていた場合は見落とす。Codex のエラー項目には `■` が付き、TUI の外からの出力は通常は行頭から
-  始まるので、許容する
+- **障害の見落とし**: `■` も障害語も無い障害の文が、改行を伴わずに TUI の表示とつながった場合と、履歴の
+  再描画の途中に Codex の項目と同じ形（字下げや `•` など）で入った場合は見落とす。Codex のエラー項目には `■` が
+  付き、TUI の外からの出力は通常は改行を伴って行頭から始まるので、許容する
 - **余分な起票**: 中断の後も同じ attempt で作業を続け、もう一度中断した場合や、障害語を含む履歴が描き直された
-  場合は、途中の障害語や新しい行によって起票側に倒れる。#579 の方針（確かめられなければ起票する）に従い、
-  許容する
+  場合は、起票側に倒れることがある。#579 の方針（確かめられなければ起票する）に従い、許容する
 
 採らなかった案:
 
@@ -195,6 +200,8 @@ Codex は `turn_aborted` を書いた直後に rollout の flush を試み、終
 - **画面の判定を削除する**: 規則は減るが、rollout を読めない環境で現在できている判定が失われる
 - **障害の表示を見つけたら現在の画面の判定に回す**: 障害の後に中断の通知が描き直されると、最後の通知より前の
   障害を見落とす
+- **中断の前にも出ていた文を、履歴の再描画とみなして除く**: agent が引用した障害の文が、中断の後に実際に出た
+  場合を見落とす
 - **rollout のイベントだけで決める**: 中断の後、待機中に Codex が落ちた場合を中断と誤る
 
 試作で確かめた結果（2026-12-26、このマシンの実ログ。最終的な判定の値）:
@@ -209,6 +216,10 @@ Codex は `turn_aborted` を書いた直後に rollout の flush を試み、終
 | 同じ run の `Shutting down...` の前に、`error: connection reset by peer`（改行あり / なし）、`■ stream disconnected before completion`、`⚠ Selected model is at capacity.`、改行で区切った障害語の無い文を挿入 | False | False |
 | 中断の通知 → 障害（`error: connection reset by peer` / `■ stream disconnected before completion` / capacity の警告 / 障害語の無い文 2 種）→ 中断の通知の再描画 → 旧形式の終了案内。rollout は中断で終わる / 無い | True | False |
 | 上と同じ形で、障害が無い | True | True |
+| 中断の前に `stream disconnected before completion` の引用があり、中断の通知と空行の後に同じ文が独立した行で出る。その後に、通知の再描画がある / 無い / 枠から始まる履歴の再描画がある。文は、字下げした形と、通知や枠と同じ行につながった形も含む。rollout は中断で終わる / 無い | 再描画があれば True、無ければ False | False |
+| 引用だけがあり、中断の後は枠から始まる履歴の再描画だけがある | True | True |
+| 0.180.0 / 0.172.0 / 旧形式の `Shutting down...` と再開案内の間に、障害語の無い文を改行で区切って挿入 | False | False |
+| Issue には無い run `261204014128`（#583、中断で終わる rollout がある） | False | True |
 | run `260822045554` と run `260731015744` の最後の再描画の前に、`error: connection reset`、`■ Connection lost`、障害語の無い文を挿入 | — | False |
 
 さらに、画面の判定の既存テスト（`TestTranscriptEndsWithAgentInterrupt`、30 件）を、「rollout は常に中断で終わる」と
@@ -249,10 +260,13 @@ fixture は実ログの末尾の形から作り、ANSI 制御文字を含める�
   `item_completed`）が続く形、壊れた末尾行、ターンイベントが無い記録、文字列に U+2028 を含む行
 - 中断後の障害表示の検査（「方針」の段階 1）:
   - 障害とする: 表の各行を 1 つずつ加えた形。それぞれ、後ろに中断の通知が描き直された形も確かめる
-  - 障害としない: 0.180.0 / 0.172.0 の形、現在判定できている 2 つの形（履歴の再描画、罫線、字下げされた新しい行、
+  - 障害としない: 0.180.0 / 0.172.0 の形、現在判定できている 2 つの形（枠から始まる履歴の再描画、罫線、字下げされた行、
     折り返した通知を含む）、文字が欠けた通知の再描画、`⚠` の利用枠の案内、`total=401` の使用量
 - `transcript_ends_with_agent_interrupt()` の既存テストは変えずに通る。そのうち障害を含む負例は、rollout が中断で
   終わる場合と無い場合の最終的な判定にも通し、中断にならないことを確かめる
+- 既出の障害文（「方針」の段階 1）: 中断の前に引用された `stream disconnected before completion` が中断の後に
+  独立した行で出れば、通知の再描画がある場合、無い場合、履歴全体の再描画がある場合のすべてで障害とする。
+  引用を含む履歴の再描画だけなら障害としない。`Shutting down...` の後に出た場合も障害とする
 
 ### Medium テスト
 
@@ -275,6 +289,8 @@ fixture は実ログの末尾の形から作り、ANSI 制御文字を含める�
   | 0.180.0 の形で、中断と `Shutting down...` の間に `error: connection reset by peer` / `■ stream disconnected before completion` を挟む | `turn_aborted` で終わる | `dispatch_failure`、起票あり |
   | 既存の `test_plain_error_line_after_blank_is_not_interrupt` の形 | `turn_aborted` で終わる | `dispatch_failure`、起票あり |
   | 中断の通知 → `error: connection reset by peer` → 中断の通知の再描画 → 旧形式の終了案内（verify-design の例） | `turn_aborted` で終わる / 無い | `dispatch_failure`、起票あり |
+  | 中断の前に引用した障害文が、空行の後に独立した行で出る。その後に通知の再描画がある | `turn_aborted` で終わる / 無い | `dispatch_failure`、起票あり |
+  | 同じ形で、通知の再描画が無い | `turn_aborted` で終わる / 無い | `dispatch_failure`、起票あり |
   | 0.180.0 の形 | 無い / 読めない / attempt の path を含まない | `dispatch_failure`、起票あり |
 
 ### Large テスト
@@ -311,6 +327,6 @@ fixture は実ログの末尾の形から作り、ANSI 制御文字を含める�
 | 中断の記録と flush（0.180.0） | https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/core/src/tasks/mod.rs | `handle_task_abort` は `TurnAborted` を送った直後に `flush_rollout()` を呼ぶ。失敗した場合は警告を出して続ける |
 | エラー項目と中断の通知の表示（0.180.0 / 0.172.0） | https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/tui/src/history_cell/notices.rs 、https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/tui/src/history_cell/notices.rs | `new_error_event` はメッセージの前に `■ ` を付ける。`InterruptionNotice` は `■ Conversation interrupted - use /feedback if something went wrong` を出す。`new_warning_event` は `⚠ ` を付ける |
 | 終了時の出力（0.180.0 / 0.172.0） | https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/cli/src/main.rs 、https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/cli/src/main.rs | `handle_app_exit` は `ExitReason::Fatal` のとき `eprintln!("ERROR: {message}")` を出し、その後に終了案内も出す。0.172.0 には `format_exit_messages_includes_resume_hint_for_fatal_exit` というテストがある |
-| 実ログ（git 管理外。main checkout の `.kaji-artifacts/`） | `601/runs/261223180033/steps/park/attempt-001/terminal.log`、`572/runs/261128124134/steps/review-ready/attempt-001/terminal.log`、`404/runs/260822045554/steps/review-ready/attempt-001/terminal.log`、`391/runs/260731015744/steps/implement/attempt-001/terminal.log` | 4 件とも最後の `Shutting down...` の後に `codex resume <UUID>` があり、間に `ERROR:` は無い。中断後の区間の改行は、前の 2 件が 0、後の 2 件が 43 と 1,170。後の 2 件で中断後に初めて現れた行は、中断の通知とその折り返し、入力欄、罫線、字下げされた行だけだった。末尾の文字列は Issue 本文に引用がある |
+| 実ログ（git 管理外。main checkout の `.kaji-artifacts/`） | `601/runs/261223180033/steps/park/attempt-001/terminal.log`、`572/runs/261128124134/steps/review-ready/attempt-001/terminal.log`、`404/runs/260822045554/steps/review-ready/attempt-001/terminal.log`、`391/runs/260731015744/steps/implement/attempt-001/terminal.log` | 4 件とも最後の `Shutting down...` の後に `codex resume <UUID>` があり、間に `ERROR:` は無い。中断後の区間の改行は、前の 2 件が 0、後の 2 件が 43 と 1,170。後の 2 件の改行を含む部分は、中断の通知とその折り返し、入力欄、枠（`╭─`）から次の通知までの履歴の再描画だけだった。末尾の文字列は Issue 本文に引用がある |
 | 実際の rollout（git 管理外。`~/.codex/sessions/`） | `2026/12/23/rollout-2026-12-23T18-00-35-01a2a221-86a8-7323-a676-b231698ba212.jsonl`、`2026/11/28/rollout-2026-11-28T12-41-37-01a2203e-8227-74f3-9bb5-8a16655bc684.jsonl`、`2026/08/22/rollout-2026-08-22T04-55-55-01a025e4-edb2-71d3-a17c-864c51aa2c09.jsonl`、`2026/07/31/rollout-2026-07-31T01-57-45-019fb3f5-ea3b-72f3-b7ea-1310da18c980.jsonl` | 最後のターンイベントは 4 件とも `{"type":"turn_aborted","reason":"interrupted"}`。0.180.0 では、その後に `item_completed` が 1 行続く |
 | テスト規約 | `docs/dev/testing-convention.md` | 実行時コード変更では S / M / L の観点を定義する |
