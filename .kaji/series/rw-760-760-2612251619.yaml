@@ -1,0 +1,6 @@
+id: rw-760-760-2612251619
+strategy: sequential
+members:
+- issue: 760
+  workflow: .kaji/wf/official/dev.yaml
+on_failure: stop
