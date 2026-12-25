@@ -41,8 +41,8 @@ from .workflows import WorkflowResolutionError, resolve_workflow_name
 JsonDict = dict[str, Any]
 
 _OUTCOME_KIND = {"still-working": "pane_idle", "not-stalled": "log_stall"}
-#: ``kaji watch events --json`` の schema version（#545 で 2）。
-EVENTS_SCHEMA_VERSION = 2
+#: ``kaji watch events --json`` の schema version（#737 で 3）。
+EVENTS_SCHEMA_VERSION = 3
 #: ``kaji watch recoveries --json`` の schema version。
 RECOVERIES_SCHEMA_VERSION = 1
 
@@ -198,7 +198,7 @@ def status(deps: WatchDeps) -> JsonDict:
 
 
 def events(store: WatchStore) -> JsonDict:
-    """``kaji watch events --json`` の文書（schema v2。#545 で outcome に 5 値を追加）。"""
+    """``kaji watch events --json`` の文書（schema v3。#737 で ``launch_status`` に ``skipped`` を追加）。"""
     state = _peek_state(store)
     return {
         "schema_version": EVENTS_SCHEMA_VERSION,

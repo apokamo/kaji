@@ -375,7 +375,10 @@ def test_legacy_event_triage_claims_origin_once_and_retry_reads_it(
     store.save_state(state)
     from kaji_harness.watch import loop as loop_mod
 
-    loop_mod._launch_triage(deps, store, state, [])
+    facts = loop_mod.collect_facts(deps, state)
+    issues = {issue.issue: issue for issue in facts.issues}
+    ledger = loop_mod._ledger(state, store)
+    loop_mod._launch_triage(deps, store, state, [], issues=issues, ledger=ledger)
     assert herdr.created_in == [("watch-triage-101", "wA")]
     assert store.load_event_origin(EVENT_KEY) == "wA"
     # 別の起動元 wB の新しい loop が同じ旧 event を扱っても、確定済みの値は変わらない
@@ -383,7 +386,9 @@ def test_legacy_event_triage_claims_origin_once_and_retry_reads_it(
     state.events[EVENT_KEY].herdr_workspace_id = None
     state.events[EVENT_KEY].launch_status = "detected"
     herdr.tabs = []
-    loop_mod._launch_triage(replace(deps, herdr_workspace="wB"), store, state, [])
+    loop_mod._launch_triage(
+        replace(deps, herdr_workspace="wB"), store, state, [], issues=issues, ledger=ledger
+    )
     assert [ws for _, ws in herdr.created_in] == ["wA", "wA"]
     assert store.load_event_origin(EVENT_KEY) == "wA"
     retry_herdr = FakeHerdr()

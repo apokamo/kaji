@@ -149,6 +149,20 @@ class DetectResult:
     waiting: Mapping[int, datetime] = field(default_factory=dict)
 
 
+@dataclass(frozen=True)
+class LaunchDecision:
+    """保留中の event の triage を起動するかの判定（#737）。
+
+    Attributes:
+        action: ``launch`` は起動する、``skip`` は解決済みなので取りやめる、``hold`` は
+            判定できないので保留を続ける。
+        reason: ``skip`` / ``hold`` の理由（ログ用。``launch`` は空文字）。
+    """
+
+    action: Literal["launch", "skip", "hold"]
+    reason: str = ""
+
+
 def _step_of(issue: WatchIssue) -> tuple[str | None, str | None, int | None]:
     run = issue.latest_run
     if run is None:
@@ -369,6 +383,65 @@ def detect_events(
         suppressed=frozenset(suppressed),
         waiting=waiting,
     )
+
+
+def decide_launch(
+    key: str, issue: WatchIssue | None, ledger: Ledger, progress: Progress | None
+) -> LaunchDecision:
+    """保留中の event の停止が解決済みかを、今の事実から判定する（#737）。
+
+    Args:
+        key: 保留中の event の key。
+        issue: その周の Issue の事実（なければ ``None``）。
+        ledger: 既知の event と record。
+        progress: 保留中の event の進み具合（event ファイルを読めなければ ``None``）。
+
+    Returns:
+        起動の可否。事実を読めず判定できないときは ``hold``。
+    """
+    # Ledger.has() は保存済みの event key でも真になるので、record だけを見る
+    if ledger.last_record(key) is not None:
+        return LaunchDecision("skip", "the event already has a record")
+    if issue is None:
+        return LaunchDecision("hold", "no facts for the Issue")
+    if not issue.is_open:
+        return LaunchDecision("skip", "the Issue is closed")
+    if issue.latest_run is None:
+        return LaunchDecision("hold", "the latest run is unknown")
+    parts = _key_parts(key)
+    run_id, _, _ = _step_of(issue)
+    if run_id != parts[2]:
+        return LaunchDecision("skip", f"a newer run exists ({run_id})")
+    if parts[1] in ("pane_idle", "log_stall"):
+        stopped = _decide_running_step(parts, issue)
+        if stopped is not None:
+            return stopped
+    handoff = ledger.handoff_progress(issue.issue)
+    if handoff is not None and progress is None:
+        return LaunchDecision("hold", "the progress of the event is unreadable")
+    if handoff is not None and handoff == progress:
+        return LaunchDecision("skip", "a handoff is active for the same progress")
+    return LaunchDecision("launch")
+
+
+def _decide_running_step(parts: list[str], issue: WatchIssue) -> LaunchDecision | None:
+    """``pane_idle`` / ``log_stall`` の run が、まだ同じ step・attempt で実行中かを判定する。
+
+    同じ step・attempt で実行中なら ``None``（ほかの条件に進む）。
+    """
+    run = issue.latest_run or {}
+    termination = run.get("termination")
+    if termination in ("ended", "vanished"):
+        return LaunchDecision("skip", f"the run is no longer running ({termination})")
+    if termination != "running":
+        return LaunchDecision("hold", "the state of the run is unknown")
+    _, step, attempt = _step_of(issue)
+    if step is None and parts[3] != str(None):
+        # run.log を読めない周。始まった step が消えることはないので、進んだとはみなさない
+        return LaunchDecision("hold", "the current step is unreadable")
+    if (str(step), str(attempt)) != (parts[3], parts[4]):
+        return LaunchDecision("skip", f"the run moved on to {step} (attempt {attempt})")
+    return None
 
 
 def _failed(target: Target | None) -> bool:

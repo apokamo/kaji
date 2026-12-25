@@ -132,6 +132,21 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **`kaji watch` no longer launches a triage for a stop that is already
+  resolved** (#737). An event that waited for an open triage tab to close was
+  launched without checking whether the stop had been handled in the meantime.
+  Right before the launch, `kaji watch` now checks the records, the Issue, and
+  the latest run, and sets a resolved event to the new final state `skipped`.
+  - What changes for consumers: `kaji watch events --json` carries
+    `schema_version: 3`, and `events[].launch_status` can be `skipped`. The other
+    JSON documents and the notification payload are unchanged.
+  - How to adapt: a script that checks `schema_version == 2` of `events --json`
+    must also accept 3; one that branches on `launch_status` must handle
+    `skipped`. Restart a running watch to use the fix. If you go back to an older
+    kaji, it moves a `state.json` that contains `skipped` aside as
+    `*.broken-<time>` and starts from an empty state.
+  - See `docs/cli-guides/watch.md` (Events and triage, Schema history).
+
 - **A comment body from a non-blocking standard input is posted in full** (#738).
   `kaji issue comment --verdict-*` and `kaji pr review` with `--body-file -`
   stopped reading when the writer paused, posted only the first part and exited

@@ -317,12 +317,12 @@ def test_retry_without_python_exits_2_via_cli(
     assert herdr.tabs == []
 
 
-def test_events_v2_status_v1_and_recoveries(tmp_path: Path) -> None:
+def test_events_v3_status_v1_and_recoveries(tmp_path: Path) -> None:
     deps = _deps(tmp_path, FakeProvider({}), FakeHerdr())
     event = _event(tmp_path, "pane_idle")
     service.record(deps, event, "question-answered", comment_url=None, summary=None, reason="q")
     document = service.events(deps.store)
-    assert document["schema_version"] == 2
+    assert document["schema_version"] == 3
     assert document["records"][0]["outcome"] == "question-answered"
     assert service.status(deps)["schema_version"] == 1
     listing = service.recoveries(deps.store, 101)

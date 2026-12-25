@@ -13,7 +13,8 @@ from pydantic import BaseModel, ConfigDict, Field
 WATCH_SCHEMA_VERSION: Literal[1] = 1
 
 EventKindName = Literal["pane_idle", "aborted", "log_stall"]
-LaunchStatus = Literal["detected", "launching", "launched", "launch_failed"]
+#: ``skipped`` は、停止が解決済みなので起動を取りやめた終端の状態（#737）。
+LaunchStatus = Literal["detected", "launching", "launched", "launch_failed", "skipped"]
 OutcomeName = Literal[
     "handoff",
     "still-working",
