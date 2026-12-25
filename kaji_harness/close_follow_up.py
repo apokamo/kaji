@@ -40,6 +40,9 @@ _CHECKBOX_RE = re.compile(r"\s*[-*+][ \t]+\[([ xX])\](?:\s(.*))?")
 _NOT_LAZY_RE = re.compile(
     r"[-*+](?:[ \t]|$)|[0-9]{1,9}[.)][ \t]|>|<!--|([-*_])(?:[ \t]*\1){2,}[ \t]*$"
 )
+_LINE_END_RE = re.compile(r"\r\n?|\n")
+# Markdown の空白。引数のない strip() は全角空白なども除くので、行の区別には使わない
+_BLANKS = " \t"
 _DOC_RE = re.compile(r"(?<![\w./-])docs/[\w./-]*\.md(?![\w-])", re.ASCII)
 
 _DEFAULT_DOC = "docs/dev/workflow_completion_criteria.md"
@@ -142,7 +145,7 @@ def read_checks(body: str) -> Checks:
         FollowUpError: 項目か時期かを決められない、または見出しを認識できないのに項目が残っている。
     """
     reader = _Reader()
-    for line, kind in _classify(split_lines(body)):
+    for line, kind in _classify(_LINE_END_RE.split(body)):
         reader.read(line, kind)
     return reader.finish()
 
@@ -157,12 +160,12 @@ def _indent(line: str) -> int:
 
 def _expand(line: str) -> str:
     """行頭のタブを空白にそろえる。"""
-    text = line.lstrip(" \t")
+    text = line.lstrip(_BLANKS)
     return line[: len(line) - len(text)].expandtabs(4) + text
 
 
 def _closes(line: str, fence: str) -> bool:
-    text = line.strip()
+    text = line.strip(_BLANKS)
     return text.startswith(fence) and not text.strip(fence[0])
 
 
@@ -183,7 +186,7 @@ def _classify(lines: Sequence[str]) -> Iterator[tuple[str, _LineKind]]:
         line = _expand(raw)
         text = raw.expandtabs(4)
         indent = _indent(text)
-        blank = not text.strip()
+        blank = not text.strip(_BLANKS)
         inside = blank or indent >= (items[-1] if items else 0)
         if fence and inside:
             unchecked = _is_unchecked(line)
@@ -211,8 +214,8 @@ def _classify(lines: Sequence[str]) -> Iterator[tuple[str, _LineKind]]:
             continue
         # 段落に割り込めるのは、中身があり、番号なら 1 から始まるリスト項目だけ
         interrupting = in_paragraph and not in_quote and len(kept) == len(items)
-        underline = interrupting and _UNDERLINE_RE.fullmatch(text.strip()) is not None
-        rest, column, opened = text[indent:].rstrip(), indent, list(kept)
+        underline = interrupting and _UNDERLINE_RE.fullmatch(text.strip(_BLANKS)) is not None
+        rest, column, opened = text[indent:].rstrip(_BLANKS), indent, list(kept)
         while (marker := _LIST_RE.match(rest)) and not _THEMATIC_RE.fullmatch(rest):
             if interrupting and (marker.end() == len(rest) or marker.group(1) not in (None, "1")):
                 break
@@ -238,7 +241,7 @@ def _classify(lines: Sequence[str]) -> Iterator[tuple[str, _LineKind]]:
             in_comment = "-->" not in rest
         elif rest.startswith(">"):
             in_paragraph = in_quote = True
-        elif rest[:1].strip() and not underline and not _THEMATIC_RE.fullmatch(rest):
+        elif rest[:1].strip(_BLANKS) and not underline and not _THEMATIC_RE.fullmatch(rest):
             in_paragraph = True
             in_quote = in_quote and lazy
             if lazy:
@@ -346,11 +349,12 @@ class _Reader:
             self.other_headings.append(self.section)
 
     def _continuation(self, line: str, kind: _LineKind) -> None:
-        if kind not in ("code", "doubtful") and line.strip():
-            lazy = kind == "text" and self.in_paragraph and not _NOT_LAZY_RE.match(line.lstrip())
+        text = line.strip(_BLANKS)
+        if kind not in ("code", "doubtful") and text:
+            lazy = kind == "text" and self.in_paragraph and not _NOT_LAZY_RE.match(text)
             if not lazy:
                 self._close_items(_indent(line))
-        self.in_paragraph = kind == "text" and bool(line.strip())
+        self.in_paragraph = kind == "text" and bool(text)
         if self.open:
             self.open[-1].add(line)
 

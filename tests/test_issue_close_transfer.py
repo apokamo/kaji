@@ -141,8 +141,18 @@ def test_unknown_subheading_is_transferred_and_named(world: World) -> None:
 
 @pytest.mark.parametrize(
     "lines",
-    [["~~~md", "    ~~~", "~~~"], ["- [x] example", "  ## Example"]],
-    ids=["indented fence in code", "heading in a list item"],
+    [
+        ["~~~md", "    ~~~", "~~~"],
+        ["~~~md", "  ~~~\u3000", "~~~"],
+        ["~~~md", "\u3000\u3000~~~", "~~~"],
+        ["- [x] example", "  ## Example"],
+    ],
+    ids=[
+        "indented fence in code",
+        "fence before a wide space in code",
+        "fence after wide spaces in code",
+        "heading in a list item",
+    ],
 )
 def test_item_after_a_nested_block_is_transferred(world: World, lines: list[str]) -> None:
     section = ["", "## Completion criteria", "", "### Post-workflow checks", "", *lines]
