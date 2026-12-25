@@ -60,7 +60,7 @@ If the reproduction test covers only a single case, adding **variants** improves
 
 - If `docs/cli-guides/`, the coding convention documents of the `develop` procedure, or `docs/dev/` describe the OB as
   the "correct behavior", correct them to the EB
-- Entries in the `CHANGELOG` / release notes (not currently used in kaji, so usually not needed)
+- Entries in the `CHANGELOG` / release notes (when the repository uses them)
 
 ### Step B6: Quality gate
 

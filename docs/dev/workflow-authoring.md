@@ -407,7 +407,8 @@ Acceptance processing that does not fit deterministically within the timeout of 
 workflow, dogfooding that includes external agents, or repeated acceptance in a fresh environment, is not placed in a
 single step attempt. At the design stage (`kaji-issue-design` / `kaji-issue-review-design`), either show numeric grounds (bounded
 grounds) that the whole attempt of the target step fits within the timeout, or split it into an independent acceptance
-step or a separate workflow. Do not handle it by extending the timeout.
+step or a separate workflow. Do not handle it by extending the timeout. The design document has a section for this only
+when the change includes such acceptance processing.
 
 ## execution_policy
 

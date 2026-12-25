@@ -56,7 +56,6 @@ State the measurement commands in the design document so that anyone who runs th
 - State the affected files explicitly
 - If the scope looks likely to grow, consider splitting into stages ("the first PR only extracts, the second PR
   replaces", and so on)
-- kaji is a single Python stack. Scope branching is not handled
 
 ### 6. Approach
 
