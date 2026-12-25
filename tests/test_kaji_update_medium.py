@@ -893,7 +893,8 @@ class TestValidation:
         manifest_before = (repo / MANIFEST).read_bytes()
         assert run_update(UpdateOptions(yes=True), _env(repo, v2_data)) == 3
         err = capsys.readouterr().err
-        assert "validation: FAILED" in err and "cannot read the configuration" in err
+        assert "validation: FAILED" in err
+        assert f"Error loading {config}: not UTF-8 text: " in err
         assert "does not migrate settings" in err and "applied before the failure" in err
         assert "git restore -- <paths>" in err and "when-kaji-update-stops-partway" in err
         assert (repo / MANIFEST).read_bytes() == manifest_before

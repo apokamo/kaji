@@ -82,11 +82,16 @@ def load_skill_metadata(skill_name: str, workdir: Path, skill_dir: str) -> Skill
     Raises:
         SkillNotFound: SKILL.md が存在しない
         SecurityError: スキル名にパストラバーサル
-        SkillFrontmatterError: frontmatter の YAML parse 失敗 / `exec_script`
-            形式違反
+        SkillFrontmatterError: SKILL.md が UTF-8 として読めない（本文だけの破損も含む） /
+            frontmatter の YAML parse 失敗 / `exec_script` 形式違反
     """
     skill_path = validate_skill_exists(skill_name, workdir, skill_dir)
-    content = skill_path.read_text(encoding="utf-8")
+    try:
+        content = skill_path.read_text(encoding="utf-8")
+    except UnicodeDecodeError as exc:
+        raise SkillFrontmatterError(
+            skill_name, f"could not read {skill_path}: not UTF-8 text: {exc}"
+        ) from exc
 
     match = _FRONTMATTER_RE.match(content)
     if not match:

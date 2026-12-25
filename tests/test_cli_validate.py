@@ -14,6 +14,7 @@ import pytest
 from kaji_harness.commands.main import main
 from kaji_harness.commands.parser import create_parser
 from kaji_harness.commands.validate import cmd_validate
+from tests.conftest import checkout_env
 
 # ============================================================
 # Shared fixtures
@@ -289,6 +290,20 @@ def _write_valid_yaml(project_root: Path, filename: str = "workflow.yaml") -> Pa
     _create_skill(project_root, "test-skill")
     _create_config(project_root)
     return p
+
+
+def _write_yaml_with_skill_bytes(project_root: Path, content: bytes) -> tuple[Path, Path]:
+    """Write a workflow that uses `broken-skill`, whose SKILL.md is ``content``.
+
+    Returns:
+        ``(workflow path, SKILL.md path)``.
+    """
+    workflow = project_root / "broken-skill.yaml"
+    workflow.write_text(VALID_WORKFLOW_YAML.replace("test-skill", "broken-skill"))
+    _create_skill(project_root, "broken-skill")
+    skill_md = project_root / ".claude" / "skills" / "broken-skill" / "SKILL.md"
+    skill_md.write_bytes(content)
+    return workflow, skill_md
 
 
 @pytest.fixture()
@@ -619,6 +634,72 @@ class TestCmdValidateMedium:
         assert f"✓ {good}" in captured.out
 
     @pytest.mark.medium
+    @pytest.mark.parametrize("name", ["config.toml", "config.local.toml"])
+    def test_non_utf8_config_names_the_broken_file(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str], name: str
+    ) -> None:
+        """Issue #725: an undecodable config is reported like a TOML syntax error."""
+        workflow = _write_valid_yaml(tmp_path)
+        broken = tmp_path / ".kaji" / name
+        with broken.open("ab") as f:
+            f.write(b"# \xff\n")
+        assert _cmd_validate_with_args(str(workflow)) == 1
+        err = capsys.readouterr().err
+        assert f"✗ {workflow}\n" in err
+        # 完全なパスで照合するので、overlay が壊れたときに config.toml を指すと失敗する
+        assert f"  - Error loading {broken}: not UTF-8 text: " in err
+
+    @pytest.mark.medium
+    @pytest.mark.parametrize(
+        "content",
+        [
+            pytest.param(b"---\nname: \xff\n---\n", id="frontmatter"),
+            pytest.param(b"---\nname: broken-skill\n---\n\xff\n", id="body"),
+        ],
+    )
+    def test_non_utf8_skill_is_reported_and_the_rest_validated(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str], content: bytes
+    ) -> None:
+        """Issue #725: an undecodable SKILL.md is a per-file error, not a traceback."""
+        good = _write_valid_yaml(tmp_path, "good.yaml")
+        bad, skill_md = _write_yaml_with_skill_bytes(tmp_path, content)
+        assert _cmd_validate_with_args(str(bad), str(good)) == 1
+        captured = capsys.readouterr()
+        assert f"✗ {bad}\n" in captured.err
+        assert "Skill 'broken-skill' frontmatter invalid: " in captured.err
+        assert f"could not read {skill_md}: not UTF-8 text: " in captured.err
+        assert "Validation failed: 1 of 2" in captured.err
+        assert f"✓ {good}" in captured.out
+
+    @pytest.mark.medium
+    @pytest.mark.parametrize("name", ["config.toml", "config.local.toml"])
+    def test_config_syntax_error_is_not_reported_as_encoding(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str], name: str
+    ) -> None:
+        """Issue #725: UTF-8 text with broken TOML keeps its own message."""
+        workflow = _write_valid_yaml(tmp_path)
+        broken = tmp_path / ".kaji" / name
+        broken.write_text("# 設定\n[paths\n", encoding="utf-8")
+        assert _cmd_validate_with_args(str(workflow)) == 1
+        err = capsys.readouterr().err
+        assert f"✗ {workflow}\n" in err
+        assert f"  - Error loading {broken}: invalid TOML: " in err
+        assert "not UTF-8 text" not in err
+
+    @pytest.mark.medium
+    def test_skill_frontmatter_syntax_error_is_not_reported_as_encoding(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """Issue #725: UTF-8 text with broken frontmatter YAML keeps its own message."""
+        _create_config(tmp_path)
+        workflow, _ = _write_yaml_with_skill_bytes(tmp_path, "---\nname: [壊れた\n---\n".encode())
+        assert _cmd_validate_with_args(str(workflow)) == 1
+        err = capsys.readouterr().err
+        assert f"✗ {workflow}\n" in err
+        assert "Skill 'broken-skill' frontmatter invalid: YAML parse error: " in err
+        assert "not UTF-8 text" not in err
+
+    @pytest.mark.medium
     def test_permission_error(self, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
         """Unreadable file should produce exit 1 with error message."""
         f = _write_valid_yaml(tmp_path, "noperm.yaml")
@@ -931,6 +1012,38 @@ class TestCLIValidateLarge:
         assert "Traceback" not in result.stderr
         assert f"could not read {bad}: not UTF-8 text: " in result.stderr
         assert f"✓ {good}" in result.stdout
+
+    @pytest.mark.large
+    @pytest.mark.large_local
+    @pytest.mark.parametrize("target", ["config", "skill"])
+    def test_kaji_validate_non_utf8_config_or_skill_has_no_traceback(
+        self, tmp_path: Path, target: str
+    ) -> None:
+        """Issue #725: the process names the undecodable file and ends without a traceback."""
+        if target == "config":
+            workflow = _write_valid_yaml(tmp_path)
+            config = tmp_path / ".kaji" / "config.toml"
+            with config.open("ab") as f:
+                f.write(b"# \xff\n")
+            expected = f"Error loading {config}: not UTF-8 text: "
+        else:
+            _create_config(tmp_path)
+            workflow, skill_md = _write_yaml_with_skill_bytes(tmp_path, b"---\nname: \xff\n---\n")
+            expected = (
+                "Skill 'broken-skill' frontmatter invalid: "
+                f"could not read {skill_md}: not UTF-8 text: "
+            )
+        result = subprocess.run(
+            [sys.executable, "-m", "kaji_harness.cli_main", "validate", str(workflow)],
+            env=checkout_env(),
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        assert result.returncode == 1
+        assert "Traceback" not in result.stderr
+        assert f"✗ {workflow}\n" in result.stderr
+        assert expected in result.stderr
 
     @pytest.mark.large
     @pytest.mark.large_local

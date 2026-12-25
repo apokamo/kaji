@@ -179,6 +179,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `kaji config design-dir` in a manual run.
   Only repositories that changed `design_dir` are affected; the default is still
   `draft/design`.
+- **A config file or `SKILL.md` that is not UTF-8 text is reported with its name
+  and the reason** (#725). `kaji validate` stopped with a traceback when
+  `.kaji/config.toml`, `.kaji/config.local.toml` or the `SKILL.md` of a workflow
+  step was not UTF-8 text; it now prints `not UTF-8 text: ...` with the path (and
+  the skill name), goes on with the remaining files, and exits 1. `kaji run` now
+  exits 2 instead of 1 for these files, and the other commands that read the
+  config report the error as they do for a TOML syntax error. `kaji doctor`,
+  `kaji init` and `kaji update` now name the config file (exit codes unchanged).
 - **A comment body from a non-blocking standard input is posted in full** (#738).
   `kaji issue comment --verdict-*` and `kaji pr review` with `--body-file -`
   stopped reading when the writer paused, posted only the first part and exited

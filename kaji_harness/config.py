@@ -276,6 +276,8 @@ class KajiConfig:
                 data = tomllib.load(f)
         except tomllib.TOMLDecodeError as e:
             raise ConfigLoadError(path, f"invalid TOML: {e}") from e
+        except UnicodeDecodeError as e:
+            raise ConfigLoadError(path, f"not UTF-8 text: {e}") from e
         paths_data = data.get("paths", {})
         if not isinstance(paths_data, dict):
             raise ConfigLoadError(path, "[paths] must be a table")
@@ -520,6 +522,8 @@ class KajiConfig:
                 overlay = tomllib.load(f)
         except tomllib.TOMLDecodeError as e:
             raise ConfigLoadError(local_overlay_path, f"invalid TOML: {e}") from e
+        except UnicodeDecodeError as e:
+            raise ConfigLoadError(local_overlay_path, f"not UTF-8 text: {e}") from e
         return overlay, True
 
     @classmethod
