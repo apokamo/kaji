@@ -263,8 +263,9 @@ def test_triage_usage_limit_table() -> None:
 
 def test_issue_close_calls_watch_labels() -> None:
     text = ISSUE_CLOSE.read_text(encoding="utf-8")
-    assert "python -m kaji_harness.scripts.watch_labels mark-done" in text
-    assert "python -m kaji_harness.scripts.watch_labels mark-follow-up" in text
+    assert '"$KAJI" close finish' in text  # state:done は finish の中で付く
+    assert '"$KAJI" close mark-follow-up' in text
+    assert "kaji_harness.scripts.watch_labels" not in text
 
 
 RUN_WATCHED = ROOT / ".claude" / "skills" / "kaji-run-watched" / "SKILL.md"

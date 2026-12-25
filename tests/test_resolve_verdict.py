@@ -7,14 +7,14 @@ from pathlib import Path
 
 import pytest
 
-from kaji_harness.commands.issue import (
+from kaji_harness.errors import (
     VerdictMarkerMalformedError,
     VerdictMarkerMetaMissingError,
     VerdictMarkerNotFoundError,
-    resolve_latest_verdict,
 )
 from kaji_harness.providers import Comment
 from kaji_harness.providers.github import GitHubProvider
+from kaji_harness.verdict_history import resolve_latest_verdict
 
 
 def _comment(body: str, created_at: str) -> Comment:

@@ -13,10 +13,16 @@ from typing import TYPE_CHECKING
 
 from ..errors import MainWorktreeResolutionError
 from ._mappings import DEFAULT_BRANCH_PREFIX, LABEL_TO_PREFIX
-from ._worktree import resolve_main_worktree
+from ._worktree import (
+    git_common_dir,
+    is_worktree_top,
+    list_worktree_records,
+    resolve_main_worktree,
+    select_main_checkout,
+)
 from .base import IssueProvider
 from .github import GitHubProvider
-from .models import Comment, Issue, IssueContext, Label, PRContext
+from .models import Comment, Issue, IssueContext, Label, PRContext, PullRequest
 
 if TYPE_CHECKING:
     from ..config import KajiConfig
@@ -38,11 +44,16 @@ __all__ = [
     "IssueProvider",
     "Label",
     "PRContext",
+    "PullRequest",
     "actual_provider_type",
     "get_provider",
+    "git_common_dir",
+    "is_worktree_top",
+    "list_worktree_records",
     "normalize_id",
     "provider_overlay_divergence_warning",
     "resolve_main_worktree",
+    "select_main_checkout",
 ]
 
 

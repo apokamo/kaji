@@ -45,7 +45,6 @@ $ARGUMENTS = <issue_id>
 | `issue_id` | str | Normalized Issue ID (GitHub number) |
 | `issue_ref` | str | Human-readable Issue reference |
 | `provider_type` | str | `github` (currently the only provider). Used for the Step 0 guard |
-| `default_branch` | str | Default branch name (`main`, etc.). Used to resolve the temporary directory in Step 3.5 (`_shared/skill-tmp-resolve.md`). Not injected in a manual start, so Step 3.5 gets it from `kaji config default-branch` |
 
 ### Resolution rules
 
@@ -221,21 +220,6 @@ group the per-finding decisions by thread before running it.
 thread's block (do not resolve it when there are 0). If resolving fails (non-zero exit / empty stdout), do not run resolve-thread; record each
 thread to resolve as "Failed: could not resolve the temporary directory" in the Step 4 table and the Step 5 completion report (the verdict
 does not change).
-
-Decide the `[default_branch]` passed to the resolve procedure as follows.
-
-- The context variable `default_branch` is injected (via the harness): use that value.
-- It is not injected (manual `/kaji-pr-verify <issue_id>`): before the resolve procedure, run the following command once in the worktree, and use
-  the single line of its stdout (`provider.github.default_branch` determined by `.kaji/config.toml` and the overlay; `main` if unset) as
-  `[default_branch]`. Do not assume and substitute `main` (in a repo whose default branch is not `main`, the checkout of the
-  default branch cannot be identified and resolving fails).
-
-```bash
-cd [worktree_dir] && kaji config default-branch
-```
-
-If this command exits non-zero or its stdout is empty, treat it the same as a failure to resolve the temporary directory
-(do not run resolve-thread, record "Failed: could not resolve the temporary directory", and do not change the verdict).
 
 **Run**: for each thread to resolve, run **once only** with the root comment ID.
 Shell state is lost between Bash calls, so create the stderr location inside this block (do not pass variables across blocks).

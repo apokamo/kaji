@@ -32,12 +32,15 @@ def kaji_import_root() -> Path:
     return Path(__file__).resolve().parent.parent
 
 
-def kaji_command_prefix() -> list[str]:
+def kaji_command_prefix(import_root: Path | None = None) -> list[str]:
     """子として kaji の CLI を起動する argv の先頭部分を返す。
 
     ``-P`` で cwd の ``sys.path`` への自動追加を止め、bootstrap が親の import root だけを
     先頭に置く。子は cwd・site-packages の editable install 先・PATH に関係なく、親と同じ
     ``kaji_harness`` を読み込む。
+
+    Args:
+        import_root: 子が使う import root。省略時は親と同じもの。
 
     Returns:
         ``[sys.executable, "-P", "-c", KAJI_CLI_BOOTSTRAP, <import root>]``。
@@ -52,7 +55,7 @@ def kaji_command_prefix() -> list[str]:
             "cannot launch kaji as a child process: "
             "the running Python interpreter is unknown (sys.executable is empty)"
         )
-    return [executable, "-P", "-c", KAJI_CLI_BOOTSTRAP, str(kaji_import_root())]
+    return [executable, "-P", "-c", KAJI_CLI_BOOTSTRAP, str(import_root or kaji_import_root())]
 
 
 def kaji_argv(prefix: Sequence[str], *args: str) -> list[str]:

@@ -141,6 +141,24 @@ def resolve_configured_workspace(
     return matches[0]
 
 
+def check_contract_labels(provider: IssueProvider) -> None:
+    """契約の 6 ラベルが GitHub にあることを検証する。
+
+    Args:
+        provider: GitHub provider。
+
+    Raises:
+        WatchPreconditionError: ラベルが不足している場合（``reason="labels"``）。
+    """
+    existing = {label.name for label in provider.list_labels()}
+    missing = [name for name in CONTRACT_LABELS if name not in existing]
+    if missing:
+        raise WatchPreconditionError(
+            "labels",
+            "[watch] is declared but contract labels are missing on GitHub: " + ", ".join(missing),
+        )
+
+
 def check_watch_preconditions(
     config: KajiConfig,
     *,
@@ -198,13 +216,7 @@ def check_watch_preconditions(
         except WatchPreconditionError:
             herdr_bin, herdr_pane, herdr_workspace = None, None, None
     resolved = provider if provider is not None else get_provider(config)
-    existing = {label.name for label in resolved.list_labels()}
-    missing = [name for name in CONTRACT_LABELS if name not in existing]
-    if missing:
-        raise WatchPreconditionError(
-            "labels",
-            "[watch] is declared but contract labels are missing on GitHub: " + ", ".join(missing),
-        )
+    check_contract_labels(resolved)
     return WatchContext(
         config=config,
         watch=config.watch,

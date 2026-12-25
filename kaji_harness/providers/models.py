@@ -10,6 +10,7 @@ Provider 経由で供給するための DTO（design.md L918, phase3-design.md �
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import Literal
 
 
 @dataclass(frozen=True)
@@ -125,3 +126,24 @@ class PRContext:
 
     pr_id: str
     pr_ref: str
+
+
+@dataclass(frozen=True)
+class PullRequest:
+    """merge と削除の対象を決めるために GitHub から読んだ PR の状態（Issue #721）。
+
+    Attributes:
+        number: PR の番号。
+        url: PR の URL。owner / repo / 番号を含む。
+        state: ``OPEN`` / ``CLOSED`` / ``MERGED``。
+        head_branch: head の branch 名。
+        head_sha: head commit の full SHA。
+        is_cross_repository: head が別の repository（fork）にあるか。
+    """
+
+    number: int
+    url: str
+    state: Literal["OPEN", "CLOSED", "MERGED"]
+    head_branch: str
+    head_sha: str
+    is_cross_repository: bool

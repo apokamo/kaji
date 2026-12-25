@@ -578,8 +578,8 @@ to the launched process as 4 environment variables, `KAJI_TMP_DIR` / `TMPDIR` / 
   without dispatching.
 - Deletion (Issue #509): the runner does not delete the dirs it created. The per-Issue `tmp/kaji/<issue_id>/` is deleted by
   `kaji-issue-close` after the Issue is closed (via the harness, the close step's own attempt dir and the parent dirs leading to it
-  are kept). There is no deletion on other triggers or by retention period. The source of truth for the procedure and safety conditions is
-  `.claude/skills/kaji-issue-close/SKILL.md` § Step 5.6.
+  are kept). There is no deletion on other triggers or by retention period. The implementation is
+  `kaji_harness/issue_tmp.py`, and the source of truth for the safety conditions is [`kaji close`](cli-guides/issue-close.md).
 - It is not enforced. It only steers the standard temp APIs (`tempfile` / `mktemp` / Node `os.tmpdir()`, etc.); explicit
   writes to `/tmp` and tools that do not read the environment variables are out of scope.
 - Note: because the temporary directory is inside the repository, processing that searches upward from it (searching for
@@ -674,8 +674,9 @@ instead of dropping it.
   `steps/<step>/attempt-NNN/verdict.yaml` is read. The run context is identified, in order, from `--run <run_id>` (lazily resolving the
   artifacts dir relative to the main worktree), `--current-verdict-path <verdict_path>`, and the environment variable `KAJI_VERDICT_PATH`
   (if the env is invalid, it is treated as "unidentifiable" and exits 4)
-- **Choosing run / attempt**: only when the target step has no `attempt-NNN` at all, `parent_run_id` in
-  `recovery-chain.json` is followed (other runs in the same runs dir are not searched. Invalid entries / cycles exit 4). If attempts exist,
+- **Choosing run / attempt**: only when the target step has no directory, `parent_run_id` in
+  `recovery-chain.json` is followed (other runs in the same runs dir are not searched. Invalid entries, cycles, and a chain that does not
+  reach its `root_run_id` exit 4). A broken step directory or latest attempt also exits 4, without going back to earlier attempts. If attempts exist,
   only the single one with the highest number is adopted, depending neither on the `latest` symlink nor on past attempts
 - **Not adoptable (exit 7)**: the latest attempt's `verdict.yaml` is missing, unparsable, or has a status outside the vocabulary, or
   `result.json` is unreadable, shows abnormal termination (`synthetic: true` / non-null `error`), or contradicts the status in `verdict.yaml`.
@@ -729,12 +730,12 @@ validation of invariants). The producer writes only `schema_version: 3`. `load_e
   `BACK_FALLBACK`, or re-evaluates on the next poll. close does not re-fetch these additional checks
 - **Write order**: atomic write of the evidence → `PASS` verdict to stdout → the runner writes `verdict.yaml`.
   If `verdict.yaml` is PASS, the evidence always exists in the same attempt. Evidence is not written for anything other than `PASS`
-- **consumer**: `kaji-issue-close` (GitHub path) follows the evidence from the `verdict_path` obtained with `kaji issue resolve-verdict --step review-poll --current-verdict-path ...`,
-  validates the consistency invariants (I1 to I9) with jq, matches it against the current PR (number, URL,
-  `headRefOid`, `OPEN`), and runs `kaji pr merge --match-head-commit <reviewed_head.sha>`.
+- **consumer**: [`kaji close merge`](cli-guides/issue-close.md) (run by `kaji-issue-close`) finds the `review-poll` attempt from the `verdict_path` of the close step,
+  validates the consistency invariants (I1 to I9) with `load_evidence()`, matches the evidence against the current PR (number, URL,
+  `headRefOid`, `OPEN`), and merges with `--match-head-commit <reviewed_head.sha>` (Issue #721).
   Missing or mismatched evidence is not filled in from the current state of the PR; it stops. The presence of an Issue verdict marker is not used in the decision
 
-**Consistency invariants (a common contract between the producer's Pydantic and the consumer's jq)**: if even one is missing, has the wrong type, or mismatches,
+**Consistency invariants (the producer and the consumer validate them with the same Pydantic models)**: if even one is missing, has the wrong type, or mismatches,
 the producer does not output PASS but `ABORT` (`evidence unavailable`), and the consumer stops without merging.
 
 | ID | Invariant |

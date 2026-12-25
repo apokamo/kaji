@@ -419,7 +419,8 @@ See [incident label guide](../dev/incident-labels.md) for the meaning of each la
 
 Optional, **opt-in** (Issue #543). Declaring the table — even empty — enables
 [`kaji watch`](../cli-guides/watch.md) and the `state:*` label operations of `kaji-issue-close`.
-Without it, `kaji watch` exits 2 and `kaji-issue-close` skips the label operations.
+Without it, `kaji watch` exits 2 and `kaji-issue-close` skips the label operations. [`kaji close`](../cli-guides/issue-close.md)
+reads only whether the table exists, from the main checkout after it was updated.
 
 | key | Required/Optional | Type | Default | Purpose |
 |-----|-------------------|------|---------|---------|
@@ -433,8 +434,8 @@ The section is **not overlaid**: only tracked `.kaji/config.toml` is read. A `[w
 `config.local.toml` neither enables nor disables monitoring; it is ignored with a one-line warning.
 `kaji watch` never creates labels at runtime, and `kaji init` does not create the `state:*` labels (it
 creates only the missing `type:*` and incident labels): when `[watch]` is declared, the six `state:*`
-contract labels must exist on GitHub (sync them from `.github/labels.yml`), otherwise `kaji watch` and
-`watch_labels` exit 2.
+contract labels must exist on GitHub (sync them from `.github/labels.yml`), otherwise `kaji watch`,
+`kaji close mark-done` / `mark-follow-up`, and `watch_labels` exit 2.
 Poll periods and thresholds are fixed constants, not configuration.
 
 ### `[output]`

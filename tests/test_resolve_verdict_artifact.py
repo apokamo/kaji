@@ -88,11 +88,11 @@ class Env:
             (attempt / "result.json").write_text(json.dumps(result), encoding="utf-8")
         return attempt
 
-    def write_chain(self, run: str, parent: str) -> None:
+    def write_chain(self, run: str, parent: str, *, root: str | None = None) -> None:
         run_dir = self.runs_dir / run
         run_dir.mkdir(parents=True, exist_ok=True)
         (run_dir / "recovery-chain.json").write_text(
-            json.dumps({"root_run_id": parent, "parent_run_id": parent}), encoding="utf-8"
+            json.dumps({"root_run_id": root or parent, "parent_run_id": parent}), encoding="utf-8"
         )
 
     def comment(self, body: str) -> None:
@@ -411,6 +411,31 @@ def test_unreadable_chain_is_not_found(env: Env) -> None:
 def test_malformed_chain_shape_or_encoding_is_not_found(env: Env, payload: bytes) -> None:
     (env.runs_dir / RUN).mkdir(parents=True)
     (env.runs_dir / RUN / "recovery-chain.json").write_bytes(payload)
+    env.comment("no marker")
+
+    assert env.run("--current-verdict-path", str(env.consumer_path())) == 4
+
+
+def test_chain_that_ends_before_its_root_is_not_found(env: Env) -> None:
+    (env.runs_dir / OTHER_RUN / "steps" / CONSUMER).mkdir(parents=True)
+    env.write_chain(RUN, OTHER_RUN, root="260903200000")
+    env.comment("no marker")
+
+    assert env.run("--current-verdict-path", str(env.consumer_path())) == 4
+
+
+@pytest.mark.parametrize("case", ["step-file", "only-attempt", "latest-attempt"])
+def test_broken_attempts_are_not_found(env: Env, case: str) -> None:
+    step_dir = env.attempt_dir(RUN, PRODUCER, 1).parent
+    step_dir.parent.mkdir(parents=True)
+    if case == "step-file":
+        step_dir.write_text("", encoding="utf-8")
+    elif case == "only-attempt":
+        step_dir.mkdir()
+        (step_dir / "attempt-001").symlink_to("missing")
+    else:
+        env.write_attempt(1, result=_result())
+        (step_dir / "attempt-002").symlink_to("missing")
     env.comment("no marker")
 
     assert env.run("--current-verdict-path", str(env.consumer_path())) == 4

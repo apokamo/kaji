@@ -17,10 +17,10 @@ import subprocess
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Annotated, Final, NoReturn, cast
+from typing import Annotated, Final, Literal, NoReturn, cast
 from urllib.parse import quote
 
-from pydantic import BaseModel, Field, StrictStr, TypeAdapter, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, StrictStr, TypeAdapter, ValidationError
 
 from ._mappings import labels_to_branch_prefix
 from .context import (
@@ -30,7 +30,7 @@ from .context import (
     derive_slug_from_title,
     format_issue_ref,
 )
-from .models import Comment, Issue, IssueContext, Label, PRContext
+from .models import Comment, Issue, IssueContext, Label, PRContext, PullRequest
 
 
 class GitHubProviderError(RuntimeError):
@@ -48,6 +48,37 @@ class _StrictRestComment(BaseModel):
 _STRICT_COMMENT_PAGES: Final[TypeAdapter[list[list[_StrictRestComment]]]] = TypeAdapter(
     Annotated[list[list[_StrictRestComment]], Field(min_length=1)]
 )
+
+
+class _PullRequestPayload(BaseModel):
+    """``gh pr view`` / ``gh pr list`` の応答のうち、merge と削除の判断に使う項目（Issue #721）。"""
+
+    model_config = ConfigDict(strict=True)
+
+    number: int = Field(gt=0)
+    url: str = Field(min_length=1)
+    state: Literal["OPEN", "CLOSED", "MERGED"]
+    headRefName: str = Field(min_length=1)  # noqa: N815 — gh の JSON の項目名
+    headRefOid: str = Field(pattern=r"^[0-9a-f]{40}$")  # noqa: N815
+    isCrossRepository: bool  # noqa: N815
+
+    def as_model(self) -> PullRequest:
+        return PullRequest(
+            number=self.number,
+            url=self.url,
+            state=self.state,
+            head_branch=self.headRefName,
+            head_sha=self.headRefOid,
+            is_cross_repository=self.isCrossRepository,
+        )
+
+
+_PULL_REQUEST_FIELDS: Final = ",".join(_PullRequestPayload.model_fields)
+_PULL_REQUEST_PAGE: Final[TypeAdapter[list[_PullRequestPayload]]] = TypeAdapter(
+    list[_PullRequestPayload]
+)
+# 同じ branch 名の PR がこの件数に達したら、取りこぼしを疑って失敗にする。
+_PULL_REQUEST_LIMIT: Final = 200
 
 
 def _reject_json_constant(name: str) -> NoReturn:
@@ -700,3 +731,96 @@ class GitHubProvider:
                 f"multiple open pull requests found for head branch {branch_name!r}: {numbers}"
             )
         return PRContext(pr_id=numbers[0], pr_ref=f"gh:{numbers[0]}")
+
+    # -------- Pull request (Issue #721) ----------
+
+    def view_pull_request(self, number: int) -> PullRequest:
+        """PR 1 件の現在の状態を番号で取得する。
+
+        Args:
+            number: PR の番号。
+
+        Returns:
+            現在の状態。
+
+        Raises:
+            GitHubProviderError: 取得に失敗した、応答が期待と違う、または別の番号の PR が返った。
+        """
+        payload = self._gh_json(
+            "pr", "view", str(number), "--repo", self.repo, "--json", _PULL_REQUEST_FIELDS
+        )
+        try:
+            pull_request = _PullRequestPayload.model_validate(payload).as_model()
+        except ValidationError as exc:
+            raise GitHubProviderError(f"gh pr view returned unexpected data: {exc}") from exc
+        if pull_request.number != number:
+            raise GitHubProviderError(
+                f"gh pr view returned PR #{pull_request.number} for PR #{number}"
+            )
+        return pull_request
+
+    def list_branch_pull_requests(self, branch_name: str) -> list[PullRequest]:
+        """head が ``branch_name`` の、この repository の PR を、状態を問わず返す。
+
+        fork にある同名の branch の PR は含めない。
+
+        Args:
+            branch_name: head の branch 名。
+
+        Returns:
+            一致する PR。
+
+        Raises:
+            GitHubProviderError: 取得に失敗した、応答が期待と違う、または件数が多すぎる。
+        """
+        payload = self._gh_json(
+            "pr",
+            "list",
+            "--repo",
+            self.repo,
+            "--head",
+            branch_name,
+            "--state",
+            "all",
+            "--limit",
+            str(_PULL_REQUEST_LIMIT),
+            "--json",
+            _PULL_REQUEST_FIELDS,
+        )
+        try:
+            entries = _PULL_REQUEST_PAGE.validate_python(payload)
+        except ValidationError as exc:
+            raise GitHubProviderError(f"gh pr list returned unexpected data: {exc}") from exc
+        if len(entries) >= _PULL_REQUEST_LIMIT:
+            raise GitHubProviderError(
+                f"too many pull requests for branch {branch_name!r} (>= {_PULL_REQUEST_LIMIT})"
+            )
+        pull_requests = [entry.as_model() for entry in entries]
+        return [
+            pull_request
+            for pull_request in pull_requests
+            if pull_request.head_branch == branch_name and not pull_request.is_cross_repository
+        ]
+
+    def merge_pull_request(self, number: int, *, match_head_commit: str | None) -> None:
+        """PR を merge commit で merge する。
+
+        ``gh`` は merge queue に入れただけでも成功で終わる。merge されたことは、呼び出し側が
+        ``view_pull_request()`` で確かめる。
+
+        Args:
+            number: PR の番号。
+            match_head_commit: 承認済みの head の full SHA。head がこれと違えば GitHub が拒否する。
+                ``None`` は、照合の対象外の経路でだけ使う。
+
+        Raises:
+            GitHubProviderError: ``gh`` が失敗した。merge されていないとは限らない。
+        """
+        args = ["pr", "merge", str(number), "--repo", self.repo, "--merge"]
+        if match_head_commit is not None:
+            args.extend(["--match-head-commit", match_head_commit])
+        proc = self._run_gh(*args)
+        if proc.returncode != 0:
+            raise GitHubProviderError(
+                f"gh pr merge failed: {proc.stderr.strip() or proc.stdout.strip()}"
+            )

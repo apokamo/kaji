@@ -250,6 +250,81 @@ def set_pr_note_line(current_body: str, pr_number: str) -> PrNoteUpdate:
     return PrNoteUpdate("\n".join(lines), "added")
 
 
+@dataclass(frozen=True)
+class WorktreeNote:
+    """The kaji NOTE of an Issue body, as ``kaji issue start`` writes it (Issue #721).
+
+    Attributes:
+        worktree: Worktree directory name, such as ``kaji-fix-200``.
+        branch: Branch name, such as ``fix/200``.
+        pr_number: PR number of the PR line, or ``None`` without a PR line.
+    """
+
+    worktree: str
+    branch: str
+    pr_number: int | None
+
+
+def read_worktree_note(body: str, issue_id: str) -> WorktreeNote:
+    """Read the worktree, the branch and the PR from the NOTE at the top of an Issue body.
+
+    The values decide what is merged and deleted, so anything other than the standard form is
+    rejected: another form can point to the worktree or the branch of another Issue.
+
+    Args:
+        body: The Issue body.
+        issue_id: Normalized ID of the Issue that the NOTE must belong to.
+
+    Returns:
+        The values of the NOTE.
+
+    Raises:
+        ValueError: A line is missing, repeated, unreadable, or not in the standard form.
+    """
+    lines = body.split("\n")
+    start, end = _leading_note_range(lines)
+    found: dict[str, list[str]] = {"Worktree": [], "Branch": [], "PR": []}
+    for line in lines[start:end]:
+        match = _NOTE_FIELD_RE.match(line)
+        if match is not None:
+            found[match.group(1)].append(line)
+    for name in ("Worktree", "Branch"):
+        if len(found[name]) != 1:
+            raise ValueError(
+                f"the NOTE of the Issue body has {len(found[name])} {name} lines, expected 1"
+            )
+    worktree, branch = _note_value(found["Worktree"][0]), _note_value(found["Branch"][0])
+    prefix, _, branch_issue = branch.partition("/")
+    validate_branch_prefix(prefix)
+    if branch_issue != issue_id:
+        raise ValueError(f"the NOTE branch {branch!r} is not '<prefix>/{issue_id}'")
+    name = worktree.removeprefix("../")
+    if name == worktree or "/" in name or not name.endswith(f"-{prefix}-{issue_id}"):
+        raise ValueError(
+            f"the NOTE worktree {worktree!r} is not '../<worktree_prefix>-{prefix}-{issue_id}'"
+        )
+    return WorktreeNote(worktree=name, branch=branch, pr_number=_note_pr_number(found["PR"]))
+
+
+def _note_value(line: str) -> str:
+    """Return the value of a NOTE line that is written as one inline code span."""
+    value = line.split("**:", 1)[1].strip(" \t\r")
+    if len(value) < 3 or not (value.startswith("`") and value.endswith("`")) or "`" in value[1:-1]:
+        raise ValueError(f"unreadable NOTE line in the Issue body: {line!r}")
+    return value[1:-1]
+
+
+def _note_pr_number(lines: list[str]) -> int | None:
+    if not lines:
+        return None
+    if len(lines) > 1:
+        raise ValueError(f"the NOTE of the Issue body has {len(lines)} PR lines")
+    number = _pr_number_of_note_line(lines[0])
+    if number is None:
+        raise ValueError(f"unreadable PR line in the NOTE of the Issue body: {lines[0]!r}")
+    return int(number)
+
+
 def _leading_note_range(lines: list[str]) -> tuple[int, int]:
     """Return the line range of the NOTE at the top of the body (empty without a NOTE)."""
     start = 0

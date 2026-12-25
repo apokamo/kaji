@@ -8,6 +8,20 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### BREAKING CHANGE
 
+- **`kaji issue resolve-verdict` rejects broken run history** (#721).
+  - What breaks: when no Issue verdict marker takes precedence, an empty step
+    directory, a broken latest attempt, or a recovery chain that ends before its
+    recorded root or has inconsistent roots now exits 4 instead of returning an
+    older verdict with exit 0. Results for valid records are unchanged.
+  - How to tell if you are affected: search custom consumers with
+    `rg -n 'resolve-verdict' .claude/skills scripts`. Check whether they rely on
+    an older verdict when the current run history is broken.
+  - How to adapt: handle exit 4 as an unavailable verdict; repair the run records
+    or rerun the review before continuing. Do not substitute an older approval.
+    Uncustomized consumers need no edits. For customized consumers, see
+    `docs/ARCHITECTURE.md` (Choosing run / attempt) and the implementation in
+    upstream commit `b941e3b8` of Issue 721.
+
 - **Starting a watched series or `kaji watch` requires
   `[execution] herdr_workspace`** (#705). `run_watched execute`
   (`/kaji-run-watched`), `kaji watch start` and `kaji watch once` (without
@@ -31,8 +45,21 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
     `.kaji/config.local.toml` of the checkout that runs the commands before the
     next start. If two workspaces share the label, rename one of them.
 
+### Added
+
+- **`kaji close` (`merge`, `cleanup`, `finish`, `mark-follow-up`, `mark-done`) and
+  `kaji issue tmp-dir`** (#721). They do the fixed parts of `/kaji-issue-close` and
+  of resolving a skill's temporary directory, which were bash in the skills. See
+  `docs/cli-guides/issue-close.md` for what stops a close and how to continue.
+
 ### Changed
 
+- **`/kaji-issue-close` and `_shared/skill-tmp-resolve.md` call the new commands**
+  (#721). The new skills need a `kaji` that has these commands: update kaji before,
+  or together with, the skills. With an older kaji they stop at the first command,
+  before anything is merged. A close that was stopped can be continued from the
+  stage named in its `resume` text, and it keeps working when updating main changes
+  the running `kaji`.
 - **The Pre-Handoff Review of `/kaji-issue-implement` only compares the design
   document with the implementation and tests** (#711). After the commit, the
   session that implemented the change goes through every item of the design's

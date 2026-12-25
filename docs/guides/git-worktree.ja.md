@@ -160,7 +160,7 @@ worktree のライフサイクルはスキルで管理される:
   不一致や既存 symlink の参照先違いは ABORT（上書き・削除しない）
 - `/kaji-pr-fix [issue-number]`: PR レビュー指摘対応を **同じ worktree** で実行
 - `/kaji-pr-verify [issue-number]`: 既出指摘への対応と、修正による退行を確認
-- `/kaji-issue-close [issue-number]`: `.venv` symlink 削除、worktree 削除、ブランチ削除、PR マージ、Issue の一時作業ディレクトリ（`tmp/kaji/<issue_id>/`）削除
+- `/kaji-issue-close [issue-number]`: PR マージ、worktree 削除、local・remote のブランチ削除、main の更新、Issue の close、一時作業ディレクトリ（`tmp/kaji/<issue_id>/`）の削除を、この順に行う。処理は [`kaji close`](../cli-guides/issue-close.ja.md) が行い、安全でなければ止まる
 
 手動で worktree を削除する場合は、`.venv` シンボリックリンクを先に削除する必要がある（untracked file があると `git worktree remove` が失敗する）:
 
@@ -176,7 +176,7 @@ PR 作成は worktree のゴールではなく中間チェックポイントで�
 
 - **PR 作成後も worktree は残す**: `/kaji-i-pr` 完了時点では worktree を削除しない。`/kaji-issue-close` の実行までが worktree のスコープである
 - **PR レビュー指摘対応は同じ worktree で実施**: 別 worktree や `main` ブランチに切り替えず、`/kaji-pr-fix` を **同じ worktree 内で** 実行する。これにより branch / venv / artifacts の整合が崩れない
-- **`/kaji-issue-close` を経由してから削除**: `gh pr merge` を直接叩くのではなく `/kaji-issue-close` を経由することで、`.venv` symlink 削除 → worktree 削除 → ブランチ安全削除の順序が保証される
+- **`/kaji-issue-close` を経由してから削除**: `gh pr merge` を直接叩くのではなく `/kaji-issue-close` を経由することで、マージ → worktree 削除 → ブランチ安全削除 → main の更新の順序が保証される
 
 ### .venv の共有
 

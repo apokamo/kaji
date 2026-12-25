@@ -19,7 +19,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.test_issue_close_reviewed_sha import extract_shell_blocks
+from tests.skill_blocks import extract_shell_blocks
 
 pytestmark = [pytest.mark.large, pytest.mark.large_local]
 

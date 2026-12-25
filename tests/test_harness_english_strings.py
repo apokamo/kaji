@@ -25,6 +25,10 @@ _ALLOWLIST: frozenset[tuple[str, str]] = frozenset(
         # 書き直さない既存の start PASS 報告の表ラベルの読み取り
         ("kaji_harness/issue_start.py", "ブランチ"),
         ("kaji_harness/issue_start.py", "ディレクトリ"),
+        # kaji close finish が親 Issue の本文を読む照合（output-language.md § 5 の ja 列。Issue #721）
+        ("kaji_harness/issue_close.py", "完了条件"),
+        ("kaji_harness/issue_close.py", "ワークフロー完了後の確認項目"),
+        ("kaji_harness/issue_close.py", "確認できる時期"),
         # maintainer sweep が既存の follow-up 本文を読む照合（見出しの ja 列と確認できる時期の書式。Issue #546）
         ("kaji_harness/scripts/maintainer_sweep/sections.py", "## 確認できる時期"),
         ("kaji_harness/scripts/maintainer_sweep/sections.py", "## 未完了の確認項目"),

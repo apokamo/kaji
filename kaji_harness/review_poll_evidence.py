@@ -12,8 +12,8 @@ trusted bot の summary 以外の Issue comment がともに 0 件）を記録�
 ``load_evidence()`` は upgrade 前に作られた v2 も読み、v2 は従来どおり null を拒否する。
 summary comment の表で承認した旧経路の schema v1 は Issue #478 で撤去し、拒否する。
 
-producer（``codex_review_poll``）はこの model で書き込み前に不変条件 I1〜I9 を検証し、
-consumer（``kaji-issue-close`` skill）は同じ不変条件を jq で検証する。両者の契約は
+producer（``codex_review_poll``）は書き込み前に、consumer（``kaji close merge``）は
+``load_evidence()`` で、同じ model を使って不変条件 I1〜I9 を検証する。契約は
 ``docs/ARCHITECTURE.md`` の「review-poll の承認証跡」節にある不変条件表。
 """
 

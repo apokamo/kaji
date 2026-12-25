@@ -355,6 +355,10 @@ Before closing the parent Issue, `kaji-issue-close` checks `### Post-workflow ch
   (a closed referenced Issue is an inconsistency where unfinished items remain in the parent but the tracking Issue is closed;
   a human resolves it by updating the parent body, reopening the follow-up, or deleting the marker line)
 
+`kaji close finish` closes the parent Issue only when the reported transfer matches the parent body: with `--follow-up <id>`,
+exactly one marker, for that ID; with `--follow-up none`, no unchecked item in `### Post-workflow checks`
+([`kaji close`](../cli-guides/issue-close.md)). Whether an item needs a transfer is still decided in the skill.
+
 A transfer does not mean the checks are complete. For each item of the follow-up Issue, the person carrying it out records concrete evidence in a comment
 and updates it to `[x]`. After all items are complete, the maintainer reviews the evidence and closes the Issue.
 `/kaji-maintainer-sweep` reads the follow-ups whose time has come, and only after the maintainer approves the shown plan

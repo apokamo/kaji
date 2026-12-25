@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.test_issue_close_reviewed_sha import extract_shell_blocks
+from tests.skill_blocks import extract_shell_blocks
 
 _SKILL = Path(__file__).resolve().parent.parent / ".claude/skills/kaji-i-dev-final-check/SKILL.md"
 _FETCH = "kaji issue view [issue_id] --json body -q '.body'"

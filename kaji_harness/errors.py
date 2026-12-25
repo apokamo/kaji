@@ -35,6 +35,10 @@ class MainWorktreeResolutionError(RuntimeError):
     """
 
 
+class MainCheckoutSelectionError(HarnessError):
+    """元に戻せない操作の基点にする main checkout を 1 つに決められない（Issue #721）。"""
+
+
 # --- 設定エラー ---
 class ConfigNotFoundError(HarnessError):
     """.kaji/config.toml が見つからない。"""
@@ -409,6 +413,10 @@ class VerdictArtifactNotFoundError(VerdictArtifactResolutionError):
     """No artifact verdict can be located for the requested step and run context."""
 
 
+class VerdictArtifactSourceUnknownError(VerdictArtifactNotFoundError):
+    """A run, its recovery source, or its attempts are broken; whether the step ran is unknown."""
+
+
 class VerdictArtifactUnusableError(VerdictArtifactResolutionError):
     """The latest attempt exists but its artifact is missing, corrupt, or contradictory."""
 
@@ -438,6 +446,27 @@ class VerdictPublishContextError(HarnessError):
     契約の欠落・破損・不整合、終了済み attempt、公開済みの ``verdict.yaml`` など。
     入力を直しても解決しない。
     """
+
+
+# --- kaji close（Issue #721）---
+class CloseInputError(HarnessError):
+    """``kaji close`` の引数・環境・設定の誤り。何も変更していない。"""
+
+
+class CloseStoppedError(HarnessError):
+    """安全確認か操作の失敗で ``kaji close`` の段階を止める。
+
+    Attributes:
+        resume: この停止に固有の続け方。``None`` なら段階の既定の続け方を使う。
+    """
+
+    def __init__(self, reason: str, *, resume: str | None = None) -> None:
+        self.resume = resume
+        super().__init__(reason)
+
+
+class IssueTmpDirError(HarnessError):
+    """Issue の一時ディレクトリを決められない（Issue #721）。"""
 
 
 # --- 遷移エラー ---

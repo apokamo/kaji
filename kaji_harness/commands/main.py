@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from .close import cmd_close
 from .config import (
     cmd_config_artifacts_dir,
     cmd_config_default_branch,
@@ -77,6 +78,8 @@ def main(argv: list[str] | None = None) -> int:
             return cmd_starter_task_plan()
         parser.print_help()
         return EXIT_ABORT
+    if args.command == "close":
+        return cmd_close(args)
     if args.command == "verdict":
         if args.verdict_command == "publish":
             return cmd_verdict_publish(args)

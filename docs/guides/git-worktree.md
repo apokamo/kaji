@@ -160,7 +160,7 @@ The worktree lifecycle is managed by skills:
   mismatch or an existing symlink pointing to a different target is an ABORT (nothing is overwritten or deleted)
 - `/kaji-pr-fix [issue-number]`: handles PR review findings in **the same worktree**
 - `/kaji-pr-verify [issue-number]`: checks how the earlier findings were addressed, and checks for regressions caused by the fix
-- `/kaji-issue-close [issue-number]`: removes the `.venv` symlink, removes the worktree, deletes the branch, merges the PR, and deletes the Issue's temporary work directory (`tmp/kaji/<issue_id>/`)
+- `/kaji-issue-close [issue-number]`: merges the PR, removes the worktree, deletes the local and remote branches, updates main, closes the Issue, and deletes its temporary work directory (`tmp/kaji/<issue_id>/`), in this order. It runs [`kaji close`](../cli-guides/issue-close.md), which stops when a step is not safe
 
 When removing a worktree by hand, the `.venv` symbolic link must be removed first (`git worktree remove` fails if there is an untracked file):
 
@@ -176,7 +176,7 @@ Creating a PR is not the goal of a worktree but an intermediate checkpoint. Keep
 
 - **Keep the worktree after the PR is created**: do not remove the worktree when `/kaji-i-pr` completes. The worktree's scope lasts until `/kaji-issue-close` is run
 - **Handle PR review findings in the same worktree**: do not switch to another worktree or to the `main` branch; run `/kaji-pr-fix` **inside the same worktree**. This keeps branch / venv / artifacts consistent
-- **Remove only via `/kaji-issue-close`**: going through `/kaji-issue-close` instead of calling `gh pr merge` directly guarantees the order: remove `.venv` symlink → remove worktree → safely delete branch
+- **Remove only via `/kaji-issue-close`**: going through `/kaji-issue-close` instead of calling `gh pr merge` directly guarantees the order: merge → remove worktree → safely delete branches → update main
 
 ### Sharing .venv
 
