@@ -1,0 +1,10 @@
+id: rw-734-737-2612250358
+strategy: sequential
+members:
+- issue: 734
+  workflow: .kaji/wf/custom/dev/dev-small.yaml
+- issue: 738
+  workflow: .kaji/wf/custom/dev/dev-small.yaml
+- issue: 737
+  workflow: .kaji/wf/official/dev.yaml
+on_failure: stop
