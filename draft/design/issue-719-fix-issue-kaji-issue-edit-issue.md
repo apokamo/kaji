@@ -66,6 +66,7 @@ v2.100.0 の `edit.go` にも、添付の処理のコメントに「A body the c
 |---|---|---|---|
 | 本文が空、または空白と改行だけ | しない（`gh` を呼ばない） | 2 | stderr に理由と次の行動 |
 | `--body-file` のファイルを読めない | しない（`gh` を呼ばない） | 2（今は `gh` の 1） | stderr に理由 |
+| 名前付きパイプの本文と `--attach` の併用 | しない（`gh` を呼ばない） | 2 | stderr に理由と、通常のファイルに保存して渡す案内 |
 | 本文が空でない | 渡された内容のまま更新する | `gh` の値 | `gh` の出力のまま |
 | 本文の指定がない | 今と同じ | `gh` の値 | `gh` の出力のまま |
 
@@ -89,14 +90,15 @@ $ echo $?
 - 途中で切れた本文や誤った内容の本文は検知しない。`kaji-i-dev-final-check` Step 7.5-5 で取得に失敗し、
   設計書だけの本文を組み立てた場合も空ではないため、この修正では防げない
 - 本文は引数に移さない。引数 1 つの長さには OS の上限があり、長い本文を渡せない（#713）
+- 対応する `gh` は 2.50.0 以上（`docs/cli-guides/github-mode.md`）。どの版でも、空でない本文の更新結果を変えない
 - 新しい依存は加えない
 
 ## 変更スコープ
 
 | 対象 | 変更 |
 |---|---|
-| `kaji_harness/commands/issue.py` | `edit` のときだけ、転送の前に本文を検査する |
-| `kaji_harness/commands/pr.py` の `_forward_to_gh()` | 標準入力に渡す内容を任意で受け取る。渡さない呼び出しの動作は変えない |
+| `kaji_harness/commands/issue.py` | `edit` のときだけ、`gh` に実際に渡す引数を基準に本文を検査する |
+| `kaji_harness/commands/pr.py` の `_forward_to_gh()` | 引数を整える処理と `gh` の実行を分け、検査と転送が同じ引数を使えるようにする。標準入力に渡す内容を任意で受け取る。ほかの呼び出しの動作は変えない |
 | `.claude/skills/kaji-i-dev-final-check/SKILL.md` Step 7.5-6 | 拒否を代わりの手順の対象から外す |
 | docs と `CHANGELOG.md` | 「影響ドキュメント」のとおり |
 
@@ -110,7 +112,7 @@ $ echo $?
 |---|---|---|
 | なし | なし、または値が `""` | 引数も標準入力も変えずに転送する |
 | あり | なし、または値が `""` | 値を検査する。空なら拒否し、空でなければそのまま転送する |
-| なし | あり | 1 回だけ読んで検査する。空なら拒否し、空でなければ読んだ内容を標準入力で `gh` に渡す |
+| なし | あり | kaji が読んで検査する。空なら拒否し、空でなければ「空でない本文の渡し方」に従って渡す |
 | あり | あり | 何も読まずに転送する。`gh` が両方の指定を誤りとして拒否する |
 
 - `--body-file ""` を「指定なし」とするのは、`gh` がそう扱うためである。kaji が拒否すると、本文を更新しない編集の動作が変わる
@@ -119,24 +121,51 @@ $ echo $?
 - 空の判定は、前後の空白を除いた結果が空かどうかで行う。`kaji pr review --request-changes` の既存の検査と同じ基準で、全角の空白も含む。
   UTF-8 として読めないバイトは空白とみなさない
 
-### 読んだ内容をそのまま渡す
+### 空でない本文の渡し方
 
-`--body-file` の内容は bytes で 1 回だけ読み、検査したものと同じ bytes を渡す。`gh` への引数は `--body-file -` に置き換える。
+`--body-file` の値の種類で分ける。
 
-ファイルのパスを `gh` に渡して読み直させる方法は採らない。`--body-file <(cmd)` や `/dev/stdin` は一度しか読めない。
-検査の後に子プロセスが同じパスを読むと 0 バイトになることを、実際に確かめた。この方法では、修正が本文を消す原因になる。
-通常のファイルでも、検査した内容と更新される内容が同じになる。
+| 値 | `gh` への渡し方 | 理由 |
+|---|---|---|
+| 通常のファイル（symlink の先が通常のファイルの場合を含む） | 引数を変えず、同じパスを渡す | `gh` が添付参照の基準にするディレクトリを保つ |
+| `-`、`/dev/` と `/proc/` の下のパス | 検査で読んだ bytes を標準入力で渡し、値を `-` にする | 一度しか読めないことがある |
+| 名前付きパイプなど、通常のファイルではないほかのパス | 同上。`--attach` もあれば拒否する | 下の説明のとおり |
+
+- **一律に標準入力へ変えない理由**: `gh` v2.108.0 は、本文中の添付の相対パスを、まず本文ファイルのディレクトリで、次に作業ディレクトリで探す。
+  標準入力には基準のディレクトリがない。`--body-file notes/body.md --attach notes/shot.png` で本文に `![画面](./shot.png)` があるとき、
+  標準入力に変えると、参照がアップロード先に書き換わらない
+- **一律にパスを渡さない理由**: `/dev/stdin` にパイプをつないだ場合、検査の後に子プロセスが同じパスを読むと 0 バイトになることを実際に確かめた。
+  修正が本文を消す原因になる
+- **`/dev/` と `/proc/` の下を標準入力に変えてよい理由**: そこには添付の相対パスで指すファイルがなく、`gh` は作業ディレクトリで探す。
+  標準入力でも同じ結果になる
+- **名前付きパイプと `--attach` の併用を拒否する理由**: 内容は一度しか読めず、標準入力に変えると基準のディレクトリが失われる。
+  参照が黙って壊れるより、更新せずに止める。通常のファイルに保存すれば、同じ編集ができる
+- **残る危険**: 通常のファイルは `gh` がもう一度読む。検査から `gh` の読み込みまでの短い間に別の処理がファイルを空にした場合は、検知できない
 
 ### 引数の読み方
 
-`gh` の option を読む pflag の規則に合わせ、先頭から順に読む。
+**検査の対象は、`gh` に実際に渡す引数とする。** kaji は転送の前に、`--commit` の除去、先頭の `--` の除去、`--repo` の追加を行う。
+これらをすべて終えた引数を検査し、その後は本文の値を `-` に変えるほかに引数を変えない。同じ除去を検査の後に繰り返さない。
+
+| 入力 | `gh` に渡る引数 | 結果 |
+|---|---|---|
+| `kaji issue -- edit 1 --body ""` | `edit 1 --body "" --repo …` | 先頭の `--` は kaji が除くので、検査して拒否する |
+| `kaji issue --commit -- edit 1 --body ""` | 同上 | 同上 |
+| `kaji issue edit 1 --title x -- --body ""` | `edit 1 --title x -- --body "" --repo …` | 途中の `--` は `gh` に届く。その後は option ではないので、`gh` に任せる |
+
+`gh` に渡る引数は、`gh` の option を読む pflag の規則に合わせ、先頭から順に読む。
 
 - 値を取る option の次の引数は、`-` で始まっていても値として読む。`--title --body` の `--body` は本文の指定ではなくタイトルである
 - `--` より後は option として読まない
 - サブコマンドは最初の位置引数で決める。`kaji issue -R o/r edit 1 --body ""` も検査の対象になる
 
-このため、`gh issue edit` の「値を取る option」の一覧を持つ。一覧にない option は値を取らないものとして扱う。
-`gh` に option が増えて一覧が古くなっても、本文の指定を見落とさない。
+このため、`gh issue edit` の「値を取る option」の一覧を持つ。一覧は v2.100.0 と v2.108.0 のソースにあるものとし、
+この範囲の option では空の本文を見落とさない。
+
+一覧にない option は、値を取らないものとして扱う。`--new x --body ""` のような普通の使い方では、本文の指定を見つけられる。
+ただし、将来増えた「値を取る option」の値が、一覧にある option と同じ文字列だと見落とす。
+例えば `--new --title --body ""` では、kaji は `--body` をタイトルの値と読む。この場合は保証しない。
+一覧にない option を拒否すると、新しい `gh` で本文を指定しない編集まで失敗するため、拒否はしない。
 
 `argparse` は使わない。`-` で始まる値を option とみなすことがあり、`--body "-x"` のような今は通る指定が失敗する。
 
@@ -160,7 +189,8 @@ $ echo $?
 | 空白と改行だけの本文 | 空として拒否する | AI の仮定（Issue 本文「重要判断」）。空白だけの本文に意味はない。review-design で確認 | 前後の空白を除いて判定する |
 | 意図して空にする方法 | `gh issue edit` を直接使うよう案内する | AI の仮定（Issue 本文「重要判断」）。review-design で確認 | エラーと docs の両方に書く |
 | 拒否の終了コード | 2 | AI の仮定。`--request-changes` の本文の検査が、同じ状況で `EXIT_INVALID_INPUT` を返す。review-design で確認 | ファイルを読めない場合も 2 にする |
-| ファイルの内容の渡し方 | 1 回だけ読み、標準入力で渡す | AI の仮定。一度しか読めない入力で本文を失わないため。review-code で確認 | `_forward_to_gh()` に任意の入力を加える |
+| ファイルの内容の渡し方 | 通常のファイルは同じパスで渡す。一度しか読めない入力は、検査で読んだ内容を標準入力で渡す | AI の仮定。添付参照の基準と、一度しか読めない入力の両方を守るため（review-design の Finding 2）。verify-design と review-code で確認 | 名前付きパイプと `--attach` の併用は拒否する |
+| 一覧にない option の扱い | 値を取らないものとして読み、拒否しない。見落とす場合があることを明記する | AI の仮定。本文を指定しない編集を変えない完了条件を優先する（review-design の Finding 1）。verify-design と review-code で確認 | 一覧は確認した `gh` の版のソースに合わせる |
 | `CHANGELOG.md` の分類 | `### BREAKING CHANGE` | AI の仮定。`docs/reference/stability.md` は終了コードを変わりうる契約に含める。review-code で確認 | 壊れる契約・確認方法・対応の 3 点を書く |
 
 どの仮定も、問題があれば後の変更で安く直せる。未決の one-way door はない。
@@ -181,6 +211,8 @@ $ echo $?
 - 「入力」に挙げた書き方のすべてで、本文の指定と値を正しく読む
 - 本文の指定ではないものを誤って検出しない: ほかの option の値、`--` より後の引数、`--body-file ""`
 - 同じ指定の繰り返し、両方の指定、値の不足、`edit` の前にある option を、方針のとおりに扱う
+- 一覧にない option の後にある本文の指定を見つける（`--new x --body ""`）
+- 値の種類ごとに、「空でない本文の渡し方」の表のとおりの渡し方を選ぶ
 - 空の判定: 0 文字、改行、CRLF、タブ、全角の空白は空とする。前後に空白がある本文と、UTF-8 ではない bytes は空としない
 
 ### Medium テスト
@@ -189,6 +221,11 @@ $ echo $?
 
 - 空または空白だけの本文では、3 つの渡し方のどれでも `gh` を呼ばず、exit 2 になり、stderr に 3 点の案内が出る
 - `--add-label` などと一緒でも、空の本文なら `gh` を呼ばない
+- 「引数の読み方」の表の 3 つの入力を `kaji issue` の入口から渡す。先頭の `--` の 2 つは、`gh` を呼ばずに exit 2 になる。
+  先頭の `--` が 2 つある場合も、検査した引数と `gh` に渡る引数が一致する
+- 通常のファイルでは、`--attach` の有無によらず `gh` への引数が今と同じになる。symlink でも同じ
+- `-` と `/dev/stdin` では、`gh` への値が `-` になり、読んだ bytes が標準入力に渡る
+- 名前付きパイプの本文は `gh` に届く。`--attach` と一緒なら、`gh` を呼ばずに exit 2 になる
 - 空でない本文は、渡した bytes と同じ内容が `gh` に届く。前後の空白、CRLF、絵文字を保つ
 - 本文を指定しない編集では、`gh` への引数が今と同じで、標準入力を読まない
 - 読めないファイルでは `gh` を呼ばず、exit 2 になる
@@ -201,9 +238,11 @@ $ echo $?
   - 131,072 bytes を超える本文が、ファイルと標準入力のどちらからも byte 単位で同じ内容になる
   - `--body-file /dev/stdin` に渡した空でない本文が失われない
   - 本文を指定しない編集で、stub の stdout・stderr・終了コードがそのまま返る
+  - `kaji issue -- edit … --body ""` でも、stub が持つ元の本文が変わらない
+  - 添付参照: stub に、`--body-file` の値からディレクトリを求め、本文の相対参照を `--attach` のファイルと照合する処理を持たせる。
+    `--body-file notes/body.md --attach notes/shot.png` の `./shot.png` が、`gh` を直接使った場合と同じファイルに解決される。
+    本文の bytes の一致だけでは、この違いを検出できない
 - 子プロセスには `checkout_env()` を渡す（`docs/dev/testing-convention.md`）
-- 既存の `tests/issue_close_helpers.py` の stub は、標準入力の改行を変換して読む。`--body-file` が標準入力に変わるので、
-  改行をそのまま読むように直す必要があるかを確かめる
 - `large_forge`: 追加しない。実行のたびに実際の Issue の本文を書き換える必要がある。`gh` が標準入力から本文を受け取ることは
   公式の仕様にあり、`edit_issue()` も同じ渡し方をしている。kaji 側に残る危険は `large_local` で検出できる
 
@@ -239,9 +278,10 @@ $ echo $?
 | #713 の設計書 | `draft/design/issue-713-fix-skills-pr-issue.md` | パイプの前段が失敗しても更新が実行された経過。長い本文を標準入力で渡す理由 |
 | `gh issue edit` の仕様 | https://cli.github.com/manual/gh_issue_edit | `--body-file`: 「Read body text from file (use "-" to read from standard input)」 |
 | `gh` v2.100.0 の実装 | https://github.com/cli/cli/blob/v2.100.0/pkg/cmd/issue/edit/edit.go | `bodyProvided := flags.Changed("body")`、`bodyFileProvided := bodyFile != ""`。空の `--body` は指定あり、空の `--body-file` は指定なし。両方の指定は誤り |
+| `gh` v2.108.0 の実装 | https://github.com/cli/cli/blob/v2.108.0/pkg/cmd/issue/edit/edit.go 、https://github.com/cli/cli/blob/v2.108.0/pkg/cmdutil/file_input.go 、https://github.com/cli/cli/blob/v2.108.0/internal/attachments/references.go | `ReadMarkdownBodyFile` は `path != "-"` のときだけ `filepath.Dir(path)` を返す。「Standard input has no base directory」。help は「Paths in a `--body-file` are relative to its directory, falling back to the working directory」。ディレクトリは添付参照の解決だけに使う |
 | pflag v1.0.10 | https://github.com/spf13/pflag/blob/v1.0.10/flag.go | `parseLongArg`・`parseSingleShortArg`・`parseArgs`。`-b=X`・`-bX` の読み方、次の引数を無条件に値とすること、`--` の扱い |
 | cobra v1.10.2 | https://github.com/spf13/cobra/blob/v1.10.2/command.go | `stripFlags`・`argsMinusFirstX`。サブコマンドの前に option を置ける |
-| 現在の転送 | `kaji_harness/commands/issue.py` `_handle_issue`、`kaji_harness/commands/pr.py` `_forward_to_gh` | 本文を検査せずに `subprocess.run` へ渡す |
+| 現在の転送 | `kaji_harness/commands/issue.py` `_handle_issue`、`kaji_harness/commands/pr.py` `_forward_to_gh` | 本文を検査せずに `subprocess.run` へ渡す。`--commit`・先頭の `--` の除去と、`--repo` の追加を行う |
 | 本文の検査の先例 | `kaji_harness/commands/pr.py`、`docs/cli-guides/github-mode.md` § 2 | `--request-changes` は、本文がないか空白だけなら `gh` を呼ばずに exit 2 |
 | 標準入力で渡す先例 | `kaji_harness/providers/github.py` `edit_issue` | `--body-file -` と標準入力で更新する |
 | 破壊的変更の扱い | `docs/reference/stability.md`、`docs/adr/008-no-backward-compat-layer.md` | 終了コードは変わりうる契約に含まれる。CHANGELOG に 3 点を書く |
