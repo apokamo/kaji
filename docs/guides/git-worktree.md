@@ -202,15 +202,15 @@ If the worktree's version carried the work forward, code that has not been revie
 | Skill files an agent follows (`SKILL.md`, `_shared/`) | The checkout that started the step | The `## Skill source` section of the step prompt gives the absolute path. The worktree's copy is a deliverable: read it to review, check, or edit it |
 | `AGENTS.md` and the documents it links | worktree | The skills read `[worktree_dir]/AGENTS.md` |
 | `ruff` / `mypy` in `make check` | worktree | They read the files under the current directory |
-| `make validate-workflows` (also in `make check`) | worktree | The recipe puts the checkout root first in `PYTHONPATH` |
+| `make validate-workflows` (also in `make check`) | worktree | The recipe puts `.`, the checkout root it runs in, first in `PYTHONPATH` |
 | `pytest`: the tests themselves | worktree | pytest puts the repository root first in `sys.path` |
 | `pytest`: `kaji` started as a child process | worktree | The test passes an environment such as `checkout_env()` ([testing convention](../dev/testing-convention.md#tests-that-start-kaji-as-a-child-process)) |
 
-To run the worktree's `kaji validate` by hand, use the same setting as the recipe:
+To run the worktree's `kaji validate` by hand, use the same setting as the recipe, at the root of the worktree:
 
 ```bash
 cd ../kaji-feat-42 && source .venv/bin/activate
-PYTHONPATH="$PWD${PYTHONPATH:+:$PYTHONPATH}" kaji validate .kaji/wf/official/dev.yaml
+PYTHONPATH=".${PYTHONPATH:+:$PYTHONPATH}" kaji validate .kaji/wf/official/dev.yaml
 ```
 
 Set it for that one command only. With `PYTHONPATH=$PWD make check`, the tests that inspect an installed distribution read the worktree's code instead and fail.

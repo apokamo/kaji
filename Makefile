@@ -18,13 +18,14 @@ typecheck:
 	mypy kaji_harness/
 
 # A worktree shares the .venv of the main checkout, so a plain `kaji` runs main's code.
-# PYTHONPATH makes this check run the code of the checkout it is started in.
+# PYTHONPATH makes this check run the code of the checkout it is started in. Keep it `.`:
+# an absolute path breaks when it contains `$` (shell expansion) or `:` (separator).
 validate-workflows:
 	@files=$$(git ls-files -- '.kaji/wf' | grep '\.yaml$$'); \
 	if [ -z "$$files" ]; then \
 	  echo "no tracked workflow YAML under .kaji/wf/" >&2; exit 1; \
 	fi; \
-	PYTHONPATH="$(CURDIR)$${PYTHONPATH:+:$$PYTHONPATH}" kaji validate $$files
+	PYTHONPATH=".$${PYTHONPATH:+:$$PYTHONPATH}" kaji validate $$files
 
 test:
 	pytest

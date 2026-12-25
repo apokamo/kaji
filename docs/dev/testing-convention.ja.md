@@ -170,7 +170,7 @@ dispatch / provider 結合テストで worktree 解決の git 経路まで盲目
 
 worktree の `.venv` は main checkout と共有しているため、子プロセスで起動した `kaji` や `python -m kaji_harness.cli_main` は、テスト対象ではなく main のコードで動くことがある（Issue #728）。
 
-- 子プロセスに `env=checkout_env()`（`tests/conftest.py`）を渡す。テスト対象の checkout の root を `PYTHONPATH` の先頭に入れる。ほかの変数も変えるときは、`{**checkout_env(), "PATH": ...}` のように組み合わせる
+- 子プロセスに `env=checkout_env()`（`tests/conftest.py`）を渡す。テスト対象の checkout の root を `PYTHONPATH` の先頭に入れる。そのパスが `PYTHONPATH` の区切り文字（Linux では `:`）を含むときは、エラーにする。ほかの変数も変えるときは、`{**checkout_env(), "PATH": ...}` のように組み合わせる
 - カレントディレクトリには頼らない。`kaji` の console script はカレントディレクトリを検索せず、`PYTHONSAFEPATH` を設定した環境では `python -m` も検索しない
 - 例外: 隔離した環境にインストールした配布物を検査するテストには使わない。配布物の代わりに checkout のコードを読んでしまうためである。同じ理由で、テスト全体に `PYTHONPATH` を設定しない
 

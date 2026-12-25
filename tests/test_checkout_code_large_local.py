@@ -15,6 +15,7 @@ from pathlib import Path
 
 import pytest
 
+from tests import conftest
 from tests.conftest import checkout_env
 
 pytestmark = [pytest.mark.large, pytest.mark.large_local]
@@ -26,7 +27,6 @@ _COPIED = (
     "Makefile",
     "kaji_harness",
     ".kaji/config.toml",
-    _WORKFLOW_DIR,
     ".claude/skills",
     ".agents/skills",
 )
@@ -38,24 +38,37 @@ safe_path = pytest.mark.parametrize("safe_path", [None, "1"], ids=["safepath-uns
 
 @pytest.fixture
 def checkout(tmp_path: Path) -> Path:
-    """``make validate-workflows`` に必要なファイルだけを持つ checkout の写しを返す。"""
-    listed = subprocess.run(
-        ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", *_COPIED],
-        cwd=_REPO_ROOT,
-        capture_output=True,
-        text=True,
-        check=True,
-    ).stdout
-    root = tmp_path / "checkout"
-    for name in filter(None, listed.split("\0")):
-        source = _REPO_ROOT / name
-        if source.exists():
+    return _copy_checkout(_REPO_ROOT, tmp_path / "checkout")
+
+
+def _copy_checkout(source: Path, root: Path) -> Path:
+    """``make validate-workflows`` に必要なファイルだけを持つ、``source`` の写しを作る。"""
+    for name in _files_to_copy(source):
+        if (source / name).exists():
             target = root / name
             target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(source, target, follow_symlinks=False)
+            shutil.copyfile(source / name, target, follow_symlinks=False)
     subprocess.run(["git", "init", "-q", "--initial-branch=main", str(root)], check=True)
     _track(root)
     return root
+
+
+def _files_to_copy(source: Path) -> list[str]:
+    """コードは commit 前の新しいファイルも含め、workflow YAML は検査対象の追跡済みに限る。"""
+    names: list[str] = []
+    for args in (
+        ["--cached", "--others", "--exclude-standard", "--", *_COPIED],
+        ["--cached", "--", _WORKFLOW_DIR],
+    ):
+        listed = subprocess.run(
+            ["git", "ls-files", "-z", *args],
+            cwd=source,
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
+        names += [name for name in listed.split("\0") if name]
+    return names
 
 
 def _track(root: Path) -> None:
@@ -101,12 +114,36 @@ def test_validate_workflows_runs_the_code_of_this_checkout(
     assert f"RuntimeError: {_SENTINEL}" in result.stderr
 
 
+@pytest.mark.parametrize("name", ["checkout $v2", "checkout:v2"])
+def test_validate_workflows_runs_this_checkout_whatever_its_path(tmp_path: Path, name: str) -> None:
+    """シェルの展開や ``PYTHONPATH`` の区切りに当たる文字がパスにあっても、main に戻らない。"""
+    root = _copy_checkout(_REPO_ROOT, tmp_path / name)
+    _add_sentinel(root)
+
+    result = _make_validate(root)
+
+    assert result.returncode != 0, result.stdout
+    assert f"RuntimeError: {_SENTINEL}" in result.stderr
+
+
 @safe_path
 def test_validate_workflows_passes_on_an_unchanged_checkout(
     checkout: Path, safe_path: str | None
 ) -> None:
     result = _make_validate(checkout, safe_path=safe_path)
 
+    assert result.returncode == 0, result.stderr
+
+
+def test_copy_leaves_out_untracked_workflows(checkout: Path, tmp_path: Path) -> None:
+    """元の checkout にある未追跡の下書きは、元の検査と同じく対象にならない。"""
+    draft = Path(_WORKFLOW_DIR) / "local-draft.yaml"
+    (checkout / draft).write_text("name: unfinished\n", encoding="utf-8")
+
+    copy = _copy_checkout(checkout, tmp_path / "copy")
+
+    assert not (copy / draft).exists()
+    result = _make_validate(copy)
     assert result.returncode == 0, result.stderr
 
 
@@ -154,3 +191,12 @@ def test_checkout_env_makes_children_import_this_checkout(
     )
 
     assert Path(result.stdout.strip()) == _REPO_ROOT / "kaji_harness" / "__init__.py"
+
+
+def test_checkout_env_rejects_a_path_that_pythonpath_cannot_hold(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(conftest, "_CHECKOUT_ROOT", tmp_path / f"checkout{os.pathsep}v2")
+
+    with pytest.raises(RuntimeError, match="PYTHONPATH"):
+        checkout_env()

@@ -165,8 +165,10 @@ prompt は、どの agent・どの起動方式（headless / interactive terminal
 recipe の中の `kaji validate` にだけ、checkout の root を先頭に足した `PYTHONPATH` を渡す。
 
 ```make
-PYTHONPATH="$(CURDIR)$${PYTHONPATH:+:$$PYTHONPATH}" kaji validate $$files
+PYTHONPATH=".$${PYTHONPATH:+:$$PYTHONPATH}" kaji validate $$files
 ```
+
+recipe は checkout の root で動くので、root は `.` で指定する。絶対パス（`$(CURDIR)`）は使わない。パスに `$` があるとシェルが展開し、`:` があると `PYTHONPATH` の区切りになって、main のコードに戻るためである（review-code の Finding 1）。
 
 `PYTHONSAFEPATH` が止めるのは、cwd や script の directory の自動追加だけで、明示した `PYTHONPATH` は止めない。このため、設定の有無で結果が変わらない。`make check` は `validate-workflows` を呼ぶので、同じ動きになる。環境を変えるのはこの 1 コマンドだけで、`pytest` や作業用の `kaji` には影響しない。
 
@@ -180,7 +182,7 @@ main checkout で、同じ引数に対する `kaji validate` の結果を、`PYT
 
 ### 3. main のコードを読む 9 テストを直す
 
-repo root を `PYTHONPATH` の先頭に足した環境を返す helper を `tests/conftest.py` に 1 つ置き、該当する子プロセスの起動に渡す。十数個の既存テストが使っている方法と同じである。`test_kaji_entrypoint_help` は console script の起動を確かめるテストなので、`kaji` の呼び出しは残し、環境だけを渡す。配布物を検査するテストには渡さない。
+repo root を `PYTHONPATH` の先頭に足した環境を返す helper を `tests/conftest.py` に 1 つ置き、該当する子プロセスの起動に渡す。十数個の既存テストが使っている方法と同じである。子プロセスの cwd は checkout の外にもなるので、`.` ではなく絶対パスを使う。root が `PYTHONPATH` の区切り文字を含む場合は指定できないので、main のコードで成功させず、例外にする。`test_kaji_entrypoint_help` は console script の起動を確かめるテストなので、`kaji` の呼び出しは残し、環境だけを渡す。配布物を検査するテストには渡さない。
 
 ## 重要判断 provenance
 
@@ -213,7 +215,9 @@ repo root を `PYTHONPATH` の先頭に足した環境を返す helper を `test
 
 ### Large テスト（`large_local`。subprocess あり、外部通信なし）
 
-- **操作 B の再現テスト**: tracked な必要ファイルを `tmp_path` に写して `git init` し、写しの `kaji_harness/workflow.py` に sentinel の例外を足して `make validate-workflows` を実行する。終了コードが 0 以外で、stderr に sentinel が出る。`PYTHONSAFEPATH` が未設定の場合と `1` の場合の両方で確かめる。親の `PYTHONPATH` に別の checkout がある場合も、実行した checkout が優先されることを確かめる。修正前は、editable install 先のコードが動いて成功するので Red になる
+- **操作 B の再現テスト**: tracked な必要ファイルを `tmp_path` に写して `git init` し、写しの `kaji_harness/workflow.py` に sentinel の例外を足して `make validate-workflows` を実行する。終了コードが 0 以外で、stderr に sentinel が出る。`PYTHONSAFEPATH` が未設定の場合と `1` の場合の両方で確かめる。親の `PYTHONPATH` に別の checkout がある場合も、実行した checkout が優先されることを確かめる。修正前は、editable install 先のコードが動いて成功するので Red になる。写しのパスが `$` や `:` を含む場合も確かめる
+- 写しに入れる workflow YAML は、元の checkout で追跡しているものに限る。未追跡の下書きは入らない
+- helper は、root が `PYTHONPATH` の区切り文字を含むとき例外を出す
 - 変更していない写しでは、`PYTHONSAFEPATH` の両方の条件で成功する
 - 不正な workflow YAML を足した写しでは失敗し、対象のファイル名が出る。tracked な YAML がない写しでは、従来のメッセージで失敗する
 - 親の `make check` や agent の環境に左右されないよう、`MAKEFLAGS`・`MAKELEVEL`・`PYTHONPATH`・`PYTHONSAFEPATH` をいったん除き、上の条件ごとに明示して設定する
