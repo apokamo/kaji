@@ -9,6 +9,7 @@ skill は agent 向けの手順書で kaji のコードではないため、文�
 
 from __future__ import annotations
 
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -76,6 +77,52 @@ def test_design_commands_use_the_injected_design_path() -> None:
     commands = "\n".join(blocks)
     assert "[worktree_dir]/[design_dir]/issue-[issue_id]-*.md" in commands
     assert "git add [design_dir]/" in commands
+
+
+@pytest.mark.parametrize(
+    ("later_file", "expected_commits"),
+    [
+        ("src/app.py", 1),
+        ("docs/guide.md", 1),  # 設計書と同じディレクトリの別文書
+        ("docs/issue-745-test.md", 0),  # 設計書だけの修正
+    ],
+)
+def test_design_detects_later_commits_next_to_the_design_document(
+    tmp_path: Path, later_file: str, expected_commits: int
+) -> None:
+    """ディレクトリごと除くと、別文書だけの commit を見落とし、設計書を初回として上書きする。"""
+
+    def git(*args: str) -> None:
+        identity = ["-c", "user.name=t", "-c", "user.email=t@example.com"]
+        subprocess.run(["git", *identity, *args], cwd=tmp_path, check=True, capture_output=True)
+
+    def commit(name: str, content: str) -> None:
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content, encoding="utf-8")
+        git("add", name)
+        git("commit", "-m", name)
+
+    git("init")
+    commit("README.md", "base")
+    git("update-ref", "refs/remotes/origin/main", "HEAD")
+    commit("docs/issue-745-test.md", "design")
+    commit(later_file, "later")
+
+    section = _section(_DESIGN, "### Step 1.6:", "\n### ")
+    commands = [line for line in section.splitlines() if ":(exclude" in line]
+    assert len(commands) == 1
+    command = commands[0]
+    for placeholder, value in {
+        "[worktree_dir]": str(tmp_path),
+        "[git_remote]": "origin",
+        "[default_branch]": "main",
+        "[design_dir]": "docs",
+        "[issue_id]": "745",
+    }.items():
+        command = command.replace(placeholder, value)
+    result = subprocess.run(["sh", "-c", command], check=True, capture_output=True, text=True)
+    assert len(result.stdout.splitlines()) == expected_commits
 
 
 # ============================================================

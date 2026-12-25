@@ -91,7 +91,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **`/kaji-issue-design` is shorter, and the design document needs the section on
   long-running acceptance only when it applies** (#745). The skill drops outdated
   notes, repeated explanations and the checklist for reviewing its own sections
-  (629 lines before, 329 now). `/kaji-issue-review-design` no longer asks for
+  (629 lines before, 330 now). `/kaji-issue-review-design` no longer asks for
   "Placement of long-running acceptance" in a design without such verification.
   When a design has one, the section still needs numbers that fit the timeout, or a
   separate step or workflow; without either, the review returns `RETRY` as before.
