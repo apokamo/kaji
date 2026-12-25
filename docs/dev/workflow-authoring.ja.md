@@ -407,7 +407,8 @@ agent step の timeout は **attempt 開始時刻を起点とする hard deadlin
 nested full workflow・外部 agent を含む dogfood・fresh 環境での反復 acceptance など、1 attempt の timeout 内に
 決定論的に収まらない受入処理は、単一 step attempt に置かない。設計段階（`kaji-issue-design` /
 `kaji-issue-review-design`）で、配置先 step の attempt 全体が timeout 内に収まる数値根拠（bounded 根拠）を示すか、
-独立 acceptance step または別 workflow へ分離する。timeout の延長で対処しない。
+独立 acceptance step または別 workflow へ分離する。timeout の延長で対処しない。設計書にこの節を書くのは、
+該当する受入処理があるときだけでよい。
 
 ## execution_policy
 

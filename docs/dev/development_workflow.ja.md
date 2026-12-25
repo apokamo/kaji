@@ -155,7 +155,8 @@ dev-small は Pre-Handoff Review の独立工程・報告を持たない。実�
 | 未決の one-way door | `/kaji-issue-review-ready`、`/kaji-issue-design` Step 1.55、`/kaji-issue-review-design` Step 1.5 と Step 2 |
 | レビュー基準 1〜5（責務の分離、インターフェース、信頼性、テスト、影響文書） | `/kaji-issue-review-design` Step 2「Review criteria」 |
 | 指摘を `Must Fix` にするかどうか（コードレビューも同じ定義） | [`_shared/review-proportionality.md`](../../.claude/skills/_shared/review-proportionality.md) § 2 |
-| 必要な節と、設計で確かめられる完了条件 | `/kaji-issue-design` Step 2.5、`/kaji-issue-review-design` Step 2.5 |
+| 必要な節 | `/kaji-issue-design` Step 2 の雛形、`/kaji-issue-review-design` Step 1.5 と Step 2 |
+| 設計で確かめられる完了条件 | `/kaji-issue-design` Step 2.5、`/kaji-issue-review-design` Step 2.5 |
 
 ## 重要判断と one-way door
 

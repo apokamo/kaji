@@ -327,16 +327,12 @@ def test_final_check_retry_report_has_residual_table(skill: str) -> None:
 
 @pytest.mark.medium
 def test_design_fail_safe_does_not_suggest_reposting_consumed_back() -> None:
-    text = _skill("kaji-issue-design")
-    start = text.index(
-        "**fail-safe ABORT (design document present + post-design commits present + no marker)**"
-    )
-    end = text.index("> **Single source for the rule**", start)
-    section = text[start:end]
-    assert "No send-back comment after the latest `design PASS`" in section
-    assert "Do not repost any verdict comment" in section
-    assert "it is an already handled send-back, so do not repost it" in section
-    assert "Only if there is a send-back comment without a marker" in section
+    section = " ".join(_section(_skill("kaji-issue-design"), "### Step 1.6:", "\n### ").split())
+    assert "after the latest `design` `PASS` comment" in section
+    begin = section.index("- **No send-back comment**")
+    without_marker = section.index("- **A send-back comment without a verdict marker**")
+    assert "already handled, so do not repost it" in section[begin:without_marker]
+    assert "repost only that comment" in section[without_marker:]
     assert "the latest BACK verdict comment" not in section
 
 

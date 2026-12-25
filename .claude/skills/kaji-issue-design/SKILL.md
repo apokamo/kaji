@@ -1,69 +1,39 @@
 ---
-description: Creates a design document in draft/design/ based on the Issue requirements. Must be run inside a worktree.
+description: Creates the design document of an Issue based on the Issue requirements. Must be run inside a worktree.
 name: kaji-issue-design
 ---
 
 # Issue Design
 
-Creates a design document (Markdown) for the given Issue.
-The design document is created in `draft/design/` and is archived into the Issue body during `kaji-i-dev-final-check`.
+Creates the design document (Markdown) of an Issue, after `/kaji-issue-start` and before `/kaji-issue-review-design`.
+`kaji-i-dev-final-check` later archives it in the Issue body.
 
 Write human-readable output (Issue comments, the design document, verdict reason / evidence / suggestion) in the
 output language: follow [_shared/output-language.md](../_shared/output-language.md).
 
-## When to use
-
-| Timing | Use this skill |
-|--------|----------------|
-| After starting the Issue, before implementation | ✅ Required |
-| No worktree exists | ❌ Run `/kaji-issue-start` first |
-
-**Position in the workflow**: create → start → **design** → review-design → implement → review-code → doc-check → kaji-i-dev-final-check → kaji-i-pr → close
-
 ## Input
 
-### Via the harness (context variables)
+`issue_id`, `issue_ref`, `worktree_dir`, `design_path`, `git_remote` and `default_branch` are context variables.
+`[design_dir]` below is the directory part of `design_path`.
 
-**Variables that are always injected:**
+In a manual run:
 
-| Variable | Type | Description |
-|----------|------|-------------|
-| `issue_id` | str | Normalized Issue ID (GitHub number) |
-| `issue_ref` | str | Human-readable Issue reference (`#<issue_id>` on GitHub) |
-| `step_id` | str | Current step ID |
-| `git_remote` | str | git remote name (resolved from the `provider.<type>.git_remote` config). Used as the diff-range base `[git_remote]/[default_branch]` |
-| `default_branch` | str | Default branch name (resolved from the `provider.<type>.default_branch` config). Used as the diff-range base |
-
-### Manual run (slash command)
-
-```
-$ARGUMENTS = <issue_id>
-```
-
-### Resolution rule
-
-If the context variable `issue_id` exists, use it.
-Otherwise, use the first argument of `$ARGUMENTS` as `issue_id`.
-
-Via the harness, `issue_ref` is injected into the prompt automatically (formatted per provider in `prompt.py`). On a manual run, derive `#<issue_id>` from `issue_id`.
+- `issue_id` is the first argument of `$ARGUMENTS`, and `issue_ref` is `#<issue_id>`
+- `worktree_dir` comes from [_shared/worktree-resolve.md](../_shared/worktree-resolve.md)
+- `[design_dir]` is the output of `kaji config design-dir`, and `design_path` is `[design_dir]/issue-[issue_id]-[short-name].md`
+- `git_remote` and `default_branch` come from the `provider.<type>` config
 
 ## Background knowledge to load
-
-Read the following documents with the Read tool before starting work.
-
-### Common (always load)
 
 1. **Development procedures**: resolve the `develop` procedure (coding conventions) and the `test` procedure
    (test size definitions and strategy) with [_shared/project-procedures.md](../_shared/project-procedures.md),
    and read only the linked sections. This step runs no tests: when a category is missing, write
    `<category>: not defined` in the report and continue
-2. **Critical decision checklist**: `.claude/skills/_shared/critical-decision-checklist.md`
+2. **Critical decision checklist**: [_shared/critical-decision-checklist.md](../_shared/critical-decision-checklist.md),
+   the source of truth for human key decisions, AI assumptions, one-way doors, and the stop conditions
 3. **Review criteria**: `.claude/skills/kaji-issue-review-design/SKILL.md` Step 1.5 and Step 2. The independent review judges the design document by these criteria
 
-## Preconditions
-
-- `/kaji-issue-start` has been run
-- The Issue body contains the Worktree information
+When you find a problem unrelated to the Issue, follow [_shared/report-unrelated-issues.md](../_shared/report-unrelated-issues.md).
 
 ## Design document rules
 
@@ -71,286 +41,112 @@ Read the following documents with the Read tool before starting work.
 |------|-------------|
 | **What & Constraint** | Inputs/outputs and constraints only |
 | **Minimal How** | Implementation details as approach only. Pseudocode is OK |
-| **Primary Sources** | Always list the URL/path of primary sources (official documentation, etc.) |
+| **Primary Sources** | List the URL/path of each primary source, with the quote or summary that supports the design decision |
 | **API specifications** | Refer to the official link (no copy-paste) |
 | **Test Strategy** | Put the verification viewpoints into words instead of listing IDs |
 | **Decision Provenance** | Separate the source of human decisions, AI assumptions, and the refinements made in the design |
 
-This phase is not the place to make new key decisions; it is **the place to refine decided approaches to an
-implementable level of detail**. Judge the boundary between refinement and undecided matters with the
-reversibility criterion in
-[_shared/critical-decision-checklist.md](../_shared/critical-decision-checklist.md).
-
 ### Accessibility rule for primary sources
 
-> **Important**: Primary sources that the reviewer (agent) cannot access must not be used.
+The reviewer (an agent) must be able to open every primary source.
 
 | Kind of information | How to handle it |
 |---------------------|------------------|
-| Public URL | List it as is (recommended) |
-| Login required / paid | Download it and place it in the repository, or quote the relevant part |
-| Internal only / NDA | Not allowed. Find a public version, or substitute a screenshot or quote of the relevant part |
-
-If the design review finds an inaccessible primary source, the review is interrupted.
-
-## Common rules
-
-- [_shared/report-unrelated-issues.md](../_shared/report-unrelated-issues.md) — rules for reporting unrelated problems found during the work
-- [_shared/critical-decision-checklist.md](../_shared/critical-decision-checklist.md) — source of truth for the classification of human key decisions, AI assumptions, and one-way doors, and for the stop conditions
+| Public URL | List it as is |
+| Login required / paid | Place a copy in the repository, or quote the relevant part |
+| Internal only / NDA | Not allowed. Use a public version, or a screenshot or quote of the relevant part |
 
 ## Procedure
 
 ### Step 1: Get the Worktree information
 
-Follow the procedure in [_shared/worktree-resolve.md](../_shared/worktree-resolve.md) to get
-the absolute path of the Worktree. Use this path in the following steps.
+Use `worktree_dir`. If the directory does not exist, `ABORT` and point to `/kaji-issue-start [issue_id]`.
 
 ### Step 1.5: Determine the type and load the type-specific guide
-
-Get the `type:*` labels from the Issue labels **as an array**:
 
 ```bash
 kaji issue view [issue_id] --json labels --jq '[.labels[].name] | map(select(startswith("type:")))'
 ```
 
-**Cardinality check (decide this first)**:
+| Result | Action |
+|--------|--------|
+| No label, or 2 or more | `ABORT`: send back to `/kaji-issue-review-ready` |
+| `type:docs` | `ABORT`: use `/kaji-i-doc-update` |
+| `type:bug` / `type:refactor` | Read `.claude/skills/_shared/design-by-type/bug.md` / `refactor.md` |
+| `type:feature`, or any other type | Read `.claude/skills/_shared/design-by-type/feat.md` |
 
-- **The array has 2 or more elements** → multiple type labels are set. Do not enter the design phase; stop and point to a send-back to `/kaji-issue-review-ready` (ABORT). Limiting each Issue to one type label is that step's responsibility
-- **The array is empty** → no type label is set. Do not enter the design phase; stop and point to a send-back to `/kaji-issue-review-ready` (ABORT). Ensuring the type label is set is the responsibility of the earlier readiness step
-- **The array has exactly 1 element** → adopt that element and continue with the decision below
-
-**Branch by type value**:
-
-1. **`type:docs`** → **out of scope for this skill**. Use `/kaji-i-doc-update`. Stop and guide the user there (ABORT)
-2. **canonical (`type:feature` / `type:bug` / `type:refactor`)** → Read the corresponding file
-3. **non-canonical (`type:test` / `type:chore` / `type:perf` / `type:security`, etc.)** → Read `feat.md` (fallback rule)
-
-| type | File to load |
-|------|--------------|
-| `type:feature` | `.claude/skills/_shared/design-by-type/feat.md` |
-| `type:bug` | `.claude/skills/_shared/design-by-type/bug.md` |
-| `type:refactor` | `.claude/skills/_shared/design-by-type/refactor.md` |
-| non-canonical | `.claude/skills/_shared/design-by-type/feat.md` (fallback) |
-
-Use the loaded type-specific guide as the criteria for the design document's section structure, required items, and test strategy in Step 2.
+The guide sets the sections, required items, and test strategy of the design document in Step 2.
 
 ### Step 1.55: Classify key decisions and decide whether to stop
 
-Read the Issue body, human Issue comments, and the designated source of truth, and classify the decisions
-into the following 3 kinds according to `_shared/critical-decision-checklist.md`.
+This step refines decided approaches to an implementable level of detail; it does not make new key decisions.
+Classify the decisions in the Issue body, human Issue comments, the designated source of truth, and the provenance of an
+existing design document, by the three categories of `_shared/critical-decision-checklist.md`:
 
-1. Refinement of a decided approach
-2. Undecided two-way door
-3. Undecided one-way door
-
-If a design document already exists, include its "Key decision provenance" in the input as well. Do not
-overwrite, weaken, or demote to mere reference material any document that a human designated as the source of
-truth for design convenience. If primary sources contradict each other and a human has not decided their
-priority, the AI does not choose.
-
-- Kind 1: identify the source and the scope of the decision, and record the refinement within that scope in Step 2
-- Kind 2: identify the AI assumption, its basis, and where a later step checks it; record them in Step 2 and continue
-- Kind 3: do not proceed to Step 2 or later; `ABORT`. In `suggestion`, list the items to decide, the competing
-  options and sources, and the condition for resuming
-
-For representative axes that tend to become kind 3, see "Decision axes that tend to be one-way doors" in the same source of truth.
-Decide by "can it be fixed cheaply later if it is wrong", not by the item name. If a human decision exists and
-only the reference or format is missing, you may supplement the provenance in the design document and continue.
+1. **Refining a decided policy**: record the source and the refinement. If a human decision exists and only its
+   reference or format is missing, supplement it in the design document and continue
+2. **Undecided two-way door**: record the AI assumption, its basis, and where a later step checks it, and continue
+3. **Undecided one-way door**, or sources of truth that contradict each other with no priority set by a human: `ABORT`
+   before Step 2. In `suggestion`, list the items to decide, the competing options and sources, and the condition for
+   resuming
 
 ### Step 1.6: Detect a restart via BACK and branch
 
-In the `dev` workflow, when `review-code` / `kaji-i-dev-final-check` etc. return a `BACK` verdict whose target is `design`, this skill is restarted
-(e.g. `BACK: design` of `review-code` at `.kaji/wf/official/dev.yaml:134`). On this restart path the design document and implementation commits already exist, so
-naively running the normal flow from Step 2, which assumes a first run, is a scope violation. This step observes the internal state with the `[worktree_dir]` resolved in Step 1 and branches between a first run and a restart via
-BACK.
-
-**Principle for the step position**: this step comes **right after** Step 1 (worktree resolve) and Step 1.5 (type determination). The worktree absolute path is fixed in Step 1, and
-the type label cardinality / canonical checks (multiple labels / no label / `type:docs`) run first in Step 1.5 as guards that the restart path cannot bypass. In this step,
-`[worktree_dir]` reuses the absolute path obtained in Step 1 and is not resolved again.
-
-#### Observation commands
-
-Make the following 3 observations. All of them assume the `[worktree_dir]` resolved in Step 1.
+A later step can send the work back here (`BACK` / `BACK_DESIGN`), when the design document and later commits already
+exist. Observe three things before writing:
 
 ```bash
-# 1. Whether a design document exists
-ls [worktree_dir]/draft/design/issue-[issue_id]-*.md 2>/dev/null
-
-# 2. Whether post-design commits (implementation or skill/doc changes) exist
-#    The fix/[issue_id] branch has 2 or more commits since it branched off
-#    [git_remote]/[default_branch] (the first is the design document commit; besides it,
-#    implementation / skill / doc change commits exist). Fixing the pathspec to the code, tests and
-#    build settings of the repository (see the `develop` / `commit` procedures) would miss
-#    instruction-only (.claude/skills/ changes) / docs-only Issues, so count commits
-#    across the whole repository and exclude draft/design/.
-TOTAL=$(git -C [worktree_dir] log --oneline [git_remote]/[default_branch]..HEAD | wc -l)
-NON_DESIGN=$(git -C [worktree_dir] log --oneline [git_remote]/[default_branch]..HEAD -- ':(exclude)draft/design/' | wc -l)
-# Condition: TOTAL >= 2 and NON_DESIGN >= 1
-
-# 3. Whether an open send-back to design exists (a comment with a BACK / BACK_DESIGN verdict marker)
+# 1. A design document exists (under any short name)
+ls [worktree_dir]/[design_dir]/issue-[issue_id]-*.md 2>/dev/null
+# 2. Later commits exist: 2 or more commits on the branch, and at least 1 that changes something other than
+#    the design document (other files in [design_dir]/ count as changes)
+git -C [worktree_dir] log --oneline [git_remote]/[default_branch]..HEAD
+git -C [worktree_dir] log --oneline [git_remote]/[default_branch]..HEAD -- ':(exclude,glob)[design_dir]/issue-[issue_id]-*.md'
+# 3. An open send-back exists: open_count is 1 or more
 kaji issue read-verdicts [issue_id] --for design
 ```
 
-Observation 3 counts the `BACK` / `BACK_DESIGN` verdict comments of any step. A `final-check` `BACK_DESIGN` followed by
-`step=design status=PASS` is consumed (already handled) and is not counted ([_shared/rebuttal.md](../_shared/rebuttal.md) § 6);
-a bare `BACK` (from review-code / implement) stays counted. Keep the output: Step 1.7 uses the same result.
+Take the first row that matches:
 
-| Result | Handling |
-|--------|----------|
-| Exit code 0 | Observation 3 is true when `open_count` is 1 or more. Go to the branch decision |
-| Exit code other than 0 | Do not go on. Print a `---VERDICT---` block with `status: ABORT`, with the exit code and stderr in the evidence. Never read a failure as "zero send-backs = first run": that would overwrite the existing design document. `exit 1` alone is treated as `VerdictNotFound` by the workflow runner, so always print the block |
+| 1 | 2 | 3 | Action |
+|:-:|:-:|:-:|--------|
+| any | any | exit code other than 0 | `ABORT`, with the exit code and stderr in the evidence. A failed read does not mean "no send-back" |
+| ✓ | ✓ | ✓ | Restart via BACK: go to Step 1.7 |
+| ✓ | ✓ | ✗ | `ABORT`: writing now would overwrite an existing design (see below) |
+| any | any | any | First run: go to Step 2 |
 
-`[worktree_dir]` reuses the absolute path obtained in Step 1 (it is not resolved again).
+For the third row, look for a send-back comment after the latest `design` `PASS` comment, and write in `suggestion`:
 
-#### Branch decision
-
-Branch 4 ways on the 3 values: observation 1 (existing design document), observation 2 (post-design commits), and observation 3 (open send-back, `open_count >= 1`):
-
-| Observation 1 | Observation 2 | Observation 3 | Branch |
-|:---:|:---:|:---:|--------|
-| ✓ | ✓ | ✓ | Restart via BACK → go to **Step 1.7** |
-| ✓ | ✓ | ✗ (`open_count == 0`) | **Ambiguous state → fail-safe ABORT** (print the block below to stdout and end) |
-| ✗ or (✓ ∧ observation 2 ✗) | | | First run (or a near case) → normal flow from **Step 2** |
-| any | any | exit code other than 0 | fail-loud ABORT (already handled in observation 3) |
-
-**fail-safe ABORT (design document present + post-design commits present + no marker)**: in the ambiguous state where "the design document and post-design commits are both present, but there is not a single design re-entry marker", proceeding to Step 2 as a first run could overwrite the existing design document. The case where only a consumed `final-check BACK_DESIGN` (a send-back followed by `design PASS`) exists also lands here. Do not re-apply an already handled send-back in Step 1.7, and do not overwrite in the first-run flow. ABORT to turn the outcome from an "overwrite accident" into a "pause" (decision 5 and the ADR 008 consequence. This is not a backward-compatibility measure but a permanent safety design, and it also serves as the backstop when a producer fails to attach the marker). When this applies, print the following block to stdout and end the skill.
-
-Split the recovery guidance by whether a send-back comment exists after the latest `design PASS` marker comment. Reposting an already handled finding makes it count as a new marker and Step 1.7 re-applies it, so reposting may be suggested only in (ii):
-
-- **(i) No send-back comment after the latest `design PASS`** (including the case where only consumed send-backs exist): the send-back is already handled. Do not repost any verdict comment. If a new send-back is needed, rerun the issuing step (`final-check` etc.) so it issues a new verdict; otherwise, resume the workflow from the step after design
-- **(ii) A send-back comment without a marker exists after the latest `design PASS`** (the producer failed to attach the marker): repost only that comment, with its issuing step and status (replace `[step]` / `[status]` with that comment's issuing step and status)
-
-The block's suggestion shows both (i) and (ii) as conditional cases. In the report, also state which one applies after checking the Issue comments:
-
-```bash
-cat <<'VERDICT_BLOCK'
----VERDICT---
-status: ABORT
-reason: |
-  Ambiguous restart state: design doc + post-design commit exist but no
-  kaji-verdict BACK/BACK_DESIGN marker was found among issue comments.
-evidence: |
-  Observation 1 (design document present) and observation 2 (post-design commits present) are true, but
-  observation 3 found 0 open design re-entry markers (<!-- kaji-verdict: ... status=(BACK|BACK_DESIGN) -->;
-  a final-check BACK_DESIGN followed by design PASS is excluded as consumed).
-  Proceeding to Step 2 as a first run would overwrite the existing design document, so this stops.
-suggestion: |
-  (i) If there is no send-back comment after the latest design PASS: it is an already handled send-back, so do not repost it.
-  If a new send-back is needed, rerun the issuing step (final-check etc.) so it issues a new verdict;
-  otherwise, resume the workflow from the step after design.
-  (ii) Only if there is a send-back comment without a marker after the latest design PASS: repost that comment
-  with a verdict marker using `kaji issue comment [issue_id] --verdict-step [step] --verdict-status [status] --body <reposted content>`,
-  then run `/kaji-issue-design [issue_id]` again.
----END_VERDICT---
-VERDICT_BLOCK
-exit 1
-```
-
-> **Single source for the rule**: which statuses return to design and when a send-back is consumed is defined only in the `design` rule of the CLI (`READ_RULES` in kaji_harness.verdict_history). When you add a new status that targets design, change that rule, not this skill. Producer verdict comments always carry the marker regardless of status, so a review-design RETRY comment or a final-check menu line is never detected as BACK.
-
-> **Important**: do not adopt a branch of "ABORT because implementation was detected". For a restart via BACK, which is a legitimate transition in the workflow specification
-> (the `BACK` = send-back: rerun an earlier step definition at `docs/dev/workflow-authoring.md:130`), return `PASS` in Step 1.7 and return to the normal flow.
+- **No send-back comment**: the send-back is already handled, so do not repost it. Resume the workflow from the step
+  after design, or rerun the step that should issue a new send-back
+- **A send-back comment without a verdict marker**: repost only that comment, with the step and status that issued it, using
+  `kaji issue comment [issue_id] --verdict-step [step] --verdict-status [status] --body <reposted content>`, and run
+  `/kaji-issue-design [issue_id]` again
 
 ### Step 1.7: Fix / recheck flow on a restart via BACK
 
-Run this only when Step 1.6 decided it is a restart via BACK. Returning with `PASS` is the rule; return `ABORT` only when you can judge that the problem is "fundamentally unfixable from the design-review viewpoint".
+A restart, or implementation commits that already exist, is not a reason to `ABORT`: this flow normally returns `PASS`.
 
-#### Sub-steps
+1. Read the existing design document, and the findings in `latest_open.body` of the Step 1.6 result. If `latest_open`
+   is `null`, `ABORT`
+2. Decide for each finding whether the design document causes it (a missing or wrong interface, test strategy, source,
+   and so on) or only the implementation deviates from a correct design
+3. Correct only the parts of the design document that cause a finding, and commit as in Step 3. If there are none,
+   leave it unchanged
+4. Post a comment with the command of Step 4, under the heading `## Design recheck result (restart via BACK)`: the
+   issuing step, each finding with its cause and the basis for that decision, and the parts you changed
+5. Return `PASS` and skip Step 2 and later; the workflow goes on to `review-design`. Return `ABORT` (with
+   `--verdict-status ABORT`) only when the design cannot be corrected, for example when a primary source is gone or
+   the premise of the requirements has collapsed
 
-1. **Read the existing design document**: `Read` `[worktree_dir]/draft/design/issue-[issue_id]-*.md`
-2. **Identify the latest BACK verdict**: use `latest_open` of the Step 1.6 result (do not run the command again). Extract the list of findings from line 2 onward of `latest_open.body`. The issuing step is `latest_open.step` (`review-code` / `final-check` / `implement`, etc.); the handling does not depend on it. If `latest_open` is `null`, there is no open send-back and the Step 1.6 decision was wrong: print a `---VERDICT---` block with `status: ABORT` and stop, so an already handled finding is not picked up
-3. **Classify the findings**: classify each finding as "design-caused" or "implementation-caused"
-   - **Design-caused**: a finding caused by a gap in the design document (missing interface design, undefined test strategy, insufficient primary sources, missing Affected documents, etc.)
-   - **Implementation-caused**: the design is correct but the implementation deviated (heading notation, code quality, test failures, etc.)
-4. **Run the branch**:
-   - If there is a design-caused finding → make a minimal fix to the relevant parts only → run the pre-commit check of Step 3 ([_shared/project-procedures.md § Before every commit](../_shared/project-procedures.md#before-every-commit); `ABORT` before committing if `commit` is missing) → `git commit` the design document → post the "Comment format (with fixes)" below → **`PASS`**
-   - If there is no design-caused finding → leave the design document unchanged → post the "Comment format (no fixes)" below → **`PASS`**
-   - Fundamentally unfixable from the design-review viewpoint (e.g. the primary source itself is gone, the premise of the requirements has collapsed) → **`ABORT`**
-
-Always include the basis for the decision (which findings you judged design-caused) in the comment.
-
-**For a send-back from final-check (`BACK_DESIGN`)**: if the issuer of the latest BACK verdict is `final-check` (`step=final-check status=BACK_DESIGN`),
-take its Remaining items as input, build the Disposition table of [_shared/rebuttal.md](../_shared/rebuttal.md) § 1, and put it in the design recheck comment below.
-`Rebuttal` rows do not change the design document. This comment (`step=design status=PASS`) becomes the consumption marker for the send-back, and
-the next `kaji-i-dev-final-check` reads this Disposition table to decide whether to accept each Rebuttal (`_shared/rebuttal.md` § 6).
-If the issuer is `review-code` / `implement`, proceed as before (no Disposition table needed).
-
-> **Attaching the verdict marker (required)**: whichever comment format below you post, attach the verdict marker in the form `kaji issue comment [issue_id] --commit --verdict-step design --verdict-status <STATUS> --body-file - <<'EOF' ... EOF`. Replace `<STATUS>` with the status this sub-step returns (`PASS` when returning with `PASS`, `ABORT` when fundamentally unfixable). Neither `status=PASS` nor `status=ABORT` is hit by the BACK re-entry detection of Step 1.6 (which counts only `BACK` / `BACK_DESIGN`), so this "design recheck result" comment itself structurally cannot pollute the population for the next BACK detection (in the old implementation, this comment quoted the regex and became a source of false detection).
-
-#### Comment format (no fixes: no design change needed)
-
-```markdown
-## Design recheck result (restart via BACK)
-
-Checked the latest `BACK: design` verdict (issuing step: <review-code | kaji-i-dev-final-check etc.>).
-
-### Findings of the latest BACK verdict
-
-- Finding 1: ...
-- Finding 2: ...
-
-### Design-caused / implementation-caused classification
-
-| Finding | Classification | Basis |
-|---------|----------------|-------|
-| Finding 1 | Implementation-caused | The requirement is stated in section X of the design document. The implementation deviated |
-| Finding 2 | Implementation-caused | ... |
-
-### Verdict
-
-No design-caused findings → returning PASS without changing the design document.
-Fix the implementation in the following flow (review-design → implement).
-```
-
-#### Comment format (with fixes: design document updated)
-
-```markdown
-## Design recheck result (restart via BACK)
-
-Checked the latest `BACK: design` verdict (issuing step: <review-code | kaji-i-dev-final-check etc.>) and fixed the following parts of the design document.
-
-### Fixed parts
-
-- Design document section X: ...
-- Design document section Y: ...
-
-### Classification of the latest BACK verdict findings
-
-| Finding | Classification | Action |
-|---------|----------------|--------|
-| Finding 1 | Design-caused | Fixed section X of the design document |
-| Finding 2 | Implementation-caused | Handled in the following implement phase |
-
-### Verdict
-
-Design fix complete → PASS.
-```
-
-> **Convention**: do not write an auto-close hazard pattern (`Clos(e[sd]?|ing)` / `Fix(e[sd]|ing)?` / `Resolv(e[sd]?|ing)` / `Implement(s|ing|ed)?`
-> immediately followed by `#[0-9]`) in this comment body. Refer to findings only in the form `Finding N` / `Must Fix item N` / `point N`
-> (see: [`docs/dev/shared_skill_rules.md`](../../../docs/dev/shared_skill_rules.md) § auto-close keyword avoidance convention).
-
-#### Behavior after Step 1.7
-
-When the restart-via-BACK flow returns `PASS`, do not run the normal flow from Step 2. Returning with `PASS` lets the
-`PASS: review-design` transition of `design` at `.kaji/wf/official/dev.yaml:82` work, and the normal flow (`review-design` → `implement` → `review-code`) resumes.
-
-#### Effect on the first run (backward compatibility)
-
-On a first run, where at least one of the 3 observations of Step 1.6 is missing, Step 1.6 passes through as a no-op and the normal flow from Step 2 runs. The first-run behavior is completely unchanged.
+When the issuer is `final-check` (`BACK_DESIGN`), also put the Disposition table of
+[_shared/rebuttal.md](../_shared/rebuttal.md) § 1 in the comment, with its Remaining items as input. `Rebuttal` rows do
+not change the design document; the next `kaji-i-dev-final-check` decides whether to accept them (§ 6).
 
 ### Step 2: Create the design document
 
-1. **Create the directory** (use the absolute path):
-   ```bash
-   mkdir -p [worktree_dir]/draft/design
-   ```
-
-2. **Decide the file name**:
-   - `draft/design/issue-[issue_id]-[short-name].md`
-   - Example: `draft/design/issue-42-workflow.md`
-
-3. **Design document template** (write the headings in the output language; see [_shared/output-language.md](../_shared/output-language.md) § 5 "Design document"):
+Write it to `[worktree_dir]/[design_path]`, with the headings in the output language
+([_shared/output-language.md](../_shared/output-language.md) § 5 "Design document"):
 
 ```markdown
 # [Design] Title
@@ -377,15 +173,11 @@ Issue: [issue_ref]
 
 ### Usage examples
 
-\`\`\`python
-# Example user code
-\`\`\`
+(Example user code)
 
 ## Constraints and assumptions
 
-- (Technical constraints)
-- (Business constraints)
-- (Dependencies)
+(Technical and business constraints, dependencies)
 
 ## Approach
 
@@ -397,17 +189,12 @@ Issue: [issue_ref]
 |----------|----------|----------------------|-------------------------------|
 | (A decision that a later step can check independently) | (Adopted approach) | (Issue body / human comment / existing contract, or "AI assumption" + basis + where a later step checks it) | (What was made concrete within the scope of the decision) |
 
-> Even when there is no key decision, do not omit this; write "None" and the basis for that check.
-> Demoting the source of truth, a one-way door without a source, and disguising an AI assumption as a human decision are prohibited.
+(When there is no key decision, write "None" and the basis for that check)
 
 ## Test strategy
 
-> **CRITICAL**: Define a verification approach that fits the change type.
-> For runtime code changes, define the Small / Medium / Large viewpoints.
-> For docs-only / metadata-only / packaging-only changes, state the change-specific verification
-> and the reason for not adding permanent tests.
-> For details, see the repository's `test` conventions (resolve the `test` procedure with `_shared/project-procedures.md`;
-> for kaji: § Test strategy principles).
+(Use the part below that fits the change type. For each size you omit, and when you add no permanent test, give the
+reason along the 4 conditions of the repository's `test` conventions)
 
 ### Change type
 - (Runtime code change / docs-only / metadata-only / packaging-only)
@@ -415,53 +202,23 @@ Issue: [issue_ref]
 ### For runtime code changes
 
 #### Small tests
-- (List what is verified: unit logic, validation, mapping, etc.)
-- (If not needed: the reason, and the basis for meeting the 4 conditions of the test conventions resolved with the `test` procedure)
+- (What is verified: unit logic, validation, mapping, etc.)
 
 #### Medium tests
-- (List what is verified: DB integration, internal service integration, etc.)
-- (If not needed: the reason, and the basis for meeting the 4 conditions of the test conventions resolved with the `test` procedure)
+- (What is verified: DB integration, internal service integration, etc.)
 
 #### Large tests
-- (List what is verified: real API connectivity, E2E data flow, etc.)
-- (If not needed: the reason, and the basis for meeting the 4 conditions of the test conventions resolved with the `test` procedure)
+- (What is verified: real API connectivity, E2E data flow, etc.)
 
 ### For docs-only / metadata-only / packaging-only changes
 
 #### Change-specific verification
-- (e.g. the repository's docs check from its `test` procedure, installing the package in an isolated environment, checking the installed metadata)
+- (e.g. the repository's docs check, installing the package in an isolated environment)
 
 #### Why no permanent tests are added
-- (Write it along the 4 conditions of the test conventions resolved with the `test` procedure)
-
-### Placement of long-running acceptance
-
-> **CRITICAL**: Do not create a design whose acceptance processing does not deterministically fit within the timeout of one step attempt.
-> The hard deadline of an agent step is not extended (source of truth: [workflow-authoring.md](../../../docs/dev/workflow-authoring.md) § timeout and attempt deadline).
-> Do not omit this subsection. When nothing applies, write "None" and the basis.
-
-**What applies**: a nested full workflow (nested `kaji run`), dogfooding that includes an external agent, acceptance repeated in a
-fresh environment for each fix, and any other verification whose estimated duration for one run exceeds 25% of the timeout of the step it is placed in.
-
-If something applies, one of the following is required:
-
-- **(a) Bounded basis**: show with numbers that the **whole attempt** of the step it is placed in fits within the timeout.
-  Estimate for implementation and fixing failures + estimate for verification other than acceptance (tests / the `commit` gate / Pre-Handoff Review, etc.)
-  + upper limit on the number of acceptance runs × estimated duration of one run (based on measurements from past runs, etc.) + time for reporting, commit,
-  and saving the verdict + reserve time R ≤ the timeout of the step it is placed in. Include the upper limit on fail → fix → rerun cycles.
-  R = `min(max(300 seconds, 0.1 × T), 0.25 × T)` (T = the timeout in seconds of the step it is placed in)
-- **(b) Separation**: separate it into an independent acceptance step or a different workflow, and state the destination and where that acceptance is
-  run and evidenced as a Completion criterion of the original Issue
-
-Moving a required acceptance of the original Issue to another Issue, or omitting it and treating the Issue as complete, is a change to the Completion criteria,
-and the design agent does not choose it. Likewise, if the workflow change needed for the separation is outside the Issue's scope,
-`ABORT` under the "scope change" axis of Step 1.55 and ask a human about the separation approach.
-
-- (Whether anything applies; if it does, the numeric formula of (a) or the destination of (b). If nothing applies, "None" and the basis)
+- (The reason)
 
 ## Affected documents
-
-List the documents that this change may require updating.
 
 | Document | Affected | Reason |
 |----------|----------|--------|
@@ -477,69 +234,54 @@ List the documents that this change may require updating.
 | Source | URL/path | Basis (quote/summary) |
 |--------|----------|-----------------------|
 | (Official documentation name) | (URL) | (Quote or summary that supports the design decision) |
-
-> **Important**: Always list the primary sources that are the basis for design decisions.
-> - Not only the URL: the **basis (quote/summary)** is also required
-> - If primary sources are missing at review time, the design review is interrupted
 ```
+
+**Long-running acceptance**: add `### Placement of long-running acceptance` to the Test strategy only when the
+verification includes a nested `kaji run`, a check that uses an external agent, acceptance repeated in a fresh
+environment for each fix, or any verification whose estimate for one run exceeds 25% of the timeout of the step it is
+placed in. The deadline of a step is not extended
+([workflow-authoring.md](../../../docs/dev/workflow-authoring.md#placement-of-long-running-acceptance)), so write one of:
+
+- **(a) Bounded basis**: numbers that show the whole attempt fits within the timeout T of that step. Implementation and
+  fixing failures + verification other than acceptance + upper limit of acceptance runs × estimate for one run +
+  reporting, commit and saving the verdict + reserve time R ≤ T, where R = `min(max(300 seconds, 0.1 × T), 0.25 × T)`
+- **(b) Separation**: the independent step or the other workflow that runs it, and where its evidence is kept, stated as
+  a Completion criterion of this Issue
+
+Dropping a required acceptance, moving it to another Issue, or needing a workflow change outside the Issue's scope is a
+human decision: `ABORT` as in Step 1.55.
 
 ### Step 2.5: Staged check of the Completion criteria
 
-Check the quality of the design document and whether the Issue's Completion criteria are met, step by step.
-
-1. **Check that the required sections exist**:
-   - [ ] Summary
-   - [ ] Background and purpose
-   - [ ] Interface (Input / Output)
-   - [ ] Constraints and assumptions
-   - [ ] Approach
-   - [ ] Key decision provenance
-   - [ ] Test strategy (sections that fit the change type)
-   - [ ] Affected documents
-   - [ ] References (Primary Sources)
-
-2. **Check that the content is valid**:
-   - Whether the test strategy is valid for the change type
-   - Whether the Primary Sources include the basis
-   - Whether Key decision provenance separates the source of human decisions, AI assumptions, and the refinements made in the design
-   - Whether there is no demotion of the source of truth and no self-interpretation of a one-way door
-   - Whether the Affected documents are comprehensive
-
-3. **Staged check of the Issue's Completion criteria**:
-   If the Issue body has a `## Completion criteria` section,
-   check the conditions that can be checked at the design stage, excluding `### Post-workflow checks`.
-   - Whether the design document has the sections that the Completion criteria require
-   - Whether technical constraints and assumptions are reflected in the design document
-
-4. **Check the separation between in-workflow and outside-workflow items**:
-   Following [workflow_completion_criteria.md § Separating in-workflow completion criteria from post-workflow checks](../../../docs/dev/workflow_completion_criteria.md#separating-in-workflow-completion-criteria-from-post-workflow-checks),
-   check that the ordinary Completion criteria do not mix in items that cannot produce the same result independent of the environment when the workflow is RETRYed.
-   If you find a misclassification, resolve the temporary file location `[skill_tmp_dir]` exactly once with
-   [`_shared/skill-tmp-resolve.md`](../_shared/skill-tmp-resolve.md) (if it fails, `ABORT` without editing the body), and
-   fetch the current Issue body into `[skill_tmp_dir]/issue-body.md`. Keeping the item wording and check state unchanged,
-   move the item between the Completion criteria and `### Post-workflow checks`, the last subsection of `## Completion criteria`,
-   and apply it with `kaji issue edit [issue_id] --commit --body-file "[skill_tmp_dir]/issue-body.md"`.
-   If there are no post-workflow checks, delete that subsection or write `- None`.
-
-If anything is missing, supplement the design document before committing. Include the conditions checked at this stage in the Issue comment of Step 4 as evidence for later steps.
+1. Check that the design covers each item of the Issue's `## Completion criteria` that can be judged at the design stage
+   (not `### Post-workflow checks`), and supplement the design document where it does not
+2. Check that each item is on the right side of
+   [the separation from post-workflow checks](../../../docs/dev/workflow_completion_criteria.md#separating-in-workflow-completion-criteria-from-post-workflow-checks):
+   an ordinary criterion gives the same result on a `RETRY` in any environment. To move a misplaced item, in either direction:
+   - Resolve `[skill_tmp_dir]` once with [`_shared/skill-tmp-resolve.md`](../_shared/skill-tmp-resolve.md). If it
+     fails, `ABORT` without editing the body
+   - Save the current body to `[skill_tmp_dir]/issue-body.md` and move the item, with its wording and check state
+     unchanged. `### Post-workflow checks` is the last subsection of `## Completion criteria`; when it has no items,
+     delete it or write `- None`
+   - Apply it with `kaji issue edit [issue_id] --commit --body-file "[skill_tmp_dir]/issue-body.md"`
 
 ### Step 3: Commit
 
 Before committing, follow [_shared/project-procedures.md § Before every commit](../_shared/project-procedures.md#before-every-commit):
-resolve the `commit` procedure in `[worktree_dir]` and, after the worktree preparation, run its gate commands unless the
+after the worktree preparation, run the gate commands of the `commit` procedure in `[worktree_dir]` unless the
 repository's documents explicitly exempt this kind of commit (quote the exemption and its source in the report).
-A failing gate command means do not commit. If `commit` is missing, stop before committing and return `ABORT`
-with the missing-procedure report (reason, documents searched, and an example line to add to AGENTS.md).
+If a gate command fails, do not commit. If `commit` is missing, stop before committing and return `ABORT` with the
+missing-procedure report.
 
 ```bash
-cd [worktree_dir] && git add draft/design/ && git commit -m "docs: add design for [issue_ref]"
+cd [worktree_dir] && git add [design_dir]/ && git commit -m "docs: add design for [issue_ref]"
 ```
 
 ### Step 4: Comment on the Issue
 
-Post a comment on the Issue that the design is complete.
-
-**Always attach the verdict marker (required)**: attach `--verdict-step design --verdict-status PASS` to the design-complete comment (the status design returns on completion is `PASS`). The CLI adds `<!-- kaji-verdict: step=design status=PASS -->` on line 1 of the body. This is the skill's own verdict comment, and the marker is attached for consistency with the always-attach principle (ADR 008 decision 3). Since it is `status=PASS`, it is never hit by the BACK re-entry detection of Step 1.6 (which counts only `BACK` / `BACK_DESIGN`).
+Always attach the verdict marker (`--verdict-step` / `--verdict-status`): later steps read it. Refer to findings as
+`Finding N`, never as a closing keyword followed by `#N`
+([shared_skill_rules.md](../../../docs/dev/shared_skill_rules.md) § auto-close keyword avoidance convention).
 
 ```bash
 kaji issue comment [issue_id] --commit \
@@ -547,61 +289,29 @@ kaji issue comment [issue_id] --commit \
   --body-file - <<'EOF'
 ## Design document created
 
-Created the design document.
-
-### Deliverables
-
-- **File**: `draft/design/issue-[issue_id]-xxx.md`
+- **File**: `[design_path]` (commit)
 
 ### Key points of the design
 
-1. **What**: (what it achieves)
-2. **Why**: (why this design)
-3. **Constraints**: (main constraints)
+(What it achieves, why this design, and the main constraints)
 
 ### Key decision provenance
 
-- (Key points: sources of human decisions, AI assumptions and where they are checked, refinements made in the design)
-
-### Test strategy
-
-- (Main verification points)
+(Sources of human decisions, AI assumptions and where they are checked, refinements made in the design)
 
 ### Staged check of the Completion criteria
 
-In-workflow Completion criteria that can be checked at this stage (excluding `### Post-workflow checks`):
-
-- [ ] (Checked condition 1): ✅ handled in section ○○ of the design document
-- [ ] (Checked condition 2): ✅ handled in section △△ of the design document
-- (If any condition is not checked yet): to be checked at the implementation stage or later
+- [ ] (Criterion): (the section of the design document that covers it, or the later step that checks it)
 
 ### Next step
 
-Please review with `/kaji-issue-review-design [issue_id]`.
+`/kaji-issue-review-design [issue_id]`
 EOF
-```
-
-### Step 5: Completion report
-
-Report in the following format:
-
-```
-## Design document created
-
-| Item | Value |
-|------|-------|
-| Issue | [issue_ref] |
-| Design document | draft/design/issue-[issue_id]-xxx.md |
-| Commit | [commit-hash] |
-
-### Next step
-
-Run the review with `/kaji-issue-review-design [issue_id]`.
 ```
 
 ## Verdict output
 
-After the run completes, output the verdict in the following format:
+Print the verdict to stdout, in addition to the Issue comment. Print this block for an `ABORT` too, wherever it stops:
 
 ```
 ---VERDICT---
@@ -609,21 +319,12 @@ status: PASS
 reason: |
   Design document created and committed
 evidence: |
-  Created draft/design/issue-XX-*.md
+  Created [design_path] (commit)
 suggestion: |
 ---END_VERDICT---
 ```
 
-**Important**: output the verdict **directly to stdout**. Separately from Issue comments and Issue body updates, leave the final verdict block on stdout.
-
-### Criteria for choosing the status
-
 | status | Condition |
 |--------|-----------|
-| PASS | The design document is created and committed, or the design recheck on a restart via BACK is complete (Step 1.6 / 1.7) |
-| ABORT | Any of the following: (a) a one-way door is undecided by a human, or the priority between sources of truth is undecided / (b) the Issue requirements are logically broken and cannot be realized at the design level / (c) a restart via BACK, but the findings are fundamentally unfixable from the design-review viewpoint (e.g. the primary source itself is gone, the premise of the requirements has collapsed) |
-
-For a one-way door `ABORT`, list concretely in `suggestion` the items a human decides, the competing options and
-sources, and the condition for resuming. The design agent does not pick a plausible approach and continue.
-
-> **Important**: "implementation commits already exist" or "restarted via BACK" are **not** in themselves `ABORT` conditions. A restart via BACK is a legitimate transition in the workflow YAML specification, and Step 1.6 / 1.7 return with `PASS` (consistent with the `BACK` = send-back: rerun an earlier step definition at `docs/dev/workflow-authoring.md:130`).
+| PASS | The design document is created and committed, or the recheck of Step 1.7 is complete |
+| ABORT | A stop condition of Step 1 to 1.7, 2, 2.5 or 3 applies, or the requirements contradict each other and cannot be realized in a design |

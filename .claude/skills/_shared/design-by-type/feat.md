@@ -48,7 +48,6 @@ For a feat, the interface is the contract itself. Always fill in the following.
 ### 5. Change scope
 
 - State the affected modules and files explicitly
-- kaji is a single Python stack. The backend / frontend / fullstack Scope branching inherited from kamo2 is not handled
 
 ### 6. Approach (Minimal How)
 

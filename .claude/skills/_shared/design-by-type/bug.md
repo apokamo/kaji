@@ -62,7 +62,6 @@ In a bug fix, the interface is kept as a rule. If it changes:
 ### 6. Change scope
 
 - State the affected modules and files explicitly
-- kaji is a single Python stack. Scope branching is not handled
 
 ### 7. Approach (fix approach)
 
@@ -96,7 +95,7 @@ to PASS after the fix.
 
 - If specifications (`docs/cli-guides/`, the coding conventions of the `develop` procedure, `docs/dev/`) describe the OB as the "correct
   behavior", they are targets of the fix
-- Entries in the `CHANGELOG` / release notes (depends on operating rules; not currently used in kaji)
+- Entries in the `CHANGELOG` / release notes (when the repository uses them)
 
 ### 10. References
 

@@ -88,6 +88,18 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- **`/kaji-issue-design` is shorter, and the design document needs the section on
+  long-running acceptance only when it applies** (#745). The skill drops outdated
+  notes, repeated explanations and the checklist for reviewing its own sections
+  (629 lines before, 330 now). `/kaji-issue-review-design` no longer asks for
+  "Placement of long-running acceptance" in a design without such verification.
+  When a design has one, the section still needs numbers that fit the timeout, or a
+  separate step or workflow; without either, the review returns `RETRY` as before.
+  The skill now looks for, writes and commits the design document in the directory of
+  the `design_path` that kaji passes, so it also follows `[paths] design_dir`.
+  - Unchanged: the conditions that stop the design, the restart after a send-back,
+    the verdict values, and the other sections of the design document. Existing
+    design documents with a "None" section stay valid.
 - **Design and code reviews send back only important problems that can really
   occur** (#739). `_shared/review-proportionality.md` § 2 now defines `Must Fix`
   for `kaji-issue-{review,fix,verify}-{design,code}`: a violation (completion
