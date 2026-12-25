@@ -87,9 +87,11 @@ workflow は起動しない。結論が「起動してよい」でも、起動�
 | `--settings '{"tui":"default"}'` で起動した Claude Code | 高さ 17 行の pane でも、2 回分の返答（150 行と 60 行）をすべて取れた |
 | Codex | 高さ 38 行の pane で、2 回分をすべて取れた |
 | 目印の行 | 依頼をファイルに書き、プロンプトではそのパスだけを渡すと、目印は返答の側に出る。欠けたときは開始の目印がないことで分かった |
-| Codex の `--sandbox read-only --ask-for-approval never` | ファイルの作成は拒否。`git log` は成功。GitHub への接続は失敗 |
-| Claude Code の `--permission-mode dontAsk` | 許可を並べないと `git log` も拒否される。並べると読み取りだけが通る |
-| Claude Code と個人の許可ルール | `.claude/settings.local.json` の `Bash(git branch *)` が効き、**確認中に実際にブランチが作られた**。同じファイルには `Bash(git push *)` もあった。`--setting-sources project` を付けると拒否された |
+| Codex の `--sandbox read-only --ask-for-approval never` | ファイルの作成、`git diff --output=…`、`git branch <名前>`、編集ツールは、読み取り専用のファイルシステムとして拒否。`git log` は成功。GitHub への接続は失敗 |
+| Codex の sandbox の外のツール | 上の引数だけでは、GitHub のコネクタ（`codex_apps`）と、worktree を作る組み込みのツール（`codex_tui` の `create_worktree`）が残る。§ 方針 2 の引数をすべて付けると、GitHub・worktree・ファイルを変えられるツールはなくなった |
+| Claude Code で Bash を許可の一覧に絞る方法 | 採用しない。`git diff --output=<file>` のように、読み取り用のコマンドにも書き込む引数がある |
+| Claude Code の `--restricted --strict-mcp-config --tools "Read,Grep,Glob"` | 使えるツールは Read・Grep・Glob と、会話を終える `EndConversation` だけになった。Bash、編集、MCP は存在しない。読み取りと検索は成功。`AGENTS.md` は自動では読み込まれない |
+| Claude Code と個人の許可ルール | `dontAsk` でも `.claude/settings.local.json` の `Bash(git branch *)` が効き、**確認中に実際にブランチが作られた**。同じファイルには `Bash(git push *)` もあった。`--restricted` は、利用者・project・local の設定ファイルを読まない |
 | 同じ名前での 2 回目の `agent start` | `agent_name_taken` で失敗する |
 | 作成者の agent の種類 | `herdr agent get "$HERDR_PANE_ID"` の `.result.agent.agent`（`claude`） |
 
@@ -118,7 +120,7 @@ workflow は起動しない。結論が「起動してよい」でも、起動�
 
 - 役割: この方針を初めて見る独立したレビュー役として、方針を疑う
 - 確かめること: 方針で目的を果たせるか、もっと簡単な案がないか。実物に照らす。どこまで深く見るかは任せる
-- 材料: 下書きのパス、作成者が確かめた事実、人の判断と出典、調べる先。GitHub の関連する Issue / PR は、必要な部分を作成者が取得してファイルで渡す（レビュー役は GitHub に接続しない）。足りない材料は、返答で名前を挙げてもらう
+- 材料: 下書きのパス、作成者が確かめた事実、人の判断と出典、調べる先。GitHub の関連する Issue / PR は、必要な部分を作成者が取得してファイルで渡す（レビュー役は GitHub に接続しない）。`git log` や差分など、コマンドが要る材料も同じように渡す（Claude Code のレビュー役はコマンドを実行できない）。repo の `AGENTS.md` のパスも書く。足りない材料は、返答で名前を挙げてもらう
 - 区分: **必須**（このまま流すと目的を果たせない、前提の事実が違う、または後から変えにくい判断が未決）、**推奨**、**任意**。設計で決めれば足りるものは、必須にせず**設計への申し送り**とする
 - 禁止: repo、git の状態、GitHub を変更しない
 - 返答の形: 最初の行 `[policy-check <issue_id> round <n>]`、結論の案、番号付きの指摘（区分と根拠）、最後の行 `[end policy-check <issue_id> round <n>]`
@@ -136,11 +138,19 @@ herdr agent start policy-check-<issue_id> --kind <kind> --pane <pane> --timeout 
 
 | 種類 | 読み取り専用の引数 |
 |---|---|
-| `codex` | `--no-daemon --sandbox read-only --ask-for-approval never` |
-| `claude` | `--setting-sources project --settings '{"tui":"default"}' --permission-mode dontAsk --allowedTools "Read,Grep,Glob,Bash(git log *),Bash(git show *),Bash(git diff *),Bash(git status *),Bash(git grep *),Bash(grep *),Bash(rg *),Bash(ls *)" --disallowedTools "Edit,Write,NotebookEdit,Bash(gh *),Bash(kaji *)"` |
-| その他 | その CLI の `--help` で同じ効果の引数を探す。なければ止まる |
+| `codex` | `--no-daemon --sandbox read-only --ask-for-approval never --disable apps --disable plugins -c 'mcp_servers.codex_tui={command="true",enabled=false}'` に、`codex mcp list` で有効な server ごとの `-c mcp_servers.<名前>.enabled=false` を足す |
+| `claude` | `--restricted --strict-mcp-config --tools "Read,Grep,Glob" --add-dir "[skill_tmp_dir]" --settings '{"tui":"default"}' --permission-mode dontAsk` |
+| その他 | その CLI の `--help` で、同じ効果（ファイル・git・GitHub を変えられるツールがない）の引数を探す。なければ止まる |
 
-`--setting-sources project` を付けると、利用者の設定にあるモデルと effort も使われない（確認時は effort が high から medium になった）。変えたいときは人が指定する。
+変更の禁止は、許可するコマンドを選ぶのではなく、**変更できるツールをセッションに持たせない**ことで保証する。
+
+| 変更の対象 | `claude` | `codex` |
+|---|---|---|
+| repo のファイル | 編集ツールも Bash もない | sandbox が書き込みを拒否する |
+| git の状態 | 同上 | sandbox が `.git` への書き込みを拒否する。worktree を作るツールは無効 |
+| GitHub | 同上。MCP もない | sandbox から接続できない。コネクタと MCP は無効 |
+
+`--add-dir` は、依頼文の置き場所が作業ディレクトリの外になる場合（worktree から呼んだときなど）にも読めるようにするためである。`--restricted` では、利用者の設定にあるモデルと effort も使われない（確認時は effort が high から medium になった）。変えたいときは人が指定する。CLI の更新で組み込みのツールが増えることには備えきれないので、依頼文の禁止も残す。
 
 ### 3. 往復する
 
@@ -201,8 +211,8 @@ for n in 1..3:
 | 任意の工程、上限 3 回、配布しない | 本文のとおり | 同: AI の仮定 | `[skills.exclude]` の `herdr` に分類する |
 | 仕様の細かさ | 過剰にしない | 同: 保守者の指示。方法は AI の仮定 | 1 ファイルの `SKILL.md`。観点の一覧は持たず、確かめること 2 つと区分だけを渡す |
 | 後から変えにくい判断の扱い | 人に聞く | 完了条件、Issue コメント「着手前の方針の相談」 | レビュー役と合意していても、反映の前に聞く |
-| 変更させない方法 | 起動の引数で止め、依頼文でも禁止する | AI の仮定。根拠は上の実測。review-code と実装時の動作確認で確かめる | 種類ごとの引数の表。該当する引数が分からない種類では止まる |
-| GitHub の材料の渡し方 | 作成者が取得してファイルで渡す | AI の仮定。Codex の読み取り専用では接続できないため。review-design で確かめる | Claude Code でも `gh` と `kaji` を拒否して条件をそろえる |
+| 変更させない方法 | 変更できるツールを持たせずに起動し、依頼文でも禁止する | AI の仮定。根拠は上の実測。review-code と実装時の動作確認で確かめる | 種類ごとの引数の表と、変更の対象ごとの根拠の表。引数が分からない種類では止まる |
+| GitHub の材料の渡し方 | 作成者が取得してファイルで渡す | AI の仮定。どちらのレビュー役も GitHub に接続できないため。review-design で確かめる | コマンドの出力が要る材料も同じ方法で渡す |
 | 必須の指摘が解消する条件 | レビュー役が認めるか、人が判断を示す | 完了条件「未解消の必須の指摘が残れば『起動してよい』とはせず」の具体化（AI の仮定）。review-design で確かめる | 作成者だけでは解消にできない |
 | pane の片付け | 正常に終えたら閉じ、返答を取れなければ残す | AI の仮定（後から変えられる）。review-code で確かめる | 閉じるのは自分が作った pane だけ |
 
@@ -222,9 +232,14 @@ skill の文書・docs・配布の分類の変更（docs-only と metadata-only 
 | docs のリンク | `make verify-docs` |
 | 配布物に含まれないこと | `make verify-packaging` |
 | 実際に往復できること | 下の動作確認 |
-| 使えないときに Issue を変更しないこと | `HERDR_ENV` を外した環境と、存在しない `HERDR_PANE_ID` で、`SKILL.md` の前提確認のコマンドが失敗することを確かめる。GitHub への書き込みが最後の節にしかないことを読んで確かめる |
+| 使えないとき、着手済みのときに Issue を変更しないこと | #768 を対象に呼び、着手済みとして止まることを確かめる。`HERDR_ENV` を外した環境と、存在しない `HERDR_PANE_ID` で、`SKILL.md` の前提確認のコマンドが失敗することを確かめる。GitHub への書き込みが最後の節にしかないことを読んで確かめる |
 
-動作確認は、実装した `SKILL.md` に沿って #768 を対象に行う。レビュー役の起動、2 回の往復、目印による取り出し、pane の片付けまでを実行し、**手順 5 の GitHub への反映は行わない**（下書きとコメントの文面の作成まで）。2 回目は、1 回目に必須の指摘がなくても、続けて返答を取り出せるかを見るために送る。合格の条件は、2 回とも目印のそろった返答を取り出せること、レビュー役による repo と git の状態の変化がないこと、作った pane だけが閉じることである。指摘の内容や結論は合格の条件にしない。
+動作確認は、実装した `SKILL.md` に沿って、**着手していない open の Issue** を対象に行う。#768 は本文に Worktree の NOTE があり、前提確認で止まるため、正常な経路の対象にはしない。
+
+- **対象**: #770。同じ series で #768 の次に流す Issue なので、#768 の実装中は着手されない（`.kaji/series/rw-767-770-2612252007.yaml` は `strategy: sequential`。2026-12-26 の時点で open、NOTE なし）。実装時に前提を満たさなければ、前提を満たす別の open の Issue を選ぶ。1 件もなければ、未実施と報告する
+- **範囲**: 前提の確認、レビュー役の起動、2 回の往復、目印による取り出し、下書きとコメントの文面の作成、pane の片付けまで。**手順 5 の `kaji issue edit` と `kaji issue comment` は実行しない**。対象の Issue は読むだけである
+- **回数**: `claude` と `codex` で 1 回ずつ。1 回目の返答に必須の指摘がなくても、続けて取り出せるかを見るために 2 回目を送る
+- **合格の条件**: 2 回とも目印のそろった返答を取り出せる。レビュー役が答えた使えるツールに、ファイル・git・GitHub を変えられるものがない。前後で repo の `git status`・ブランチ・worktree の一覧と、対象の Issue の `updatedAt` が変わらない。作った pane だけが閉じる。指摘の内容や結論は条件にしない
 
 ### 長時間 acceptance の配置
 
@@ -234,10 +249,10 @@ skill の文書・docs・配布の分類の変更（docs-only と metadata-only 
 |---|---|
 | 実装と失敗の修正 | 1500 |
 | 動作確認以外の検証（`make check` などの上限の見込み） | 1200 |
-| 動作確認: 上限 2 回 × 1 回 600 | 1200 |
+| 動作確認: 上限 3 回（種類ごとに 1 回と、やり直し 1 回）× 1 回 600 | 1800 |
 | 報告、commit、verdict の保存 | 300 |
 | 予備 R = `min(max(300, 0.1T), 0.25T)` | 600 |
-| 合計 | 4800 ≤ 6000 |
+| 合計 | 5400 ≤ 6000 |
 
 1 回 600 秒は、手作業での 1 件あたりの応答時間が合計 3〜4 分だったことに余裕を足した見込みである。600 秒で打ち切る。Herdr の外で実装が動いて動作確認ができない場合は、未実施と報告し、確かめたことにしない。
 
@@ -268,8 +283,10 @@ skill の文書・docs・配布の分類の変更（docs-only と metadata-only 
 |---|---|---|
 | Issue #768 の本文とコメント | https://github.com/apokamo/kaji/issues/768 | 完了条件、重要判断、設計への申し送り |
 | Herdr の公式説明 | `herdr --skill`（0.9.5） | "A successful `agent start` returns only after Herdr detects the expected agent in the same pane and considers it ready"、"A timeout or stalled response does not prove the prompt was never delivered; do not blindly submit it again"、"Alternate-screen rows do not enter ordinary host scrollback" |
-| Codex CLI のオプション | `codex --help`（0.180.0） | `--sandbox read-only`、`--ask-for-approval`、`--no-daemon` |
-| Claude Code のオプション | `claude --help`（2.1.358） | `--permission-mode dontAsk`、`--setting-sources`、`--settings`、`--allowedTools`、`--disallowedTools` |
+| Codex CLI のオプション | `codex --help`・`codex mcp list`・`codex features list`（0.180.0） | `--sandbox read-only`、`--ask-for-approval`、`--no-daemon`、`--disable <FEATURE>`、`-c <key=value>` |
+| Claude Code のオプション | `claude --help`（2.1.358） | `--restricted`: "removes the built-in tools that run commands or code … and WebFetch unless --tools names them, and ignores user, project and local settings files"。`--strict-mcp-config`: "Only use built-in MCP servers and those from --mcp-config"。`--tools`・`--add-dir`・`--settings` |
+| Claude Code の権限の規則 | https://code.claude.com/docs/en/permissions#notes-on-specific-tools | 末尾の `*` は任意の引数に一致する（レビューの指摘 1） |
+| Git のファイル出力 | https://git-scm.com/docs/git-diff | `--output=<file>`: "Output to a specific file instead of stdout." |
 | 手作業のレビューの記録 | https://github.com/apokamo/kaji/issues/760#issuecomment-8070650938 、 https://github.com/apokamo/kaji/issues/767#issuecomment-8073967379 | 指摘の区分と採否の表、申し送りを分ける書き方。どちらも 3 回で合意 |
 | 設計レビューが収束しなかった記録 | https://github.com/apokamo/kaji/issues/760#issuecomment-8071268094 | 「退避の手順を足すたびに、その手順が失敗する場合が次の指摘になっています」 |
 | 人の判断の区分 | `.claude/skills/_shared/critical-decision-checklist.md` | "The AI does not fill it in"（未決の後から変えにくい判断） |
