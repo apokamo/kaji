@@ -271,7 +271,7 @@ Extra rules that are **not** covered by the GitHub specification, but that the k
 
 ### Affected skills
 
-`/kaji-issue-design` (Step 2.6 design self-check output), `/kaji-issue-implement` (Step 8.5
+`/kaji-issue-design`, `/kaji-issue-implement` (Step 8.5
 pre-handoff review output), `/kaji-issue-review-design`, `/kaji-issue-review-code`,
 `/kaji-issue-fix-design`, `/kaji-issue-fix-code`, `/kaji-i-doc-review`, `/kaji-i-doc-fix`, `/kaji-pr-fix`,
 `/kaji-pr-verify`, `/kaji-i-pr`, `/kaji-i-dev-final-check`, `/kaji-i-doc-final-check`,

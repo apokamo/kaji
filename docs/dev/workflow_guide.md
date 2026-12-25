@@ -422,7 +422,7 @@ runs the shared
 `kaji-baseline-precheck` script step once, right after the design is approved. For the artifact and the known-failure policy, see
 [baseline-check.md](baseline-check.md).
 
-Right before each hand-off (`design → review-design` / `implement → review-code`), the session that did the work runs a **pre-handoff review** (design: self-check against the review-design rubric; implement: comparison of the design document's items with the implementation and tests). For details, see [development_workflow.md § Pre-Handoff Review](development_workflow.md#pre-handoff-review).
+Right before the `implement → review-code` hand-off, the session that did the work runs a **pre-handoff review** (comparison of the design document's items with the implementation and tests). The design document is judged by `review-design`. For details, see [development_workflow.md § Pre-Handoff Review](development_workflow.md#pre-handoff-review).
 
 Details: [development_workflow.md](development_workflow.md)
 

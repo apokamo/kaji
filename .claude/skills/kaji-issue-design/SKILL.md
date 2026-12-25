@@ -58,6 +58,7 @@ Read the following documents with the Read tool before starting work.
    and read only the linked sections. This step runs no tests: when a category is missing, write
    `<category>: not defined` in the report and continue
 2. **Critical decision checklist**: `.claude/skills/_shared/critical-decision-checklist.md`
+3. **Review criteria**: `.claude/skills/kaji-issue-review-design/SKILL.md` Step 1.5 and Step 2. The independent review judges the design document by these criteria
 
 ## Preconditions
 
@@ -522,83 +523,6 @@ Check the quality of the design document and whether the Issue's Completion crit
 
 If anything is missing, supplement the design document before committing. Include the conditions checked at this stage in the Issue comment of Step 4 as evidence for later steps.
 
-### Step 2.6: Self-Check (before handoff / MANDATORY)
-
-Compare the design document in progress against the `/kaji-issue-review-design` rubric to suppress optimism bias right before handoff. **Do not create a duplicate checklist**. Refer to the review-design SKILL.md as the **single source of the rubric**, and if anything is missing, supplement the design document before proceeding to Step 3 (commit).
-
-#### Sections of the review-design rubric to refer to
-
-**Read directly** the following sections of `.claude/skills/kaji-issue-review-design/SKILL.md`:
-
-1. **Step 1.5 (primary sources and the Gate Check)**
-   - Whether the design document's "References (Primary Sources)" lists URLs/paths
-   - Whether the quotes / summaries of primary sources work as "support for design decisions"
-   - Whether the accessibility rule (public URL / login required / internal only) is violated
-   - Whether the design document's "Key decision provenance" has the 4 elements (decision / approach / source or assumption / refinement made in the design)
-   - Whether the source of human decisions can be verified, and whether AI assumptions have a basis and a place where a later step checks them
-2. **Step 2 § Get the type and weight the viewpoints**
-   - Whether the weighting table for the adopted type label (feat / bug / refactor / docs) and the emphasis of the design document agree
-   - **feat**: whether there are alternatives / use cases / usage examples
-   - **bug**: primary-source support for OB / EB / minimal reproduction steps / the "why" of the root cause / investigation of other breakages with the same root
-   - **refactor**: baseline measurement command / measurability of improvement metrics / declaration that the public interface is unchanged / safety-net approach
-3. **Step 2 § Review criteria 1–5**
-   - 1. Abstraction and separation of responsibilities (What & Why / Constraints)
-   - 2. Interface design (Usage Sample / Idiomatic / Naming)
-   - 3. Reliability and edge cases (Source of Truth / Error Handling / divergence from primary sources)
-   - 4. Testability (verification viewpoints per test size / mapping to the 4 conditions of the test conventions resolved with the `test` procedure / ruling out illegitimate reasons for omission)
-   - 5. Affected documents
-4. **Key decisions and provenance**
-   - Whether it follows the 3 kinds and the reversibility criterion of `_shared/critical-decision-checklist.md`
-   - Whether human decision sources and AI assumptions are distinguished, and whether assumptions have a place where a later step checks them
-   - Whether the source of truth is not overwritten, weakened, or demoted
-   - If an undecided one-way door is found, do not hand off; `ABORT`
-
-#### Self-Check procedure
-
-1. Read the 4 sections above in order
-2. Reread the design document and evaluate internally how well it meets the checklist items of each section
-3. If something is missing, **supplement the design document before proceeding to Step 3** (after supplementing, rerun this Step 2.6)
-4. Copy the result (the decision per section and whether anything was missing) into the `## Self-Check result` section of the Issue comment in Step 4
-
-#### Output format (for copying into the Issue comment, used in Step 4)
-
-```markdown
-## Self-Check result (design pre-handoff)
-
-- **Route**: main-session self-check
-- **Target commit**: <git-sha>
-- **Rubric referred to**: `/kaji-issue-review-design` SKILL.md Step 1.5 / Step 2 § type weighting / Step 2 § key decision audit / Step 2 § review criteria 1–5
-
-### Step 1.5: Gate Check (primary sources, provenance)
-- Decision: ✅ / ⚠️ / ❌
-- Basis: the state of the design document's "References (Primary Sources)" and "Key decision provenance" sections
-
-### Step 2 § type weighting (type: <adopted type>)
-- Decision: ✅ / ⚠️ / ❌
-- Basis: agreement with the emphasized viewpoints
-
-### Step 2 § key decision audit
-- Decision: ✅ / ⚠️ / ❌
-- Basis: the results of checking provenance, human decisions, AI assumptions, and the source of truth
-
-### Step 2 § review criteria 1–5
-- 1. Abstraction and separation of responsibilities: ✅ / ⚠️ / ❌
-- 2. Interface design: ✅ / ⚠️ / ❌
-- 3. Reliability and edge cases: ✅ / ⚠️ / ❌
-- 4. Testability: ✅ / ⚠️ / ❌
-- 5. Affected documents: ✅ / ⚠️ / ❌
-
-### Supplemented items
-- (List the gaps detected before supplementing and what was supplemented. If none, "None")
-
-### Self-Check Verdict
-- **Yes** — ready for handoff (all ✅, or only ⚠️ that have been supplemented)
-- **With fixes** — this phase must be run again after supplementing
-- **No** — a large fix equivalent to `/kaji-issue-fix-design` is needed (cannot be resolved within this phase)
-```
-
-> **Convention**: do not write an auto-close hazard pattern (`Clos(e[sd]?|ing)` / `Fix(e[sd]|ing)?` / `Resolv(e[sd]?|ing)` / `Implement(s|ing|ed)?` immediately followed by `#[0-9]`) in this comment body. Refer to findings only in the form `Finding N` / `Must Fix item N` / `point N` (see: [`docs/dev/shared_skill_rules.md`](../../../docs/dev/shared_skill_rules.md) § auto-close keyword avoidance convention).
-
 ### Step 3: Commit
 
 Before committing, follow [_shared/project-procedures.md § Before every commit](../_shared/project-procedures.md#before-every-commit):
@@ -642,10 +566,6 @@ Created the design document.
 ### Test strategy
 
 - (Main verification points)
-
-### Self-Check result (design pre-handoff)
-
-(Paste the "Self-Check result" block generated in Step 2.6 as is: Route / Target commit / Rubric referred to / decisions for the 5 viewpoints / supplemented items / Verdict)
 
 ### Staged check of the Completion criteria
 

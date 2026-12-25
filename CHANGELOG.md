@@ -92,6 +92,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   you have, it reports an `edited` conflict, changes nothing and exits 1;
   resolve it as described in `docs/guides/adopting-kaji.md` § Resolving update
   conflicts, then run `kaji update` again.
+- **`/kaji-issue-design` no longer scores its own design document** (#736). The
+  Self-Check step before the commit and the `Self-Check result` section of the
+  design comment are gone. The session reads the criteria of
+  `/kaji-issue-review-design` before it starts writing, and that independent
+  review makes the judgment. `docs/dev/development_workflow.md` § Pre-Handoff
+  Review lists where each point is checked. The stop on an undecided one-way
+  door, the check of the completion criteria and the design document template are
+  unchanged.
 - **The skills read past verdicts with the new command
   `kaji issue read-verdicts <issue_id> --for <step_id>`** (#720). It replaces the
   bash and `jq` blocks that 11 skills used to find open send-backs, count the

@@ -404,7 +404,7 @@ kaji run .kaji/wf/official/dev.yaml 247 --agent-runner headless
 `kaji-baseline-precheck` script step を 1 回実行する。artifact と既知 failure ポリシーは
 [baseline-check.md](baseline-check.md) を参照する。
 
-各 hand-off 直前（`design → review-design` / `implement → review-code`）には、作業した session が **pre-handoff review** を行う（design: review-design の rubric による self-check、implement: 設計書の項目と実装・テストの照合）。詳細は [development_workflow.md § Pre-Handoff Review](development_workflow.md#pre-handoff-review) を参照。
+`implement → review-code` の hand-off の直前には、作業した session が **pre-handoff review**（設計書の項目と実装・テストの照合）を行う。設計書は `review-design` が判定する。詳細は [development_workflow.md § Pre-Handoff Review](development_workflow.md#pre-handoff-review) を参照。
 
 詳細: [development_workflow.md](development_workflow.md)
 
