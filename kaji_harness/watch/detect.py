@@ -149,6 +149,20 @@ class DetectResult:
     waiting: Mapping[int, datetime] = field(default_factory=dict)
 
 
+@dataclass(frozen=True)
+class LaunchDecision:
+    """保留中の event の triage を起動するかの判定（#737）。
+
+    Attributes:
+        action: ``launch`` は起動する、``skip`` は解決済みなので取りやめる、``hold`` は
+            判定できないので保留を続ける。
+        reason: ``skip`` / ``hold`` の理由（ログ用。``launch`` は空文字）。
+    """
+
+    action: Literal["launch", "skip", "hold"]
+    reason: str = ""
+
+
 def _step_of(issue: WatchIssue) -> tuple[str | None, str | None, int | None]:
     run = issue.latest_run
     if run is None:
@@ -371,19 +385,90 @@ def detect_events(
     )
 
 
+def decide_launch(
+    key: str, issue: WatchIssue | None, ledger: Ledger, progress: Progress | None
+) -> LaunchDecision:
+    """保留中の event の停止が解決済みかを、今の事実から判定する（#737）。
+
+    Args:
+        key: 保留中の event の key。
+        issue: その周の Issue の事実（なければ ``None``）。
+        ledger: 既知の event と record。
+        progress: 保留中の event の進み具合（event ファイルを読めなければ ``None``）。
+
+    Returns:
+        起動の可否。事実を読めず判定できないときは ``hold``。
+    """
+    # Ledger.has() は保存済みの event key でも真になるので、record だけを見る
+    if ledger.last_record(key) is not None:
+        return LaunchDecision("skip", "the event already has a record")
+    if issue is None:
+        return LaunchDecision("hold", "no facts for the Issue")
+    if not issue.is_open:
+        return LaunchDecision("skip", "the Issue is closed")
+    if issue.latest_run is None:
+        return LaunchDecision("hold", "the latest run is unknown")
+    parts = _key_parts(key)
+    run_id, _, _ = _step_of(issue)
+    if run_id != parts[2]:
+        return LaunchDecision("skip", f"a newer run exists ({run_id})")
+    if parts[1] in ("pane_idle", "log_stall"):
+        stopped = _decide_running_step(parts, issue)
+        if stopped is not None:
+            return stopped
+    handoff = ledger.handoff_progress(issue.issue)
+    if handoff is not None and progress is None:
+        return LaunchDecision("hold", "the progress of the event is unreadable")
+    if handoff is not None and handoff == progress:
+        return LaunchDecision("skip", "a handoff is active for the same progress")
+    return LaunchDecision("launch")
+
+
+def _decide_running_step(parts: list[str], issue: WatchIssue) -> LaunchDecision | None:
+    """``pane_idle`` / ``log_stall`` の run が、まだ同じ step・attempt で実行中かを判定する。
+
+    同じ step・attempt で実行中なら ``None``（ほかの条件に進む）。
+    """
+    run = issue.latest_run or {}
+    termination = run.get("termination")
+    if termination in ("ended", "vanished"):
+        return LaunchDecision("skip", f"the run is no longer running ({termination})")
+    if termination != "running":
+        return LaunchDecision("hold", "the state of the run is unknown")
+    _, step, attempt = _step_of(issue)
+    if step is None and (parts[3], parts[4]) != (str(None), str(None)):
+        # run.log を読めない周。始まった step が消えることはないので、進んだとはみなさない。
+        # ID が文字列 "None" の step もあるので、始まる前の key かは attempt と合わせて見分ける
+        return LaunchDecision("hold", "the current step is unreadable")
+    if (str(step), str(attempt)) != (parts[3], parts[4]):
+        return LaunchDecision("skip", f"the run moved on to {step} (attempt {attempt})")
+    return None
+
+
 def _failed(target: Target | None) -> bool:
     return (
         target is not None and target.basis is TargetBasis.FAILED_RUN and target.run_id is not None
     )
 
 
-def _key_parts(key: str) -> list[str]:
-    """event key を ``:`` で分ける（``<issue>:<kind>:<run_id>:<step>:<attempt>:<episode>...``）。"""
-    return key.split(":")
-
-
 #: event の種類ごとの、接尾辞のない key の要素数（``<issue>:<kind>:<run_id>[:<step>:<attempt>:<episode>]``）
 _BASE_KEY_PARTS: Mapping[str, int] = {"pane_idle": 6, "aborted": 3, "log_stall": 6}
+
+
+def _key_parts(key: str) -> list[str]:
+    """event key を要素に分ける（``<issue>:<kind>:<run_id>:<step>:<attempt>:<episode>...``）。
+
+    step ID は ``:`` を含みうるので、前の 3 要素と、後ろの attempt・episode・接尾辞を
+    除いた残りを step の 1 要素にまとめる（PR #748）。
+    """
+    parts = key.split(":")
+    base = _BASE_KEY_PARTS.get(parts[1], 3) if len(parts) > 1 else len(parts)
+    if base < 6 or len(parts) <= base:
+        return parts
+    end = len(parts)
+    while end > base and _is_rerun_suffix(parts[end - 1]):
+        end -= 1
+    return [*parts[:3], ":".join(parts[3 : end - 2]), *parts[end - 2 :]]
 
 
 def _is_rerun_suffix(part: str) -> bool:

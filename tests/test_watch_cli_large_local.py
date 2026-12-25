@@ -17,7 +17,7 @@ import pytest
 
 from kaji_harness import continue_ledger
 from kaji_harness.runstate.process import current_process_record
-from kaji_harness.watch.models import PaneIdleState, WatchState
+from kaji_harness.watch.models import EventState, PaneIdleState, WatchState
 from kaji_harness.watch.store import WatchStore
 from tests.fake_herdr_cli import write_executable
 from tests.runstate_helpers import start, step_start, write_config, write_run
@@ -169,7 +169,31 @@ def test_auto_recovery_limit_exit_5_and_recoveries(repo: Path) -> None:
     assert [(r["count"], r["limit"]) for r in document["recoveries"]] == [(1, 3), (2, 3), (3, 3)]
     events = _kaji(repo, "watch", "events", "--json")
     assert events.returncode == 0, events.stderr
-    assert json.loads(events.stdout)["schema_version"] == 2
+    assert json.loads(events.stdout)["schema_version"] == 3
+
+
+def test_events_show_skipped_launch(repo: Path) -> None:
+    """Issue #737: 起動を取りやめた event が ``skipped`` と表示される（JSON は schema v3）。"""
+    _declare(repo)
+    key = "101:aborted:261115000000"
+    event = EventState(
+        key=key,
+        kind="aborted",
+        issue=101,
+        run_id="261115000000",
+        detected_at="2026-11-15T03:00:00+00:00",
+        event_file=str(repo / "event.json"),
+        launch_status="skipped",
+    )
+    WatchStore(repo / ".kaji-artifacts").save_state(WatchState(events={key: event}))
+    text = _kaji(repo, "watch", "events")
+    assert text.returncode == 0, text.stderr
+    assert text.stdout.splitlines() == [f"{key}  skipped  {repo / 'event.json'}"]
+    listing = _kaji(repo, "watch", "events", "--json")
+    assert listing.returncode == 0, listing.stderr
+    document = json.loads(listing.stdout)
+    assert document["schema_version"] == 3
+    assert [(e["key"], e["launch_status"]) for e in document["events"]] == [(key, "skipped")]
 
 
 def test_retry_outside_herdr_exit_2(repo: Path) -> None:

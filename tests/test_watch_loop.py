@@ -3,17 +3,27 @@
 from __future__ import annotations
 
 import json
+import shutil
 import socket
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
 
 from kaji_harness.providers import Comment, Issue, Label
+from kaji_harness.runstate.process import current_process_record
+from kaji_harness.watch import service
 from kaji_harness.watch.herdr import TabRef
 from kaji_harness.watch.loop import WatchDeps, run_once
-from kaji_harness.watch.models import EventState, ReportState, WatchState
+from kaji_harness.watch.models import (
+    EventState,
+    PaneIdleState,
+    ReportState,
+    StallState,
+    WatchState,
+)
 from kaji_harness.watch.store import WatchStore
 from tests.runstate_helpers import end, record, start, step_start, write_run
 
@@ -789,3 +799,337 @@ def test_r6_status_reflects_recovered_and_open_tabs(tmp_path: Path) -> None:
     shown = service.status(deps)["issues"][0]
     assert shown["suppressed_until_progress"] is False
     assert shown["triage_tab"] is None
+
+
+# ---------------------------------------------------------------------------
+# 保留した event の triage を、停止が解決済みなら起動しない（Issue #737）
+# ---------------------------------------------------------------------------
+
+RUN_A = "261115000000"
+RUN_B = "261115010000"
+RUN_C = "261115020000"
+HELD_ABORTED = f"101:aborted:{RUN_B}"
+LAUNCHED_IDLE = f"101:pane_idle:{RUN_A}:implement:1:0"
+HELD_STALL = f"101:log_stall:{RUN_A}:implement:1:0"
+
+
+@dataclass
+class Held:
+    """先の triage タブが開いていて、2 件目の event を保留している状態。"""
+
+    provider: FakeProvider
+    herdr: FakeHerdr
+    deps: WatchDeps
+    key: str
+
+    def status(self, key: str | None = None) -> str:
+        return self.deps.store.load_state().events[key or self.key].launch_status
+
+    def record(self, outcome: str, key: str | None = None) -> None:
+        event = self.deps.store.load_state().events[key or self.key]
+        path = Path(event.event_file)
+        service.record(self.deps, path, outcome, comment_url=None, summary=None)  # type: ignore[arg-type]
+
+    def fail_run(self, run_id: str) -> None:
+        events = [start(), step_start("implement"), end("ERROR")]
+        _write_ended_run(self.deps.artifacts_dir, run_id, events)
+
+    def complete_run(self, run_id: str) -> None:
+        events = [start(), step_start("implement"), end("COMPLETE")]
+        _write_ended_run(self.deps.artifacts_dir, run_id, events)
+
+    def close_issue(self) -> None:
+        self.provider.issues[101].state = "closed"
+        self.provider.issues[101].state_reason = "completed"
+
+    def close_tab_and_poll(self) -> int:
+        """先のタブを閉じて 1 周回し、その周に起動した triage の数を返す。"""
+        before = len(self.herdr.runs)
+        self.herdr.tabs = []
+        run_once(self.deps)
+        return len(self.herdr.runs) - before
+
+
+def _held_aborted(tmp_path: Path) -> Held:
+    provider, herdr, deps = _aborted_setup(tmp_path)
+    held = Held(provider, herdr, deps, HELD_ABORTED)
+    run_once(deps)
+    held.fail_run(RUN_B)
+    run_once(deps)
+    assert (len(herdr.runs), held.status()) == (1, "detected")
+    return held
+
+
+def _write_running_run(
+    artifacts: Path,
+    *,
+    step: str = "implement",
+    attempt: int = 1,
+    raw_log: str | None = None,
+) -> None:
+    """このプロセスが生きている間、実行中と判定される run（pane 付き）。"""
+    pane = {"pane_id": "p_step", "origin_pane": "p_o", "kaji_run": "token"}
+    write_run(
+        artifacts,
+        "101",
+        RUN_A,
+        [start(), step_start(step, attempt)],
+        process=current_process_record("run", run_id=RUN_A),
+        raw_log=raw_log,
+        panes={(step, attempt): pane},
+    )
+
+
+def _held_log_stall(tmp_path: Path, step: str = "implement") -> Held:
+    """同じ周に ``pane_idle`` と ``log_stall`` が出て、後者を保留している。"""
+    herdr = FakeHerdr()
+    herdr.owned_agent_status = lambda *_: "idle"  # type: ignore[method-assign]
+    provider = FakeProvider({101: FakeIssue(labels={"state:running"})})
+    deps = _deps(tmp_path, provider, herdr)
+    _write_running_run(deps.artifacts_dir, step=step)
+    idle = PaneIdleState(run_id=RUN_A, step=step, attempt=1, idle_polls=1)
+    stall = StallState(
+        signature=[RUN_A, step, "1", "running"],
+        since=(NOW - timedelta(hours=2)).isoformat(),
+    )
+    deps.store.save_state(WatchState(pane_idle={"101": idle}, stall={"101": stall}))
+    run_once(deps)
+    held = Held(provider, herdr, deps, f"101:log_stall:{RUN_A}:{step}:1:0")
+    assert (len(herdr.runs), held.status(f"101:pane_idle:{RUN_A}:{step}:1:0"), held.status()) == (
+        1,
+        "launched",
+        "detected",
+    )
+    return held
+
+
+def _held_log_stall_step_named_none(tmp_path: Path) -> Held:
+    """step ID が文字列 ``None``（step が始まる前の key と同じ表記になる）。"""
+    return _held_log_stall(tmp_path, step="None")
+
+
+def _held_log_stall_step_with_colon(tmp_path: Path) -> Held:
+    """step ID が event key の区切りと同じ ``:`` を含む。"""
+    return _held_log_stall(tmp_path, step="build:linux")
+
+
+def _handoff_then_recovered(held: Held) -> None:
+    held.record("handoff")
+    held.record("recovered")
+
+
+def _completed_and_closed(held: Held) -> None:
+    held.complete_run(RUN_C)
+    held.close_issue()
+
+
+def _stalled_run_completed_and_closed(held: Held) -> None:
+    held.complete_run(RUN_A)
+    held.close_issue()
+
+
+@pytest.mark.parametrize(
+    ("setup", "resolve"),
+    [
+        pytest.param(_held_aborted, lambda h: h.record("handoff"), id="handoff"),
+        pytest.param(_held_aborted, _handoff_then_recovered, id="handoff-recovered"),
+        pytest.param(_held_aborted, lambda h: h.complete_run(RUN_C), id="new-run-complete"),
+        pytest.param(_held_aborted, _completed_and_closed, id="new-run-complete-closed"),
+        pytest.param(_held_log_stall, _stalled_run_completed_and_closed, id="stall-run-complete"),
+        pytest.param(
+            _held_log_stall, lambda h: h.record("handoff", LAUNCHED_IDLE), id="sibling-handoff"
+        ),
+    ],
+)
+def test_held_event_is_skipped_when_stop_is_resolved(
+    tmp_path: Path, setup: Callable[[Path], Held], resolve: Callable[[Held], None]
+) -> None:
+    held = setup(tmp_path)
+    resolve(held)
+    assert held.close_tab_and_poll() == 0
+    assert held.status() == "skipped"
+    # 終端: 次の周でも起動しない
+    assert held.close_tab_and_poll() == 0
+    assert held.status() == "skipped"
+
+
+@pytest.mark.parametrize("setup", [_held_aborted, _held_log_stall, _held_log_stall_step_with_colon])
+def test_held_event_still_stopped_is_launched_exactly_once(
+    tmp_path: Path, setup: Callable[[Path], Held]
+) -> None:
+    held = setup(tmp_path)
+    assert held.close_tab_and_poll() == 1
+    assert held.status() == "launched"
+    assert held.close_tab_and_poll() == 0
+
+
+def test_held_event_of_older_run_is_skipped_and_newer_one_launched_in_same_poll(
+    tmp_path: Path,
+) -> None:
+    held = _held_aborted(tmp_path)
+    held.fail_run(RUN_C)
+    run_once(held.deps)
+    newer = f"101:aborted:{RUN_C}"
+    assert (held.status(), held.status(newer)) == ("detected", "detected")
+    assert held.close_tab_and_poll() == 1
+    assert (held.status(), held.status(newer)) == ("skipped", "launched")
+
+
+def _hide_runs(held: Held) -> Callable[[], None]:
+    runs = held.deps.artifacts_dir / "101" / "runs"
+    hidden = runs.with_name("runs.hidden")
+    runs.rename(hidden)
+
+    def restore() -> None:
+        shutil.rmtree(runs, ignore_errors=True)
+        hidden.rename(runs)
+
+    return restore
+
+
+def _break_log(held: Held, run_id: str) -> Callable[[], None]:
+    log = held.deps.artifacts_dir / "101" / "runs" / run_id / "run.log"
+    original = log.read_bytes()
+    log.write_bytes(b"\xff\xfe broken")
+
+    def restore() -> None:
+        log.write_bytes(original)
+
+    return restore
+
+
+def _break_log_and_process(held: Held) -> Callable[[], None]:
+    restore_log = _break_log(held, RUN_A)
+    process = held.deps.artifacts_dir / "101" / "runs" / RUN_A / "process.json"
+    original = process.read_bytes()
+    process.write_bytes(b"broken")
+
+    def restore() -> None:
+        restore_log()
+        process.write_bytes(original)
+
+    return restore
+
+
+def _fail_github(held: Held) -> Callable[[], None]:
+    original = held.provider.search_issues_all
+
+    def fail(**_: object) -> list[Issue]:
+        raise RuntimeError("gh api failed")
+
+    held.provider.search_issues_all = fail  # type: ignore[method-assign]
+
+    def restore() -> None:
+        held.provider.search_issues_all = original  # type: ignore[method-assign]
+
+    return restore
+
+
+@pytest.mark.parametrize(
+    ("setup", "break_facts"),
+    [
+        pytest.param(_held_aborted, _hide_runs, id="no-latest-run"),
+        pytest.param(_held_log_stall, _break_log_and_process, id="termination-null"),
+        pytest.param(_held_log_stall, lambda h: _break_log(h, RUN_A), id="last-step-null"),
+        pytest.param(
+            _held_log_stall_step_named_none,
+            lambda h: _break_log(h, RUN_A),
+            id="last-step-null-step-named-none",
+        ),
+        pytest.param(_held_aborted, _fail_github, id="github-failure"),
+    ],
+)
+def test_held_event_stays_held_while_facts_are_unreadable(
+    tmp_path: Path,
+    setup: Callable[[Path], Held],
+    break_facts: Callable[[Held], Callable[[], None]],
+) -> None:
+    held = setup(tmp_path)
+    restore = break_facts(held)
+    assert held.close_tab_and_poll() == 0
+    assert held.status() == "detected"
+    restore()
+    assert held.close_tab_and_poll() == 1
+    assert held.status() == "launched"
+    assert held.close_tab_and_poll() == 0
+
+
+def test_unreadable_held_event_is_held_only_when_handoff_progress_is_known(
+    tmp_path: Path,
+) -> None:
+    # 保留中の event の進み具合が読めない: 有効な handoff と比べられないので保留を続ける
+    held = _held_log_stall(tmp_path)
+    held.record("handoff", LAUNCHED_IDLE)
+    event_file = Path(held.deps.store.load_state().events[HELD_STALL].event_file)
+    original = event_file.read_bytes()
+    event_file.write_bytes(b"broken")
+    assert held.close_tab_and_poll() == 0
+    assert held.status() == "detected"
+    event_file.write_bytes(original)
+    assert held.close_tab_and_poll() == 0
+    assert held.status() == "skipped"
+
+
+def test_unreadable_handoff_event_does_not_suppress_held_event(tmp_path: Path) -> None:
+    # handoff を記録した側の進み具合が読めない: 検知側と同じく抑止なしとして扱う
+    held = _held_log_stall(tmp_path)
+    held.record("handoff", LAUNCHED_IDLE)
+    Path(held.deps.store.load_state().events[LAUNCHED_IDLE].event_file).write_bytes(b"broken")
+    assert held.close_tab_and_poll() == 1
+    assert held.status() == "launched"
+
+
+def test_watch_exits_when_only_skipped_event_remains(tmp_path: Path) -> None:
+    held = _held_aborted(tmp_path)
+    _completed_and_closed(held)
+    held.herdr.tabs = []
+    assert [run_once(held.deps).exit for _ in range(2)] == [False, True]
+    assert held.status() == "skipped"
+
+
+def test_resolved_event_closes_its_own_shell_only_tab_before_skip(tmp_path: Path) -> None:
+    provider, herdr, deps = _aborted_setup(tmp_path)
+    held = Held(provider, herdr, deps, f"101:aborted:{RUN_A}")
+    original = herdr.run_in_pane
+
+    def fail(pane_id: str, command: str) -> None:
+        raise RuntimeError("injected pane run error")
+
+    herdr.run_in_pane = fail  # type: ignore[method-assign]
+    run_once(deps)
+    herdr.run_in_pane = original  # type: ignore[method-assign]
+    herdr.foreground["p_1"] = ("shell_only", ["bash"])
+    held.record("handoff")
+    run_once(deps)
+    assert (herdr.closed, herdr.tabs, herdr.runs) == (["t1"], [], [])
+    event = deps.store.load_state().events[held.key]
+    assert (event.launch_status, event.triage_tab, event.triage_pane) == ("skipped", None, None)
+
+
+def test_resolved_event_with_running_triage_is_launched_not_skipped(tmp_path: Path) -> None:
+    provider, herdr, deps = _aborted_setup(tmp_path)
+    held = Held(provider, herdr, deps, f"101:aborted:{RUN_A}")
+    original = herdr.run_in_pane
+
+    def lost(pane_id: str, command: str) -> None:
+        original(pane_id, command)
+        raise RuntimeError("response lost")
+
+    herdr.run_in_pane = lost  # type: ignore[method-assign]
+    run_once(deps)
+    assert held.status() == "detected"
+    herdr.foreground["p_1"] = ("active", ["claude /kaji-watch-triage x"])
+    held.record("handoff")
+    run_once(deps)
+    assert held.status() == "launched"
+    assert (herdr.closed, len(herdr.runs)) == ([], 1)
+
+
+def test_events_document_shows_skipped(tmp_path: Path) -> None:
+    held = _held_aborted(tmp_path)
+    held.close_issue()
+    held.close_tab_and_poll()
+    document = service.events(held.deps.store)
+    assert document["schema_version"] == 3
+    shown = {event["key"]: event["launch_status"] for event in document["events"]}
+    assert shown == {f"101:aborted:{RUN_A}": "launched", HELD_ABORTED: "skipped"}

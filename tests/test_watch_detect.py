@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -11,7 +12,9 @@ from kaji_harness.watch.detect import (
     DetectTracking,
     Ledger,
     PaneIdleCounter,
+    Progress,
     RecordEntry,
+    decide_launch,
     detect_events,
 )
 from kaji_harness.watch.labels import Anchor, Target, WatchIssue, compute_target
@@ -281,3 +284,143 @@ def test_confirmed_unknown_status_is_counted_as_idle() -> None:
     first = _detect(_issue(), pane="unknown")
     second = _detect(_issue(), pane="unknown", tracking=first.tracking)
     assert [e.kind for e in second.events] == ["pane_idle"]
+
+
+# ---------------------------------------------------------------------------
+# 保留中の event の起動の可否（Issue #737。行の番号は設計書の判定表）
+# ---------------------------------------------------------------------------
+
+RUN = "261115000000"
+ABORTED = f"101:aborted:{RUN}"
+IDLE = f"101:pane_idle:{RUN}:implement:1:0"
+STALL = f"101:log_stall:{RUN}:implement:1:0"
+ABORTED_PROGRESS: Progress = ("state:aborted", RUN, "implement", 1, 0)
+RUNNING_PROGRESS: Progress = ("state:running", RUN, "implement", 1, 0)
+
+
+def _failed_issue(**overrides: Any) -> WatchIssue:
+    return _issue(termination="ended", end_status="ERROR", **overrides)
+
+
+def _changed(issue: WatchIssue, **run: Any) -> WatchIssue:
+    """``latest_run`` の項目だけを変えた事実。"""
+    assert issue.latest_run is not None
+    return replace(issue, status={**issue.status, "latest_run": {**issue.latest_run, **run}})
+
+
+def _handoff_on(key: str, progress: Progress | None, *more: RecordEntry) -> Ledger:
+    return Ledger(records=(_record(key, "handoff", NOW, progress), *more))
+
+
+@pytest.mark.parametrize(
+    ("key", "issue"),
+    [(ABORTED, _failed_issue()), (IDLE, _issue()), (STALL, _issue())],
+)
+def test_decide_launch_when_still_stopped(key: str, issue: WatchIssue) -> None:
+    # 保存済みの event key だけでは解決済みとみなさない（行 1・12）
+    ledger = Ledger(event_keys=frozenset({key}))
+    assert decide_launch(key, issue, ledger, RUNNING_PROGRESS).action == "launch"
+
+
+@pytest.mark.parametrize("outcome", ["handoff", "recovered", "still-working", "retry-sent"])
+def test_decide_launch_skips_event_with_any_record(outcome: str) -> None:
+    ledger = Ledger(records=(_record(IDLE, outcome, NOW),))
+    # 行 1 は事実がない周（行 2）より先に見る
+    assert decide_launch(IDLE, None, ledger, None).action == "skip"
+
+
+@pytest.mark.parametrize(
+    ("row", "key", "issue", "expected"),
+    [
+        (2, ABORTED, None, "hold"),
+        (3, ABORTED, replace(_failed_issue(), github_state="closed"), "skip"),
+        (4, ABORTED, replace(_issue(), status={"latest_run": None}), "hold"),
+        (5, ABORTED, _failed_issue(run_id="261115010000"), "skip"),
+        (6, IDLE, _failed_issue(), "skip"),
+        (6, STALL, _issue(termination="vanished"), "skip"),
+        (7, IDLE, _issue(termination="unknown"), "hold"),
+        (7, STALL, _changed(_issue(), termination=None), "hold"),
+        (8, STALL, _changed(_issue(), last_step=None), "hold"),
+        (9, IDLE, _issue(step="review"), "skip"),
+        (9, STALL, _issue(attempt=2), "skip"),
+    ],
+)
+def test_decide_launch_table(row: int, key: str, issue: WatchIssue | None, expected: str) -> None:
+    decision = decide_launch(key, issue, Ledger(), RUNNING_PROGRESS)
+    assert decision.action == expected, f"row {row}"
+    assert decision.reason
+
+
+def test_decide_launch_does_not_apply_step_rows_to_aborted() -> None:
+    # 行 6〜9 は aborted では見ない（終わった run が対象で、step も key にない）
+    for issue in (
+        _failed_issue(step="review", attempt=2),
+        _changed(_failed_issue(), last_step=None),
+        _issue(termination="vanished"),
+        _issue(termination="unknown"),
+    ):
+        assert decide_launch(ABORTED, issue, Ledger(), ABORTED_PROGRESS).action == "launch"
+
+
+def test_decide_launch_stall_before_first_step() -> None:
+    # step が始まる前の log_stall: key の step も last_step もない
+    key = f"101:log_stall:{RUN}:None:None:0"
+    issue = _changed(_issue(), last_step=None)
+    assert decide_launch(key, issue, Ledger(), None).action == "launch"
+    # その後に step が始まったら、進んだとみなす
+    assert decide_launch(key, _issue(), Ledger(), None).action == "skip"
+
+
+def test_decide_launch_step_named_none_is_not_confused_with_unstarted() -> None:
+    # ID が文字列 "None" の step: attempt があるので、始まる前の key（None:None）とは区別できる
+    key = f"101:log_stall:{RUN}:None:1:0"
+    unreadable = _changed(_issue(), last_step=None)
+    assert decide_launch(key, unreadable, Ledger(), None).action == "hold"
+    assert decide_launch(key, _issue(step="None"), Ledger(), None).action == "launch"
+    assert decide_launch(key, _issue(step="None", attempt=2), Ledger(), None).action == "skip"
+    # 始まる前の event の後に step "None" が始まったら、進んだとみなす
+    unstarted = f"101:log_stall:{RUN}:None:None:0"
+    assert decide_launch(unstarted, _issue(step="None"), Ledger(), None).action == "skip"
+
+
+def test_decide_launch_reads_step_from_rerun_and_waited_keys() -> None:
+    for suffix in (":r1", ":w1", ":w1:r1"):
+        assert decide_launch(IDLE + suffix, _issue(), Ledger(), None).action == "launch"
+        assert decide_launch(IDLE + suffix, _issue(attempt=2), Ledger(), None).action == "skip"
+
+
+@pytest.mark.parametrize("step", ["build:linux", "build:1:0", "build:r1"])
+@pytest.mark.parametrize("kind", ["pane_idle", "log_stall"])
+def test_decide_launch_keeps_colons_in_step_id(kind: str, step: str) -> None:
+    # validate_workflow() は ":" を含む step ID も受け付ける（PR #748）
+    base = f"101:{kind}:{RUN}:{step}:1:0"
+    for key in (base, f"{base}:r1", f"{base}:w1", f"{base}:w1:r1"):
+        assert decide_launch(key, _issue(step=step), Ledger(), None).action == "launch"
+        assert decide_launch(key, _issue(step=step, attempt=2), Ledger(), None).action == "skip"
+        assert decide_launch(key, _issue(step="build"), Ledger(), None).action == "skip"
+
+
+def test_decide_launch_compares_active_handoff_progress() -> None:
+    ledger = _handoff_on(IDLE, RUNNING_PROGRESS)
+    assert decide_launch(STALL, _issue(), ledger, RUNNING_PROGRESS).action == "skip"  # 行 11
+    assert decide_launch(STALL, _issue(), ledger, None).action == "hold"  # 行 10
+    # 進み具合が違う
+    changed: Progress = (*RUNNING_PROGRESS[:4], 1)
+    assert decide_launch(STALL, _issue(), ledger, changed).action == "launch"
+    # handoff を記録した event の進み具合を読めない: 検知側と同じく抑止なし
+    unreadable = _handoff_on(IDLE, None)
+    assert decide_launch(STALL, _issue(), unreadable, RUNNING_PROGRESS).action == "launch"
+    assert decide_launch(STALL, _issue(), unreadable, None).action == "launch"
+
+
+def test_decide_launch_ignores_handoff_followed_by_recovered() -> None:
+    recovered = _record(IDLE, "recovered", NOW + timedelta(minutes=1), RUNNING_PROGRESS)
+    ledger = _handoff_on(IDLE, RUNNING_PROGRESS, recovered)
+    assert decide_launch(STALL, _issue(), ledger, RUNNING_PROGRESS).action == "launch"
+
+
+def test_decide_launch_ignores_unrelated_read_errors() -> None:
+    issue = _issue()
+    errors = [{"path": "101/session-state.json", "kind": "invalid", "message": "broken"}]
+    issue = replace(issue, status={**issue.status, "read_errors": errors})
+    assert decide_launch(IDLE, issue, Ledger(), RUNNING_PROGRESS).action == "launch"

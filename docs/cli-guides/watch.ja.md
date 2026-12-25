@@ -130,9 +130,11 @@ kaji のソースの root で始まる（`<python> -P -c '<bootstrap>' <kaji の
   保守者が `/kaji-run-watched` で続きを起動する（`run-series --resume` は使わない）旨を足す。`/kaji-run-watched` は
   それらの member を止まった series の続きとして受け付ける（下の「`/kaji-run-watched`」）。
 - event ファイルには任意の `anchor`（`member:<run_id>` / `baseline:<run_id>` / `none`）と `waited_until` が入る。
-- 通知の payload と `events --json` は schema v2（`kind` に `retry`、`records[].outcome` に 5 値と任意の項目を追加）。
-  `schema_version == 1` を確かめている通知スクリプトは 2 も受け付けるように直す。`status --json` は v1 のまま、
-  `recoveries --json` は v1。詳細は英語正本の Schema history。
+- 通知の payload は schema v2（`kind` に `retry` を追加）。`schema_version == 1` を確かめている通知スクリプトは
+  2 も受け付けるように直す。`events --json` は、v2 で `records[].outcome` に 5 値と任意の項目を、v3（Issue #737）で
+  `events[].launch_status` に `skipped` を加えた。`schema_version == 2` を確かめている利用側は 3 も受け付け、
+  `launch_status` で分岐する利用側は `skipped` を「triage タブのない終端の状態」として扱うように直す。
+  `status --json` は v1 のまま、`recoveries --json` は v1。詳細は英語正本の Schema history。
 
 | 終了コード | 意味 |
 |------|---------|
@@ -196,6 +198,19 @@ python -m kaji_harness.scripts.run_watched execute --draft <draft-id>
 
 `watch-triage-<issue>` タブが開いている間は triage を新たに起動せず、`pane_idle` / `log_stall` も出さない。
 ただし新しい run の失敗は `aborted` の event として記録・報告し、そのタブが閉じた後に triage を起動する。
+
+event は、別の triage タブが開いている間、`wait` の予定時刻の前、起動に失敗した後に、起動を待つことがある。
+`kaji watch` は起動の直前に、停止がすでに解決済みかを確かめる（Issue #737）。次のどれかなら起動せず、event を終端の状態
+`skipped` にする。
+
+- その event 自身の記録が `records.jsonl` にある（outcome は問わない）。
+- Issue が close 済みである。
+- 最新の run が event の run と違う（新しい run が失敗した場合は、その run の event が別に出る）。
+- `pane_idle` / `log_stall` で、run が終了・消失したか、別の step・attempt に進んだ。
+- Issue に有効な `handoff` があり、その進み具合が event の進み具合と同じである（別の event に記録したものを含む）。
+
+判定に要る事実を読み取れない周は、起動も `skipped` への変更もせずに待ち、次の周に確かめ直す。`skipped` の event は
+検知し直さず、監視の終了も妨げない。理由は `kaji-watch` タブのログに出る。
 
 `kaji-issue-close` のラベルの付与は [`kaji close`](issue-close.ja.md) が行う。`[watch]` の有無は、更新後の main checkout
 から読む。`state:done` の付与だけが失敗したら、出力された `<next_kaji> close mark-done <issue>` を実行する。

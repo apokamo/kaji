@@ -32,6 +32,7 @@ from .detect import (
     PaneIdleCounter,
     RecordEntry,
     StallTracker,
+    decide_launch,
     detect_events,
 )
 from .herdr import (
@@ -463,12 +464,13 @@ def run_once(deps: WatchDeps, *, dry_run: bool = False) -> PollResult:
     update_baselines(facts, state)
     targets = compute_targets(facts, state)
     open_tabs = open_triage_tabs(facts.tabs or [])
+    ledger = _ledger(state, store)
     result = detect_events(
         facts.issues,
         targets,
         facts.pane_status,
         _tracking(state),
-        _ledger(state, store),
+        ledger,
         now,
         open_triage=frozenset(open_tabs),
     )
@@ -517,7 +519,15 @@ def run_once(deps: WatchDeps, *, dry_run: bool = False) -> PollResult:
 
     _apply_labels(deps, store, state, issues_by_id, targets)
     if deps.herdr is not None:
-        _launch_triage(deps, store, state, facts.tabs or [], waiting=frozenset(result.waiting))
+        _launch_triage(
+            deps,
+            store,
+            state,
+            facts.tabs or [],
+            issues=issues_by_id,
+            ledger=ledger,
+            waiting=frozenset(result.waiting),
+        )
     _report_aborted(deps, store, state, targets)
 
     active = count_active(facts.issues, targets)
@@ -597,12 +607,15 @@ def _launch_triage(
     state: WatchState,
     tabs: list[TabRef],
     *,
+    issues: dict[int, WatchIssue],
+    ledger: Ledger,
     waiting: frozenset[int] = frozenset(),
 ) -> None:
     """``detected`` / ``launching`` の event の triage タブを起動する（M4 の照合付き）。
 
     同じ周に同じ Issue の event が複数あっても、起動を試みるのは Issue ごとに 1 回だけ。
     作ったタブは周の中の一覧に反映し、後続の event には抑止 1 を適用する。
+    検知から起動までの間に停止が解決していれば、起動せずに ``skipped`` にする（#737）。
     """
     herdr = deps.herdr
     if herdr is None:
@@ -647,6 +660,23 @@ def _launch_triage(
             current = [t for t in current if t.tab_id != tab.tab_id]
             event.triage_tab, event.triage_pane = None, None
             store.save_state(state)
+        # タブの照合の後に判定する: 起動済みの triage を skipped と記録せず、
+        # 自分のシェルだけのタブも残さない（#737）
+        event_file = _event_file(event, store)
+        decision = decide_launch(
+            event.key,
+            issues.get(event.issue),
+            ledger,
+            event_file.progress if event_file is not None else None,
+        )
+        if decision.action == "skip":
+            event.launch_status = "skipped"
+            store.save_state(state)
+            _console.info("triage launch cancelled for %s: %s", event.key, decision.reason)
+            continue
+        if decision.action == "hold":
+            _console.warning("triage launch held for %s: %s", event.key, decision.reason)
+            continue
         workspace = _triage_workspace(deps, store, event)
         if workspace is None:
             # 起動元を解決できない（画面依存の作り先には戻さない。#627 D5）

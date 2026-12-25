@@ -8,6 +8,25 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### BREAKING CHANGE
 
+- **`kaji watch` no longer launches a triage for a stop that is already
+  resolved** (#737). An event that waited for an open triage tab to close was
+  launched without checking whether the stop had been handled in the meantime.
+  Right before the launch, `kaji watch` now checks the records, the Issue, and
+  the latest run, and sets a resolved event to the new final state `skipped`.
+  - What breaks: `kaji watch events --json` carries
+    `schema_version: 3`, and `events[].launch_status` can be `skipped`. The other
+    JSON documents and the notification payload are unchanged.
+  - How to tell if you are affected: check scripts that consume
+    `kaji watch events --json` for a strict schema-version check or exhaustive
+    branching on `launch_status`. Consumers of the other JSON documents and
+    the notification payload are unaffected.
+  - How to adapt: a script that checks `schema_version == 2` of `events --json`
+    must also accept 3; one that branches on `launch_status` must handle
+    `skipped`. Restart a running watch to use the fix. If you go back to an older
+    kaji, it moves a `state.json` that contains `skipped` aside as
+    `*.broken-<time>` and starts from an empty state.
+  - See `docs/cli-guides/watch.md` (Events and triage, Schema history).
+
 - **`kaji issue edit` refuses an empty body** (#719). A script that failed to
   fetch or edit the body could still run the update and clear the Issue. This
   happened to 10 Issues of kaji's own repository.

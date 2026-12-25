@@ -148,6 +148,22 @@ its triage tab is launched after the open tab is closed. At most one triage tab 
 per Issue per poll. Tab panes are resolved by joining `herdr tab list` with `herdr pane list`
 (Herdr's tab rows carry no pane ID).
 
+An event can wait before its launch: another triage tab is open, a `wait` is active, or an earlier
+launch failed. Right before the launch, `kaji watch` checks whether the stop is already resolved
+(Issue #737). It launches nothing and sets the event to `skipped`, a final state, when one of these
+holds:
+
+- the event itself has a record in `records.jsonl` (any outcome);
+- the Issue is closed;
+- the latest run is not the run of the event (a new failed run raises its own event);
+- for `pane_idle` / `log_stall`, the run ended or vanished, or moved to another step or attempt;
+- a `handoff` is active for the Issue and its progress equals the progress of the event, even when it
+  was recorded on another event.
+
+When the facts needed for this check cannot be read, the event keeps waiting and is checked again on
+the next poll; it is neither launched nor `skipped`. A `skipped` event is not raised again and does
+not keep the watch running. The log of the `kaji-watch` tab shows the reason.
+
 ### Tab workspace
 
 Every tab kaji creates (`kaji-series-<id>`, `kaji-watch`, `watch-triage-<issue>`,
@@ -245,9 +261,9 @@ State lives under `<artifacts>/_watch/` (`state.json`, `events/`, `records.jsonl
 
 ## JSON
 
-`kaji watch status --json` carries `schema_version: 1`; `kaji watch events --json` and the
-notification payload carry `schema_version: 2`; `kaji watch recoveries --json` carries
-`schema_version: 1`. All are versioned with the rules of
+`kaji watch status --json` carries `schema_version: 1`; `kaji watch events --json` carries
+`schema_version: 3`; the notification payload carries `schema_version: 2`;
+`kaji watch recoveries --json` carries `schema_version: 1`. All are versioned with the rules of
 [run status § Schema compatibility](run-status.md#schema-compatibility).
 
 `kaji watch recoveries --json`:
@@ -266,6 +282,11 @@ notification payload carry `schema_version: 2`; `kaji watch recoveries --json` c
 
 ### Schema history
 
+- **v3 (Issue #737)** — `events --json` only: `events[].launch_status` gains `skipped` (the launch was
+  cancelled because the stop was already resolved). Other fields and meanings are unchanged, and the
+  notification payload stays at v2. Migration: a consumer that checks `schema_version == 2` must also
+  accept 3; one that branches on `launch_status` must handle `skipped` as a final state without a
+  triage tab.
 - **v2 (Issue #545)** — notification payload: `kind` gains `retry`. `events --json`:
   `records[].outcome` gains `continue-sent` / `wait` / `dialog-answered` /
   `question-answered` / `retry-sent`, and `records[]` gains the optional `reason` / `until` /
