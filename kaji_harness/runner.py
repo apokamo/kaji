@@ -670,6 +670,7 @@ class _StepExecutor:
             attempt_deadline=deadline,
             output_language=self.config.output.language,
             language_rules_path=language_rules_path(self.config.paths.skill_dir),
+            skill_root=str((settings.workdir / self.config.paths.skill_dir).resolve()),
         )
         (attempt_dir / "prompt.txt").write_text(prompt, encoding="utf-8")
         attempt_started_at_ref.append(deadline.started_at)

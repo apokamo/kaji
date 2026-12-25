@@ -784,9 +784,11 @@ _CJK_RE = re.compile(r"[぀-ヿ㐀-鿿＀-￯]")
 def _build_full(
     output_language: str | None = None,
     language_rules_path: str | None = None,
+    skill_root: str | None = "/repo/main/.claude/skills",
+    agent: str = "claude",
 ) -> str:
     """deadline・verdict_path・cycle・previous_verdict を含む最大構成の prompt を返す。"""
-    step = _make_step(resume="implement")
+    step = _make_step(resume="implement", agent=agent)
     cycle = CycleDefinition(
         name="impl", entry="implement", loop=["implement"], max_iterations=3, on_exhaust="ABORT"
     )
@@ -806,6 +808,7 @@ def _build_full(
         pr_context=PRContext(pr_id="7", pr_ref="#7"),
         verdict_path="/tmp/verdict.yaml",
         attempt_deadline=deadline,
+        skill_root=skill_root,
         **language_kwargs,
     )
 
@@ -842,3 +845,55 @@ class TestOutputLanguage:
     def test_language_rules_path_follows_skill_dir(self) -> None:
         assert language_rules_path(".claude/skills") == ".claude/skills/_shared/output-language.md"
         assert language_rules_path("skills/") == "skills/_shared/output-language.md"
+
+
+# ============================================================
+# Skill source (Issue #728)
+# ============================================================
+
+
+def _skill_source_section(prompt: str) -> str:
+    return prompt.split("## Skill source\n")[1].split("\n## ")[0]
+
+
+@pytest.mark.small
+class TestSkillSource:
+    """従う skill files の写しを、起動した checkout の絶対パスで示す（Issue #728）。"""
+
+    def test_section_names_the_copy_to_follow(self) -> None:
+        section = _skill_source_section(_build_full(skill_root="/repo/main/.claude/skills"))
+
+        assert "Follow the skill files" in section
+        assert "`/repo/main/.claude/skills`" in section
+        assert "`_shared/`" in section
+        assert "even after you move to `worktree_dir`" in section
+
+    def test_copy_in_another_checkout_is_a_deliverable(self) -> None:
+        section = _skill_source_section(_build_full())
+
+        assert "another checkout" in section
+        assert "is a deliverable" in section
+        assert "do not follow it as the procedure of this step" in section
+
+    def test_rule_excludes_repository_procedures_and_quality_gate(self) -> None:
+        section = _skill_source_section(_build_full())
+
+        assert "covers only the skill files" in section
+        assert "`AGENTS.md`" in section
+        assert "quality gate" in section
+
+    def test_section_follows_context_variables(self) -> None:
+        headings = [line for line in _build_full().splitlines() if line.startswith("## ")]
+
+        start = headings.index("## Context variables")
+        assert headings[start + 1] == "## Skill source"
+        assert headings.index("## Skill source") < headings.index("## Output requirements")
+
+    @pytest.mark.parametrize("agent", ["codex", "antigravity"])
+    def test_section_is_the_same_for_every_agent(self, agent: str) -> None:
+        assert _skill_source_section(_build_full(agent=agent)) == _skill_source_section(
+            _build_full(agent="claude")
+        )
+
+    def test_none_omits_the_section(self) -> None:
+        assert "## Skill source" not in _build_full(skill_root=None)

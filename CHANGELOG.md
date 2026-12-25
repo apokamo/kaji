@@ -68,6 +68,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **An agent step follows the skill files of the checkout that started it, and
+  `make check` inspects the code of the worktree** (#728). The step prompt has a
+  new `## Skill source` section with the absolute path of the skill directory to
+  follow; a copy in another checkout, such as the worktree, is a deliverable.
+  Without it, an agent could follow a worktree procedure that calls a command
+  the running `kaji` does not have yet, and stop. In kaji's own repository,
+  `make validate-workflows` and the tests that start `kaji` as a child process
+  no longer run the main checkout's code from a worktree.
 - **A YAML file that is not UTF-8 text is reported with its name and the reason**
   (#714). `kaji validate` and `kaji validate-series` stopped with a traceback and
   did not check the remaining files; they now print

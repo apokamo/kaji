@@ -103,6 +103,7 @@ bundle = [
 reference = [
     "docs/ARCHITECTURE.md",
     "docs/guides/adopting-kaji.md",
+    "docs/guides/git-worktree.md",
     "docs/adr/005-artifact-primary-verdict.md",
     "docs/adr/008-no-backward-compat-layer.md",
     "docs/adr/013-verdict-comment-publication.md",

@@ -9,6 +9,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.conftest import checkout_env
+
 pytestmark = [pytest.mark.large, pytest.mark.large_local]
 
 _WORKTREE_ROOT = Path(__file__).resolve().parents[1]
@@ -81,6 +83,7 @@ def test_validate_series_real_cli(series_repo: tuple[Path, Path]) -> None:
     result = subprocess.run(
         ["kaji", "validate-series", str(series)],
         cwd=repo,
+        env=checkout_env(),
         capture_output=True,
         text=True,
     )
@@ -100,6 +103,7 @@ def test_validate_series_aggregates_multiple_files(
     result = subprocess.run(
         ["kaji", "validate-series", str(series), str(second)],
         cwd=repo,
+        env=checkout_env(),
         capture_output=True,
         text=True,
     )
@@ -111,6 +115,7 @@ def test_validate_series_aggregates_multiple_files(
     mixed = subprocess.run(
         ["kaji", "validate-series", str(series), str(second)],
         cwd=repo,
+        env=checkout_env(),
         capture_output=True,
         text=True,
     )
@@ -124,6 +129,7 @@ def test_run_series_dry_run_has_no_side_effects(series_repo: tuple[Path, Path]) 
     result = subprocess.run(
         ["kaji", "run-series", str(series), "--dry-run"],
         cwd=repo,
+        env=checkout_env(),
         capture_output=True,
         text=True,
     )
@@ -141,6 +147,7 @@ def test_validate_series_real_cli_reports_schema_error(
     result = subprocess.run(
         ["kaji", "validate-series", str(series)],
         cwd=repo,
+        env=checkout_env(),
         capture_output=True,
         text=True,
     )

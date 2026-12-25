@@ -167,6 +167,14 @@ implicit branch dependencies creep in, for example through the truthy evaluation
 For details, see the gl:21 design document [`draft/design/issue-21-refactor-drop-test-compat-fallback-in-re.md`](../../draft/design/issue-21-refactor-drop-test-compat-fallback-in-re.md)
 § Constraints and preconditions.
 
+## Tests that start kaji as a child process
+
+In a worktree, `.venv` is shared with the main checkout, so `kaji` or `python -m kaji_harness.cli_main` started as a child process can run main's code instead of the code under test (Issue #728).
+
+- Pass `env=checkout_env()` (`tests/conftest.py`) to the child process. It puts the root of the checkout under test first in `PYTHONPATH`. To change other variables, build on it: `{**checkout_env(), "PATH": ...}`
+- Do not rely on the current directory: it is not searched by the `kaji` console script, nor when `PYTHONSAFEPATH` is set
+- Exception: tests that inspect a distribution installed in an isolated environment must not use it, because they would read the checkout's code instead of the distribution. For the same reason, do not set `PYTHONPATH` for the whole test run
+
 ## `tmp_path` and outside-project fixtures when running inside a workflow
 
 kaji workflow agent / exec steps are started with `TMPDIR` / `TMP` / `TEMP` set to the attempt-specific

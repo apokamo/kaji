@@ -16,6 +16,7 @@ import pytest
 
 from kaji_harness.models import Verdict
 from kaji_harness.verdict import parse_verdict
+from tests.conftest import checkout_env
 
 VALID_STATUSES = {"PASS", "RETRY", "BACK", "ABORT"}
 FIXTURES_DIR = Path(__file__).parent.parent / "test-artifacts" / "verdict-fixtures"
@@ -192,6 +193,7 @@ class TestKajiRunWorkflowExecution:
                 "validate",
                 *[str(f) for f in yaml_files],
             ],
+            env=checkout_env(),
             capture_output=True,
             text=True,
             timeout=30,
@@ -226,7 +228,7 @@ class TestKajiRunWorkflowExecution:
             text=True,
             timeout=30,
             cwd=str(workdir),
-            env={**os.environ, "PATH": str(tmp_path / "bin") + os.pathsep + os.environ["PATH"]},
+            env={**checkout_env(), "PATH": str(tmp_path / "bin") + os.pathsep + os.environ["PATH"]},
         )
         assert result.returncode == 0, (
             f"kaji run failed (exit {result.returncode}):\n"
@@ -265,7 +267,7 @@ class TestKajiRunWorkflowExecution:
             text=True,
             timeout=30,
             cwd=str(workdir),
-            env={**os.environ, "PATH": str(tmp_path / "bin") + os.pathsep + os.environ["PATH"]},
+            env={**checkout_env(), "PATH": str(tmp_path / "bin") + os.pathsep + os.environ["PATH"]},
         )
         assert result.returncode == 0, (
             f"kaji run with relaxed verdict failed (exit {result.returncode}):\n"
@@ -298,7 +300,7 @@ class TestKajiRunWorkflowExecution:
             text=True,
             timeout=30,
             cwd=str(workdir),
-            env={**os.environ, "PATH": str(tmp_path / "bin") + os.pathsep + os.environ["PATH"]},
+            env={**checkout_env(), "PATH": str(tmp_path / "bin") + os.pathsep + os.environ["PATH"]},
         )
         assert result.returncode == 0, (
             f"kaji run multi-step failed (exit {result.returncode}):\n"

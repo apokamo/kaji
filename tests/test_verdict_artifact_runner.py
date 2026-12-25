@@ -959,3 +959,36 @@ class TestRunnerOutputLanguage:
         assert f"- output_language: {expected}\n" in prompt
         assert "## Output language" in prompt
         assert "`.claude/skills/_shared/output-language.md`" in prompt
+
+
+@pytest.mark.medium
+class TestRunnerSkillSource:
+    """Issue #728: prompt.txt が、step の実効 workdir にある skill directory を絶対パスで示す。"""
+
+    @staticmethod
+    def _prompt(tmp_path: Path, workflow: Workflow) -> str:
+        runner = _make_runner(tmp_path, workflow)
+        with (
+            patch("kaji_harness.runner.execute_cli", return_value=_cli_result("PASS")),
+            patch("kaji_harness.runner.validate_skill_exists"),
+        ):
+            runner.run()
+        attempt = _run_root(tmp_path) / "steps" / "implement" / "attempt-001"
+        return (attempt / "prompt.txt").read_text(encoding="utf-8")
+
+    def test_default_workdir_is_the_project_root(self, tmp_path: Path) -> None:
+        prompt = self._prompt(tmp_path, _single_step_workflow())
+
+        assert "## Skill source" in prompt
+        assert f"`{(tmp_path / '.claude/skills').resolve()}`" in prompt
+
+    def test_step_workdir_takes_precedence(self, tmp_path: Path) -> None:
+        other = tmp_path / "other"
+        other.mkdir()
+        workflow = _single_step_workflow()
+        workflow.steps[0].workdir = str(other)
+
+        prompt = self._prompt(tmp_path, workflow)
+
+        assert f"`{(other / '.claude/skills').resolve()}`" in prompt
+        assert f"`{(tmp_path / '.claude/skills').resolve()}`" not in prompt
