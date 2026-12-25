@@ -13,6 +13,7 @@ import pytest
 from kaji_harness.providers import Comment, Issue, Label
 from kaji_harness.watch.herdr import TabRef
 from kaji_harness.watch.loop import WatchDeps, run_once
+from kaji_harness.watch.models import EventState, ReportState, WatchState
 from kaji_harness.watch.store import WatchStore
 from tests.runstate_helpers import end, record, start, step_start, write_run
 
@@ -320,6 +321,108 @@ def test_run_loop_exits_after_empty_polls(tmp_path: Path) -> None:
     assert line == "watch finished"
     assert sleeps == [180]
     assert WatchStore(tmp_path / ".kaji-artifacts").is_locked() is False
+
+
+class _StopLoop(Exception):
+    """監視を続けている loop を、テストの ``sleep`` から止める。"""
+
+
+def _seed_state(tmp_path: Path, state: WatchState) -> WatchStore:
+    store = WatchStore(tmp_path / ".kaji-artifacts")
+    store.save_state(state)
+    return store
+
+
+@pytest.mark.parametrize("leftover", [0, 1, 2, 5])
+def test_run_loop_keeps_watching_when_target_appears_on_second_poll(
+    tmp_path: Path, leftover: int
+) -> None:
+    # 付けた直後のラベルが 1 周目で見えない場合（#729）
+    from kaji_harness.watch import service
+
+    store = _seed_state(tmp_path, WatchState(empty_polls=leftover))
+    provider = FakeProvider({})
+    sleeps: list[int] = []
+
+    def sleep(seconds: int) -> None:
+        sleeps.append(seconds)
+        if len(sleeps) == 2:
+            raise _StopLoop
+        provider.issues[101] = FakeIssue(labels={"state:planned"})
+
+    with pytest.raises(_StopLoop):
+        service.run_loop(_deps(tmp_path, provider, FakeHerdr()), pane_id="p_1", sleep=sleep)
+    assert sleeps == [180, 180]
+    assert store.load_state().empty_polls == 0
+    assert store.is_locked() is False
+
+
+@pytest.mark.parametrize("leftover", [0, 2])
+def test_run_loop_exits_after_two_empty_polls_since_start(tmp_path: Path, leftover: int) -> None:
+    from kaji_harness.watch import service
+
+    store = _seed_state(tmp_path, WatchState(empty_polls=leftover))
+    sleeps: list[int] = []
+    line = service.run_loop(
+        _deps(tmp_path, FakeProvider({}), FakeHerdr()), pane_id="p_1", sleep=sleeps.append
+    )
+    assert line == "watch finished"
+    assert sleeps == [180]
+    assert store.load_state().empty_polls == 2
+
+
+def test_run_loop_start_keeps_other_state(tmp_path: Path) -> None:
+    from kaji_harness.watch import service
+
+    key = "101:aborted:261115000000"
+    event = EventState(
+        key=key,
+        kind="aborted",
+        issue=101,
+        run_id="261115000000",
+        detected_at=NOW.isoformat(),
+        event_file="event.json",
+        launch_status="launched",
+    )
+    seeded = WatchState(
+        empty_polls=2,
+        events={key: event},
+        reports={key: ReportState(notified=True)},
+        baselines={"101": "261115000000"},
+    )
+    store = _seed_state(tmp_path, seeded)
+    line = service.run_loop(
+        _deps(tmp_path, FakeProvider({}), FakeHerdr()), pane_id="p_1", sleep=lambda _: None
+    )
+    assert line == "watch finished"
+    state = store.load_state()
+    assert state.events == seeded.events
+    assert state.reports == seeded.reports
+    assert state.baselines == seeded.baselines
+
+
+def test_once_accumulates_empty_polls(tmp_path: Path) -> None:
+    from kaji_harness.watch import service
+
+    deps = _deps(tmp_path, FakeProvider({}), FakeHerdr())
+    counts: list[int] = []
+    for _ in range(3):
+        service.once(deps, dry_run=False, pane_id="p_1")
+        counts.append(deps.store.load_state().empty_polls)
+    assert counts == [1, 2, 3]
+
+
+def test_run_loop_without_lock_keeps_empty_polls(tmp_path: Path) -> None:
+    from kaji_harness.watch import service
+
+    holder = _seed_state(tmp_path, WatchState(empty_polls=1))
+    holder.acquire_lock("p_9")
+    try:
+        line = service.run_loop(_deps(tmp_path, FakeProvider({}), FakeHerdr()), pane_id="p_1")
+        assert line == "watch already running (pane p_9)"
+        assert holder.load_state().empty_polls == 1
+    finally:
+        holder.release_lock()
 
 
 def _aborted_setup(tmp_path: Path) -> tuple[FakeProvider, FakeHerdr, WatchDeps]:
