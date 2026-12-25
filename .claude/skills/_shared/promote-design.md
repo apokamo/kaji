@@ -1,7 +1,7 @@
 # Procedure for keeping a design document permanently (promotion)
 
 A shared procedure referenced from `kaji-i-dev-final-check`.
-Among the design documents in `draft/design/`, those worth keeping permanently as architecture decisions or general
+Among the design documents in `[design_dir]/`, those worth keeping permanently as architecture decisions or general
 guidelines are promoted to `docs/adr/` or `docs/dev/`.
 
 Write the promoted document and the note added to the design document in the output language: follow
@@ -9,7 +9,7 @@ Write the promoted document and the note added to the design document in the out
 
 ## Preconditions
 
-- `draft/design/issue-[issue_id]-*.md` exists
+- `[design_dir]/issue-[issue_id]-*.md` exists
 - The content of the design document matches "When to promote" below
 
 ## When to promote
@@ -39,16 +39,16 @@ promotion is needed and stop at archiving in the Issue body.
 
 ### 3. Convert the content
 
-Do not copy `draft/design/issue-[issue_id]-*.md` as is; rewrite it as an independent, permanent document:
+Do not copy `[design_dir]/issue-[issue_id]-*.md` as is; rewrite it as an independent, permanent document:
 
 - Remove Issue-specific context (direct references to Issue numbers, worktree paths, relative links from
-  `draft/design/`, and so on)
+  `[design_dir]/`, and so on)
 - Summarize temporary discussion from design time, such as "Background" and "OB/EB", and keep only the decisions
 - Rewrite references as paths under `docs/` (avoid relative paths starting with `../../`)
 
 ### 4. Reference from the design document
 
-At the top of the original `draft/design/issue-[issue_id]-*.md` (right after the Summary section), add a link to the
+At the top of the original `[design_dir]/issue-[issue_id]-*.md` (right after the Summary section), add a link to the
 promoted document. This lets readers find the permanent version even after `kaji-i-dev-final-check` archives the design in
 the Issue body.
 
@@ -62,7 +62,7 @@ Example:
 Put the promoted document and the update to the design document in one commit:
 
 ```bash
-git add docs/adr/NNNN-title.md draft/design/issue-[issue_id]-*.md
+git add docs/adr/NNNN-title.md [design_dir]/issue-[issue_id]-*.md
 git commit -m "docs: promote design to docs/adr/NNNN-title for [issue_ref]"
 ```
 
@@ -73,5 +73,5 @@ When promoting to `docs/dev/`, likewise use `docs: promote design to docs/dev/xx
 - The promoted document is not a copy of the draft design document; make it **independent content as a permanent
   document**
 - Do not include temporary information such as Issue numbers or worktree paths in the promoted document
-- Leave `draft/design/issue-[issue_id]-*.md` as is (it disappears naturally when the worktree is deleted)
+- Leave `[design_dir]/issue-[issue_id]-*.md` as is (it disappears naturally when the worktree is deleted)
 - To avoid ADR number collisions, check the largest existing number with `ls docs/adr/` before numbering

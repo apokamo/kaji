@@ -55,6 +55,8 @@ Otherwise, use the first argument of `$ARGUMENTS` as `issue_id`.
 
 Via the harness, `issue_ref` is injected into the prompt automatically (formatted per provider in `prompt.py`). On a manual run, derive `#<issue_id>` from `issue_id`.
 
+`[design_dir]` is the directory part of `design_path`; in a manual run, it is the output of `kaji config design-dir`.
+
 ## Loading background knowledge
 
 Before starting work, resolve the `develop` and `test` procedures of the repository with
@@ -75,7 +77,7 @@ Before starting work, resolve the `develop` and `test` procedures of the reposit
 
 2. **Get the design information**:
    ```bash
-   cat [worktree_dir]/draft/design/issue-[issue_id]-*.md
+   cat [worktree_dir]/[design_dir]/issue-[issue_id]-*.md
    ```
 
 3. **Get the implementation summary**:

@@ -1,5 +1,5 @@
 ---
-description: Implements a feature with a TDD (test-driven development) approach, based on the design document (draft/design/).
+description: Implements a feature with a TDD (test-driven development) approach, based on the design document.
 name: kaji-issue-implement
 ---
 
@@ -38,6 +38,8 @@ $ARGUMENTS = <issue_id>
 
 If the context variable `issue_id` exists, use it; otherwise use the first argument of `$ARGUMENTS`.
 On a manual run, `issue_ref` is `#<issue_id>`.
+
+`[design_dir]` is the directory part of `design_path`; in a manual run, it is the output of `kaji config design-dir`.
 
 ## Loading policy (progressive disclosure)
 
@@ -129,7 +131,7 @@ So that progress is not lost to a deadline even while work moves forward normall
 ### Step 2: Resolve the design document and read it only once
 
 1. If the context has `design_path`, use `[worktree_dir]/[design_path]`.
-2. Otherwise, list only the file names of `draft/design/issue-[issue_id]-*.md` and resolve the candidate. Do not `cat` the content.
+2. Otherwise, list only the file names of `[design_dir]/issue-[issue_id]-*.md` and resolve the candidate. Do not `cat` the content.
 3. If there are 0 candidates or several and one cannot be determined uniquely, do not start implementing; send it back to the design phase.
 4. Read the resolved design document **only once** with Read, and take "Interface", "Test strategy", and "Affected documents" as the working contract.
 

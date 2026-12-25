@@ -130,7 +130,7 @@ def _skills_writing_artifacts() -> list[str]:
         text = "\n".join(
             p.read_text(encoding="utf-8") for p in sorted(skill_dir.rglob("*.md")) if p.is_file()
         )
-        if _WRITES_ARTIFACT_RE.search(text) or "draft/design/" in text:
+        if _WRITES_ARTIFACT_RE.search(text) or "[design_dir]" in text:
             names.append(skill_dir.name)
     return names
 
@@ -138,9 +138,13 @@ def _skills_writing_artifacts() -> list[str]:
 @pytest.mark.small
 def test_skills_writing_artifacts_exist() -> None:
     # 検出条件が壊れて空集合で素通りしないことの確認
-    assert {"kaji-issue-implement", "kaji-issue-design", "kaji-i-pr", "kaji-issue-close"} <= set(
-        _skills_writing_artifacts()
-    )
+    assert {
+        "kaji-issue-implement",
+        "kaji-issue-design",
+        "kaji-i-pr",
+        "kaji-issue-close",
+        "kaji-review",  # 設計書の場所に触れていることだけで対象に入る
+    } <= set(_skills_writing_artifacts())
 
 
 @pytest.mark.small

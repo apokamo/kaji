@@ -140,7 +140,7 @@ only, when the finding is `Not a Must Fix` (last paragraph).
 3. **Fixing as the finding says would conflict with the governing contract**
 4. **The cost or side effects of the fix outweigh the benefit**
 
-Governing contract = the Issue's decisions and Completion criteria, the approved design (`draft/design/`), and the
+Governing contract = the Issue's decisions and Completion criteria, the approved design document, and the
 source-of-truth documents.
 Preference or lack of time is not a rebuttal.
 

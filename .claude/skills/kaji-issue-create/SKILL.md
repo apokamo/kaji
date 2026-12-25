@@ -93,7 +93,7 @@ Depending on the `type` fixed in Step 1, read the template file below with the R
 Besides the body skeleton, each template lists type-specific checkpoints (e.g. use cases for feat, OB/EB for bug, metrics for refactor, target paths for docs). Always confirm the "checkpoints" at the end of the template in the dialogue before finalizing the body.
 
 **Common additional rules** (all types):
-- If the location of the design document is clear, you may announce `draft/design/issue-<issue_id>-<slug>.md` in the References section
+- If the location of the design document is clear, you may announce `<design_dir>/issue-<issue_id>-<slug>.md` in the References section (`<design_dir>` is the output of `kaji config design-dir`)
 - Do not write guesses or "apparently ..." as facts
 - Always list the primary sources collected in the dialogue (URL / docs path / Issue number / log) in the References section
 - Always record in the body the key decisions fixed in the dialogue for aspect 15 (the designated source of truth, the

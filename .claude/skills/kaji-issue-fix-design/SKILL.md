@@ -51,6 +51,8 @@ Otherwise use the first argument of `$ARGUMENTS` as `issue_id`.
 
 Through the harness, `issue_ref` is injected into the prompt automatically (formatted per provider in `prompt.py`). In a manual run, derive `#<issue_id>` from `issue_id`.
 
+`[design_dir]` is the directory part of `design_path`; in a manual run, it is the output of `kaji config design-dir`.
+
 ## Background to load
 
 Read the following documents with the Read tool before starting the work.
@@ -91,7 +93,7 @@ kaji issue read-verdicts [issue_id] --for fix-design
 
 3. **Check the current design document**:
    ```bash
-   cat [worktree_dir]/draft/design/issue-[issue_id]-*.md
+   cat [worktree_dir]/[design_dir]/issue-[issue_id]-*.md
    ```
 
 ### Step 2: Decide how to respond
@@ -154,7 +156,7 @@ A failing gate command means do not commit. If `commit` is missing, stop before 
 with the missing-procedure report (reason, documents searched, and an example line to add to AGENTS.md).
 
 ```bash
-cd [worktree_dir] && git add draft/design/ && git commit -m "docs: update design for [issue_ref]"
+cd [worktree_dir] && git add [design_dir]/ && git commit -m "docs: update design for [issue_ref]"
 ```
 
 When every row is `Rebuttal` and there is no diff, do not create a commit (write the same SHA as pre-fix and post-fix in the version of the Disposition table).

@@ -170,6 +170,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **The skills after the design step follow `[paths] design_dir`** (#751). The
+  design review and its fix, the code review, the final check, the docs-only
+  skills, `/kaji-review` and a manual `/kaji-issue-implement` looked for the
+  design document in `draft/design/` even when `design_dir` named another
+  directory, so they missed it or read an old one left there. They now use the
+  directory of the `design_path` that kaji passes, or the output of
+  `kaji config design-dir` in a manual run.
+  Only repositories that changed `design_dir` are affected; the default is still
+  `draft/design`.
 - **A comment body from a non-blocking standard input is posted in full** (#738).
   `kaji issue comment --verdict-*` and `kaji pr review` with `--body-file -`
   stopped reading when the writer paused, posted only the first part and exited

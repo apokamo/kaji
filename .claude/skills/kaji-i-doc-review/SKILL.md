@@ -48,6 +48,8 @@ Otherwise, use the first argument of `$ARGUMENTS` as `issue_id`.
 
 Via the harness, `issue_ref` is injected into the prompt automatically (formatted per provider in `prompt.py`). In a manual run, derive `#<issue_id>` from `issue_id`.
 
+`[design_dir]` is the directory part of `design_path`; in a manual run, it is the output of `kaji config design-dir`.
+
 ## Background reading
 
 1. [docs/dev/documentation_update_criteria.md](../../../docs/dev/documentation_update_criteria.md)
@@ -61,7 +63,7 @@ Via the harness, `issue_ref` is injected into the prompt automatically (formatte
 2. Read the latest docs-only update report in the Issue comments
 3. Check the design document:
    ```bash
-   cat [worktree_dir]/draft/design/issue-[issue_id]-*.md
+   cat [worktree_dir]/[design_dir]/issue-[issue_id]-*.md
    ```
 4. Check the diff:
    ```bash

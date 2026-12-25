@@ -59,6 +59,8 @@ Otherwise use the first argument of `$ARGUMENTS` as `issue_id`.
 
 Through the harness, `issue_ref` is injected into the prompt automatically (formatted per provider in `prompt.py`). In a manual run, derive `#<issue_id>` from `issue_id`.
 
+`[design_dir]` is the directory part of `design_path`; in a manual run, it is the output of `kaji config design-dir`.
+
 ## Background to load
 
 Read the following documents with the Read tool before starting the work.
@@ -98,12 +100,12 @@ Read the following documents with the Read tool before starting the work.
    ([_shared/rebuttal.md](../_shared/rebuttal.md) § 1.2). If the Disposition table or the version is missing, mark the
    affected rows `Unresolved / remains` according to § 1.4.
 
-   Look at the fix diff from the version line of the Disposition table with `git -C [worktree_dir] diff <pre-fix SHA>..<post-fix SHA> -- draft/design/`
+   Look at the fix diff from the version line of the Disposition table with `git -C [worktree_dir] diff <pre-fix SHA>..<post-fix SHA> -- [design_dir]/`
    (do not use `HEAD~1` as the base). If the post-fix SHA differs from HEAD, treat it as "mismatch between the report and the actual state".
 
 3. **Check the current design document**:
    ```bash
-   cat [worktree_dir]/draft/design/issue-[issue_id]-*.md
+   cat [worktree_dir]/[design_dir]/issue-[issue_id]-*.md
    ```
 
 ### Step 2: Verify the fix

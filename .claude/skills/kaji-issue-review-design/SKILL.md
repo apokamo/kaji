@@ -55,6 +55,8 @@ Otherwise, use the first argument of `$ARGUMENTS` as `issue_id`.
 
 Via the harness, `issue_ref` is injected into the prompt automatically (formatted per provider in `prompt.py`). On a manual run, derive `#<issue_id>` from `issue_id`.
 
+`[design_dir]` is the directory part of `design_path`; in a manual run, it is the output of `kaji config design-dir`.
+
 ## Background knowledge to load
 
 Read the following documents with the Read tool before starting work.
@@ -82,7 +84,7 @@ the absolute path of the Worktree. Use this path in the following steps.
 
 1. **Load the design document**:
    ```bash
-   cat [worktree_dir]/draft/design/issue-[issue_id]-*.md
+   cat [worktree_dir]/[design_dir]/issue-[issue_id]-*.md
    ```
 
 2. **Check that primary sources are listed**:
