@@ -61,6 +61,27 @@ agent の step は `tier`（`create-strong` / `create-standard` / `check-strong`
 
 判断に迷うケースは [workflow_overview.md](workflow_overview.md) の判断テーブルを参照。
 
+## workflow を流す前の方針の最終確認（`/kaji-issue-policy-check`。Issue #768）
+
+人が Herdr の pane で明示的に起動する、任意の skill。作成者のセッションが、隣の pane に起動した新しいセッションの
+レビュー役と最大 3 回往復し、合意した内容を Issue に反映して、「起動してよい」「直してから」「見直す」のどれかを報告する。
+workflow は起動しない。独立している必要があるのはセッションだけで、レビュー役は作成者と同じ種類の agent でもよい。
+
+```text
+/kaji-issue-create →（/kaji-grill-me か /show-and-grill）→（/kaji-issue-policy-check）→ workflow（review-ready から）
+```
+
+- **使う**: 方針に選択肢がある Issue、後から変えにくい変更を含む Issue、複数の工程や skill にまたがる Issue
+- **使わない**: typo やリンクの修正、方針が 1 つに決まる小さな修正、着手済みの Issue
+
+| 工程 | 役割 |
+|------|------|
+| `/kaji-grill-me`・`/show-and-grill`（任意） | 人に聞いて方針を決める |
+| `/kaji-issue-policy-check`（任意） | 決めた方針が妥当かを疑う |
+| `/kaji-issue-review-ready`（必須） | 着手できるだけの内容が本文に書かれているかを確かめる |
+
+手順は [kaji-issue-policy-check](../../.claude/skills/kaji-issue-policy-check/SKILL.md) を参照。kaji の配布物には含まれない。
+
 ## 複数 Issue の sequential series
 
 順序が確定した複数 Issue を前段完了後に一件ずつ進める場合は、単一 Issue workflow を

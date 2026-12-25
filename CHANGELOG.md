@@ -100,6 +100,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **The new skill `/kaji-issue-policy-check` questions the policy of an Issue
+  before a workflow runs on it** (#768). A human starts it in a Herdr pane. The
+  author's session goes back and forth, at most 3 rounds, with a new read-only
+  reviewer session, writes what was agreed into the Issue, and reports whether it
+  is ready to run. It is optional and not shipped in the kaji package. See
+  `docs/dev/workflow_guide.md` for when to use it.
+
 - **`kaji close` (`merge`, `cleanup`, `finish`, `mark-done`) and
   `kaji issue tmp-dir`** (#721). They do the fixed parts of `/kaji-issue-close` and
   of resolving a skill's temporary directory, which were bash in the skills. See

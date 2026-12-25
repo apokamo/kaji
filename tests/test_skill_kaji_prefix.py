@@ -436,6 +436,8 @@ class TestRenameConsistency:
         # The one new skill of #669 (review Finding 2: dev-small's prepare step, tier routine,
         # which resolves to codex) gets its own link; no old link is added or removed.
         expected.add("kaji-worktree-prepare")
+        # Skills added after the rename.
+        expected.add("kaji-issue-policy-check")
         assert {p.name for p in AGENTS_SKILLS_DIR.iterdir()} == expected
 
     def test_workflow_skills_resolve(self) -> None:

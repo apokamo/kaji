@@ -1,0 +1,6 @@
+interface:
+  display_name: "Issue Policy Check"
+  short_description: "Have an independent session question an Issue's policy before the workflow"
+  default_prompt: "Use $kaji-issue-policy-check to check the policy of this Issue with an independent reviewer session."
+policy:
+  allow_implicit_invocation: false
