@@ -19,6 +19,7 @@ from kaji_harness.baseline import (
     NOT_APPLICABLE_NOTE,
     PYTEST_CONFIG_FILES,
     BaselineArtifact,
+    BaselineStatus,
     BaselineSummary,
     NotApplicableReason,
     classify_baseline,
@@ -38,6 +39,8 @@ from kaji_harness.providers import get_provider, resolve_main_worktree
 
 ARTIFACT_RELATIVE_PATH = Path(".kaji-artifacts/baseline/baseline.json")
 REPORT_DIRECTORY = Path(".kaji-artifacts/baseline")
+PASS_STATUSES: frozenset[BaselineStatus] = frozenset({"clean", "known_failures", "not_applicable"})
+"""Baseline statuses that let the workflow go on to the implementation."""
 
 
 def _git(worktree: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
@@ -381,7 +384,7 @@ def _verdict_fields(
     reused: bool = False,
 ) -> dict[str, str]:
     """Map artifact status to the workflow verdict contract."""
-    status = "PASS" if artifact.status in {"clean", "known_failures", "not_applicable"} else "ABORT"
+    status = "PASS" if artifact.status in PASS_STATUSES else "ABORT"
     evidence = (
         f"baseline_status={artifact.status}; measured_commit={artifact.measured_commit}; "
         f"pytest_exit_code={artifact.pytest_exit_code}; failures={len(artifact.failures)}; "
@@ -437,6 +440,42 @@ def _emit_guard_abort(
     return 0
 
 
+def _load_reusable_artifact(worktree: Path) -> tuple[BaselineArtifact | None, str]:
+    """Load the stored baseline when it was measured on an ancestor of HEAD.
+
+    Args:
+        worktree: Feature worktree that holds the artifact.
+
+    Returns:
+        The artifact and an empty string, or None and the evidence that a
+        ``baseline_unrecoverable_post_implement`` ABORT reports.
+    """
+    try:
+        artifact = load_artifact(_artifact_path(worktree))
+    except (OSError, ValueError):
+        return None, "implementation commit exists and no valid baseline artifact can be reused"
+    # git merge-base fails instead of answering "no" when the commit does not exist.
+    if not _resolves_to_commit(worktree, artifact.measured_commit) or not _is_ancestor(
+        worktree, artifact.measured_commit
+    ):
+        return None, "artifact measured_commit is not an ancestor of current HEAD"
+    return artifact, ""
+
+
+def _reuse_artifact(
+    worktree: Path,
+    issue_id: str,
+    artifact: BaselineArtifact,
+    default_branch: str,
+    verdict_path: Path | None,
+) -> int:
+    """Emit the verdict of the stored baseline without measuring or rewriting it."""
+    if artifact.status != "clean":
+        _post_comment(worktree, issue_id, artifact, default_branch)
+    _emit_verdict(_verdict_fields(artifact, reused=True), verdict_path)
+    return 0
+
+
 def _measure(
     *,
     worktree: Path,
@@ -446,8 +485,10 @@ def _measure(
     default_branch: str,
     verdict_path: Path | None,
 ) -> int:
-    """Measure or safely reuse the pre-implementation baseline."""
-    artifact_path = _artifact_path(worktree)
+    """Reuse the stored pre-implementation baseline, or measure it when that is safe."""
+    stored, unusable_evidence = _load_reusable_artifact(worktree)
+    if stored is not None and stored.status in PASS_STATUSES:
+        return _reuse_artifact(worktree, issue_id, stored, default_branch, verdict_path)
     base_ref = f"{git_remote}/{default_branch}"
     if not _resolves_to_commit(worktree, base_ref):
         return _emit_guard_abort(
@@ -461,24 +502,13 @@ def _measure(
             ),
         )
     if _has_implementation_commit(worktree, base_ref):
-        try:
-            artifact = load_artifact(artifact_path)
-        except (FileNotFoundError, ValidationError, ValueError):
+        if stored is None:
             return _emit_guard_abort(
                 "baseline_unrecoverable_post_implement",
-                "implementation commit exists and no valid baseline artifact can be reused",
+                unusable_evidence,
                 verdict_path,
             )
-        if not _is_ancestor(worktree, artifact.measured_commit):
-            return _emit_guard_abort(
-                "baseline_unrecoverable_post_implement",
-                "artifact measured_commit is not an ancestor of current HEAD",
-                verdict_path,
-            )
-        if artifact.status != "clean":
-            _post_comment(worktree, issue_id, artifact, default_branch)
-        _emit_verdict(_verdict_fields(artifact, reused=True), verdict_path)
-        return 0
+        return _reuse_artifact(worktree, issue_id, stored, default_branch, verdict_path)
 
     if _is_dirty(worktree):
         return _emit_guard_abort(
@@ -526,7 +556,7 @@ def _measure(
             stop_reason=stop_reason,
             failures=report.failures,
         )
-    save_artifact(artifact_path, artifact)
+    save_artifact(_artifact_path(worktree), artifact)
     if artifact.status != "clean":
         _post_comment(worktree, issue_id, artifact, default_branch)
     _emit_verdict(_verdict_fields(artifact), verdict_path)

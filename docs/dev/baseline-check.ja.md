@@ -128,17 +128,35 @@ Issue コメントの検索、pytest text の再パース、手動 3 タプル�
 
 ## 再測定・resume
 
-measure が artifact を書けるのは、非 design の実装 commit がなく、working tree が clean な
-場合だけ。実装 commit がある場合は再測定しない。実装 commit の有無は
-`<KAJI_GIT_REMOTE>/<KAJI_DEFAULT_BRANCH>..HEAD`（remote 側の default branch 基準。既定 `origin/main`）で
-判定する。ローカルの default branch は remote より古いことがあり、kaji の外で入った commit を
-実装 commit と誤判定するため使わない（#549）。
+1 回測定した結果が、その branch の baseline になる。この step は最初に有効な artifact を探し、あれば
+実装 commit や未 commit の変更の有無に関係なく、pytest を起動せずに reuse する（#761）。
+有効な artifact とは、次のすべてを満たすものをいう。
 
-- 基点 ref（`<git_remote>/<default_branch>`）が解決できない: `baseline_base_ref_unresolvable` で ABORT
-  （初回扱いで計測に進まない）
-- valid artifact の `measured_commit` が HEAD の ancestor: artifact をそのまま reuse
-- artifact 不在・不正・非 ancestor: `baseline_unrecoverable_post_implement` で ABORT
-- 実装前でも dirty tree: `dirty_worktree` で ABORT
+- ファイルを読み込めて、schema の検証に通る
+- `measured_commit` が HEAD の ancestor である
+- status が `clean`、`known_failures`、`not_applicable` のどれかである
+
+verdict は PASS で、evidence に `reused=true` が出る。artifact は書き換えない。
+
+有効な artifact がなければ、次の順に判定する。
+
+1. 基点 ref（`<git_remote>/<default_branch>`）が解決できない: `baseline_base_ref_unresolvable` で ABORT
+   （初回扱いで計測に進まない）
+2. 実装 commit がある: 測定しない
+   - artifact が不在・不正、または `measured_commit` が HEAD の ancestor でない:
+     `baseline_unrecoverable_post_implement` で ABORT
+   - status が `blocked` か `invalid`: `reused=true` で ABORT
+3. 未 commit の変更がある: `dirty_worktree` で ABORT
+4. どれでもない: 測定して artifact を書く。`blocked` と `invalid` の baseline は、原因を直した後にここで測り直す
+
+実装 commit とは、`<KAJI_GIT_REMOTE>/<KAJI_DEFAULT_BRANCH>..HEAD`（remote 側の default branch 基準。
+既定 `origin/main`）にあり、設計書のディレクトリの外を変更する commit をいう。ローカルの default branch は
+remote より古いことがあり、kaji の外で入った commit を実装 commit と誤判定するため使わない（#549）。
 
 これにより、artifact は常に「実装 commit を含まない clean tree で測定された変更前 baseline」
 となる。コメントは `status != clean` の人間向け証跡であり、consumer は読まない。
+
+わざと測り直すときは、先に、branch に**実装 commit がない**ことと、`git status --porcelain` の出力が空である
+ことの両方を確認する。そのうえで `.kaji-artifacts/baseline/baseline.json` を削除し、この step を再実行する。
+どちらかを満たさなければ、ファイルを削除しない。測定できず、ABORT で止まるためである。実装を commit した後も
+working tree は clean になるので、clean であることだけでは足りない。

@@ -132,17 +132,37 @@ search Issue comments, re-parse pytest text, or compare 3-tuples by hand.
 
 ## Re-measurement and resume
 
-measure may write the artifact only when there is no non-design implementation commit and the working tree is
-clean. If there is an implementation commit, it does not re-measure. Whether an implementation commit exists is
-decided by `<KAJI_GIT_REMOTE>/<KAJI_DEFAULT_BRANCH>..HEAD` (based on the remote default branch; `origin/main` by default).
-The local default branch may be older than the remote, and would misjudge commits that came in outside kaji as
-implementation commits, so it is not used (#549).
+One measurement is the baseline of the branch. The step first looks for a valid artifact, and reuses it without
+starting pytest, whether or not there are implementation commits or uncommitted changes (#761). An artifact is
+valid when all of the following hold.
 
-- The base ref (`<git_remote>/<default_branch>`) cannot be resolved: ABORT with `baseline_base_ref_unresolvable`
-  (it is not treated as a first run and does not proceed to measurement)
-- The `measured_commit` of a valid artifact is an ancestor of HEAD: reuse the artifact as is
-- The artifact is absent, invalid, or not an ancestor: ABORT with `baseline_unrecoverable_post_implement`
-- A dirty tree even before implementation: ABORT with `dirty_worktree`
+- The file can be read and passes the schema validation
+- `measured_commit` is an ancestor of HEAD
+- The status is `clean`, `known_failures`, or `not_applicable`
+
+The verdict is PASS with `reused=true` in the evidence, and the artifact is not rewritten.
+
+Without a valid artifact, the step checks the following in order.
+
+1. The base ref (`<git_remote>/<default_branch>`) cannot be resolved: ABORT with `baseline_base_ref_unresolvable`
+   (it is not treated as a first run and does not proceed to measurement)
+2. There is an implementation commit: it does not measure
+   - The artifact is absent or invalid, or its `measured_commit` is not an ancestor of HEAD: ABORT with
+     `baseline_unrecoverable_post_implement`
+   - The status is `blocked` or `invalid`: ABORT with `reused=true`
+3. There are uncommitted changes: ABORT with `dirty_worktree`
+4. Otherwise: measure and write the artifact. A `blocked` or `invalid` baseline is measured again here, after its
+   cause is fixed
+
+An implementation commit is a commit in `<KAJI_GIT_REMOTE>/<KAJI_DEFAULT_BRANCH>..HEAD` that changes a file outside
+the design directory (based on the remote default branch; `origin/main` by default). The local default branch may be
+older than the remote, and would misjudge commits that came in outside kaji as implementation commits, so it is not
+used (#549).
 
 As a result, the artifact is always "the pre-change baseline measured on a clean tree that contains no implementation commits".
 The comment is human-facing evidence for `status != clean`; consumers do not read it.
+
+To measure again on purpose, first confirm that the branch has **no implementation commit** and that
+`git status --porcelain` prints nothing. Then delete `.kaji-artifacts/baseline/baseline.json` and rerun the step.
+If either condition does not hold, do not delete the file: the step cannot measure and stops with ABORT. A clean
+tree alone is not enough, because it is also clean after the implementation is committed.
