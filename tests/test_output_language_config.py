@@ -134,6 +134,7 @@ class TestConfigOutputLanguageCommand:
         assert "is not a valid directory" in stderr
 
 
+@pytest.mark.large
 @pytest.mark.large_local
 def test_output_language_cli_subprocess(tmp_path: Path) -> None:
     repo = _write_config(tmp_path / "repo", '[output]\nlanguage = "ja"\n')
