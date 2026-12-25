@@ -95,6 +95,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **`kaji watch` no longer exits right after it starts because of the previous
+  watch** (#729). The count of consecutive empty polls stayed in
+  `_watch/state.json`, so a new watch whose first poll saw no target (for example
+  when a label just added was not listed yet) could print `watch finished` and
+  leave the series without monitoring. The loop now counts from 0 when it
+  starts, and exits only after 2 consecutive empty polls of its own.
+  `kaji watch once` counts as before.
 - **An agent step follows the skill files of the checkout that started it, and
   `make check` inspects the code of the worktree** (#728). The step prompt has a
   new `## Skill source` section with the absolute path of the skill directory to

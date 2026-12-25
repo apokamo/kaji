@@ -152,6 +152,11 @@ def run_loop(deps: WatchDeps, *, pane_id: str | None, sleep: Any = time.sleep) -
         # lock を保持したこのプロセスだけが起動元を記録する（#627 D3）
         if deps.herdr_workspace:
             store.save_origin(deps.herdr_workspace, pane_id)
+        # 前の監視が残した回数から数えると、1 周目が 0 件というだけで終了する（#729）
+        state = store.load_state()
+        if state.empty_polls:
+            state.empty_polls = 0
+            store.save_state(state)
         while True:
             if run_once(deps).exit:
                 return "watch finished"
