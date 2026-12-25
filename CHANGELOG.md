@@ -88,6 +88,18 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- **The type guides of `/kaji-issue-implement` no longer contradict or repeat the
+  skill** (#760). The guides for feat, bug and refactor keep only what is specific
+  to the type.
+  - bug: the reproduction test asserts the EB, so it fails before the fix and
+    passes after it (`/kaji-issue-design` says the same now). Step 5 of the skill
+    makes no readability or structure improvements for a bug.
+  - refactor: the safety-net tests pass before the change. Commits are split as the
+    repository's `commit` procedure says. With `known_failures`, the comparison of
+    Step 7 decides. When a target can only be reached by changing the design, the
+    step returns `BACK` and does not edit the design document.
+  - Unchanged: the evidence each type needs, the criteria of
+    `/kaji-issue-review-code`, the verdict values and the comment formats.
 - **`/kaji-issue-implement` is shorter, and `docs/dev/implement-quickref.md` is
   removed** (#752). The skill drops rules that repeat the source-of-truth
   documents or the step prompt, and instructions on how to read files. Each Step

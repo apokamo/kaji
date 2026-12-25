@@ -36,7 +36,8 @@ Assess the existing test coverage of the target modules, and if it is insufficie
 tests with the repository's `test` procedure, resolved with [project-procedures.md](../project-procedures.md), with
 coverage measurement if the repository documents it (`cd [worktree_dir] && <resolved test command for the target modules>`).
 
-- Add tests for branches / edge cases that are not covered
+- Add tests for branches / edge cases that are not covered. If the existing tests are enough, add none and write the
+  evidence in the implementation completion report
 - The tests at this stage pin down "the current (pre-refactoring) behavior". They become the bridge that guarantees the
   same results after the change
 - Confirm that the tests are green before going to Step R3
@@ -44,7 +45,8 @@ coverage measurement if the repository documents it (`cd [worktree_dir] && <reso
 ### Step R3: Make the change
 
 - Replace step by step, following the Before / After in "Approach" of the design document
-- Run the tests at each step and keep them green (commit in small pieces)
+- Run the tests at each step and keep them green. How to split the change into commits follows the repository's
+  `commit` procedure
 - If a diff looks like a behavior change, pause, go back to the design document, and check the intent
 
 ### Step R4: Verify no behavior change
@@ -53,7 +55,9 @@ After the change, run the whole test suite again with the repository's `test` pr
 (`cd [worktree_dir] && <resolved test command>`).
 
 - The existing tests + the safety net added in Step R2 all PASS
-- Even one FAIL means a behavior change crept in → find the cause and fix it
+- If the baseline is `known_failures`, judge by the comparison of `/kaji-issue-implement` Step 7 instead. A failure of
+  the safety net or a new failure is still not allowed
+- A failure that is not allowed means a behavior change crept in → find the cause and fix it
 
 ### Step R5: Measure the improvement metrics again
 
@@ -63,29 +67,15 @@ Measure the values after the change with the same commands as Step R1:
 cd [worktree_dir] && <measurement command> | tee "[skill_tmp_dir]/after.txt"
 ```
 
+- Put the values before and after the change in the implementation completion report
 - Check whether the target values in "Improvement metrics" of the design document are reached
-- If not, go back to the design document and revise the approach (do not mix in additional changes on your own)
 
-### Step R6: Update docs
+If a target is not reached, never edit the design document, and do not mix in changes outside its scope:
 
-- If the design document specifies an ADR on internal structure, add it (`docs/adr/`)
-- If it affects the development workflow or test conventions, update `docs/dev/`
-- The public interface is unchanged, so external documents usually need no update
-- Only if an interface change is unavoidable, update `docs/cli-guides/` and the like
+- The implementation can be fixed within the design: fix it and measure again.
+- The design has to change: complete Steps 7 to 9 of `/kaji-issue-implement` as usual with the status `BACK`, and add the
+  measured values and the reason to the report.
+- The design has to change, and the gate cannot pass without that change: leave the changes uncommitted in the worktree
+  and return `BACK`. Give the measured values, the reason, the gate output, and the changes left in the work report.
 
-### Step R7: Quality gate
-
-Run the repository's `commit` procedure, resolved with [project-procedures.md](../project-procedures.md), in
-`[worktree_dir]`, and confirm that every gate command is green (`/kaji-issue-implement` Step 7 decides how the baseline
-artifact changes the test part).
-
-## Pre-commit checklist
-
-- [ ] The baseline comparison of Step R1 / R5 (whether the improvement metrics are reached) is kept in a form you can
-  paste into an Issue comment
-- [ ] All existing tests PASS (FAIL = a behavior change crept in)
-- [ ] The safety net tests added in Step R2 are green
-- [ ] No change to the public interface (if there is one, check that it is within the scope approved in the design
-  document)
-- [ ] No incidental bug fixes or features mixed in (if needed, split them into a separate Issue)
-- [ ] The change range of `git diff --stat` matches the Scope of the design document
+A gate failure that you can fix within the design is not a reason for `BACK`: handle it as in Step 7.
