@@ -27,12 +27,9 @@ from tests.issue_close_helpers import (
     git,
     make_world,
     note,
-    transfer_resume_commands,
 )
 
 pytestmark = pytest.mark.medium
-
-_MARKER = "<!-- kaji-follow-up-issue: 731 -->"
 
 
 @pytest.fixture()
@@ -49,11 +46,9 @@ def _cleanup(world: World, pr: int = PR, **kwargs: object) -> Result:
     return world.call("close", "cleanup", ISSUE, "--pr", str(pr), **kwargs)  # type: ignore[arg-type]
 
 
-def _finish(world: World, launcher: Path, follow_up: str = "none", **env: str) -> Result:
-    return world.call(
-        "close", "finish", ISSUE, "--pr", str(PR), "--manual", "--follow-up", follow_up,
-        launcher=launcher, env=env,
-    )  # fmt: skip
+def _finish(world: World, launcher: Path, **env: str) -> Result:
+    args = ("close", "finish", ISSUE, "--pr", str(PR), "--manual")
+    return world.call(*args, launcher=launcher, env=env)
 
 
 def _merged_and_cleaned(world: World) -> Path:
@@ -724,31 +719,6 @@ def test_resume_text_continues_from_every_failure_point(
     assert len(world.gh_calls("pr", "merge")) == 1
 
 
-@pytest.mark.parametrize("script_exists", [True, False])
-def test_skill_resume_text_continues_a_failed_transfer(world: World, script_exists: bool) -> None:
-    """引き継ぎで失敗したとき、SKILL.md の続け方のコマンドだけで最後まで進む。"""
-    body = note(extra="\n## 完了条件\n\n### ワークフロー完了後の確認項目\n\n- [ ] 後で\n")
-    world.update_issue(body=body)
-    world.update_issue("731")
-    launcher = _merged_and_cleaned(world)
-    world.update(fail=["issue edit"])
-    assert world.call("close", "mark-follow-up", "731", launcher=launcher).code == 3
-    world.update(fail=[])
-
-    finish, cleanup = transfer_resume_commands()
-    if not script_exists:
-        shutil.rmtree(launcher.parent)
-        again = world.call(*cleanup)
-        assert again.code == 0, again
-        launcher = Path(again.report["next_kaji"])
-    assert world.call("close", "mark-follow-up", "731", launcher=launcher).code == 0
-    world.update_issue(body=f"{body}\n{_MARKER}\n")
-    done = world.call(*finish, launcher=launcher)
-    assert done.code == 0, done
-    assert world.issue()["state"] == "CLOSED"
-    assert len(world.gh_calls("pr", "merge")) == 1
-
-
 # ============================================================
 # finish
 # ============================================================
@@ -761,6 +731,7 @@ def test_finish_closes_labels_and_deletes(world: World) -> None:
     assert result.code == 0, result
     assert result.results == {
         "pr_merge_result": "merged",
+        "follow_up_result": "none",
         "close_result": "closed",
         "watch_labels_result": "mark-done done",
         "tmp_cleanup_result": "deleted",
@@ -782,26 +753,13 @@ def test_finish_keeps_the_running_attempt_dir(world: World) -> None:
     assert attempt.is_dir()
 
 
-@pytest.mark.parametrize("command", ["finish", "mark-done", "mark-follow-up"])
+@pytest.mark.parametrize("command", ["finish", "mark-done"])
 def test_later_commands_need_the_launcher(world: World, command: str) -> None:
-    extra = ["--pr", str(PR), "--manual", "--follow-up", "none"] if command == "finish" else []
+    extra = ["--pr", str(PR), "--manual"] if command == "finish" else []
     result = world.call("close", command, ISSUE, *extra)
     assert (result.code, result.stdout) == (2, "")
     assert "next_kaji" in result.stderr
     assert world.gh_calls() == []
-
-
-def test_finish_stops_when_items_were_not_transferred(world: World) -> None:
-    body = note(extra="\n## 完了条件\n\n### ワークフロー完了後の確認項目\n\n- [ ] 後で\n")
-    world.update_issue(body=body)
-    launcher = _merged_and_cleaned(world)
-    for follow_up in ("none", "731"):
-        _, resume = _stopped(_finish(world, launcher, follow_up))
-        assert f"{launcher} close finish {ISSUE} --pr {PR} --manual" in resume
-    assert world.issue()["state"] == "OPEN"
-    world.update_issue(body=f"{body}\n{_MARKER}\n")
-    assert _finish(world, launcher, "731").code == 0
-    assert world.issue()["state"] == "CLOSED"
 
 
 def test_finish_stops_when_the_pr_is_not_merged(world: World) -> None:
@@ -873,16 +831,13 @@ def test_labels_follow_the_updated_config(outside_project_tmp_path: Path, after:
         feature_files={".kaji/config.toml": config},
     )
     launcher = _merged_and_cleaned(world)
-    world.update_issue("731")
-    follow_up = world.call("close", "mark-follow-up", "731", launcher=launcher)
+    world.update_issue(body=note(extra="\n## 完了条件\n\n### 後で\n\n- [ ] 確認する\n"))
     result = _finish(world, launcher)
-    assert (follow_up.code, result.code) == (0, 0)
+    assert result.code == 0, result
     if after:
-        assert follow_up.stdout == "watch labels: mark-follow-up #731\n"
         assert world.issue("731")["labels"] == ["state:needs-maintainer"]
         assert result.results["watch_labels_result"] == "mark-done done"
     else:
-        assert follow_up.stdout == "watch labels: skipped (no [watch])\n"
         assert world.issue("731")["labels"] == []
         assert result.results["watch_labels_result"] == "skipped"
         assert world.issue()["labels"] == ["state:running"]

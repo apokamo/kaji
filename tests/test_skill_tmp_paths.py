@@ -32,7 +32,6 @@ _BLOCK_RE = re.compile(r"```(?:bash|sh)\n(# kaji-skill-tmp-resolve\n.*?)\n```", 
 # `$BASE/tmp/...`、`<main checkout>/tmp/...`、`${TMPDIR:-/tmp}/...` は対象外。
 _ABSOLUTE_TMP_RE = re.compile(r"(?<![^\s\"'`(=])/tmp/[^\s\"'`)]*")
 _TMP_USERS = [
-    "kaji-issue-close/SKILL.md",
     "kaji-i-dev-final-check/SKILL.md",
     "kaji-i-doc-final-check/SKILL.md",
     "kaji-issue-design/SKILL.md",

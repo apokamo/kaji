@@ -2,8 +2,8 @@
 
 ``kaji`` は main checkout のコードで動くため、close の途中で main を更新すると、動くコードが
 入れ替わる。``kaji close cleanup`` は更新の直前に、実行中の ``kaji_harness`` と設定の写し、
-起動スクリプトを作る。引き継ぎ・``finish``・完了コメント・``kaji verdict publish`` は、すべて
-このスクリプトから呼ぶ。更新後のコードが import できなくても、最後まで進める。
+起動スクリプトを作る。``finish``・完了コメント・``kaji verdict publish`` は、すべてこのスクリプト
+から呼ぶ。更新後のコードが import できなくても、最後まで進める。
 
 ``self_command`` は import する場所を固定するだけで、その場所のファイルの書き換えからは守らない。
 """

@@ -25,10 +25,34 @@ _ALLOWLIST: frozenset[tuple[str, str]] = frozenset(
         # 書き直さない既存の start PASS 報告の表ラベルの読み取り
         ("kaji_harness/issue_start.py", "ブランチ"),
         ("kaji_harness/issue_start.py", "ディレクトリ"),
-        # kaji close finish が親 Issue の本文を読む照合（output-language.md § 5 の ja 列。Issue #721）
-        ("kaji_harness/issue_close.py", "完了条件"),
-        ("kaji_harness/issue_close.py", "ワークフロー完了後の確認項目"),
-        ("kaji_harness/issue_close.py", "確認できる時期"),
+        # kaji close finish が親 Issue の本文を読む照合と、follow-up に書く見出し・定型文
+        # （output-language.md § 4・§ 5。Issue #767）
+        ("kaji_harness/close_follow_up.py", "完了条件"),
+        ("kaji_harness/close_follow_up.py", "ワークフロー完了後の確認項目"),
+        ("kaji_harness/close_follow_up.py", "確認できる時期"),
+        ("kaji_harness/close_follow_up.py", "親 Issue"),
+        ("kaji_harness/close_follow_up.py", "未完了の確認項目"),
+        ("kaji_harness/close_follow_up.py", "参照 docs"),
+        ("kaji_harness/close_follow_up.py", "未完了の確認項目から判断する"),
+        ("kaji_harness/close_follow_up.py", "- その他: 親 Issue #"),
+        ("kaji_harness/close_follow_up.py", " に確認できる時期の記載がない。"),
+        ("kaji_harness/close_follow_up.py", "- その他: 親の記載「"),
+        ("kaji_harness/close_follow_up.py", "」は標準の書き方ではない"),
+        (
+            "kaji_harness/close_follow_up.py",
+            "## 証跡の記録先\n\n"
+            "- 各確認の日時、対象環境、操作またはコマンド、観測結果をこの Issue のコメントに記録する\n"
+            "- 親 Issue や PR のコメントを証跡に使う場合は、その参照先をコメントに明記する\n"
+            "- 証跡がすべてそろった項目だけを `[x]` にする",
+        ),
+        (
+            "kaji_harness/close_follow_up.py",
+            "## 完了と close 方針\n\n"
+            "- workflow はこの Issue を自動で close しない\n"
+            "- 保守者がすべての項目の証跡を確認し、全項目が `[x]` になった後に Issue を close する\n"
+            "  （保守者が計画を承認した後の `/kaji-maintainer-sweep` による close を含む）\n"
+            "- 未確認、失敗、または判断できない項目が 1 つでもある間は、Issue を open のままにする",
+        ),
         # maintainer sweep が既存の follow-up 本文を読む照合（見出しの ja 列と確認できる時期の書式。Issue #546）
         ("kaji_harness/scripts/maintainer_sweep/sections.py", "## 確認できる時期"),
         ("kaji_harness/scripts/maintainer_sweep/sections.py", "## 未完了の確認項目"),

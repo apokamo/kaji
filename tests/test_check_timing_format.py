@@ -13,12 +13,14 @@ from pathlib import Path
 
 import pytest
 
+from kaji_harness.close_follow_up import build_follow_up_body, read_checks
+from kaji_harness.scripts.maintainer_sweep.timing import is_standard_line
+
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 _SKILLS_DIR = _REPO_ROOT / ".claude/skills"
 _DOCS_DIR = _REPO_ROOT / "docs"
 _CRITERIA = _DOCS_DIR / "dev/workflow_completion_criteria.md"
 _FOLLOW_UP_TEMPLATE = _SKILLS_DIR / "kaji-issue-close/templates/follow-up-issue.md"
-_ISSUE_CLOSE_SKILL = _SKILLS_DIR / "kaji-issue-close/SKILL.md"
 _ISSUE_CREATE_SKILL = _SKILLS_DIR / "kaji-issue-create/SKILL.md"
 _ISSUE_CREATE_TEMPLATES = tuple(
     _SKILLS_DIR / f"kaji-issue-create/templates/issue-{kind}.md"
@@ -310,7 +312,7 @@ def test_format_table_exists_only_in_canonical_file() -> None:
 @pytest.mark.medium
 @pytest.mark.parametrize(
     "path",
-    (_ISSUE_CLOSE_SKILL, _ISSUE_CREATE_SKILL, *_ISSUE_CREATE_TEMPLATES),
+    (_ISSUE_CREATE_SKILL, *_ISSUE_CREATE_TEMPLATES),
     ids=lambda p: str(p.relative_to(_SKILLS_DIR)),
 )
 def test_referrers_link_to_canonical_section(path: Path) -> None:
@@ -319,100 +321,53 @@ def test_referrers_link_to_canonical_section(path: Path) -> None:
     assert _CANONICAL_NAME in text
 
 
-# --- 観点 5: kaji-issue-close 手順（Medium） ---
-
-
-@pytest.mark.medium
-def test_issue_close_transfer_defines_check_timing() -> None:
-    transfer = f"## Common: transfer of {_issue_heading('ワークフロー完了後の確認項目')}"
-    section = _section(_read(_ISSUE_CLOSE_SKILL), transfer)
-    assert "[check_timing]" in section
-    assert f"#### {_issue_heading('確認できる時期')}" in section
-    assert "- その他: 親 Issue [issue_ref] に確認できる時期の記載がない" in section
-    assert "Never use `- 即時` as the default value" in section
-
-
-# --- 観点 7: kaji-issue-close § 3 の転記・置換規則（Issue #582 M5。Medium） ---
+# --- 観点 5・7: kaji close finish の転記と置換（Issue #582 M5・#767。Medium） ---
 #
-# 置換文は kaji-issue-close の判定表から取り出し、標準・標準外の判定は正本の表から導いたパターンで行う。
-# テスト側に書式も置換文も二重定義しない（skill から規則を消すと、ここで取り出せずに失敗する）。
-
-_ORIGINAL_BODY = "<元の行の本文>"
-_TIMING_STATE_HEADER = "| State of `TIMING_LINES` | `[check_timing]` |"
+# 標準・標準外の判定は正本の表から導いたパターンで行い、コードの結果と比べる。
 
 
-def _check_timing_rules() -> list[tuple[str, str]]:
-    """kaji-issue-close § 3 の ``[check_timing]`` 判定表を (状態, 処置) の組で返す。"""
-    transfer = f"## Common: transfer of {_issue_heading('ワークフロー完了後の確認項目')}"
-    lines = _section(_read(_ISSUE_CLOSE_SKILL), transfer).splitlines()
-    header_index = lines.index(_TIMING_STATE_HEADER)
-    rules: list[tuple[str, str]] = []
-    for line in lines[header_index + 2 :]:
-        if not line.startswith("|"):
-            break
-        state, action = (cell.strip() for cell in line.strip().strip("|").split("|"))
-        rules.append((state, action))
-    return rules
-
-
-def _replacement_template() -> str:
-    """標準外の行を置き換える固定文（``<元の行の本文>`` を含む）を判定表から 1 つだけ取り出す。"""
-    templates = [
-        code
-        for _, action in _check_timing_rules()
-        for code in _INLINE_CODE_RE.findall(action)
-        if _ORIGINAL_BODY in code
-    ]
-    assert len(templates) == 1, templates
-    return templates[0]
-
-
-def _missing_timing_line() -> str:
-    """時期の記載が無い親に書く固定文を判定表から 1 つだけ取り出す。"""
-    lines = [
-        code
-        for _, action in _check_timing_rules()
-        for code in _INLINE_CODE_RE.findall(action)
-        if code.startswith("- ") and "[issue_ref]" in code
-    ]
-    assert len(lines) == 1, lines
-    return lines[0]
-
-
-def _transfer(parent_lines: list[str], issue_ref: str = "#12") -> list[str]:
-    """kaji-issue-close § 3 の判定表どおりに ``[check_timing]`` を組み立てる（テスト用の参照実装）。"""
-    if not parent_lines:
-        return [_missing_timing_line().replace("[issue_ref]", issue_ref)]
-    patterns = _canonical_patterns()
-    return [
-        line
-        if matches_any(line, patterns)
-        else _replacement_template().replace(_ORIGINAL_BODY, line.removeprefix("- "))
-        for line in parent_lines
-    ]
-
-
-@pytest.mark.medium
-def test_issue_close_rules_cover_match_partial_and_missing() -> None:
-    rules = _check_timing_rules()
-    assert len(rules) == 3
-    (all_state, all_action), (some_state, some_action), (none_state, none_action) = rules
-    assert "Every line matches" in all_state
-    assert "Copy each line as it is" in all_action
-    assert "do not match" in some_state
-    assert "Copy matching lines as they are" in some_action
-    assert "replace each non-matching line with" in some_action
-    assert f"`#### {_issue_heading('確認できる時期')}`" in none_state
-    assert _missing_timing_line() in none_action
-
-
-@pytest.mark.medium
-def test_issue_close_replacement_lines_keep_fixed_parts() -> None:
-    """置換文の固定部分は訳さない機械照合トークン（_shared/output-language.md § 4）のまま。"""
-    assert _replacement_template() == "- その他: 親の記載「<元の行の本文>」は標準の書き方ではない"
-    assert _missing_timing_line().startswith(
-        "- その他: 親 Issue [issue_ref] に確認できる時期の記載がない"
+def _transfer(parent_lines: list[str]) -> list[str]:
+    """親の時期の行から、``kaji close finish`` が follow-up に書く時期の行を返す。"""
+    parent = "\n".join(
+        ["## 完了条件", "### ワークフロー完了後の確認項目", "- [ ] 確認する"]
+        + (["#### 確認できる時期", *parent_lines] if parent_lines else [])
     )
+    body = build_follow_up_body(
+        read_checks(parent),
+        parent_id="12",
+        parent_title="親",
+        language="ja",
+        doc_exists=lambda _: False,
+    )
+    [block] = _timing_block_lines(body)
+    return block
+
+
+@pytest.mark.medium
+@pytest.mark.parametrize(
+    "line",
+    [
+        "- 即時",
+        "- 即時（待つものがない）",
+        "- 日付: 2027-01-01 以降",
+        "- close: #12 の close の後",
+        "- release: v1.2.3 の後",
+        "- その他: 何か",
+        "- その他: ",
+        "- 即時（理由）余分",
+        "- 日付: 2027/01/01 以降",
+        "- close: 12 の close の後",
+        "- release: v1.2 の後",
+        "- 営業日: 3",
+    ],
+)
+def test_code_judges_lines_like_the_canonical_table(line: str) -> None:
+    assert is_standard_line(line) is matches_any(line, _canonical_patterns())
+
+
+@pytest.mark.medium
+def test_replacement_lines_keep_fixed_parts() -> None:
+    """置換文の固定部分は、訳さない機械照合トークン（_shared/output-language.md § 4）のまま。"""
     rules_doc = _read(_OUTPUT_LANGUAGE)
     assert "`- その他: 親の記載「` … `」は標準の書き方ではない`" in rules_doc
     assert "`- その他: 親 Issue ` … `に確認できる時期の記載がない`" in rules_doc

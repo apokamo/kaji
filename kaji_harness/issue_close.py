@@ -1,7 +1,8 @@
 """``kaji close``: PR の merge から後片付けまでの決まった処理（Issue #721、ADR 008 決定 3）。
 
-``merge`` → ``cleanup`` →（agent の引き継ぎ）→ ``finish`` の 3 段階に分かれる。止まる条件と、
-見送って続ける条件の正本は ``docs/cli-guides/issue-close.md``。
+``merge`` → ``cleanup`` → ``finish`` の 3 段階に分かれる。完了後の確認項目の引き継ぎは ``finish`` が行い、
+本文の読み取りと作成は ``close_follow_up`` に任せる（Issue #767）。止まる条件と、見送って続ける条件の
+正本は ``docs/cli-guides/issue-close.md``。
 
 状態ファイルは持たない。どの段階も、GitHub と Git の現在の状態から判断する。``merge`` の後で
 止まったときは ``cleanup`` 以降から続け、``merge`` をやり直さない。
@@ -9,7 +10,6 @@
 
 from __future__ import annotations
 
-import re
 import shlex
 import subprocess
 import sys
@@ -20,6 +20,16 @@ from pathlib import Path
 from typing import Literal
 
 from .artifact_verdict import RunContext, resolve_artifact_verdict, run_context_from_verdict_path
+from .close_follow_up import (
+    Checks,
+    FollowUpError,
+    build_follow_up_body,
+    count_parent_markers,
+    follow_up_ids,
+    follow_up_marker,
+    follow_up_title,
+    read_checks,
+)
 from .close_launcher import LauncherContext, prepare_launcher
 from .config import KajiConfig
 from .errors import (
@@ -35,6 +45,7 @@ from .errors import (
 from .issue_tmp import delete_issue_tmp_dir
 from .providers import (
     GitHubProvider,
+    Issue,
     PullRequest,
     git_common_dir,
     is_worktree_top,
@@ -60,15 +71,6 @@ _NEEDS_ACTION = "manual action needed"
 # merge の反映の遅れを待つ回数と間隔（秒）
 _MERGED_CHECKS = 5
 _MERGED_CHECK_INTERVAL = 1.0
-
-_FOLLOW_UP_MARKER_RE = re.compile(r"<!-- kaji-follow-up-issue: ([0-9]+) -->")
-_HEADING_RE = re.compile(r" {0,3}(#{1,6})[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*")
-_FENCE_RE = re.compile(r" {0,3}(`{3,}|~{3,})(.*)")
-_UNCHECKED_RE = re.compile(r"\s*[-*+][ \t]+\[ \](?:\s.*)?")
-# output-language.md § 5 の英語と日本語の見出し
-_CRITERIA_HEADINGS = frozenset({"Completion criteria", "完了条件"})
-_POST_WORKFLOW_HEADINGS = frozenset({"Post-workflow checks", "ワークフロー完了後の確認項目"})
-_TIMING_HEADINGS = frozenset({"When it can be checked", "確認できる時期"})
 
 
 # ============================================================
@@ -586,13 +588,11 @@ class FinishRequest:
     Attributes:
         pr_number: ``merge`` が出力した PR の番号。
         via_harness: harness から起動されたか。
-        follow_up: 引き継いだ Issue の ID。引き継ぐ項目がなければ ``None``。
         environ: 環境変数。
     """
 
     pr_number: int
     via_harness: bool
-    follow_up: str | None
     environ: Mapping[str, str]
 
 
@@ -604,7 +604,7 @@ def run_finish(
     launcher: LauncherContext,
     request: FinishRequest,
 ) -> CloseReport:
-    """引き継ぎを確かめて Issue を close し、``state:done`` と一時ディレクトリを片付ける。
+    """確認項目を引き継いで Issue を close し、``state:done`` と一時ディレクトリを片付ける。
 
     Args:
         config: 更新前の設定。
@@ -623,11 +623,10 @@ def run_finish(
         issue_id,
         "finish",
         resume=(
-            f"PR #{request.pr_number} is merged. Fix the cause, check the follow-up transfer again, "
-            f"then resume from: {script} close finish {issue_id} --pr {request.pr_number} --manual "
-            f"--follow-up {request.follow_up or 'none'}. If that script no longer exists, resume "
-            f"from: kaji close cleanup {issue_id} --pr {request.pr_number} (do not run kaji close "
-            "merge again)"
+            f"PR #{request.pr_number} is merged. Fix the cause, then resume from: {script} close "
+            f"finish {issue_id} --pr {request.pr_number} --manual. If that script no longer exists, "
+            f"resume from: kaji close cleanup {issue_id} --pr {request.pr_number} (do not run kaji "
+            "close merge again)"
         ),
         pr=request.pr_number,
     )
@@ -635,7 +634,10 @@ def run_finish(
     def steps() -> None:
         issue = provider.view_issue(issue_id)
         _require_merged(session, _parse_note(issue.body, issue_id), request.pr_number)
-        check_follow_up(issue.body, request.follow_up)
+        try:
+            _transfer_checks(session, issue, launcher.main_checkout)
+        except FollowUpError as exc:
+            raise CloseStoppedError(str(exc), resume=f"{exc.fix}. {session.resume}") from exc
         if issue.state != "closed":
             _close_issue(session)
         session.record("close_result", "closed")
@@ -677,66 +679,134 @@ def _mark_done(session: CloseSession, main: Path, script: str) -> None:
     session.record("watch_labels_result", "skipped" if outcome.skipped else "mark-done done")
 
 
-def check_follow_up(body: str, follow_up: str | None) -> None:
-    """agent が申告した引き継ぎの結果と、親 Issue の本文を照合する。
+# ============================================================
+# 確認項目の引き継ぎ
+# ============================================================
 
-    引き継ぐかどうかの判断は agent が行う。ここでは、申告と本文の食い違いだけを見つける。
 
-    Args:
-        body: 親 Issue の本文。
-        follow_up: 引き継いだ Issue の ID。引き継ぐ項目がないと申告されたら ``None``。
+def _transfer_checks(session: CloseSession, parent: Issue, main: Path) -> None:
+    """親に残る確認項目を follow-up Issue に引き継ぐ。
+
+    状態は持たない。親の印と open な Issue の題名から、済んだところを判断する。
 
     Raises:
-        CloseStoppedError: 引き継ぎが終わっていない。
+        FollowUpError: 親か follow-up を人が直さないと続けられない。
+        CloseStoppedError: ラベルを付けられない。
+        GitHubProviderError: GitHub の読み書きに失敗した。
     """
-    lines = [line.removesuffix("\r") for line in body.split("\n")]
-    if follow_up is None:
-        unchecked = _unchecked_post_workflow_items(lines)
-        if unchecked:
-            raise CloseStoppedError(
-                "--follow-up none was given, but the Issue body has unchecked post-workflow checks: "
-                + "; ".join(item.strip() for item in unchecked)
-            )
+    checks = read_checks(parent.body)
+    if not checks.items:
+        session.record("follow_up_result", "none")
         return
-    markers = [match.group(1) for line in lines if (match := _FOLLOW_UP_MARKER_RE.fullmatch(line))]
-    if markers != [follow_up]:
+    note = "".join(f' (includes items under "{name}")' for name in checks.other_headings)
+    marked = _marked_follow_up(session, parent)
+    follow_up = marked or _titled_follow_up(session, parent)
+    if follow_up is None:
+        follow_up = _create_follow_up(session, parent, checks, main)
+        session.record("follow_up_result", f"created: {follow_up.id}{note}")
+        _require_usable(follow_up, parent)
+    else:
+        _require_usable(follow_up, parent)
+        session.record("follow_up_result", f"reused: {follow_up.id}{note}")
+    outcome = mark_for_checkout(main, session.provider, "mark-follow-up", follow_up.id)
+    if outcome.exit_code != 0:
         raise CloseStoppedError(
-            f"the Issue body must have exactly one follow-up marker, for #{follow_up} "
-            f"(found: {', '.join(markers) or 'none'})"
+            f"adding the label to the follow-up Issue #{follow_up.id} failed "
+            f"(exit {outcome.exit_code}): {outcome.message}"
+        )
+    if marked is None:
+        _mark_parent(session, parent, follow_up.id)
+
+
+def _marked_follow_up(session: CloseSession, parent: Issue) -> Issue | None:
+    ids = follow_up_ids(parent.body)
+    if len(ids) > 1:
+        raise FollowUpError(
+            f"the parent Issue body has {len(ids)} follow-up markers: "
+            + ", ".join(f"#{found}" for found in ids),
+            fix="Keep only the marker line of the right follow-up Issue in the parent Issue body",
+        )
+    return session.provider.view_issue(ids[0]) if ids else None
+
+
+def _titled_follow_up(session: CloseSession, parent: Issue) -> Issue | None:
+    title = follow_up_title(session.issue_id, parent.title)
+    found = [
+        issue
+        for issue in session.provider.search_issues_all(labels=[], state="open")
+        if issue.title == title
+    ]
+    if len(found) > 1:
+        raise FollowUpError(
+            f"{len(found)} open Issues have the title of the follow-up: "
+            + ", ".join(f"#{issue.id}" for issue in found),
+            fix="Close or rename all of them but the right one",
+        )
+    return found[0] if found else None
+
+
+def _create_follow_up(session: CloseSession, parent: Issue, checks: Checks, main: Path) -> Issue:
+    body = build_follow_up_body(
+        checks,
+        parent_id=session.issue_id,
+        parent_title=parent.title,
+        language=session.config.output.language,
+        doc_exists=lambda ref: (main / ref).is_file(),
+    )
+    return session.provider.create_issue(
+        title=follow_up_title(session.issue_id, parent.title), body=body
+    )
+
+
+def _require_usable(follow_up: Issue, parent: Issue) -> None:
+    """follow-up が open で、題名が合い、親を指す印がちょうど 1 行あることを確かめる。"""
+    title = follow_up_title(parent.id, parent.title)
+    markers = count_parent_markers(follow_up.body, parent.id)
+    problems = []
+    if follow_up.state != "open":
+        problems.append(f"it is not open (state: {follow_up.state})")
+    if follow_up.title != title:
+        problems.append(f"its title is not {title!r}")
+    if markers != 1:
+        problems.append(f"its body has {markers} parent marker lines for #{parent.id}, not 1")
+    if problems:
+        raise FollowUpError(
+            f"the follow-up Issue #{follow_up.id} cannot be used: {'; '.join(problems)}",
+            fix=(
+                f"Correct #{follow_up.id} (open, with that title and exactly one line "
+                f"`<!-- kaji-follow-up-parent: #{parent.id} -->`), or check the items that are done "
+                f"in the parent Issue, or, to use another follow-up, remove the marker line of "
+                f"#{follow_up.id} from the parent Issue and rename #{follow_up.id}"
+            ),
         )
 
 
-def _unchecked_post_workflow_items(lines: Sequence[str]) -> list[str]:
-    """完了条件の中の「ワークフロー完了後の確認項目」に残る ``- [ ]`` の行を返す。
+def _mark_parent(session: CloseSession, parent: Issue, follow_up_id: str) -> None:
+    """親の本文の末尾に印を加える。読んだ後に編集されていたら、上書きせずに止まる。"""
+    provider = session.provider
+    if provider.view_issue(parent.id).body != parent.body:
+        raise FollowUpError(
+            "the parent Issue body was edited during the transfer, so the marker was not added",
+            fix=(
+                f"The follow-up Issue #{follow_up_id} was made from the earlier body and is used as "
+                "it is. If the edit changed the checks or their timing, correct them in "
+                f"#{follow_up_id} by hand"
+            ),
+        )
+    marker = follow_up_marker(follow_up_id)
+    updated = provider.edit_issue(parent.id, body=f"{parent.body}{_blank(parent.body)}{marker}\n")
+    if follow_up_ids(updated.body) != [follow_up_id]:
+        raise FollowUpError(
+            f"the updated parent Issue body does not have exactly one marker, for #{follow_up_id}",
+            fix=f"Check that the parent Issue body has one line `{marker}`",
+        )
 
-    見出しの範囲は、skill の抜き出し方と同じにする（次の ``## `` か本文の終わりまで。
-    「確認できる時期」の下は、次の見出しまで除く）。コードブロックの中は読まない。
-    """
-    items: list[str] = []
-    in_criteria = in_checks = in_timing = False
-    fence = ""
-    for line in lines:
-        fence_match = _FENCE_RE.fullmatch(line)
-        if fence:
-            closes = fence_match is not None and not fence_match.group(2).strip()
-            if closes and fence_match is not None and fence_match.group(1).startswith(fence):
-                fence = ""
-            continue
-        # バッククォートの後ろにもバッククォートがある行は、開きフェンスではなく inline code
-        if fence_match is not None and not (line.lstrip()[0] == "`" and "`" in fence_match[2]):
-            fence = fence_match.group(1)
-            continue
-        heading = _HEADING_RE.fullmatch(line)
-        if heading is not None:
-            level, title = len(heading.group(1)), heading.group(2)
-            if level <= 2:
-                in_criteria, in_checks = level == 2 and title in _CRITERIA_HEADINGS, False
-            elif level == 3 and in_criteria and title in _POST_WORKFLOW_HEADINGS:
-                in_checks = True
-            in_timing = level == 4 and title in _TIMING_HEADINGS
-        elif in_checks and not in_timing and _UNCHECKED_RE.fullmatch(line):
-            items.append(line)
-    return items
+
+def _blank(body: str) -> str:
+    """末尾に加える行との間に、空行を 1 つ置くための改行を返す。"""
+    if body.endswith(("\n\n", "\n\r\n")):
+        return ""
+    return "\n" if body.endswith("\n") else "\n\n"
 
 
 # ============================================================

@@ -10,7 +10,7 @@ import pytest
 
 from kaji_harness.commands.parser import create_parser
 from kaji_harness.errors import CloseInputError, CloseStoppedError, ConfigLoadError
-from kaji_harness.issue_close import CloseReport, check_follow_up, choose_target, resolve_start
+from kaji_harness.issue_close import CloseReport, choose_target, resolve_start
 from kaji_harness.providers import PullRequest
 from kaji_harness.providers.context import WorktreeNote, read_worktree_note
 from kaji_harness.scripts.watch_labels import watch_declared
@@ -189,81 +189,6 @@ def test_verdict_path_of_another_issue_is_rejected(tmp_path: Path) -> None:
 
 
 # ============================================================
-# 引き継ぎの確認
-# ============================================================
-
-_MARKER = "<!-- kaji-follow-up-issue: 731 -->"
-
-
-@pytest.mark.parametrize("newline", ["\n", "\r\n"])
-def test_accepts_the_follow_up_named_by_the_only_marker(newline: str) -> None:
-    body = newline.join(
-        ["本文", f"例: `{_MARKER}`", "<!-- kaji-follow-up-issue: x -->", _MARKER, ""]
-    )
-    check_follow_up(body, "731")
-
-
-@pytest.mark.parametrize(
-    "body",
-    [
-        "本文",
-        f"例: {_MARKER}",
-        _MARKER.replace("731", "732"),
-        f"{_MARKER}\n{_MARKER}",
-        f"{_MARKER}\n{_MARKER.replace('731', '732')}",
-        _MARKER.replace("issue: ", "issue: \r"),
-    ],
-)
-def test_rejects_a_follow_up_without_its_only_marker(body: str) -> None:
-    with pytest.raises(CloseStoppedError, match="exactly one follow-up marker"):
-        check_follow_up(body, "731")
-
-
-_ITEM = "- [ ] リリース後に確認する"
-
-
-def _criteria(*lines: str, heading: str = "### ワークフロー完了後の確認項目") -> str:
-    return "\n".join(["## 完了条件", "- [ ] 前の項目", heading, *lines])
-
-
-@pytest.mark.parametrize(
-    "body",
-    [
-        _criteria(_ITEM),
-        _criteria(_ITEM + "\r"),
-        _criteria("- [x] 済み", _ITEM),
-        _criteria("#### 確認できる時期", "- 即時", "#### その他", _ITEM),
-        _criteria("```", "# コード", "```", _ITEM),
-        _criteria("### 次の小節", _ITEM),
-        "## Completion criteria\n### Post-workflow checks\n- [ ] check later",
-        "## Completion criteria\n### Post-workflow checks ###\n* [ ] check later",
-    ],
-)
-def test_none_is_rejected_while_items_are_unchecked(body: str) -> None:
-    with pytest.raises(CloseStoppedError, match="unchecked post-workflow checks"):
-        check_follow_up(body, None)
-
-
-@pytest.mark.parametrize(
-    "body",
-    [
-        "本文",
-        _criteria("- なし"),
-        _criteria("- [x] 済み"),
-        _criteria("#### 確認できる時期", _ITEM),
-        _criteria("```", _ITEM, "```"),
-        _criteria("~~~~", "~~~", _ITEM, "~~~~"),
-        _criteria("- [x] 済み", "## 次の節", _ITEM),
-        "\n".join(["## 概要", "### ワークフロー完了後の確認項目", _ITEM]),
-        "\n".join(["```", _criteria(_ITEM), "```"]),
-        "## 完了条件\n- [ ] 前の項目",
-    ],
-)
-def test_none_is_accepted_when_nothing_is_left(body: str) -> None:
-    check_follow_up(body, None)
-
-
-# ============================================================
 # [watch] の有無
 # ============================================================
 
@@ -331,8 +256,10 @@ def test_report_json_of_a_stopped_stage() -> None:
         ["cleanup", "721"],
         ["cleanup", "721", "--pr", "0"],
         ["cleanup", "721", "--pr", "x"],
-        ["finish", "721", "--pr", "1", "--manual"],
-        ["finish", "721", "--pr", "1", "--follow-up", "none"],
+        ["finish", "721", "--manual"],
+        ["finish", "721", "--pr", "1"],
+        ["finish", "721", "--pr", "1", "--manual", "--follow-up", "none"],
+        ["mark-follow-up", "731"],
         ["unknown", "721"],
     ],
 )

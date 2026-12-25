@@ -320,33 +320,28 @@ PR の行は、後で `/kaji-i-pr` が `kaji issue set-pr-note` で書く。本�
 
 ## follow-up Issue への移管
 
-`kaji-issue-close` は親 Issue を close する前に、`### ワークフロー完了後の確認項目` を確認する。
+`kaji close finish`（`kaji-issue-close` が呼び出す）は、親 Issue を close する前に、
+`### ワークフロー完了後の確認項目` の未チェック項目を移管する。何を移管し、何をマーカーとするかは本節で定める。
+移管・再利用・起票・停止の条件と続け方の正本は、
+[`kaji close` § 事後確認の移管](../cli-guides/issue-close.ja.md#事後確認の移管)である。
 
 - セクションなし、`- なし`、全項目 `[x]` の場合は follow-up を作成しない
-- 未チェック項目がある場合だけ、`.claude/skills/kaji-issue-close/templates/follow-up-issue.md`
-  を使って follow-up Issue を作成する。テンプレートはファイル全体が本文そのもの
-  （1 行目が `<!-- kaji-follow-up-parent: ... -->` マーカー）で、placeholder だけを実値へ置換する
+- 完了条件のほかの小見出し（`###`）の下にある未チェック項目も移管する
+- follow-up 本文の 1 行目は `<!-- kaji-follow-up-parent: ... -->` マーカーとする
 - follow-up 本文には親 Issue、未完了項目、確認できる時期、参照 docs、証跡記録先、
   close 方針（保守者が証跡を確かめて close する。承認の後の `/kaji-maintainer-sweep` の close を含む）を含める。確認できる時期は親の `#### 確認できる時期` から
   [§ 確認できる時期の書き方](#確認できる時期の書き方) の書式で転記する
-- 既存 open Issue の完全一致タイトルを検索して再利用し、親本文の
-  `<!-- kaji-follow-up-issue: <issue-id> -->` マーカーで再実行時の重複を防ぐ
+- 参照 docs は、完了条件が挙げる `docs/` 以下の Markdown のうち、更新後の main にあるものとする。なければ本書とする
+- 既存の follow-up は、親本文の `<!-- kaji-follow-up-issue: <issue-id> -->` マーカーから、なければ open Issue の
+  完全一致タイトルから見つける。再実行しても重複して作らない
 - マーカーは**行全体がマーカーだけの行**に限る。親本文は行全体が
   `<!-- kaji-follow-up-issue: <数字> -->` の行、follow-up 本文は行全体が
   `<!-- kaji-follow-up-parent: <親の issue_ref> -->` の行だけをマーカーとし、行の一部に同じ文字列を含む行
   （表・インラインコード・説明文）、ID が数字でない行、行中に CR を含む行は数えない。比較の前に各行の
   行末の CR だけを除く（CRLF の本文を受理する）
-- マーカーの参照先を再利用できるのは、その Issue が **open** かつタイトル・親マーカーが
-  一致する場合だけとする。close 済みの Issue は再利用しない
-- follow-up 作成後に親マーカー追記が失敗した場合、再実行時は既存 open Issue を再利用する
-- 同一タイトルが複数ある、follow-up 作成に失敗する、親マーカー追記に失敗する、または
-  マーカーの参照先が close 済みの場合は `ABORT` とし、親 Issue を close しない
-  （close 済み参照先は、親に未完了項目が残るのに追跡先が閉じている不整合であり、
-  人間が親本文の更新・follow-up の reopen・マーカー行の削除のいずれかで解消する）
-
-`kaji close finish` は、移管の申告と親本文が一致するときだけ、親 Issue を close する。`--follow-up <id>` なら、その ID の
-マーカーがちょうど 1 つあること、`--follow-up none` なら、`### ワークフロー完了後の確認項目` に未チェックの項目がないことを
-確かめる（[`kaji close`](../cli-guides/issue-close.ja.md)）。移管が必要かどうかの判断は、これまでどおり skill が行う。
+- 既存の follow-up を使うのは、その Issue が **open** で、タイトルと親マーカーが一致する場合だけとする
+- マーカーの参照先が close 済みなら、親に未完了項目が残るのに追跡先が閉じている不整合である。人間が、親本文の更新・
+  follow-up の reopen・マーカー行の削除のいずれかで解消する
 
 移管は確認の完了を意味しない。follow-up Issue の各項目は、実施者が具体的証跡をコメントへ
 記録して `[x]` に更新する。全項目完了後に、保守者が証跡を確かめて close する。
@@ -357,7 +352,7 @@ PR の行は、後で `/kaji-i-pr` が `kaji issue set-pr-note` で書く。本�
 
 follow-up Issue の `## 確認できる時期`、または親 Issue の `### ワークフロー完了後の確認項目` 内に置く
 `#### 確認できる時期` の書式の正本。見回りの skill（`/kaji-maintainer-sweep`）はこの書式を機械で読み、時期の来た follow-up だけを
-確認対象にする。kaji-issue-close・kaji-issue-create は表を複製せず、本節を参照する。
+確認対象にする。kaji-issue-create は表を複製せず、本節を参照する。`kaji close finish` は、見回りの skill と同じコードで判定する。
 
 見出しの直下に、箇条書きで 1 行 1 条件を書く。複数行はすべてを満たしたとき（AND）に時期が来たとする。
 行末の全角括弧 `（…）` は理由の注記で、判定には使わない。待つ条件がなければ `- 即時` を書く。
@@ -379,9 +374,9 @@ follow-up Issue の `## 確認できる時期`、または親 Issue の `### ワ
   他の行がすべて来た場合に、人か LLM が本文で判定する
 - **標準外の書き方**: 表にない書き方（例: 利用側 repo の `営業日:` / `deploy:`）は kaji の標準では使わない。
   書く場合は `その他:` の自由記述にする
-- **親に記載がない場合**: `kaji-issue-close` は `- 即時` を既定にせず、`- その他:` で根拠を書く
-  （手順の正本は [`kaji-issue-close/SKILL.md`](../../.claude/skills/kaji-issue-close/SKILL.md)
-  「共通: ワークフロー完了後の確認項目の移管」）
+- **移管で書く内容**: `kaji close finish` は、この表の書き方の行を、注記も含めてそのまま写す。ほかの書き方の行は
+  `- その他: 親の記載「<元の行の本文>」は標準の書き方ではない` に置き換える。親に記載がなければ `- 即時` を既定にせず、
+  `- その他: 親 Issue #<n> に確認できる時期の記載がない。` の後に、未完了の確認項目から判断する旨を書く
 
 例:
 

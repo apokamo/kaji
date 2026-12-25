@@ -398,11 +398,11 @@ python -m kaji_harness.scripts.run_watched execute --draft <draft-id>
 
 ## `kaji-issue-close`
 
-`kaji-issue-close` adds the labels with [`kaji close`](issue-close.md): `mark-follow-up <follow-up>`
-after creating or reusing a follow-up Issue, and `mark-done` inside `finish`, after closing the Issue.
-Whether `[watch]` is declared is read from the main checkout after it was updated. Without `[watch]`
-the command prints `watch labels: skipped (no [watch])` and exits 0. With `[watch]` but missing labels
-it exits 2; a failed GitHub read or write exits 3. `mark-done` adds `state:done` and removes every other
-`state:*`. If it fails in `finish`, the Issue is already closed: run the printed
-`<next_kaji> close mark-done <issue>`. `python -m kaji_harness.scripts.watch_labels mark-done <issue>`
+`kaji-issue-close` adds the labels with [`kaji close finish`](issue-close.md): `state:needs-maintainer`
+to the follow-up Issue it created or reused, and `state:done` to the Issue after closing it (every other
+`state:*` is removed). Whether `[watch]` is declared is read from the main checkout after it was updated;
+without it, no label is changed. If `state:needs-maintainer` cannot be added, the Issue stays open: run the
+same `finish` again. If only `state:done` failed, the Issue is already closed: run the printed
+`<next_kaji> close mark-done <issue>`. It prints `watch labels: skipped (no [watch])` and exits 0 without
+`[watch]`, exits 2 when a label is missing, and exits 3 when a GitHub read or write failed. `python -m kaji_harness.scripts.watch_labels mark-done <issue>`
 still works, and reads the settings of the current directory.
