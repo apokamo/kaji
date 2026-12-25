@@ -19,7 +19,8 @@ The section names below are English names; write them in the output language as 
 For a feat, the interface is the contract itself. Always fill in the following.
 
 - **Input**: arguments, parameters, settings (type, unit, required/optional)
-- **Output**: return values, side effects (file writes / CLI output / logs / external API requests), artifacts
+- **Output**: return values, side effects (file writes / CLI output / logs / external API requests), artifacts (type,
+  and unit where one applies)
 - **Usage examples**: the caller's code as pseudocode
 - **Errors**: expected failures (validation errors, failures of external dependencies) and the return values /
   exceptions in those cases
