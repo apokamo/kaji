@@ -61,7 +61,7 @@ include = [
 
 [skills.exclude]
 starter = ["kaji-update-starter", "kaji-review-starter-update", "kaji-release-starter"]
-herdr = ["kaji-herdr-kaji-launch"]
+herdr = ["kaji-herdr-kaji-launch", "kaji-issue-policy-check"]
 release = ["kaji-release"]
 maintainer = [
     "kaji-maintainer-sweep",

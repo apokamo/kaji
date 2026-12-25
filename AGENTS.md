@@ -73,6 +73,7 @@ review convergence cycle after a PR is created.
 |-------|-------|
 | Filing | `/kaji-issue-create` |
 | Human interview before a workflow starts (optional, started explicitly. Pick one) | `/kaji-grill-me` (terminal only) / `/show-and-grill` (shows a page of figures and tables for each question) |
+| Final policy check before a workflow starts (optional, started explicitly, needs Herdr) | `/kaji-issue-policy-check` (an independent reviewer session questions the decided policy) |
 | Readiness gate | `/kaji-issue-review-ready` → (`/kaji-issue-fix-ready`) |
 | Start | `/kaji-issue-start` |
 | Design | `/kaji-issue-design` → `/kaji-issue-review-design` → (`/kaji-issue-fix-design` → `/kaji-issue-verify-design`) |

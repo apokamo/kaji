@@ -62,6 +62,31 @@ of every step.
 
 For cases where the choice is unclear, see the decision table in [workflow_overview.md](workflow_overview.md).
 
+## Final policy check before a workflow starts (`/kaji-issue-policy-check`; Issue #768)
+
+An optional skill that a human starts explicitly in a Herdr pane. The author's session goes back and forth, at most
+3 rounds, with a new reviewer session in the next pane, writes what was agreed into the Issue, and reports
+"Ready to run", "Fix first", or "Reconsider". It does not start the workflow. The reviewer can be the same kind of agent
+as the author; only the session has to be independent.
+
+```text
+/kaji-issue-create → (/kaji-grill-me or /show-and-grill) → (/kaji-issue-policy-check) → workflow (from review-ready)
+```
+
+- **Use it** for an Issue whose policy has real alternatives, that contains a change that is hard to reverse, or that
+  spans several steps or skills.
+- **Do not use it** for a typo or link fix, for a small fix with only one possible policy, or for an Issue whose work has
+  started.
+
+| Step | What it does |
+|------|--------------|
+| `/kaji-grill-me`, `/show-and-grill` (optional) | Asks the human in order to decide the policy |
+| `/kaji-issue-policy-check` (optional) | Questions whether the decided policy is right |
+| `/kaji-issue-review-ready` (required) | Checks that the body is written well enough to start |
+
+Procedure: [kaji-issue-policy-check](../../.claude/skills/kaji-issue-policy-check/SKILL.md). It is not shipped in the
+kaji package.
+
 ## Sequential series of multiple Issues
 
 To advance multiple Issues in a fixed order, one at a time after the previous one completes, use the higher-level
