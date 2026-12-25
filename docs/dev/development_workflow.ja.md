@@ -130,7 +130,7 @@ implement 側は、この時点でほかの確認をしない。各確認の場�
 | テストの証跡と品質検査 | `/kaji-issue-implement` Step 7（commit 前の gate）、`/kaji-issue-review-code` Step 1.5 と共通観点 4、`/kaji-i-dev-final-check` |
 | 自動 close の表現 | [shared_skill_rules.md § auto close keyword 回避](./shared_skill_rules.ja.md#auto-close-keyword-回避) の規約と push 前の検証。各 skill は、コメントや commit を書くときに規約に従う |
 
-`/kaji-issue-implement` は開始時に [implement-quickref.md](./implement-quickref.md) を読み、正本規約を状況依存で部分 Read する。Baseline Check は [baseline-check.md](./baseline-check.md) と構造化 artifact、Pre-Handoff Review の詳細手順と実装完了報告 template は skill 配下を正本とする。
+`/kaji-issue-implement` は、各 Step が指す正本の規約を使う。Baseline Check は [baseline-check.md](./baseline-check.md) と構造化 artifact、Pre-Handoff Review の詳細手順と実装完了報告 template は skill 配下を正本とする。
 
 dev-small は Pre-Handoff Review の独立工程・報告を持たない。実装者の差分確認は `kaji-issue-small-change-execute` が行い、
 要件の充足・範囲の混在・自動 close の規約は `kaji-issue-small-change-review` の独立レビューが確かめる。本節の必須化は標準 dev に適用する。

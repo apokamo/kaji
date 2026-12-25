@@ -88,7 +88,6 @@ exclude = []
 # Every docs/*.md path that a bundled file mentions (Markdown link or body path) must be in exactly one group.
 # bundle: kaji documents a bundled skill / document instructs to read. Installed at .kaji/docs/<path below docs/>.
 bundle = [
-    "docs/dev/implement-quickref.md",
     "docs/dev/baseline-check.md",
     "docs/dev/shared_skill_rules.md",
     "docs/dev/workflow_completion_criteria.md",
@@ -124,7 +123,6 @@ reference = [
     "docs/dev/baseline-check.ja.md",
     "docs/dev/docs_maintenance_workflow.ja.md",
     "docs/dev/documentation_update_criteria.ja.md",
-    "docs/dev/implement-quickref.ja.md",
     "docs/dev/shared_skill_rules.ja.md",
     "docs/dev/skill-authoring.ja.md",
     "docs/dev/workflow-authoring.ja.md",

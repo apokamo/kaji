@@ -130,7 +130,7 @@ The implement side does not check anything else at this point. Each check is don
 | Test evidence and quality checks | `/kaji-issue-implement` Step 7 (the gate before the commit), `/kaji-issue-review-code` Step 1.5 and common aspect 4, `/kaji-i-dev-final-check` |
 | Auto-close keywords | The rule and the pre-push check in [shared_skill_rules.md § Auto-close keyword avoidance](./shared_skill_rules.md#auto-close-keyword-avoidance). Each skill follows the rule when it writes a comment or a commit |
 
-At start, `/kaji-issue-implement` reads [implement-quickref.md](./implement-quickref.md) and partially reads the source-of-truth conventions depending on the situation. For the Baseline Check, [baseline-check.md](./baseline-check.md) and the structured artifact are the source of truth; for the detailed Pre-Handoff Review procedure and the implementation completion report template, the files under the skill are the source of truth.
+Each Step of `/kaji-issue-implement` points to the source-of-truth conventions it uses. For the Baseline Check, [baseline-check.md](./baseline-check.md) and the structured artifact are the source of truth; for the detailed Pre-Handoff Review procedure and the implementation completion report template, the files under the skill are the source of truth.
 
 dev-small has no separate Pre-Handoff Review step or report. `kaji-issue-small-change-execute` checks the implementer's diff,
 and the independent review of `kaji-issue-small-change-review` checks the requirements, scope mixing, and the auto-close rules. The mandate in this section applies to standard dev.

@@ -139,17 +139,24 @@ class TestResolutionWithoutKajiDocs:
         )
         assert "](../../../.claude/skills/" in criteria
 
-    def test_implement_quickref_chain(self, plan: BundlePlan, tmp_path: Path) -> None:
+    @pytest.mark.parametrize(
+        "doc",
+        [
+            "baseline-check.md",
+            "documentation_update_criteria.md",
+            "workflow_completion_criteria.md",
+        ],
+    )
+    def test_implement_opens_its_source_of_truth_docs(
+        self, plan: BundlePlan, tmp_path: Path, doc: str
+    ) -> None:
+        # bundle から reference（GitHub の URL）に移っても、リンク検査は通ってしまう（Issue #752）
         _install(plan, tmp_path)
         skill = (tmp_path / ".claude/skills/kaji-issue-implement/SKILL.md").read_text(
             encoding="utf-8"
         )
-        assert "](../../../.kaji/docs/dev/implement-quickref.md)" in skill
-        quickref = tmp_path / ".kaji/docs/dev/implement-quickref.md"
-        by_path = {f.path: f for f in plan.files}
-        assert quickref.read_bytes() == by_path[".kaji/docs/dev/implement-quickref.md"].content
-        for doc in ("baseline-check.md", "documentation_update_criteria.md"):
-            assert (tmp_path / ".kaji/docs/dev" / doc).is_file()
+        assert f"](../../../.kaji/docs/dev/{doc}#" in skill
+        assert (tmp_path / ".kaji/docs/dev" / doc).is_file()
 
 
 @pytest.mark.medium
