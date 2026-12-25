@@ -1,0 +1,10 @@
+id: rw-767-770-2612252007
+strategy: sequential
+members:
+- issue: 767
+  workflow: .kaji/wf/official/dev.yaml
+- issue: 768
+  workflow: .kaji/wf/official/dev.yaml
+- issue: 770
+  workflow: .kaji/wf/official/dev.yaml
+on_failure: stop
