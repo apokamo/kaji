@@ -74,9 +74,9 @@ skill は注入されないことを実機で確認。#489）。最低 version �
 - kaji の実行可能な skill は全て `kaji-<name>` という名前にする（Issue #669）。接頭辞は一度だけ付け
   （`kaji-run-verify` はそのまま）、vendored の `show-and-grill` と内部資料 `_shared` は改名しない。
   旧名の alias は無い。workflow の step ID には接頭辞を付けない。
-- skill に特定 repo の開発手順（環境の有効化、テストのコマンド、コミット前のゲート、コミット規約、
-  worktree の準備、コーディング規約）を直書きしない。利用先 repo の `AGENTS.md`（無ければ
-  `CLAUDE.md`）から
+- skill に特定 repo の開発手順（環境の有効化、テストのコマンド、コミット前のゲート（品質チェック）、
+  変更をどうコミットに分けるかを含むコミット規約、worktree の準備、コーディング規約）を直書きしない。
+  利用先 repo の `AGENTS.md`（無ければ `CLAUDE.md`）から
   [`.claude/skills/_shared/project-procedures.md`](../../.claude/skills/_shared/project-procedures.md)
   の規則で `develop` / `test` / `commit` / `worktree` の手順を解決し、テストやコミットを行う step は
   必須の手順が無ければ `ABORT` で止める。配布対象の skill に kaji 専用の手順が残っていないことは
@@ -93,7 +93,7 @@ skill は注入されないことを実機で確認。#489）。最低 version �
 
 ## 段階的開示と遅延読込
 
-`SKILL.md` は、その step の責務、必須不変条件、実行順、どの資料をいつ読むかに絞る。常時不要な長い手順・出力雛形は skill 配下へ分離し、利用直前に明示的に Read する。
+`SKILL.md` は、その step の責務、必須不変条件、実行順、どの資料をいつ読むかに絞る。常時不要な長い手順・出力雛形は skill 配下へ分離し、使う Step で読む。
 
 ```text
 .claude/skills/kaji-issue-implement/
@@ -106,10 +106,10 @@ skill は注入されないことを実機で確認。#489）。最低 version �
 - `templates/`: コメントや報告を生成する直前に読む雛形。開始時の前提知識へ含めない
 - repo 横断で参照される正本規約は `docs/` に置く。skill 配下へ規則本文を複製しない
 - quickref を設ける場合は最小規律と正本 pointer だけを置き、同期責務を `documentation_update_criteria.md` に定義する
-- 既読ファイルは対象セクションを部分 Read する。全文再 Read の例外条件を skill に明記する
+- 参照する範囲（節、版、差分）は、範囲によって判定が変わるときだけ示す。読み方は agent に任せ、一部だけ読むか全文を読むか、いつ読み直すか、初めて読むことは書かない
 - 外部化によって gate、証跡、verdict、停止基準などの責務を削除してはならない
 
-参照ファイルの存在だけでは agent が読む保証にならないため、`SKILL.md` の該当 Step に「この時点で初めて Read し、記載手順を実行する」と明記する。
+参照ファイルの存在だけでは agent が読む保証にならないため、`SKILL.md` の該当 Step に、どの資料を何のために使うかを明記する。
 
 ## スキルの言語と出力言語
 
@@ -410,25 +410,13 @@ consumer が別々に管理され、突き合わせる機構がないため sile
 
 詳細な運用は [`shared_skill_rules.md`](shared_skill_rules.md) § verdict マーカー契約 を参照。
 
-## 推奨パターン
+## レビュースキルの書き方
 
-### Devil's Advocate プリアンブル（レビュー系）
+確認する内容と、判定の基準を書く。`CRITICAL` で始まる文のように、批判的な姿勢を強調するだけの前置きは入れない。
 
-レビュースキルには「批判的視点」を強制するプリアンブルを入れる。
-
-```markdown
-> **CRITICAL**: このレビューは改善提案ではなく、実装上の欠陥を発見することが目的。
-> 「問題なさそう」と思った場合でも、境界条件・型不整合・エラー伝播の漏れを必ず確認すること。
-```
-
-### インクリメンタルコミット（実装系）
-
-実装スキルは論理的な単位でコミットを分割する。
-
-```bash
-git add <files> && git commit -m "feat: implement X component"
-git add <files> && git commit -m "test: add tests for X"
-```
+設計・コードのレビューで何を `Must Fix` にするかの正本は、
+[`.claude/skills/_shared/review-proportionality.md`](../../.claude/skills/_shared/review-proportionality.md) § 2 である。
+この正本は、その § 1 に挙げた、設計・コードのレビュー・修正・確認の 6 つの skill だけに適用される。
 
 ## 手動・ハーネス両立スキルの書き方
 
@@ -480,16 +468,6 @@ $ARGUMENTS = <issue_id>
 
 1. Issue コメントから最新のレビュー結果を取得する
 2. コンテキスト変数 `previous_verdict` が存在する場合は補助情報として確認する
-```
-
-### 品質チェックコマンドの汎用化
-
-スキル内で品質チェックコマンドを記述する場合、プロジェクト固有のパス（例: `bugfix_agent/`）をハードコードしない。代わりに AGENTS.md を参照する形にする。
-
-```markdown
-**品質チェック（コミット前必須）**:
-
-AGENTS.md の pre-commit 契約（`source .venv/bin/activate && make check`）を実行すること。
 ```
 
 ## 関連ドキュメント
