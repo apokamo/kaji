@@ -9,6 +9,7 @@ import shlex
 import stat
 import subprocess
 import sys
+import time
 from collections.abc import Iterator
 from pathlib import Path
 from typing import cast
@@ -29,6 +30,7 @@ from kaji_harness.fsio import atomic_publish_new
 from kaji_harness.interactive_terminal_herdr import (
     HerdrManagedPane,
     HerdrPaneLaunch,
+    _agent_was_interrupted,
     _AttemptDeadlineReachedError,
     _build_herdr_marker_argv,
     _build_herdr_split_argv,
@@ -56,13 +58,13 @@ from kaji_harness.interactive_terminal_herdr import (
     _run_herdr_pane_command,
     _select_herdr_launch_placement,
     _stale_origin_pane_message,
-    _terminal_log_ends_with_agent_interrupt,
     _wait_for_herdr_launcher_start,
     _write_herdr_metadata,
     execute_interactive_terminal_herdr,
 )
 from kaji_harness.models import CLIResult, Step
 from kaji_harness.recovery.gates import is_sensitive_failure_text
+from tests import codex_interrupt_samples as samples
 
 
 @pytest.mark.small
@@ -1529,7 +1531,7 @@ class TestExecuteHerdr:
     ) -> None:
         prompt_path = tmp_path / "prompt.txt"
         prompt_path.write_text("do work", encoding="utf-8")
-        monkeypatch.setenv("CODEX_HOME", str(tmp_path / "empty-codex-home"))
+        monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex-home"))
         step = Step(id="design", skill="design", agent="codex")
         launch = HerdrPaneLaunch(
             pane_id="w1:p2",
@@ -1613,7 +1615,7 @@ class TestExecuteHerdr:
             b"Node.js v26.10.0\r\n"
         )
         _write_state(terminal_log, state)
-        monkeypatch.setenv("CODEX_HOME", str(tmp_path / "empty-codex-home"))
+        monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex-home"))
         step = Step(id="review-ready", skill="review-ready", agent="codex")
         launch = HerdrPaneLaunch(
             pane_id="w1:p2",
@@ -1676,7 +1678,7 @@ class TestExecuteHerdr:
     ) -> None:
         prompt_path = tmp_path / "prompt.txt"
         prompt_path.write_text("do work", encoding="utf-8")
-        monkeypatch.setenv("CODEX_HOME", str(tmp_path / "empty-codex-home"))
+        monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex-home"))
         step = Step(id="design", skill="design", agent="codex")
         launch = HerdrPaneLaunch(
             pane_id="w1:p2",
@@ -2656,6 +2658,15 @@ def _vanish_launch() -> HerdrPaneLaunch:
     )
 
 
+def _write_attempt_rollout(tmp_path: Path, *records: dict[str, object]) -> None:
+    """``_run`` の ``CODEX_HOME`` に、当該 attempt の path を含む rollout を置く（Issue #770）。"""
+    samples.write_rollout(
+        tmp_path / "codex-home",
+        samples.rollout_text(*records, marker=str(tmp_path / "prompt.txt")),
+        mtime=time.time() + 60,
+    )
+
+
 @pytest.mark.medium
 class TestAgentPaneVanishedBeforeVerdict:
     """Issue #579: process-info の pane_not_found を pane get で確かめ、実 step の失敗にする。"""
@@ -2678,7 +2689,7 @@ class TestAgentPaneVanishedBeforeVerdict:
             (tmp_path / "terminal.log").write_bytes(terminal_log)
             if state is not None:
                 _write_state(tmp_path / "terminal.log", state)
-        monkeypatch.setenv("CODEX_HOME", str(tmp_path / "empty-codex-home"))
+        monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex-home"))
         step = Step(id="staging-deploy-plan", skill="staging-deploy-plan", agent=agent)
         mocks: dict[str, object] = {}
         with (
@@ -2982,30 +2993,107 @@ class TestAgentPaneVanishedBeforeVerdict:
         assert "session_marker" not in metadata
         assert "terminal_diagnostic" not in metadata
 
+    @pytest.mark.parametrize("has_rollout", [True, False], ids=["rollout", "no-rollout"])
+    @pytest.mark.parametrize("failure", samples.FAILURES)
+    def test_failure_before_redrawn_notice_is_not_interrupt(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure: str, has_rollout: bool
+    ) -> None:
+        # Issue #770: 通知が描き直されると、最後の通知より後だけを見る画面の判定は障害を見落とす。
+        if has_rollout:
+            _write_attempt_rollout(tmp_path, samples.TURN_ABORTED)
+        _mocks, outcome = self._run(
+            tmp_path,
+            monkeypatch,
+            process_info=_process_info_not_found(),
+            pane_get=_pane_get_not_found(),
+            terminal_log=samples.notice_redrawn_after(samples.FAILURES[failure]).encode(),
+        )
+
+        assert type(outcome) is CLIExecutionError
+
+    @pytest.mark.parametrize(
+        ("last_event", "expected"),
+        [
+            (samples.TURN_ABORTED, AgentPaneInterruptedError),
+            (samples.TASK_COMPLETE, CLIExecutionError),
+        ],
+    )
+    def test_rollout_takes_precedence_over_the_screen(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        last_event: dict[str, object],
+        expected: type[CLIExecutionError],
+    ) -> None:
+        _write_attempt_rollout(tmp_path, samples.TASK_STARTED, last_event)
+        _mocks, outcome = self._run(
+            tmp_path,
+            monkeypatch,
+            process_info=_process_info_not_found(),
+            pane_get=_pane_get_not_found(),
+            terminal_log=samples.codex_old_redraw().encode(),
+        )
+
+        assert type(outcome) is expected
+
+    @pytest.mark.parametrize(
+        ("agent", "state"),
+        [
+            ("claude", "complete"),
+            ("antigravity", "complete"),
+            ("codex", "recording"),
+            ("codex", "incomplete ENOSPC"),
+            ("codex", None),
+        ],
+    )
+    def test_rollout_is_not_used_for_other_agents_or_unfinished_recording(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, agent: str, state: str | None
+    ) -> None:
+        _write_attempt_rollout(tmp_path, samples.TURN_ABORTED)
+        _mocks, outcome = self._run(
+            tmp_path,
+            monkeypatch,
+            process_info=_process_info_not_found(),
+            pane_get=_pane_get_not_found(),
+            terminal_log=samples.codex_0180().encode(),
+            agent=agent,
+            state=state,
+        )
+
+        assert type(outcome) is CLIExecutionError
+
 
 @pytest.mark.medium
-class TestTerminalLogEndsWithAgentInterrupt:
+class TestAgentWasInterrupted:
     """Issue #579: recorder state が complete のときだけ中断を判定する。"""
+
+    def _interrupted(self, terminal_log: Path) -> bool:
+        return _agent_was_interrupted(
+            terminal_log,
+            prompt_path=terminal_log.parent / "prompt.txt",
+            verdict_path=terminal_log.parent / "verdict.yaml",
+        )
 
     @pytest.mark.parametrize(
         ("state", "expected"),
         [("complete", True), ("recording", False), ("incomplete ENOSPC", False), (None, False)],
     )
     def test_requires_complete_recorder_state(
-        self, tmp_path: Path, state: str | None, expected: bool
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, state: str | None, expected: bool
     ) -> None:
+        monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex-home"))
         terminal_log = tmp_path / "terminal.log"
         terminal_log.write_bytes(_codex_interrupted_log())
         if state is not None:
             _write_state(terminal_log, state)
 
-        assert _terminal_log_ends_with_agent_interrupt(terminal_log) is expected
+        assert self._interrupted(terminal_log) is expected
 
     def test_missing_log_is_not_interrupt(self, tmp_path: Path) -> None:
         terminal_log = tmp_path / "terminal.log"
         _write_state(terminal_log, "complete")
 
-        assert _terminal_log_ends_with_agent_interrupt(terminal_log) is False
+        assert self._interrupted(terminal_log) is False
 
 
 @pytest.mark.small

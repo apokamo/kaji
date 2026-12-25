@@ -117,8 +117,8 @@ INCIDENT_SUPPRESSION_REASONS: dict[str, str] = {
         "run interrupted by the operator (KeyboardInterrupt); excluded from incident recording"
     ),
     "agent_pane_interrupted": (
-        'agent pane disappeared after the agent was interrupted (e.g. Codex "Conversation '
-        'interrupted" then "Shutting down..."); excluded from incident recording'
+        "agent pane disappeared after the agent was interrupted (e.g. the last turn in the Codex "
+        "session record was interrupted); excluded from incident recording"
     ),
     "agent_declared_abort": (
         "agent returned a legitimate ABORT verdict (safe stop / manual confirmation "

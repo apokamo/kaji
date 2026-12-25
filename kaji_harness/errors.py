@@ -172,9 +172,10 @@ class CLIExecutionError(HarnessError):
 class AgentPaneInterruptedError(CLIExecutionError):
     """agent が中断された後に Herdr の agent pane が消えた（Issue #579）。
 
-    verdict 待ちのあいだに pane の消失を ``pane get`` で確かめ、``terminal.log`` が agent の
-    中断表示（Codex の ``Conversation interrupted`` → ``Shutting down...``）で終わる場合に
-    送出する。failure triage は ``run.log`` の **型名文字列** で ``agent_pane_interrupted`` に
+    verdict 待ちのあいだに pane の消失を ``pane get`` で確かめ、agent が中断で終わったと
+    確かめられた場合に送出する。Codex のセッション記録（rollout）の最後のターンイベントで判定し、
+    使えなければ ``terminal.log`` の末尾の表示で判定する。中断の後に障害の表示があれば送出しない
+    （Issue #770）。failure triage は ``run.log`` の **型名文字列** で ``agent_pane_interrupted`` に
     分類し、incident 記録の対象外にする（手動再開は拒否しない）。クラス名は artifact 互換の
     契約面。
 

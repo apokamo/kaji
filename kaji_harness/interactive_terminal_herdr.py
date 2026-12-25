@@ -42,8 +42,10 @@ from .interactive_terminal_common import (
     _resolve_abnormal_exit_session,
     _wrapper_path,
     _wrapper_skill_invocation,
+    codex_rollout_interrupt_outcome,
     read_resend_prompt_error,
     read_terminal_diagnostic,
+    shows_failure_after_interrupt,
     transcript_ends_with_agent_interrupt,
 )
 from .models import CLIResult, Step
@@ -860,14 +862,26 @@ def _confirm_herdr_pane_absent(herdr: str, pane_id: str) -> bool | None:
     return False
 
 
-def _terminal_log_ends_with_agent_interrupt(terminal_log: Path) -> bool:
-    """recorder が完了した ``terminal.log`` の末尾が agent の中断表示で終わるかを返す。
+def _agent_was_interrupted(terminal_log: Path, *, prompt_path: Path, verdict_path: Path) -> bool:
+    """Codex の attempt が中断で終わったかを返す（Issue #579 / #770）。
+
+    中断の後に障害の表示があるか、有無を確かめられなければ、ほかの根拠によらず中断としない。
+    次に、当該 attempt の rollout の最後のターンイベントで決める。rollout から決められないときだけ、
+    画面の末尾の文字列で判定する。
 
     recorder state が ``complete`` のときだけ判定する。``recording`` / ``incomplete`` /
     ``unknown``、ファイルが無い・読めない場合は ``False``（中断と判定しない）。``complete`` は
     子プロセスの relay を終えた後にだけ書かれるので、それ以外では末尾が確定しない。
     recorder の state を読むため、共用 helper module（recorder を import しない）ではなく
     本 module に置く。
+
+    Args:
+        terminal_log: recorder の ``terminal.log``。
+        prompt_path: 当該 attempt の ``prompt.txt``。
+        verdict_path: 当該 attempt の ``verdict.yaml``。
+
+    Returns:
+        中断で終わったと確かめられた場合だけ ``True``。
     """
     state, _error = interactive_terminal_recorder.read_recorder_state(terminal_log)
     if state != "complete":
@@ -876,6 +890,13 @@ def _terminal_log_ends_with_agent_interrupt(terminal_log: Path) -> bool:
         text = terminal_log.read_text(encoding="utf-8", errors="replace")
     except OSError:
         return False
+    if shows_failure_after_interrupt(text):
+        return False
+    by_rollout = codex_rollout_interrupt_outcome(
+        text, prompt_path=prompt_path, verdict_path=verdict_path
+    )
+    if by_rollout is not None:
+        return by_rollout
     return transcript_ends_with_agent_interrupt(text)
 
 
@@ -904,7 +925,7 @@ def _raise_agent_pane_vanished(
     なるため）。transcript の診断は ``pane-metadata.json`` の ``terminal_diagnostic`` に残す。
 
     Raises:
-        AgentPaneInterruptedError: ``terminal.log`` が agent の中断表示で終わる場合。
+        AgentPaneInterruptedError: agent が中断で終わったと確かめられた場合。
         CLIExecutionError: それ以外の消失。
     """
     resolved = _resolve_abnormal_exit_session(
@@ -928,9 +949,11 @@ def _raise_agent_pane_vanished(
         include_diagnostic=True,
         layout=layout,
     )
-    # 中断表示の判定は Codex の終了表示だけを対象にする（設計「制約・前提条件」）。他 agent の
+    # 中断の判定は Codex の終了表示と rollout だけを対象にする。他 agent の
     # step では子コマンド等が Codex 形式の表示を出しても中断と扱わず ``dispatch_failure`` に残す。
-    interrupted = step.agent == "codex" and _terminal_log_ends_with_agent_interrupt(terminal_log)
+    interrupted = step.agent == "codex" and _agent_was_interrupted(
+        terminal_log, prompt_path=prompt_path, verdict_path=verdict_path
+    )
     detail = _AGENT_PANE_INTERRUPTED_DETAIL if interrupted else _AGENT_PANE_VANISHED_DETAIL
     state, _error = interactive_terminal_recorder.read_recorder_state(terminal_log)
     if state in ("incomplete", "unknown"):
