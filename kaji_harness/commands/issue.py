@@ -38,8 +38,9 @@ from ..providers.markers import resolve_verdict_marker
 from ..verdict_history import READ_RULES, read_verdicts, resolve_latest_verdict
 from .config import _load_config_for_dispatch
 from .exit_codes import EXIT_INVALID_INPUT, EXIT_OK, EXIT_RUNTIME_ERROR
+from .issue_edit import parse_edit_options, run_issue_edit
 from .output import _emit_json, _read_body_arg
-from .pr import _forward_to_gh
+from .pr import _prepare_gh_args, _run_gh
 
 EXIT_VERDICT_NOT_FOUND = 4
 EXIT_VERDICT_MALFORMED = 5
@@ -114,7 +115,12 @@ def _handle_issue(raw_args: list[str]) -> int:
     # 誤って渡ると unknown flag で fail するため、剥がしてから gh に forward する。
     forwarded = [a for a in raw_args if a != "--commit"]
     assert config.provider is not None  # for type checker
-    return _forward_to_gh("issue", forwarded, repo=config.provider.github.repo)
+    gh_args = _prepare_gh_args("issue", forwarded, repo=config.provider.github.repo)
+    # ``edit`` は空の本文を拒否する（Issue #719）。gh に渡る引数そのものを検査する。
+    edit_options = parse_edit_options(gh_args)
+    if edit_options is not None:
+        return run_issue_edit(gh_args, edit_options)
+    return _run_gh("issue", gh_args)
 
 
 def _github_issue_comment_with_verdict(provider: object, rest: list[str]) -> int:

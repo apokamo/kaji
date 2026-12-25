@@ -125,6 +125,11 @@ kaji は GitHub project 直下の `.github/labels.yml` を label の正本とし
   - **marker comment の観測経路の非対称性**: self-PR fallback で投稿された marker comment は Issue Comments API (`/repos/<repo>/issues/<N>/comments`) に書き込まれるため、`kaji pr view <pr> --comments` 経由では取得可能だが、`kaji pr reviews <pr>` (`/pulls/<N>/reviews`) には現れない。後続の `kaji-pr-fix` skill は `kaji pr view --comments` を主要 read path としているため、観測経路上は問題なし
 - `kaji issue comment <id> --verdict-step <step> --verdict-status <STATUS>` は判定コメントに verdict マーカーを付与する（下記 § 2.1）
 - `kaji issue start <id>` は決定論的な `kaji-issue-start` entry（`kaji_harness.scripts.issue_start`。workflow の `start` step が `exec_script` で起動するものと同じ）を実行する。main checkout で `<git_remote> <default_branch>` を fetch し、`FETCH_HEAD` と remote-tracking ref の一致を確認してから `--no-track` で worktree を作成（一致する既存 worktree は検証して再利用）し、`.venv` / `.kaji/config.local.toml` の symlink、Issue NOTE、`step=start status=PASS` 報告（1 回だけ）を行って verdict を出力する。想定内の失敗は `ABORT` verdict を出して exit 0、第 2 位置引数（廃止した `prefix`）は副作用なしの usage error（exit 2）。途中停止後の再実行は安全（Issue #569）
+- `kaji issue edit <id>` は、空の本文を拒否する。スクリプトの途中の失敗で Issue 本文が消えるのを防ぐため（Issue #719）。`--body` / `-b` または `--body-file` / `-F`（標準入力の `-` を含む）で渡した本文が空、または空白と改行だけなら、`gh` を呼ばずに理由を stderr に出し、終了コード 2 で終わる。同じコマンドの `--title` や `--add-label` なども更新しない
+  - **対処**: 今の本文を取得し直して、編集をやり直す
+  - **意図して本文を空にする場合**: `gh issue edit <id> --body ""` を直接使う。`kaji issue edit` にはそのための option はない
+  - **kaji が返すほかの終了コード**: 2 = `--body-file` を読めない。3 = `gh` がない、`gh` を起動できない、または OS の一時領域に書き込めない（名前付きパイプと `--attach` を併用したときだけ）。どの場合も Issue は更新しない
+  - 空でない本文の編集と、本文を指定しない編集は、`gh issue edit` と同じように動く。途中で切れた本文や誤った内容の本文は検知しない
 - `kaji issue set-pr-note <id> --pr <pr>` は、Issue 本文の先頭にある kaji の NOTE に `> **PR**: gh:<番号>` の行を書く。空行や改行コードも含めて、本文のほかの部分は変えない。`/kaji-i-pr` が PR の作成後に使う（Issue #713）
   - **引数**: `<pr>` は `715`・`gh:715`・`#715`・PR の URL のいずれか。`--commit` は受け取るだけで何もしない
   - **行の位置**: Branch の行の直後（Branch の行がなければ NOTE の末尾）。番号が違う PR の行があれば、その行を置き換える。本文の先頭に kaji の NOTE がなければ、PR の行だけの NOTE を本文の前に加える

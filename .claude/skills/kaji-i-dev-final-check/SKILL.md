@@ -303,7 +303,10 @@ kaji issue edit [issue_id] --commit --body-file "[skill_tmp_dir]/issue-body-upda
 
 ### 7.5-6. Fallback
 
-When `kaji issue edit` fails, for example because the body exceeds the size limit:
+When `kaji issue edit` exits 2, kaji refused the update before sending it (for example, an empty body file), and the Issue body is unchanged.
+Do not use the fallback below. Redo Step 7.5-5 from getting the body. If it is refused again, return `ABORT`.
+
+When `kaji issue edit` fails for another reason, for example because the body exceeds the size limit:
 
 1. Post the full text of the design document as an Issue **comment**
 2. In the body, add only the marker line, the `## Design document` section, and a link to the comment

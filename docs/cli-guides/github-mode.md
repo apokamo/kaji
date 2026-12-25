@@ -193,6 +193,18 @@ compatibility contract.
   posts the `step=start status=PASS` report once, then prints the verdict. Expected failures print
   an `ABORT` verdict and exit 0; a second positional argument (the removed `prefix`) is a usage
   error (exit 2) with no side effects. Re-running after a partial stop is safe (Issue #569).
+- `kaji issue edit <id>` refuses an empty body, so that a failed step in a script does not clear the
+  Issue (Issue #719). If the body from `--body` / `-b` or `--body-file` / `-F` (including `-` for the
+  standard input) is empty or whitespace only, kaji does not call `gh`, writes the reason to stderr and
+  exits 2. Nothing else in the same command, such as `--title` or `--add-label`, is updated either.
+  - **What to do**: fetch the current body again and redo the edit.
+  - **To clear a body on purpose**: use `gh issue edit <id> --body ""` directly. `kaji issue edit` has no
+    option for it.
+  - **Other exit codes from kaji**: 2 = the `--body-file` cannot be read; 3 = `gh` is missing or cannot be
+    started, or kaji cannot write to the temporary directory of the OS (only for a named pipe together with
+    `--attach`). In all these cases the Issue is not updated.
+  - A body that is not empty, and an edit without a body, work as in `gh issue edit`. kaji does not detect a
+    body that is cut off or wrong.
 - `kaji issue set-pr-note <id> --pr <pr>` writes the line `> **PR**: gh:<number>` into the kaji NOTE at
   the top of the Issue body and changes nothing else, including blank lines and line endings.
   `/kaji-i-pr` uses it after creating the PR (Issue #713).
