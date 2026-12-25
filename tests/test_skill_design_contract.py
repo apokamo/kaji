@@ -84,13 +84,14 @@ def test_design_commands_use_the_injected_design_path() -> None:
     [
         ("src/app.py", 1),
         ("docs/guide.md", 1),  # 設計書と同じディレクトリの別文書
+        ("docs/issue-745-assets/guide.md", 1),  # 名前が似たディレクトリの中の文書
         ("docs/issue-745-test.md", 0),  # 設計書だけの修正
     ],
 )
 def test_design_detects_later_commits_next_to_the_design_document(
     tmp_path: Path, later_file: str, expected_commits: int
 ) -> None:
-    """ディレクトリごと除くと、別文書だけの commit を見落とし、設計書を初回として上書きする。"""
+    """設計書以外まで除くと、別文書だけの commit を見落とし、設計書を初回として上書きする。"""
 
     def git(*args: str) -> None:
         identity = ["-c", "user.name=t", "-c", "user.email=t@example.com"]

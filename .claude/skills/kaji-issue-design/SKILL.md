@@ -101,7 +101,7 @@ ls [worktree_dir]/[design_dir]/issue-[issue_id]-*.md 2>/dev/null
 # 2. Later commits exist: 2 or more commits on the branch, and at least 1 that changes something other than
 #    the design document (other files in [design_dir]/ count as changes)
 git -C [worktree_dir] log --oneline [git_remote]/[default_branch]..HEAD
-git -C [worktree_dir] log --oneline [git_remote]/[default_branch]..HEAD -- ':(exclude)[design_dir]/issue-[issue_id]-*.md'
+git -C [worktree_dir] log --oneline [git_remote]/[default_branch]..HEAD -- ':(exclude,glob)[design_dir]/issue-[issue_id]-*.md'
 # 3. An open send-back exists: open_count is 1 or more
 kaji issue read-verdicts [issue_id] --for design
 ```
