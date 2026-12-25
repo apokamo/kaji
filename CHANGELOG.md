@@ -246,6 +246,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **Interrupting Codex and closing its Herdr pane no longer files an incident**
+  (#770). The check compared the end of the screen with a fixed text, which the exit
+  screen of recent Codex versions (seen with 0.172.0 and 0.180.0) does not match,
+  so the stop was recorded as `dispatch_failure`. kaji now reads the last turn
+  event of the Codex session record (rollout) and uses the screen only when no
+  rollout can be used. A failure shown after the interruption is recorded as an
+  incident, also when Codex redraws the interruption notice after it. See
+  `docs/cli-guides/failure-recovery.md` (How an interruption is decided).
 - **`/kaji-issue-design` answers a send-back that comes before the implementation
   is committed** (#763). When `implement` returned `BACK` without a commit, the
   skill treated the restart as a first run, whose steps do not tell the agent to

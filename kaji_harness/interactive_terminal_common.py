@@ -15,6 +15,8 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
+from pydantic import BaseModel, ValidationError
+
 from .cli import find_high_confidence_sensitive_pattern, find_transient_pattern
 from .errors import SessionResolution
 from .models import Step
@@ -101,6 +103,23 @@ _AGENT_RESUME_HINT = r"To continue this session, run:?[ \t]+codex resume [0-9A-Z
 # 空白は直前の要素と組にし、possessive（``*+``）で取り直さない。省略可能な要素の前後の空白を
 # 複数の ``\s*`` が分け合うと、不一致の入力で空白長の 3 乗に比例して backtrack する（Issue #579）。
 _AGENT_SHUTDOWN_TAIL_RE = re.compile(rf"\s*+(?:{_AGENT_USAGE}\s*+)?(?:{_AGENT_RESUME_HINT}\s*+)?")
+# Issue #770: 中断の後の障害表示の検査（``shows_failure_after_interrupt``）。
+# ``■`` は Codex がエラー項目と中断の通知に付ける。通知は、続く空白以外の 18 文字が
+# ``Conversationinterrupted`` から文字を間引いたものかで見分ける（差分描画では文字が欠ける）。
+_ERROR_ITEM_SYMBOL = "■"
+_ERROR_ITEM_HEAD_RE = re.compile(rf"{_ERROR_ITEM_SYMBOL}((?:\s*\S){{18}})")
+_INTERRUPT_NOTICE_HEAD = "Conversationinterrupted"
+# 通知の文の終わり（空白を除いた形）。画面の幅で折り返した通知がどこまで続くかを決める。
+_INTERRUPT_NOTICE_ENDS = ("somethingwentwrong", "reporttheissue")
+# 履歴の再描画は起動時の枠の上端から始まる。その中の Codex の項目は、字下げ・記号・罫線で始まる。
+_HISTORY_FRAME_TOP = "╭─"
+_HISTORY_LINE_RE = re.compile(r"[\s•⚠▸\u2500-\u257f]")
+# 差分描画では行頭が失われるので、エラーの見出しは行頭に限らず探す。
+_ERROR_HEADING_RE = re.compile(
+    r"(?:Error|Exception|(?i:error|fatal|panic))(?:\s*\[[^\]\n]*\])?:|panicked at "
+)
+_AGENT_USAGE_RE = re.compile(_AGENT_USAGE)
+_AGENT_EXIT_LINE_RE = re.compile(r"\s*(?:To continue this session, run:?\s*)?")
 # Issue #238: pane scoped user options (`set-option -p`) are used as the kaji
 
 
@@ -326,6 +345,108 @@ def _is_interrupt_segment(segment: str) -> bool:
         find_transient_pattern(segment) is None
         and find_high_confidence_sensitive_pattern(segment) is None
     )
+
+
+def shows_failure_after_interrupt(text: str) -> bool:
+    """最初の中断の通知より後に障害の表示があるか、有無を確かめられないかを返す（Issue #770）。
+
+    Codex は履歴を描き直すたびに中断の通知も出すので、最後の通知ではなく最初の通知から調べる。
+    rollout や画面の末尾が中断を示していても、この関数が ``True`` なら中断と判定してはならない。
+    調べる区間は、最初の通知から最後の ``Shutting down...`` までと、そこから再開案内の UUID まで
+    （案内が無ければ末尾まで）の 2 つである。
+
+    Args:
+        text: recorder の ``terminal.log`` 全文（ANSI 制御文字を含んでよい）。
+
+    Returns:
+        次のどれかなら ``True``。区間を決められない / 通知以外の ``■`` がある / エラーの見出し・
+        transient pattern・高確信の sensitive marker がある / 許した形に当たらない行がある。
+    """
+    clean = _strip_ansi(text)
+    interrupt_at = next(iter(_interrupt_notice_starts(clean)), None)
+    shutdown_at = clean.rfind(_AGENT_SHUTDOWN_MARKER)
+    if interrupt_at is None or shutdown_at < interrupt_at:
+        return True
+    after_interrupt = clean[interrupt_at:shutdown_at]
+    after_shutdown = clean[shutdown_at + len(_AGENT_SHUTDOWN_MARKER) :]
+    resume_hint = _CODEX_RESUME_RE.search(after_shutdown)
+    if resume_hint is not None:
+        after_shutdown = after_shutdown[: resume_hint.start()]
+    # ``total=401`` のような使用量の数値を sensitive marker と誤らない。
+    after_shutdown = _AGENT_USAGE_RE.sub("", after_shutdown)
+    if _has_failure_mark(after_interrupt) or _has_failure_mark(after_shutdown):
+        return True
+    if not _has_only_interrupt_screen_lines(after_interrupt):
+        return True
+    # 案内が無い場合は rollout を使わず、``transcript_ends_with_agent_interrupt`` が末尾まで調べる。
+    return resume_hint is not None and not all(
+        _AGENT_EXIT_LINE_RE.fullmatch(line) for line in after_shutdown.split("\n")[1:]
+    )
+
+
+def _interrupt_notice_starts(clean: str) -> list[int]:
+    """中断の通知の ``■`` の位置を返す。"""
+    starts: list[int] = []
+    for match in _ERROR_ITEM_HEAD_RE.finditer(clean):
+        rest = iter(_INTERRUPT_NOTICE_HEAD)
+        # ``in`` は iterator を一致した位置まで進めるので、順序を保った間引きだけが一致する。
+        if all(char in rest for char in _without_whitespace(match.group(1))):
+            starts.append(match.start())
+    return starts
+
+
+def _without_whitespace(text: str) -> str:
+    return "".join(text.split())
+
+
+def _has_failure_mark(region: str) -> bool:
+    """中断の通知以外の ``■``、エラーの見出し、既知の障害語のどれかがあるかを返す。"""
+    return (
+        region.count(_ERROR_ITEM_SYMBOL) != len(_interrupt_notice_starts(region))
+        or _ERROR_HEADING_RE.search(region) is not None
+        or find_transient_pattern(region) is not None
+        or find_high_confidence_sensitive_pattern(region) is not None
+    )
+
+
+def _has_only_interrupt_screen_lines(region: str) -> bool:
+    """中断後の区間が、通知・入力欄・空行・履歴の再描画の行だけかを返す（Issue #770）。
+
+    Codex の外から書かれた文は、障害語が無くても行頭から始まる独立した行になる。中断の前に同じ文が
+    出ていたかは使わない。引用と障害の再発を区別できないためである。
+    """
+    notice_starts = set(_interrupt_notice_starts(region))
+    in_history = False
+    open_notice: str | None = None  # 文の終わりがまだ出ていない通知（空白を除いた形）
+    offset = 0
+    for line in region.split("\n"):
+        marks = sorted(
+            {at - offset for at in notice_starts if offset <= at < offset + len(line)}
+            | {match.start() for match in re.finditer(_HISTORY_FRAME_TOP, line)}
+        )
+        head = line[: marks[0]] if marks else line
+        if not line.strip():
+            open_notice = None
+        elif not head.strip():
+            pass
+        elif head.lstrip().startswith(_AGENT_PROMPT_REDRAW_PREFIX):
+            open_notice = None
+        elif open_notice is not None:
+            open_notice = _continue_notice(open_notice, head)
+        elif not (in_history and _HISTORY_LINE_RE.match(head)):
+            return False
+        for index, start in enumerate(marks):
+            in_history = offset + start not in notice_starts
+            end = marks[index + 1] if index + 1 < len(marks) else len(line)
+            open_notice = None if in_history else _continue_notice("", line[start:end])
+        offset += len(line) + 1
+    return True
+
+
+def _continue_notice(notice: str, text: str) -> str | None:
+    """通知に続きの文字列を足す。文の終わりが出たら ``None`` を返す。"""
+    notice += _without_whitespace(text)
+    return None if any(end in notice for end in _INTERRUPT_NOTICE_ENDS) else notice
 
 
 def claude_resend_prompt_error(text: str) -> str | None:
@@ -607,6 +728,98 @@ def _unique_codex_session_id_from_store(*, prompt_path: Path, verdict_path: Path
         if len(matched) > 1:
             return None
     return matched[0] if len(matched) == 1 else None
+
+
+class _RolloutRecord(BaseModel):
+    """rollout の 1 行。知らないフィールドは無視する。"""
+
+    type: str
+    payload: object = None
+
+
+class _RolloutEvent(BaseModel):
+    """``event_msg`` の payload。"""
+
+    type: str
+
+
+class _RolloutTurnAborted(BaseModel):
+    """``turn_aborted`` の payload。"""
+
+    reason: str | None = None
+    error: object = None
+
+
+# ``turn_started`` / ``turn_complete`` は Codex が読み取り時に受け付ける別名。
+_ROLLOUT_OTHER_TURN_EVENTS = frozenset(
+    {"task_started", "turn_started", "task_complete", "turn_complete"}
+)
+
+
+def codex_rollout_interrupt_outcome(
+    text: str, *, prompt_path: Path, verdict_path: Path
+) -> bool | None:
+    """当該 attempt の rollout の最後のターンが中断で終わったかを返す（Issue #770）。
+
+    rollout は端末に出た再開案内の UUID で探し、更新時刻と本文の path で当該 attempt のものと
+    確かめる。``_unique_codex_session_id_from_store`` は使わない。別の Codex が同じ attempt を
+    調べていると、path を含む rollout が複数になり一意に決まらないためである。
+
+    Args:
+        text: recorder の ``terminal.log`` 全文（ANSI 制御文字を含んでよい）。
+        prompt_path: 当該 attempt の ``prompt.txt``。marker かつ attempt 開始時刻の代理。
+        verdict_path: 当該 attempt の ``verdict.yaml``。marker の一方。
+
+    Returns:
+        中断で終わっていれば ``True``、中断以外なら ``False``。案内が無い・rollout が一意に
+        決まらない・読めない場合は ``None``（不明）。
+    """
+    session_id = _codex_exit_session_id(text)
+    if session_id is None:
+        return None
+    try:
+        matched = [
+            path
+            for path in (_codex_home() / "sessions").rglob("*.jsonl")
+            if (match := _CODEX_SESSION_FILE_RE.match(path.name)) and match.group(1) == session_id
+        ]
+        if len(matched) != 1 or matched[0].stat().st_mtime < prompt_path.stat().st_mtime:
+            return None
+        rollout = matched[0].read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    if str(prompt_path) not in rollout and str(verdict_path) not in rollout:
+        return None
+    return _last_turn_was_interrupted(rollout)
+
+
+def _codex_exit_session_id(text: str) -> str | None:
+    """最後の ``Shutting down...`` より後で最初の ``codex resume <UUID>`` の UUID を返す。"""
+    _before, shutdown, tail = _strip_ansi(text).rpartition(_AGENT_SHUTDOWN_MARKER)
+    match = _CODEX_RESUME_RE.search(tail) if shutdown else None
+    return match.group(1) if match is not None else None
+
+
+def _last_turn_was_interrupted(rollout: str) -> bool | None:
+    """rollout の最後のターンイベントが中断かを返す。決められなければ ``None``。"""
+    # ``splitlines()`` は JSON 文字列の中の U+2028 などでも分割するので使わない。
+    for line in reversed(rollout.split("\n")):
+        if not line.strip():
+            continue
+        try:
+            record = _RolloutRecord.model_validate_json(line)
+            if record.type != "event_msg":
+                continue
+            event = _RolloutEvent.model_validate(record.payload)
+            if event.type == "turn_aborted":
+                aborted = _RolloutTurnAborted.model_validate(record.payload)
+                return aborted.reason == "interrupted" and aborted.error is None
+        except ValidationError:
+            # 書きかけの行が新しいターンの開始かもしれない。
+            return None
+        if event.type in _ROLLOUT_OTHER_TURN_EVENTS:
+            return False
+    return None
 
 
 def _extract_codex_session_id(

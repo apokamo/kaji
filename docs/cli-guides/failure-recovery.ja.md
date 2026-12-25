@@ -238,7 +238,7 @@ triage の `recoverability_hint` ではやり直しを拒否しない。`kaji_bu
 |---|---|---|
 | `user_precondition_error` | interactive terminal runner を Herdr session 外から起動した（`HerdrSessionRequiredError`）。過去の tmux run の artifact に残る `TmuxSessionRequiredError` も引き続きここに分類する（tmux backend 自体は Issue #515 で削除） | `failure_event.exception_type` の型名 |
 | `user_interrupted` | 利用者が `kaji run` を Ctrl-C で中断した | `failure_event.kind == "interrupted"` |
-| `agent_pane_interrupted` | verdict 待ちのあいだに Herdr の agent pane が消え（`pane get` で確認）、`terminal.log` が agent の中断表示（Codex の `■ Conversation interrupted` → `Shutting down...`、その後の `Token usage:` / `codex resume` の案内を含む）で終わっている | `failure_event.exception_type` の型名 `AgentPaneInterruptedError` |
+| `agent_pane_interrupted` | verdict 待ちのあいだに Herdr の agent pane が消え（`pane get` で確認）、Codex の agent が中断で終わっている（[判定の条件](#中断の判定issue-770)） | `failure_event.exception_type` の型名 `AgentPaneInterruptedError` |
 | `agent_declared_abort` | agent が正規の ABORT verdict を返した（安全停止・手動確認要求） | `failure_event.kind == "agent_abort"` |
 | `cycle_exhausted` | cycle が `max_iterations` に到達した（安全弁の正常作動） | `failure_event.kind == "cycle_exhausted"` |
 
@@ -262,12 +262,31 @@ decision は `comment_only` で、自動再開はしない。中断時の証跡�
 `agent_pane_interrupted` の decision も `comment_only` で、自動再開はしない。ただし
 `user_interrupted` と違い、`kaji recover --retry-failed-step` / `kaji run-series --resume` を
 cause を理由に拒否しない（上の安全ゲートの表に入らない。worktree・branch・生存中の run・
-sensitive pattern 等の他のゲートは従来どおり働く）。agent の pane が消えても `terminal.log` が
-中断で終わっていない場合は、従来どおり `dispatch_failure` として incident 記録の対象になる。
+sensitive pattern 等の他のゲートは従来どおり働く）。agent の pane が消えても、中断で終わったと
+確かめられない場合は、従来どおり `dispatch_failure` として incident 記録の対象になる。
 孤児 pane として提示するのは `result.json` を持たない進行中 attempt の `pane-metadata.json`
 だけで、完了済み attempt の pane（cleanup 済み）は採用しない。新 attempt 作成前に割り込むと
 最新 attempt が直前の完了済み attempt になるため、この判別がないと殺し済み pane を
 孤児と誤報する。
+
+#### 中断の判定（Issue #770）
+
+Codex の step の pane が消えたとき、kaji は次の順に調べる。判定するのは recorder が `terminal.log` を
+書き終えている場合（state が `complete`）だけで、それ以外は中断としない。
+
+1. **中断の後に障害の表示が無いこと**: `terminal.log` の最初の `■ Conversation interrupted` から再開案内
+   までに、エラー項目（`■`）、エラーの見出し（`error:`・`ERROR:` など）、既知の provider error や認証の
+   marker、Codex の通常の画面に当たらない独立した行が無い。どれかがあるか、区間を決められなければ、
+   以降の結果によらず中断としない。
+2. **Codex のセッション記録（rollout）**: 最後の `Shutting down...` の後にある `codex resume <UUID>` の案内から
+   UUID を取り、`CODEX_HOME/sessions`（既定は `~/.codex/sessions`）でその UUID の rollout を読む。rollout は、
+   その UUID のものが 1 件だけで、`prompt.txt` 以降に更新され、当該 attempt の `prompt.txt` か
+   `verdict.yaml` の path を含む必要がある。最後のターンイベントが `turn_aborted`（`reason: interrupted`、
+   `error` なし）のときだけ中断とする。
+3. **画面の末尾**: rollout が無い・読めない・判定できない場合だけ使う。`terminal.log` が
+   `■ Conversation interrupted` → `Shutting down...`（その後の `Token usage:` / `codex resume` の案内を含む）で
+   終わっていれば中断とする。最近の Codex（0.172.0 と 0.180.0 で確認）の終了画面はこの形に当たらないので、
+   使える rollout が無ければ `dispatch_failure` として記録する。
 
 抑止した場合も、console のエラー表示・run artifact・発生元 Issue への triage コメントは
 維持される。抑止の事実と理由は `run.log` の `incident_suppressed` event（`cause` /

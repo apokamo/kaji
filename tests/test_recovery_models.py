@@ -120,8 +120,8 @@ def test_incident_exempt_causes_is_limited_to_known_non_incident_causes() -> Non
     assert INCIDENT_SUPPRESSION_REASONS["agent_declared_abort"]
     assert INCIDENT_SUPPRESSION_REASONS["cycle_exhausted"]
     assert INCIDENT_SUPPRESSION_REASONS["agent_pane_interrupted"] == (
-        'agent pane disappeared after the agent was interrupted (e.g. Codex "Conversation '
-        'interrupted" then "Shutting down..."); excluded from incident recording'
+        "agent pane disappeared after the agent was interrupted (e.g. the last turn in the Codex "
+        "session record was interrupted); excluded from incident recording"
     )
 
 

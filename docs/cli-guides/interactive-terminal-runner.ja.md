@@ -434,6 +434,9 @@ verdict なしで終わった attempt でも、その attempt に**検証可能�
   step では親 rollout も marker を含むが、attempt 開始前に更新が止まっているため除外される。
 - 異常終了経路は session ID のために `terminal.log` を読まない（timeout 時は Codex の resume 行がまだ出て
   おらず、transcript が非常に大きくなりうる）。grace 待ちも追加しない。
+- 消えた Codex の pane が中断で終わったかの判定は、この表とは別である。`terminal.log` の再開案内の UUID で
+  rollout を探し、`result.json` の session ID は変えない。
+  [中断の判定](./failure-recovery.ja.md#中断の判定issue-770)を参照。
 - **verdict 検知経路は既存規則を維持する**（mtime 降順の最初の一致）。Codex の `resume` は履歴を継承した
   新しい rollout を作るため、同じ marker が正当に複数一致しうる。ここで一意性を強制すると既存の
   `resume:` step が `MissingResumeSessionError` で退行する。
@@ -493,8 +496,8 @@ Codex の `reasoning.effort = minimal` は現在の tool 構成（`image_gen` / 
 | `transcript may be incomplete (recorder state: ...)` | recorder が `terminal.log` の一部を書けなかった（`incomplete`。`transcript_error` を参照。例: disk full）か、状態を確認できなかった（`unknown`）。agent の実行自体には影響しない |
 | step が timeout する | agent が `verdict.yaml` を公開しなかった。`kaji verdict publish` が実行されたかと exit code（1: 入力不備・直して再実行、2: 契約不備・公開済み、3: I/O エラー）を確認する |
 | `Herdr pane returned to its shell before writing verdict.yaml` | agent の起動失敗または早期終了。error に添付された `terminal.log` の末尾を確認する |
-| `Herdr agent pane disappeared after the agent was interrupted, before writing verdict.yaml` | agent が中断された後に agent の pane が消えた（agent の pane で shell を exit した・pane を閉じた等）。cause は `agent_pane_interrupted` で incident は起票されない。やり直す場合は `kaji recover --retry-failed-step` で同じ step から再開できる。手で止めるときは kaji を動かしている元の pane で Ctrl-C を押すと pane と `pane-metadata.json` が残る |
-| `Herdr agent pane disappeared before writing verdict.yaml (pane_not_found confirmed by pane get)` | verdict の前に agent の pane が消えたが、`terminal.log` は中断で終わっていない。`pane-metadata.json` の `terminal_diagnostic` と `terminal.log` の末尾を確認する（`terminal.log` を読めなかった場合は `terminal_diagnostic` の代わりに読取失敗の errno 名が `terminal_diagnostic_error` に入る）。`dispatch_failure` として incident 記録の対象 |
+| `Herdr agent pane disappeared after the agent was interrupted, before writing verdict.yaml` | agent が中断された後に agent の pane が消えた（agent の pane で shell を exit した・pane を閉じた等）。Codex の rollout の最後のターン（rollout を使えなければ `terminal.log` の末尾）が中断を示し、その後に障害の表示が無い（[判定の条件](./failure-recovery.ja.md#中断の判定issue-770)）。cause は `agent_pane_interrupted` で incident は起票されない。やり直す場合は `kaji recover --retry-failed-step` で同じ step から再開できる。手で止めるときは kaji を動かしている元の pane で Ctrl-C を押すと pane と `pane-metadata.json` が残る |
+| `Herdr agent pane disappeared before writing verdict.yaml (pane_not_found confirmed by pane get)` | verdict の前に agent の pane が消えたが、中断で終わったと確かめられない（[判定の条件](./failure-recovery.ja.md#中断の判定issue-770)）。`pane-metadata.json` の `terminal_diagnostic` と `terminal.log` の末尾を確認する（`terminal.log` を読めなかった場合は `terminal_diagnostic` の代わりに読取失敗の errno 名が `terminal_diagnostic_error` に入る）。`dispatch_failure` として incident 記録の対象 |
 | 色が出ない | wrapper は `NO_COLOR` を unset し `COLORTERM=truecolor` を設定する。端末の色対応と agent 側の設定も確認する |
 | `Herdr pane <id> may still have provider session <S> open ...`（resume step が pane を作る前に失敗） | kaji が安全に閉じられない pane（別の kaji origin、ownership の変更、close の失敗）が resume の session を開いたまま残っている。確認して `herdr pane close <id>` で閉じ、step を再実行する。メッセージに `herdr-untracked-sessions.json` が出ている場合も、pane が消えれば次の検査で記録は自動で消えるので手で編集しない。記録が壊れている場合は fail-loud になるので、記載の pane が生きていないことを確認してから修正または削除する |
 | Codex resume が効かない | `terminal.log` に resume 行がなく、session store の fallback も marker に一致しなかった。`CODEX_HOME` を確認する |

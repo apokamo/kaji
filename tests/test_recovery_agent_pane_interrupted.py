@@ -31,12 +31,14 @@ from kaji_harness.recovery.incident import occurrences_path
 from kaji_harness.recovery.models import RECOVERY_FILE, read_recovery_json
 from kaji_harness.recovery.snapshot import collect_snapshot
 from kaji_harness.runner import WorkflowRunner
+from tests import codex_interrupt_samples as samples
 
 pytestmark = [pytest.mark.medium, pytest.mark.usefixtures("stub_github_issue")]
 
 _ISSUE = "99"
 _STEP_ID = "staging-deploy-plan"
 _HERDR = "kaji_harness.interactive_terminal_herdr"
+_CODEX_HOME = "codex-home"
 _PROCESS_INFO_NOT_FOUND = (
     '{"error":{"code":"pane_not_found","message":"pane not found"},"id":"cli:pane:process_info"}'
 )
@@ -128,13 +130,17 @@ def _make_config(tmp_path: Path) -> KajiConfig:
     return KajiConfig._load(config_file)
 
 
-def _write_terminal_log(transcript: bytes) -> Callable[..., None]:
+def _write_terminal_log(
+    transcript: bytes, on_attempt: Callable[[Path], None] | None = None
+) -> Callable[..., None]:
     """launcher 起動確認の代わりに attempt dir へ recorder の記録を書く side effect。"""
 
     def _side_effect(_herdr: str, _pane_id: str, started_path: Path, **_kwargs: object) -> None:
         terminal_log = started_path.parent / "terminal.log"
         terminal_log.write_bytes(transcript)
         (started_path.parent / "terminal.log.state").write_bytes(b"complete".ljust(31) + b"\n")
+        if on_attempt is not None:
+            on_attempt(started_path.parent)
 
     return _side_effect
 
@@ -145,8 +151,9 @@ def _run_vanishing_step(
     transcript: bytes,
     *,
     step_id: str = _STEP_ID,
+    on_attempt: Callable[[Path], None] | None = None,
 ) -> Path:
-    monkeypatch.setenv("CODEX_HOME", str(tmp_path / "empty-codex-home"))
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path / _CODEX_HOME))
     runner = WorkflowRunner(
         workflow=_workflow(step_id),
         issue_number=_ISSUE,
@@ -169,7 +176,7 @@ def _run_vanishing_step(
         patch(f"{_HERDR}._run_herdr_pane_command"),
         patch(
             f"{_HERDR}._wait_for_herdr_launcher_start",
-            side_effect=_write_terminal_log(transcript),
+            side_effect=_write_terminal_log(transcript, on_attempt),
         ),
         patch(
             f"{_HERDR}._get_herdr_process_info",
@@ -334,3 +341,157 @@ def test_step_id_is_not_a_failure_signal_for_resume_gates_and_classification(
         pane_inspector=lambda _pane: "absent",  # type: ignore[arg-type,return-value]
     ).plan()
     assert "sensitive_failure_pattern" not in [gate.name for gate in plan.gates]
+
+
+# --- Issue #770: Codex の rollout による中断の判定 --------------------------------------------
+
+_INTERRUPTED = (samples.TASK_STARTED, samples.TURN_ABORTED, samples.ITEM_COMPLETED)
+
+
+def _triage_cause(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    transcript: str,
+    on_attempt: Callable[[Path], None] | None = None,
+) -> tuple[str, bool]:
+    """run から triage まで通し、``(cause, インシデントとして記録したか)`` を返す。"""
+    run_dir = _run_vanishing_step(
+        tmp_path, monkeypatch, transcript.encode("utf-8"), on_attempt=on_attempt
+    )
+    outcome = _triage(tmp_path, run_dir, _IncidentProvider()).run()
+    recorded = occurrences_path(tmp_path / ".kaji-artifacts").exists()
+    persisted = read_recovery_json(run_dir / RECOVERY_FILE)
+    assert persisted.incident_suppressed is not recorded
+    assert bool(_events(run_dir, "incident_suppressed")) is not recorded
+    return outcome.decision.classification.cause, recorded
+
+
+def _rollout(tmp_path: Path, *records: dict[str, object]) -> Callable[[Path], None]:
+    """attempt の prompt.txt の path を含む rollout を置く ``on_attempt``。"""
+
+    def _write(attempt_dir: Path) -> None:
+        samples.write_rollout(
+            tmp_path / _CODEX_HOME,
+            samples.rollout_text(*records, marker=str(attempt_dir / "prompt.txt")),
+        )
+
+    return _write
+
+
+@pytest.mark.parametrize("shape", samples.SHAPES)
+def test_interrupt_recorded_in_rollout_is_not_an_incident(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, shape: str
+) -> None:
+    result = _triage_cause(
+        tmp_path, monkeypatch, samples.SHAPES[shape](), _rollout(tmp_path, *_INTERRUPTED)
+    )
+
+    assert result == ("agent_pane_interrupted", False)
+
+
+@pytest.mark.parametrize("shape", ["old-redraw", "old-usage"])
+def test_known_screen_shapes_need_no_rollout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, shape: str
+) -> None:
+    result = _triage_cause(tmp_path, monkeypatch, samples.SHAPES[shape]())
+
+    assert result == ("agent_pane_interrupted", False)
+
+
+@pytest.mark.parametrize(
+    "later",
+    [
+        pytest.param([samples.event("task_started", turn_id="t2")], id="new-turn"),
+        pytest.param(
+            [
+                samples.event("task_started", turn_id="t2"),
+                samples.event("turn_aborted", reason="interrupted", error={"message": "x"}),
+            ],
+            id="failed-turn",
+        ),
+        pytest.param([samples.TASK_STARTED, samples.TASK_COMPLETE], id="completed-turn"),
+    ],
+)
+def test_turn_after_interrupt_is_recorded(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, later: list[dict[str, object]]
+) -> None:
+    result = _triage_cause(
+        tmp_path, monkeypatch, samples.codex_0180(), _rollout(tmp_path, *_INTERRUPTED, *later)
+    )
+
+    assert result == ("dispatch_failure", True)
+
+
+@pytest.mark.parametrize(
+    "transcript",
+    [
+        pytest.param(
+            samples.codex_0180(before_hint="ERROR: app server connection lost\r\n"), id="fatal-exit"
+        ),
+        pytest.param(
+            samples.codex_0180(before_shutdown=samples.FAILURES["error-word"]), id="error-word"
+        ),
+        pytest.param(
+            samples.codex_0180(before_shutdown=samples.FAILURES["error-item"]), id="error-item"
+        ),
+        pytest.param(samples.failure_after_blank(samples.FAILURES["error-word"]), id="old-tail"),
+    ],
+)
+def test_failure_after_interrupt_is_recorded_despite_rollout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, transcript: str
+) -> None:
+    result = _triage_cause(tmp_path, monkeypatch, transcript, _rollout(tmp_path, *_INTERRUPTED))
+
+    assert result == ("dispatch_failure", True)
+
+
+@pytest.mark.parametrize("has_rollout", [True, False], ids=["rollout", "no-rollout"])
+@pytest.mark.parametrize(
+    "transcript",
+    [
+        pytest.param(
+            samples.notice_redrawn_after(samples.FAILURES["error-word"]), id="notice-redrawn"
+        ),
+        pytest.param(
+            samples.notice_redrawn_after(
+                samples.FAILURES["plain-sentence"], before=samples.QUOTED_FAILURE
+            ),
+            id="quoted-and-notice-redrawn",
+        ),
+        pytest.param(
+            samples.failure_after_blank(
+                samples.FAILURES["plain-sentence"], before=samples.QUOTED_FAILURE
+            ),
+            id="quoted",
+        ),
+    ],
+)
+def test_failure_hidden_by_redraw_or_quote_is_recorded(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, transcript: str, has_rollout: bool
+) -> None:
+    on_attempt = _rollout(tmp_path, *_INTERRUPTED) if has_rollout else None
+
+    assert _triage_cause(tmp_path, monkeypatch, transcript, on_attempt) == (
+        "dispatch_failure",
+        True,
+    )
+
+
+@pytest.mark.parametrize("problem", ["missing", "unreadable", "other-attempt"])
+def test_unusable_rollout_is_recorded_without_an_exception(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, problem: str
+) -> None:
+    def _write(_attempt_dir: Path) -> None:
+        path = samples.write_rollout(
+            tmp_path / _CODEX_HOME,
+            samples.rollout_text(*_INTERRUPTED, marker="/elsewhere/attempt-001/prompt.txt"),
+        )
+        if problem == "unreadable":
+            path.unlink()
+            path.mkdir()
+
+    result = _triage_cause(
+        tmp_path, monkeypatch, samples.codex_0180(), None if problem == "missing" else _write
+    )
+
+    assert result == ("dispatch_failure", True)

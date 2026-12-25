@@ -22,16 +22,21 @@ from kaji_harness.cli import _TRANSIENT_PATTERNS, is_transient_error_text
 from kaji_harness.errors import CLIExecutionError, SessionResolution
 from kaji_harness.interactive_terminal_common import (
     _build_wrapper_command,
+    _codex_exit_session_id,
     _extract_codex_session_id,
     _format_terminal_exit_detail,
+    _last_turn_was_interrupted,
     _resolve_abnormal_exit_session,
     _terminal_exit_detail,
     _unique_codex_session_id_from_store,
     _wrapper_skill_invocation,
+    codex_rollout_interrupt_outcome,
     extract_terminal_diagnostic,
     read_terminal_diagnostic,
+    shows_failure_after_interrupt,
     transcript_ends_with_agent_interrupt,
 )
+from kaji_harness.interactive_terminal_herdr import _agent_was_interrupted
 from kaji_harness.models import Step
 from kaji_harness.recovery import (
     FINGERPRINT_LIMIT,
@@ -43,6 +48,7 @@ from kaji_harness.recovery import (
 from kaji_harness.recovery.handler import _sensitive_failure_text
 from kaji_harness.recovery.models import FailureClassification
 from kaji_harness.recovery.report import sanitize_evidence
+from tests import codex_interrupt_samples as samples
 
 _EXIT_PREFIX = "Herdr pane exited before writing verdict.yaml"
 
@@ -1684,3 +1690,339 @@ class TestTranscriptEndsWithAgentInterrupt:
         # 5000 文字では数十秒）。空白を要素と組にした照合は線形で、結果だけを確かめる。
         text = "■ Conversation interrupted - use /feedback\n› Shutting down..." + tail
         assert not transcript_ends_with_agent_interrupt(text)
+
+
+# --- Issue #770: Codex の rollout による中断の判定 --------------------------------------------
+
+
+@pytest.mark.parametrize("has_rollout", [True, False], ids=["rollout", "no-rollout"])
+class TestScreenCasesInFinalDecision(TestTranscriptEndsWithAgentInterrupt):
+    """Issue #770: 画面の判定の全ケースは、rollout の有無によらず最終的な判定でも結果が同じ。
+
+    rollout がある場合は、再開案内のどの UUID にも、中断で終わる当該 attempt の rollout を置く。
+    """
+
+    @pytest.fixture(autouse=True)
+    def _use_final_decision(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, has_rollout: bool
+    ) -> None:
+        codex_home = tmp_path / "codex-home"
+        monkeypatch.setenv("CODEX_HOME", str(codex_home))
+        prompt_path = tmp_path / "prompt.txt"
+        prompt_path.write_text("do work", encoding="utf-8")
+        terminal_log = tmp_path / "terminal.log"
+        (tmp_path / "terminal.log.state").write_bytes(b"complete".ljust(31) + b"\n")
+
+        def final_decision(text: str) -> bool:
+            session_id = _codex_exit_session_id(text)
+            if has_rollout and session_id is not None:
+                rollout = samples.rollout_text(samples.TURN_ABORTED, marker=str(prompt_path))
+                samples.write_rollout(codex_home, rollout, session_id=session_id)
+            terminal_log.write_text(text, encoding="utf-8")
+            return _agent_was_interrupted(
+                terminal_log, prompt_path=prompt_path, verdict_path=tmp_path / "verdict.yaml"
+            )
+
+        monkeypatch.setitem(globals(), "transcript_ends_with_agent_interrupt", final_decision)
+
+
+_PLAIN = samples.FAILURES["plain-sentence"]
+
+
+@pytest.mark.small
+class TestShowsFailureAfterInterrupt:
+    """Issue #770: 最初の中断の通知より後に障害の表示があれば、中断の根拠にしない。"""
+
+    @pytest.mark.parametrize("shape", samples.SHAPES)
+    def test_interrupted_shapes_show_no_failure(self, shape: str) -> None:
+        assert not shows_failure_after_interrupt(samples.SHAPES[shape]())
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            pytest.param(_interrupted_shutdown_transcript(usage="total=401"), id="usage-401"),
+            pytest.param(
+                "■ Conversation interrupted\n- use /feedback if something\nwent wrong\n"
+                f"› Shutting down...\nTo continue this session, run: codex resume {_CODEX_SESSION}\n",
+                id="wrapped-notice",
+            ),
+            pytest.param(
+                f"{samples.QUOTED_FAILURE}{samples.NOTICE}\n\n› \n"
+                f"{samples.history_redraw(quoted=f'The log says {_PLAIN}')}{samples.NOTICE}\n"
+                "› Shutting down...\n"
+                f"To continue this session, run: codex resume {_CODEX_SESSION}\n",
+                id="quote-only-in-redrawn-history",
+            ),
+        ],
+    )
+    def test_screen_text_that_is_not_a_failure(self, text: str) -> None:
+        assert not shows_failure_after_interrupt(text)
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            pytest.param("", id="empty"),
+            pytest.param("› Shutting down...\n", id="no-notice"),
+            pytest.param(f"{samples.NOTICE}\n", id="no-shutdown"),
+            pytest.param(f"› Shutting down...\n{samples.NOTICE}\n", id="shutdown-before-notice"),
+        ],
+    )
+    def test_undecidable_region_counts_as_failure(self, text: str) -> None:
+        assert shows_failure_after_interrupt(text)
+
+    @pytest.mark.parametrize("notice_redrawn", [False, True])
+    @pytest.mark.parametrize("shape", samples.SHAPES)
+    @pytest.mark.parametrize(
+        "failure",
+        [
+            "■ Connection lost",
+            "⚠ Selected model is at capacity.",
+            "invalid token",
+            "error: connection reset by peer",
+            "ERROR: app server connection lost",
+            "TypeError: x is not a function",
+            "fatal: unable to access the remote",
+            "panic: runtime error",
+            "thread 'main' panicked at src/main.rs:1:1",
+        ],
+    )
+    def test_failure_mark_joined_to_the_screen(
+        self, failure: str, shape: str, notice_redrawn: bool
+    ) -> None:
+        redraw = samples.NOTICE if notice_redrawn else ""
+        text = samples.SHAPES[shape](before_shutdown=f"{failure} {redraw}")
+        assert shows_failure_after_interrupt(text)
+
+    @pytest.mark.parametrize("notice_redrawn", [False, True])
+    @pytest.mark.parametrize("shape", samples.SHAPES)
+    @pytest.mark.parametrize(
+        "line", [_PLAIN, f"  {_PLAIN}", f"• {_PLAIN}", "the terminal was closed by the host"]
+    )
+    def test_separate_line_without_failure_mark(
+        self, line: str, shape: str, notice_redrawn: bool
+    ) -> None:
+        redraw = samples.NOTICE if notice_redrawn else ""
+        text = samples.SHAPES[shape](before_shutdown=f"\r\n{line}\r\n{redraw}")
+        assert shows_failure_after_interrupt(text)
+
+    @pytest.mark.parametrize("shape", samples.SHAPES)
+    @pytest.mark.parametrize("line", [*samples.FAILURES.values(), "ERROR: x", "invalid token"])
+    def test_failure_between_shutdown_and_resume_hint(self, line: str, shape: str) -> None:
+        text = samples.SHAPES[shape](before_hint=f"\r\n{line}\r\n")
+        assert shows_failure_after_interrupt(text)
+
+    @pytest.mark.parametrize("shape", samples.SHAPES)
+    @pytest.mark.parametrize(
+        "failure", ["■ Connection lost", "ERROR: x", "Selected model is at capacity", "401"]
+    )
+    def test_failure_mark_joined_to_the_exit_screen(self, failure: str, shape: str) -> None:
+        text = samples.SHAPES[shape]().replace("Shutting down...", f"Shutting down... {failure} ")
+        assert shows_failure_after_interrupt(text)
+
+    @pytest.mark.parametrize(
+        "screen",
+        [
+            pytest.param("■ Conversation interrupted\n\n", id="blank-ends-notice"),
+            pytest.param("■ Conversation interrupted\n› \n", id="input-box-ends-notice"),
+            pytest.param(f"{samples.NOTICE}\n", id="notice-text-ends"),
+            pytest.param(f"{samples.OLD_NOTICE}\n", id="old-notice-text-ends"),
+        ],
+    )
+    def test_line_after_the_wrapped_notice_is_not_part_of_it(self, screen: str) -> None:
+        exit_screen = f"› Shutting down...\ncodex resume {_CODEX_SESSION}\n"
+        assert not shows_failure_after_interrupt(f"{screen}{exit_screen}")
+        assert shows_failure_after_interrupt(f"{screen}{_PLAIN}\n{exit_screen}")
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            pytest.param(
+                samples.failure_after_blank(_PLAIN, before=samples.QUOTED_FAILURE), id="no-redraw"
+            ),
+            pytest.param(
+                samples.notice_redrawn_after(_PLAIN, before=samples.QUOTED_FAILURE),
+                id="notice-redrawn",
+            ),
+            pytest.param(
+                samples.notice_redrawn_after(f"  {_PLAIN}", before=samples.QUOTED_FAILURE),
+                id="indented",
+            ),
+            pytest.param(
+                samples.failure_after_blank(
+                    f"{_PLAIN}{samples.NOTICE}", before=samples.QUOTED_FAILURE
+                ),
+                id="joined-to-notice",
+            ),
+            pytest.param(
+                samples.notice_redrawn_after(
+                    f"{_PLAIN}\n{samples.history_redraw()}", before=samples.QUOTED_FAILURE
+                ),
+                id="history-redrawn",
+            ),
+            pytest.param(
+                samples.notice_redrawn_after(
+                    f"{_PLAIN}{samples.history_redraw()}", before=samples.QUOTED_FAILURE
+                ),
+                id="joined-to-history",
+            ),
+            pytest.param(
+                samples.notice_redrawn_after(
+                    f"{samples.history_redraw()}{_PLAIN}", before=samples.QUOTED_FAILURE
+                ),
+                id="inside-history",
+            ),
+        ],
+    )
+    def test_failure_already_quoted_before_the_interrupt(self, text: str) -> None:
+        """中断の前に引用された文でも、独立した行でもう一度出れば障害とする。"""
+        assert shows_failure_after_interrupt(text)
+
+
+@pytest.mark.small
+class TestCodexExitSessionId:
+    """Issue #770: 終了案内から attempt の session を知る。"""
+
+    @pytest.mark.parametrize("shape", samples.SHAPES)
+    def test_reads_uuid_after_the_last_shutdown(self, shape: str) -> None:
+        text = f"codex resume {samples.OTHER_SESSION_ID}\n" + samples.SHAPES[shape]()
+        assert _codex_exit_session_id(text) == samples.SESSION_ID
+
+    def test_first_uuid_wins_over_the_session_title(self) -> None:
+        text = samples.codex_0180() + f"select codex resume {samples.OTHER_SESSION_ID}.\n"
+        assert _codex_exit_session_id(text) == samples.SESSION_ID
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            f"To continue this session, run: codex resume {samples.SESSION_ID}\n",
+            f"codex resume {samples.SESSION_ID}\n› Shutting down...\nToken usage: total=1\n",
+        ],
+    )
+    def test_no_shutdown_or_no_hint_is_unknown(self, text: str) -> None:
+        assert _codex_exit_session_id(text) is None
+
+
+@pytest.mark.small
+class TestLastTurnWasInterrupted:
+    """Issue #770: rollout の最後のターンイベントで中断を決める。"""
+
+    @pytest.mark.parametrize(
+        ("records", "expected"),
+        [
+            ([samples.TURN_ABORTED], True),
+            ([samples.TURN_ABORTED, samples.ITEM_COMPLETED, samples.RESPONSE_ITEM], True),
+            ([samples.event("turn_aborted", reason="interrupted", error=None)], True),
+            ([samples.event("turn_aborted", reason="replaced")], False),
+            ([samples.event("turn_aborted")], False),
+            ([samples.event("turn_aborted", reason="interrupted", error={"message": "x"})], False),
+            ([samples.TURN_ABORTED, samples.event("task_started")], False),
+            ([samples.TURN_ABORTED, samples.event("turn_started")], False),
+            ([samples.TURN_ABORTED, samples.event("task_complete")], False),
+            ([samples.TURN_ABORTED, samples.event("turn_complete")], False),
+            ([samples.ITEM_COMPLETED], None),
+        ],
+    )
+    def test_last_turn_event_decides(
+        self, records: list[dict[str, object]], expected: bool | None
+    ) -> None:
+        rollout = samples.rollout_text(samples.TASK_STARTED, *records)
+        if expected is None:
+            rollout = samples.rollout_text(*records)
+        assert _last_turn_was_interrupted(rollout) is expected
+
+    @pytest.mark.parametrize(
+        "last_line",
+        [
+            '{"type":"event_msg","payload":{"type":"task_sta',
+            '{"type":"event_msg"}',
+            '{"type":"event_msg","payload":{"type":1}}',
+            '{"payload":{}}',
+            "[]",
+        ],
+    )
+    def test_malformed_line_after_the_turn_event_is_unknown(self, last_line: str) -> None:
+        rollout = samples.rollout_text(samples.TURN_ABORTED) + last_line
+        assert _last_turn_was_interrupted(rollout) is None
+
+    def test_unicode_line_separator_does_not_split_a_record(self) -> None:
+        item = samples.event("item_completed", text="first\u2028second\u0085third")
+        rollout = samples.rollout_text(samples.TURN_ABORTED, item)
+        assert "\u2028" in rollout
+        assert _last_turn_was_interrupted(rollout) is True
+
+
+@pytest.mark.medium
+class TestCodexRolloutInterruptOutcome:
+    """Issue #770: 当該 attempt の rollout を 1 件に決め、決まらなければ不明とする。"""
+
+    @pytest.fixture
+    def codex_home(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+        home = tmp_path / "codex-home"
+        monkeypatch.setenv("CODEX_HOME", str(home))
+        (tmp_path / "prompt.txt").write_text("do work", encoding="utf-8")
+        return home
+
+    def _outcome(self, tmp_path: Path) -> bool | None:
+        return codex_rollout_interrupt_outcome(
+            samples.codex_0180(),
+            prompt_path=tmp_path / "prompt.txt",
+            verdict_path=tmp_path / "verdict.yaml",
+        )
+
+    @pytest.mark.parametrize("marker", ["prompt.txt", "verdict.yaml"])
+    def test_matching_rollout_decides(self, tmp_path: Path, codex_home: Path, marker: str) -> None:
+        text = samples.rollout_text(samples.TURN_ABORTED, marker=str(tmp_path / marker))
+        samples.write_rollout(codex_home, text)
+        assert self._outcome(tmp_path) is True
+
+    def test_other_rollout_with_the_attempt_path_is_ignored(
+        self, tmp_path: Path, codex_home: Path
+    ) -> None:
+        marker = str(tmp_path / "prompt.txt")
+        samples.write_rollout(codex_home, samples.rollout_text(samples.TURN_ABORTED, marker=marker))
+        samples.write_rollout(
+            codex_home,
+            samples.rollout_text(samples.TASK_STARTED, marker=marker),
+            session_id=samples.OTHER_SESSION_ID,
+        )
+        assert self._outcome(tmp_path) is True
+
+    def test_no_rollout_is_unknown(self, tmp_path: Path, codex_home: Path) -> None:
+        assert self._outcome(tmp_path) is None
+        (codex_home / "sessions").mkdir(parents=True)
+        assert self._outcome(tmp_path) is None
+
+    def test_two_rollouts_with_the_same_uuid_are_unknown(
+        self, tmp_path: Path, codex_home: Path
+    ) -> None:
+        text = samples.rollout_text(samples.TURN_ABORTED, marker=str(tmp_path / "prompt.txt"))
+        samples.write_rollout(codex_home, text)
+        samples.write_rollout(codex_home, text, day="2026/12/24")
+        assert self._outcome(tmp_path) is None
+
+    def test_rollout_older_than_the_prompt_is_unknown(
+        self, tmp_path: Path, codex_home: Path
+    ) -> None:
+        text = samples.rollout_text(samples.TURN_ABORTED, marker=str(tmp_path / "prompt.txt"))
+        prompt_mtime = (tmp_path / "prompt.txt").stat().st_mtime
+        samples.write_rollout(codex_home, text, mtime=prompt_mtime - 10)
+        assert self._outcome(tmp_path) is None
+
+    def test_rollout_without_the_attempt_path_is_unknown(
+        self, tmp_path: Path, codex_home: Path
+    ) -> None:
+        text = samples.rollout_text(samples.TURN_ABORTED, marker="/elsewhere/prompt.txt")
+        samples.write_rollout(codex_home, text)
+        assert self._outcome(tmp_path) is None
+
+    def test_read_error_is_unknown(
+        self, tmp_path: Path, codex_home: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        text = samples.rollout_text(samples.TURN_ABORTED, marker=str(tmp_path / "prompt.txt"))
+        samples.write_rollout(codex_home, text)
+
+        def deny(self: Path, *args: object, **kwargs: object) -> str:
+            raise PermissionError(13, "Permission denied", str(self))
+
+        monkeypatch.setattr(Path, "read_text", deny)
+        assert self._outcome(tmp_path) is None
