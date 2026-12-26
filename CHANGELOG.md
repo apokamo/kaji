@@ -152,6 +152,25 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- **`/kaji-issue-fix-design` and `/kaji-issue-fix-code` follow the shared rules and
+  no longer repeat them** (#789).
+  - fix-code commits only the files of the fix. It used to commit every change in the
+    worktree. When a file that it must fix already has an unrelated change, or one it
+    cannot tell, it stops with `ABORT` before changing that file. Commit or move that
+    change, then run the skill again.
+  - fix-code runs the gate as is in a workflow without a baseline step. A baseline
+    that is missing or stale in a workflow that has the step is still a failed gate.
+  - fix-design says what to do when a finding asks for the source of a human
+    decision: write the reference when it exists. Otherwise write an AI assumption
+    when the decision can be changed later, and return `ABORT` when it cannot.
+  - In a workflow, both skills work in the `worktree_dir` that kaji passes. A manual
+    run still reads it from the Issue body.
+  - The completion report on stdout is gone. The Issue comment and the verdict carry
+    the same information.
+  - `docs/dev/skill-authoring.md` shows `kaji issue read-verdicts` as the way for a
+    fix skill to get its input.
+  - Unchanged: when a rebuttal is allowed, the columns of the Disposition table, the
+    verdict values and the verdict marker.
 - **`/kaji-issue-review-code` judges by the same rules as the design and
   implementation skills, and no longer repeats its checks** (#787).
   - A structural change that the approved design document needs is not scope mixing.

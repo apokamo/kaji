@@ -9,53 +9,19 @@ Considers whether each finding of the design review is logically valid, then upd
 
 Write human-readable output in the output language: follow [_shared/output-language.md](../_shared/output-language.md).
 
-## When to use
-
-| Timing | Use this skill |
-|--------|----------------|
-| After Changes Requested in `/kaji-issue-review-design` | ✅ Required |
-| After being asked to add primary sources | ✅ Required |
-
-**Position in the workflow**: design → review-design → (**fix** → verify) → implement
-
 ## Input
 
-### Through the harness (context variables)
+`issue_id`, `issue_ref`, `worktree_dir` and `design_path` are context variables.
+`[design_dir]` below is the directory part of `design_path`.
 
-**Always injected:**
+In a manual run:
 
-| Variable | Type | Description |
-|----------|------|-------------|
-| `issue_id` | str | Normalized Issue ID (GitHub number) |
-| `issue_ref` | str | Human-readable Issue reference (`#<issue_id>` on GitHub) |
-| `step_id` | str | Current step ID |
-
-**Injected under conditions:**
-
-| Variable | Type | Condition | Description |
-|----------|------|-----------|-------------|
-| `previous_verdict` | str | Steps with `resume` | The verdict of the previous step |
-| `cycle_count` | int | Steps inside a cycle only | Current iteration number |
-| `max_iterations` | int | Steps inside a cycle only | Upper limit of the cycle |
-
-### Manual run (slash command)
-
-```
-$ARGUMENTS = <issue_id>
-```
-
-### Resolution rule
-
-If the context variable `issue_id` exists, use it.
-Otherwise use the first argument of `$ARGUMENTS` as `issue_id`.
-
-Through the harness, `issue_ref` is injected into the prompt automatically (formatted per provider in `prompt.py`). In a manual run, derive `#<issue_id>` from `issue_id`.
-
-`[design_dir]` is the directory part of `design_path`; in a manual run, it is the output of `kaji config design-dir`.
+- `issue_id` is the first argument of `$ARGUMENTS`, and `issue_ref` is `#<issue_id>`
+- `[design_dir]` is the output of `kaji config design-dir`
 
 ## Background to load
 
-Read the following documents with the Read tool before starting the work.
+Read the following documents before starting the work.
 
 1. **Development procedures**: resolve the `test` procedure (test size definitions and strategy) and the `develop`
    procedure (coding conventions) with [_shared/project-procedures.md](../_shared/project-procedures.md), and read only
@@ -72,7 +38,8 @@ Read the following documents with the Read tool before starting the work.
 
 ### Step 1: Get the context
 
-1. Get the absolute path of the worktree by following [_shared/worktree-resolve.md](../_shared/worktree-resolve.md).
+1. Use `[worktree_dir]` from the context variables. In a manual run, resolve it with [_shared/worktree-resolve.md](../_shared/worktree-resolve.md).
+   If the directory does not exist, stop with `ABORT` and point to `/kaji-issue-start [issue_id]`.
 
 2. **Get the input (Remaining items)**: following [_shared/rebuttal.md](../_shared/rebuttal.md) § 1.2, use as input only the
    Remaining items of **the latest one** of the marker-bearing `RETRY` comments whose body line 1 is
@@ -100,47 +67,26 @@ kaji issue read-verdicts [issue_id] --for fix-design
 
 Consider each finding.
 
-#### When asked to add primary sources
+#### When a finding asks for a source
 
-Add a "References (primary sources)" section to the design document:
+| What is asked for | What to do |
+|-------------------|------------|
+| A primary source | Add its location, and the quote or summary that supports the claim named in the finding, to "References" of the design document. For a source that the reviewer cannot open, follow "Accessibility rule for primary sources" in `kaji-issue-design` |
+| The source of a human decision | Search the Issue body, the human comments, and the existing contracts first. When you find it, write that reference in "Key decision provenance", following "Provenance record format" in [_shared/critical-decision-checklist.md](../_shared/critical-decision-checklist.md) |
+| A human decision that you cannot find | Do not write it as a human decision. If it can be changed later, write it as an AI assumption, with its grounds and where later steps check it. If it is hard to change later, if you cannot tell which it is, or if the sources of truth contradict each other, return `ABORT` |
 
-```markdown
-## References (primary sources)
-
-| Source | URL/path | Basis (quote/summary) |
-|--------|----------|-----------------------|
-| (name of the official document) | (URL) | (quote or summary that supports the design decision) |
-```
-
-**Examples of primary sources:**
-- Official documentation (Python, Pydantic, typer, etc.)
-- RFCs, specifications
-- Library source code (GitHub URL)
-- API specifications (OpenAPI, etc.)
-
-**How to write the basis:**
-- Quote: "..." (verbatim)
-- Summary: ... is recommended (summary)
-
-**Accessibility rule:**
-
-> Primary sources the reviewer (agent) cannot access cannot be used.
-
-| Kind of information | How to handle it |
-|---------------------|------------------|
-| Public URL | Cite it as is (recommended) |
-| Requires login / paid | Download it locally and place it in the repository, or quote the relevant part |
-| Internal only / NDA | Cannot be used. Look for a public version of the document, or substitute a screenshot or quote of the relevant part |
+When the design document gave a human decision whose source you cannot trace, the third row applies. Keep the policy itself,
+and write in the grounds of the assumption that it was recorded as a human decision and no source was found.
 
 #### Build the Disposition table
 
-For each row of the Remaining items, decide `Agree` or `Rebuttal`, and build the Disposition table following [_shared/rebuttal.md](../_shared/rebuttal.md).
+Decide `Agree` or `Rebuttal` **one at a time** for each row of the Remaining items, and build the Disposition table following [_shared/rebuttal.md](../_shared/rebuttal.md).
 
 - Format of the Disposition table, versions, and splitting into child IDs: § 1.1 / § 1.2
-- Conditions under which a Rebuttal is allowed: § 2 (do not rebut when no condition applies)
+- Rebut only when § 2 allows it
 - What to write in a `Rebuttal` row: § 3
-- Choose the fix of each `Agree` row, and state in the Reason the requirement or remaining risk behind any added responsibility, as [_shared/review-proportionality.md](../_shared/review-proportionality.md) § 3 says
-- Resolving the finding with a means different from its example is `Agree`, not a `Rebuttal`. Rebut only to reject the request itself; for condition 4, compare the three items of [_shared/review-proportionality.md](../_shared/review-proportionality.md) § 4
+- Choose the fix of each `Agree` row by [_shared/review-proportionality.md](../_shared/review-proportionality.md) § 3
+- To reject the request itself, follow [_shared/review-proportionality.md](../_shared/review-proportionality.md) § 4
 - A finding that needs a human decision (including an undecided one-way door) is not rebutted; return it as `ABORT`
 
 ### Step 3: Update the design document
@@ -165,7 +111,7 @@ When every row is `Rebuttal` and there is no diff, do not create a commit (write
 
 Comment on the Issue:
 
-**Always add the verdict marker (required)**: the judgment comment **always** gets `--verdict-step fix-design --verdict-status <STATUS>`. Replace `<STATUS>` with the status this skill returns in "Verdict output" (`PASS` / `ABORT`). The CLI adds `<!-- kaji-verdict: step=fix-design status=<STATUS> -->` as body line 1, and `kaji issue resolve-verdict --step fix-design` and the runner's comment fallback identify the issuing step by this marker. Do not omit it on PASS either (adding it only under conditions is forbidden; [docs/dev/shared_skill_rules.md § verdict marker contract](../../../docs/dev/shared_skill_rules.md#verdict-marker-contract-producer--consumer)). Settle the judgment before posting, then decide the status.
+**Always** add `--verdict-step fix-design --verdict-status <STATUS>` to the decision comment, whatever the decision. Replace `<STATUS>` with the status this skill returns in "Verdict output" (`PASS` / `ABORT`). Fix the decision before posting.
 
 ```bash
 kaji issue comment [issue_id] --commit \
@@ -187,24 +133,6 @@ kaji issue comment [issue_id] --commit \
 
 Please verify the fix with `/kaji-issue-verify-design [issue_id]`.
 EOF
-```
-
-### Step 6: Completion report
-
-Report in the following format:
-
-```
-## Design fix complete
-
-| Item | Value |
-|------|-------|
-| Issue | [issue_ref] |
-| Agree | N items |
-| Rebuttal | M items |
-
-### Next step
-
-Run `/kaji-issue-verify-design [issue_id]` to verify the fix.
 ```
 
 ## Verdict output

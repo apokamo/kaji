@@ -443,9 +443,9 @@ def test_review_code_back_needs_design_must_fix() -> None:
 def test_fix_skill_step2_applies_rule_without_new_columns(name: str) -> None:
     text = _skill(name)
     step2 = _flat(_section(text, "### Step 2:", "\n### Step 3:"))
-    assert f"[{_REF}](../{_REF}) § 3" in step2
-    assert "§ 4" in step2
-    assert "`Agree`, not a `Rebuttal`" in step2
+    # 規則は写さず、どの場面でどの節に従うかを示す
+    assert re.search(rf"fix of each `Agree` row [^.]*\[{_REF}\]\(\.\./{_REF}\) § 3", step2)
+    assert re.search(rf"reject the request itself, [^.]*\[{_REF}\]\(\.\./{_REF}\) § 4", step2)
     headers = [line for line in text.splitlines() if line.startswith("| Finding | Disposition")]
     assert headers and all(line == DISPOSITION_HEADER for line in headers)
     agree_row = next(

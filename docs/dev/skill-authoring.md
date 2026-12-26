@@ -460,14 +460,17 @@ the `issue_id` from `$ARGUMENTS` to `kaji issue start` (Issue #569).
 
 ### Getting review results in fix skills
 
-In `kaji-issue-fix-code` and `kaji-issue-fix-design`, whether via the harness or run manually, Issue comments are fetched as the source of truth for review results. If `previous_verdict` exists, it may be used as supplementary information.
+`kaji-issue-fix-code` and `kaji-issue-fix-design` get the verdict they use as input with `kaji issue read-verdicts`, whether via the harness or run manually. They do not search the Issue comments themselves. On any exit code other than 0, the skill returns `ABORT`. `previous_verdict` is only supplementary information, and it is passed only to workflow steps with `resume`.
 
-```markdown
-### Getting review results
+```bash
+# kaji-issue-fix-code
+kaji issue read-verdicts [issue_id] --for fix-code
 
-1. Get the latest review result from the Issue comments
-2. If the context variable `previous_verdict` exists, check it as supplementary information
+# kaji-issue-fix-design
+kaji issue read-verdicts [issue_id] --for fix-design
 ```
+
+For which verdict is selected and what the exit codes mean, see [`shared_skill_rules.md`](shared_skill_rules.md) § Verdict marker contract.
 
 ## Related documents
 
