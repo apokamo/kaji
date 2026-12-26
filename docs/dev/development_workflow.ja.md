@@ -151,7 +151,7 @@ dev-small は Pre-Handoff Review の独立工程・報告を持たない。実�
 |---------|------------------|
 | 一次情報と、重要判断の出典の有無 | `/kaji-issue-review-design` Step 1.5（Gate Check） |
 | type ごとの重み付け | `/kaji-issue-review-design` Step 2「Get the type and weight the viewpoints」 |
-| 重要判断（人の決定、AI の仮定、正本の扱い） | `/kaji-issue-review-design` Step 2「Key decision audit」 |
+| 重要判断（人の決定、AI の仮定、正本の扱い） | `/kaji-issue-review-design` Step 1.5（Gate Check） |
 | 未決の one-way door | `/kaji-issue-review-ready`、`/kaji-issue-design` Step 1.55、`/kaji-issue-review-design` Step 1.5 と Step 2 |
 | レビュー基準 1〜5（責務の分離、インターフェース、信頼性、テスト、影響文書） | `/kaji-issue-review-design` Step 2「Review criteria」 |
 | 指摘を `Must Fix` にするかどうか（コードレビューも同じ定義） | [`_shared/review-proportionality.md`](../../.claude/skills/_shared/review-proportionality.md) § 2 |

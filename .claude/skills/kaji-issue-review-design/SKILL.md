@@ -5,23 +5,13 @@ name: kaji-issue-review-design
 
 # Issue Review Design
 
-> **Important**: Running this skill in a **different session** from the one that did the implementation/design is recommended.
-> Running it in the same session can let bias from the implementation affect the review judgment.
+For a manual run, a different session from the one that wrote the design is recommended.
 
 Verifies the quality of the design document before entering the implementation phase.
 Without depending on specific implementation details (How), checks that the requirements (What), constraints (Constraints), and the user's viewpoint (UX) are clearly defined.
 
 Write human-readable output (Issue comments, verdict reason / evidence / suggestion) in the output language:
 follow [_shared/output-language.md](../_shared/output-language.md).
-
-## When to use
-
-| Timing | Use this skill |
-|--------|----------------|
-| After the design is complete, before implementation starts | ✅ Required |
-| Re-review after a specification change | ⚠️ Recommended |
-
-**Position in the workflow**: design → **review-design** → (fix → verify) → implement
 
 ## Input
 
@@ -34,13 +24,6 @@ follow [_shared/output-language.md](../_shared/output-language.md).
 | `issue_id` | str | Normalized Issue ID (GitHub number) |
 | `issue_ref` | str | Human-readable Issue reference (`#<issue_id>` on GitHub) |
 | `step_id` | str | Current step ID |
-
-**Variables that are injected conditionally:**
-
-| Variable | Type | Condition | Description |
-|----------|------|-----------|-------------|
-| `cycle_count` | int | Only for steps inside a cycle | Current iteration number |
-| `max_iterations` | int | Only for steps inside a cycle | Upper limit of the cycle |
 
 ### Manual run (slash command)
 
@@ -59,7 +42,7 @@ Via the harness, `issue_ref` is injected into the prompt automatically (formatte
 
 ## Background knowledge to load
 
-Read the following documents with the Read tool before starting work.
+Read the following documents before starting work.
 
 1. **Development procedures**: resolve the `test` procedure (test size definitions and strategy) and the `develop`
    procedure (coding conventions) with [_shared/project-procedures.md](../_shared/project-procedures.md), and read only
@@ -94,20 +77,21 @@ Check that the design document clearly states the following:
 - [ ] **The list of primary sources referred to** (official documentation, RFCs, API specifications, library source code, etc.)
 - [ ] **The URL/path of each primary source** (in a verifiable form)
 
-3. **Check Key decision provenance**:
-
-- [ ] It has the 4 elements `decision / approach / source or assumption / refinement made in the design`
-- [ ] The source of human decisions can be verified
-- [ ] AI assumptions are distinguished from human decisions and have a basis and a place where a later step checks them
-- [ ] Even for "None", the basis for that check is given
-
 #### Order of the Gate Check decision
 
 This check decides only whether to stop with `ABORT`. The gaps in item 3 do not end the review: the workflow does not
 run this review again after a `RETRY`, and `/kaji-issue-verify-design` checks only the findings and the fix diff.
 
-1. Compare the provenance and primary sources against the Issue body, human comments, and the designated
-   source of truth
+1. Compare the design, its provenance, and its primary sources yourself with the Issue body, human comments, existing
+   contracts, and the designated source of truth. Following
+   [_shared/critical-decision-checklist.md](../_shared/critical-decision-checklist.md), including its "Provenance record
+   format", check:
+   - **Human decisions**: the source can be traced, and the design only refines within the decided scope, without
+     overwriting or weakening the decision, or demoting a source of truth to reference material without human confirmation
+   - **AI assumptions**: they are distinguished from human decisions, are two-way doors, and have a basis and a place
+     where a later step checks them
+   - **One-way doors**: the AI has not filled an undecided one with its own interpretation (see "Decision axes that tend
+     to be one-way doors")
 2. If there is a truly undecided one-way door, or an unresolved contradiction between sources of truth,
    do not proceed to the normal review; `ABORT`
 3. Otherwise go on to Step 2. Note each of the following as a Must Fix, and put it in the one report of Step 3
@@ -116,8 +100,7 @@ run this review again after a `RETRY`, and `/kaji-issue-verify-design` checks on
    - The design overwrites, weakens, or demotes an explicitly stated approach but can be restored to the original decision
 
 For `ABORT`, list the undecided decisions, the competing options and sources, and the condition for resuming in a comment
-with `--verdict-step review-design --verdict-status ABORT`, then end. Do not route it to `RETRY` and have
-`/kaji-issue-fix-design` fill in the human judgment.
+with `--verdict-step review-design --verdict-status ABORT`, then end.
 
 ---
 
@@ -126,11 +109,9 @@ with `--verdict-step review-design --verdict-status ABORT`, then end. Do not rou
 Proceed to this step unless the Gate Check ended with `ABORT`. If an `ABORT` condition of Step 1.5 turns up during this
 step or Step 2.5, stop with `ABORT` in the same way, even when Must Fix items have been noted.
 
-**Important**: when reviewing, check consistency not only with what the design document says but also by **actually referring to the primary sources**.
-
 #### Using primary sources during the review
 
-1. **Get the primary sources**: access the URLs listed in the design document, or read the files
+1. **Open the primary sources**: actually open each URL or file listed in the design document
 2. **Consistency check**: verify that the design does not contradict the primary sources
 3. **Currency check**: check that the primary sources are not outdated (deprecated APIs, etc.)
 
@@ -157,42 +138,23 @@ kaji issue view [issue_id] --json labels --jq '[.labels[].name] | map(select(sta
 
 **Branch by type value**:
 
-1. **canonical (`type:feature` / `type:bug` / `type:refactor` / `type:docs`)** → apply the corresponding weighting
+1. **canonical (`type:feature` / `type:bug` / `type:refactor` / `type:docs`)** → use the entry for that type in the list below
 2. **non-canonical (`type:test` / `type:chore` / `type:perf` / `type:security`, etc.)** → treat it the same as `type:feature` (fallback rule)
 
-**Weighting per type (emphasis on common viewpoints 1–5)**:
+**Where to look closely per type (review criteria 1–5)**:
 
-| Viewpoint | feat | bug | refactor | docs |
-|-----------|:----:|:---:|:--------:|:----:|
-| 1. Abstraction and separation of responsibilities | **High** (interface design is central) | Medium | **High** (reorganizing responsibilities is the subject) | — |
-| 2. Interface design | **High** (usage examples, naming, idioms required) | Low (interface unchanged in principle) | Medium (confirm the interface is unchanged) | — |
-| 3. Reliability and edge cases | High (error paths of new logic) | **High** (OB/EB consistency, gaps with the same root) | Low (behavior unchanged) | — |
-| 4. Testability (test strategy) | **High** (S/M/L coverage) | **High** (reproduction test required) | **High** (safety net, bridging test) | — |
-| 5. Affected documents | High | Medium | Medium | **High** (the subject if docs-only) |
+- **feat**: all of criteria 1–5, with interface design (2) at the center. The use cases are concrete / the usage examples,
+  naming, and idioms fit / the error paths of new logic are defined / the S/M/L viewpoints are covered. Considering
+  alternatives is **optional**: a design that does not mention them has no gap
+- **bug**: criteria 3 and 4. OB and EB are supported by primary sources / the reproduction steps are minimal / the root
+  cause is written down to the "why" / other breakages with the same root have been investigated / there is a
+  reproduction test (**required**). The interface is unchanged in principle
+- **refactor**: criteria 1 and 4. The baseline measurement command is stated / the improvement metrics are measurable /
+  there is a declaration that the public interface is unchanged / the safety-net test approach is clear. It needs a
+  bridging test only when the existing tests are not enough; when they are, the evidence for that is sufficient
+- **docs**: criterion 5 only. type=docs is basically the territory of `/kaji-i-doc-review`. Arriving at review-design of the dev workflow is a wrong route → consider a send-back to `/kaji-i-doc-update`
 
-**Type-specific additional viewpoints**:
-
-- **feat**: alternatives were considered / use cases are concrete / usage examples are presented before implementation
-- **bug**: OB and EB are supported by primary sources / reproduction steps are minimal / the root cause is written down to the "why" / other breakages with the same root have been investigated
-- **refactor**: the baseline measurement command is stated / improvement metrics are measurable / there is a declaration that the public interface is unchanged / the safety-net test approach is clear
-- **docs**: type=docs is basically the territory of `/kaji-i-doc-review`. Arriving at review-design of the dev workflow is a wrong route → consider a send-back to `/kaji-i-doc-update`
-
-> **Applying the weighting**: the weight shows where to look closely. Whatever the weight, decide Must / Should by [_shared/review-proportionality.md](../_shared/review-proportionality.md) § 2.
-
-#### Key decision audit
-
-Using `_shared/critical-decision-checklist.md` as the source of truth, check the following independently before the
-general design quality review.
-
-1. Whether human decisions can be traced from the Issue body, human comments, existing contracts, and the designated source of truth
-2. Whether the design refines within the scope of the human decision, without overwriting or weakening the decision itself
-3. Whether the source of truth has not been demoted to reference material without human confirmation
-4. Whether AI assumptions are explicit, are two-way doors, and have a basis and a place where a later step checks them
-5. Referring to "Decision axes that tend to be one-way doors" in the same source of truth, whether the AI has not filled
-   an undecided representative axis with its own interpretation
-
-Decide by "Order of the Gate Check decision" in Step 1.5: for its item 2, stop with `ABORT`; note the gaps of its
-item 3 as Must Fix and continue with the review criteria.
+> **Applying the weighting**: the list shows where to look closely. Whatever it says, decide Must / Should by [_shared/review-proportionality.md](../_shared/review-proportionality.md) § 2.
 
 #### Review criteria
 
@@ -215,20 +177,15 @@ Review based on the following general principles.
 
 4. **Testability (Testability)**:
    - Are **"the viewpoints to verify"** put into words, rather than a list of test cases?
-   - **Test strategy check per change type (per the repository's `test` conventions)**:
-     - [ ] Is the change type (runtime code change / docs-only / metadata-only / packaging-only) stated?
-     - [ ] For a runtime code change, are the Small / Medium / Large verification viewpoints defined?
-     - [ ] When no permanent tests are added, is the reason given along the 4 conditions in the "docs-only / metadata-only / packaging-only changes" section?
-     - [ ] Is the evidence for skipping (existing test names, external guarantees, what was checked) listed?
-     - [ ] When running verification with side effects such as `uv pip install -e .`, is the isolation approach stated?
+   - **Test strategy check per change type (per the repository's `test` conventions)**: the design states the change type (runtime code change / docs-only / metadata-only / packaging-only). For a runtime code change, it defines the Small / Medium / Large verification viewpoints. When it adds no permanent tests, it gives the reason along the 4 conditions in the "docs-only / metadata-only / packaging-only changes" section. It lists the evidence for skipping (existing test names, external guarantees, what was checked). For verification with side effects such as `uv pip install -e .`, it states the isolation approach
      - [ ] **Long-running acceptance**: judge from the content of the verification whether something applies: a nested full workflow, a check that uses an external agent, acceptance repeated in a fresh environment, or verification whose estimated duration for one run exceeds 25% of the timeout of the step it is placed in
-       - **Something applies**: the "Placement of long-running acceptance" subsection needs either (a) a numeric basis that the whole attempt of that step fits within the timeout (implementation, verification, upper limit on acceptance runs × estimated duration, reporting time, and reserve time R summing to ≤ timeout), or (b) separation into an independent acceptance step / a different workflow (the destination and where it is evidenced). A design with neither (a) nor (b) is Changes Requested (`RETRY`), even when the subsection is missing
+       - **Something applies**: the "Placement of long-running acceptance" subsection needs either (a) a numeric basis that the whole attempt of that step fits within the timeout (the sum in (a) of "Long-running acceptance" in `kaji-issue-design` Step 2), or (b) separation into an independent acceptance step / a different workflow (the destination and where it is evidenced). A design with neither (a) nor (b) is Changes Requested (`RETRY`), even when the subsection is missing
        - **Nothing applies**: the subsection is not required. Its absence, or a "None" without a basis, is not a finding
-   - **Changes that require new tests in principle** (see the "Changes that alter runtime behavior" section of the `test` conventions, or its equivalent): adding domain logic, adding conditional branches, changing data conversion specifications, changing API contracts, preventing recurrence of past incidents. If a change of these kinds omits tests, it is Changes Requested
-   - **Illegitimate reasons for omission** (if it falls under the "Reasons that must not be used for omission" section, it is Changes Requested):
-     - "It takes too long to run", "Large tests are verified in staging", etc. → it can be shortened with a sample period, etc. / make it reproducible in CI
-     - Environment gaps such as "there is no API key" or "the DB is not running" → these are fixable problems, not reasons to skip
-     - For a runtime code change, "it is sufficiently covered by Small tests" → what is verified differs by test size
+   - **Changes that require new tests in principle** (see the "Changes that change runtime behavior" section of the `test` conventions, or its equivalent): adding domain logic, adding conditional branches, changing data conversion specifications, changing API contracts, preventing recurrence of past incidents. If a change of these kinds omits tests, it is Changes Requested
+   - **Illegitimate reasons for omission** (if it falls under the "Invalid reasons (automatically Changes Requested)" section, or its equivalent, it is Changes Requested):
+     - "It takes too long to run", "Large tests are verified in staging", etc.
+     - Environment gaps such as "there is no API key" or "the DB is not running"
+     - For a runtime code change, "it is sufficiently covered by Small tests"
 
 5. **Affected documents**:
    - Does the "Affected documents" section exist, and is the scope of impact assessed properly?
@@ -242,7 +199,7 @@ Include the result in the Issue comment of Step 3 as evidence for later steps.
 
 Comment the review result on the GitHub Issue.
 
-**Always attach the verdict marker (required)**: **always** attach `--verdict-step review-design --verdict-status <STATUS>` to the review result comment. Replace `<STATUS>` with the status this skill returns (`PASS` / `RETRY` / `ABORT`). review-design does not issue a design re-entry BACK, but always attaching the marker structurally rules out, at the status-vocabulary level, the recurrence path of the old bug where "a review-design Changes Requested comment is falsely detected as a design re-entry BACK in `kaji-issue-design` Step 1.6" (ADR 008 decision 3. In the old implementation, this confusion was a source of false detection). Conditional output of "attach it only for BACK" is prohibited.
+**Always attach the verdict marker (required)**: whatever the verdict, attach `--verdict-step review-design --verdict-status <STATUS>` to the review result comment. Replace `<STATUS>` with the status this skill returns (`PASS` / `RETRY` / `ABORT`).
 
 ```bash
 kaji issue comment [issue_id] --commit \
@@ -300,24 +257,6 @@ Whether the design-stage Completion criteria are met:
 [ ] Approve (no Must Fix; implementation can start)
 [ ] Changes Requested (design fix needed)
 EOF
-```
-
-### Step 4: Completion report
-
-Report in the following format:
-
-```
-## Design review complete
-
-| Item | Value |
-|------|-------|
-| Issue | [issue_ref] |
-| Verdict | Approve / Changes Requested |
-
-### Next step
-
-- Approve: start implementation with `/kaji-issue-implement [issue_id]`
-- Changes Requested: fix with `/kaji-issue-fix-design [issue_id]`
 ```
 
 ## Verdict output

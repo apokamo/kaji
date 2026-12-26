@@ -1,4 +1,4 @@
-"""設計書を扱う skill の取り決めを検証する（Issue #745、#751、#763、#778）。
+"""設計書を扱う skill の取り決めを検証する（Issue #745、#751、#763、#778、#779）。
 
 skill は agent 向けの手順書で kaji のコードではないため、文章の完全一致ではなく、節の中の要点の語で照合する
 （ファイル I/O のため medium）。
@@ -7,6 +7,7 @@ skill は agent 向けの手順書で kaji のコードではないため、文�
 - 「長時間 acceptance の配置」の節を、該当する検証があるときだけ求めること
 - 設計書を扱う skill が、``[paths] design_dir`` で設定した場所を見ること
 - 出典の不足や人の決定からの逸脱があっても、設計のレビューを最後まで行うこと
+- 設計のレビューで確かめる内容が残り、名前で指す節が実在すること
 """
 
 from __future__ import annotations
@@ -21,7 +22,8 @@ from tests.skill_blocks import extract_shell_blocks
 
 pytestmark = pytest.mark.medium
 
-_SKILLS = Path(__file__).resolve().parent.parent / ".claude" / "skills"
+_ROOT = Path(__file__).resolve().parent.parent
+_SKILLS = _ROOT / ".claude" / "skills"
 _DESIGN = _SKILLS / "kaji-issue-design" / "SKILL.md"
 _REVIEW_DESIGN = _SKILLS / "kaji-issue-review-design" / "SKILL.md"
 _VERIFY_DESIGN = _SKILLS / "kaji-issue-verify-design" / "SKILL.md"
@@ -170,10 +172,16 @@ def test_review_design_judges_long_running_acceptance_by_applicability() -> None
     begin = criteria.index("**Long-running acceptance**")
     item = criteria[begin : criteria.index("**Changes that require new tests", begin)]
     assert "applies" in item and "25%" in item
+    # 設計 skill の条件とは範囲が違うため、参照に置き換えると判定が変わる
+    for condition in ("nested full workflow", "external agent", "repeated in a fresh environment"):
+        assert condition in item
     applies = item[item.index("Something applies") : item.index("Nothing applies")]
     assert "neither (a) nor (b)" in applies
     assert "`RETRY`" in applies
     assert "even when the subsection is missing" in applies
+    bounded = applies[applies.index("(a)") : applies.index("(b)")]
+    assert "fits within the timeout" in bounded
+    assert "`kaji-issue-design` Step 2" in bounded
     nothing = item[item.index("Nothing applies") :]
     assert "not a finding" in nothing
 
@@ -219,9 +227,7 @@ def test_review_design_aborts_before_the_review_on_undecided_one_way_door() -> N
 
 
 def test_review_design_enters_the_review_unless_aborted() -> None:
-    opening = _flat(
-        _section(_REVIEW_DESIGN, "### Step 2:", "\n#### ").partition("**Important**")[0]
-    )
+    opening = _flat(_section(_REVIEW_DESIGN, "### Step 2:", "\n#### "))
     assert "unless" in opening and "`ABORT`" in opening
     assert "are listed" not in opening
     # 指摘を控えた後に ABORT の条件が見つかったとき
@@ -238,14 +244,6 @@ def test_review_design_continues_without_an_accessible_source() -> None:
     assert "Remaining items" in section
 
 
-def test_review_design_audit_stops_only_for_abort() -> None:
-    audit = _section(_REVIEW_DESIGN, "#### Key decision audit", "\n#### ")
-    ending = _flat(audit[audit.index("\n5. ") :].partition("\n\n")[2])
-    assert "stop with `ABORT`" in ending
-    assert "Must Fix" in ending and "continue" in ending
-    assert "`RETRY`" not in ending
-
-
 def test_verify_design_checks_that_added_sources_support_the_claim() -> None:
     judge = _section(_VERIFY_DESIGN, "#### 2.1 ", "\n#### ")
     agree = _flat(judge[judge.index("- `Agree` rows") : judge.index("- `Rebuttal` rows")])
@@ -260,6 +258,108 @@ def test_verify_design_scope_stays_on_findings_and_fix() -> None:
     assert "checks only" in intro
     assert "regressions caused by the fix" in intro
     assert "not included in the verdict" in intro
+
+
+# ============================================================
+# 設計のレビューで確かめる内容と、節の名前による参照（Issue #779）
+# ============================================================
+
+
+def _headings(text: str) -> list[str]:
+    return re.findall(r"^#+ (.+)$", text, flags=re.MULTILINE)
+
+
+def _test_criterion() -> str:
+    return _flat(_section(_REVIEW_DESIGN, "4. **Testability", "\n5. **"))
+
+
+def test_review_design_sends_back_omitted_tests() -> None:
+    """導入先のテスト規約に省略の基準がなくても、差し戻しの条件が効くように skill に残す。"""
+    criterion = _test_criterion()
+    begin = criterion.index("**Changes that require new tests")
+    middle = criterion.index("**Illegitimate reasons for omission**")
+    required, illegitimate = criterion[begin:middle], criterion[middle:]
+    for change in (
+        "domain logic",
+        "conditional branches",
+        "data conversion",
+        "API contracts",
+        "recurrence of past incidents",
+    ):
+        assert change in required
+    assert "omits tests, it is Changes Requested" in required
+    for reason in ("too long to run", "staging", "no API key", "DB is not running", "Small tests"):
+        assert reason in illegitimate
+    assert "it is Changes Requested" in illegitimate
+
+
+def test_review_design_keeps_review_criteria_in_order() -> None:
+    criteria = _section(_REVIEW_DESIGN, "#### Review criteria", "\n### ")
+    assert re.findall(r"^(\d)\. \*\*([\w ]+)", criteria, flags=re.MULTILINE) == [
+        ("1", "Abstraction and separation of responsibilities "),
+        ("2", "Interface design "),
+        ("3", "Reliability and edge cases "),
+        ("4", "Testability "),
+        ("5", "Affected documents"),
+    ]
+
+
+@pytest.mark.parametrize("name", ["development_workflow.md", "development_workflow.ja.md"])
+def test_development_workflow_points_to_existing_review_design_sections(name: str) -> None:
+    """skill の節だけを消して文書の表を直し忘れると、確かめる場所にたどり着けない。"""
+    text = (_ROOT / "docs" / "dev" / name).read_text(encoding="utf-8")
+    checked = 0
+    for line in text.splitlines():
+        if not line.startswith("|"):
+            continue
+        for place in re.findall(r"`/kaji-issue-review-design` (Step [^|`]*)", line):
+            sections = [
+                _section(_REVIEW_DESIGN, f"\n### Step {number}: ", "\n### ")
+                for number in re.findall(r"Step (\d+(?:\.\d+)?)", place)
+            ]
+            assert sections, line
+            headings = [heading for section in sections for heading in _headings(section)]
+            for named in re.findall(r'"([^"]+)"|「([^」]+)」|\(([^)]+)\)|（([^）]+)）', place):
+                assert any("".join(named) in heading for heading in headings), line
+                checked += 1
+    assert checked > 0
+
+
+def test_review_design_names_existing_testing_convention_sections() -> None:
+    names = re.findall(r'"([^"]+)" section', _test_criterion())
+    assert names
+    convention = (_ROOT / "docs" / "dev" / "testing-convention.md").read_text(encoding="utf-8")
+    assert [name for name in names if name not in _headings(convention)] == []
+
+
+def test_review_design_checks_key_decisions_once_in_the_gate_check() -> None:
+    """``ABORT`` はレビューの前に決めるので、重要判断の確認も Step 1.5 で終える。"""
+    check = _gate_decision()[0]
+    assert "_shared/critical-decision-checklist.md" in check
+    human = check[check.index("**Human decisions**") : check.index("**AI assumptions**")]
+    assert "source can be traced" in human
+    assert "overwriting or weakening" in human
+    assumptions = check[check.index("**AI assumptions**") : check.index("**One-way doors**")]
+    assert "basis" in assumptions
+    assert "later step checks" in assumptions
+    assert "undecided" in check[check.index("**One-way doors**") :]
+    review = _section(_REVIEW_DESIGN, "### Step 2:", "\n### ")
+    assert [heading for heading in _headings(review) if "decision" in heading.lower()] == []
+
+
+def test_review_design_separates_optional_and_required_per_type() -> None:
+    """任意の項目や条件付きの項目を、不足として差し戻さない。"""
+    section = _section(_REVIEW_DESIGN, "#### Get the type and weight", "\n#### ")
+    entries = {
+        name: _flat(body)
+        for name, body in re.findall(
+            r"^- \*\*(\w+)\*\*(.*?)(?=^- \*\*|^\n|\Z)", section, flags=re.MULTILINE | re.DOTALL
+        )
+    }
+    assert {"feat", "bug", "refactor", "docs"} <= set(entries)
+    assert "alternatives is **optional**" in entries["feat"]
+    assert "reproduction test (**required**)" in entries["bug"]
+    assert "bridging test only when the existing tests are not enough" in entries["refactor"]
 
 
 # ============================================================
