@@ -208,6 +208,7 @@ Run the resolved `test` procedure in `[worktree_dir]` (`cd [worktree_dir] && <re
 ### Step 4: Implement the feature (Green)
 
 Follow the interface of the design document and make the tests pass with a minimal implementation.
+The structural changes in the design document are part of this step.
 
 Run the resolved `test` procedure again (same command as Step 3).
 

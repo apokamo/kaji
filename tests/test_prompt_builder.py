@@ -882,6 +882,15 @@ class TestSkillSource:
         assert "`AGENTS.md`" in section
         assert "quality gate" in section
 
+    @pytest.mark.parametrize("skill_root", ["/repo/main/.claude/skills", "/repo/main/tools/skills"])
+    def test_section_tells_to_follow_the_principles(self, skill_root: str) -> None:
+        """大方針の文書を、渡した skill directory の下の絶対パスで示す（Issue #781）。"""
+        section = _skill_source_section(_build_full(skill_root=skill_root))
+
+        line = next(line for line in section.splitlines() if "principles.md" in line)
+        assert f"`{skill_root}/_shared/principles.md`" in line
+        assert "follow it in every decision of this step" in line
+
     def test_section_follows_context_variables(self) -> None:
         headings = [line for line in _build_full().splitlines() if line.startswith("## ")]
 
@@ -896,4 +905,7 @@ class TestSkillSource:
         )
 
     def test_none_omits_the_section(self) -> None:
-        assert "## Skill source" not in _build_full(skill_root=None)
+        prompt = _build_full(skill_root=None)
+
+        assert "## Skill source" not in prompt
+        assert "principles.md" not in prompt

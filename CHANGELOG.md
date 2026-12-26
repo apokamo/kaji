@@ -100,6 +100,18 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **Every agent step follows the same principles, `_shared/principles.md`**
+  (#781). The step prompt gives its absolute path, and `/kaji-issue-create`,
+  `/kaji-grill-me` and `/kaji-issue-policy-check` link to it. It has two principles:
+  choose what makes the whole simpler, and bring in outside knowledge, try it, and
+  adjust.
+  - The instructions that made an agent prefer the smallest or least invasive change
+    are gone from the design, implementation and fix skills. They now ask for the fix
+    that meets the required outcome and leaves the whole simplest. Refactoring
+    unrelated to the purpose is still kept out.
+  - Run `kaji update` after upgrading kaji to get the document. Until then the prompt
+    names a file that does not exist in your repository; no step stops for it.
+
 - **The new skill `/kaji-issue-policy-check` questions the policy of an Issue
   before a workflow runs on it** (#768). A human starts it in a Herdr pane. The
   author's session goes back and forth, at most 3 rounds, with a new read-only

@@ -214,8 +214,18 @@ def test_rebuttal_accepts_not_a_must_fix_only_in_design_and_code_cycles(rule: st
 @pytest.mark.medium
 def test_rule_f_keeps_agreed_fix_proportionate(rule: str) -> None:
     section = _flat(_section(rule, "## 3. Scope of an agreed fix", "\n## "))
-    for option in ("deletion", "reuse of existing handling", "local fix"):
+    # 選ぶ基準は変更の大きさではなく、必要な結果と全体のシンプルさ
+    assert "required outcome" in section and "whole simplest" in section
+    assert "Do not choose by the size of the change" in section
+    assert "contract, safety, and the required tests" in section
+    assert "local fix" not in section
+    # 責務を足す前に、削除と再利用を確かめる
+    assert "Before adding a responsibility" in section
+    for option in ("deletion", "reuse of existing handling"):
         assert option in section, option
+    # 必要な構造の変更は修正に含め、関係のないリファクタリングは混ぜない
+    assert "structural change that the required outcome needs is part of the fix" in section
+    assert "Do not mix in refactoring unrelated to it" in section
     for responsibility in ("write target", "persistent state", "dependency", "retries"):
         assert responsibility in section, responsibility
     assert "existing Reason column" in section
@@ -445,9 +455,12 @@ def test_fix_skill_step2_applies_rule_without_new_columns(name: str) -> None:
 
 
 @pytest.mark.medium
-def test_fix_code_step3_chooses_smallest_change() -> None:
-    step3 = _flat(_section(_skill("kaji-issue-fix-code"), "### Step 3:", "\n### Step 4:"))
-    assert "smallest change that meets the required outcome" in step3
+@pytest.mark.parametrize("name", FIX_SKILLS)
+def test_fix_skill_leaves_the_choice_of_fix_to_the_rule(name: str) -> None:
+    """選び方は § 3 だけに書き、skill は変更の小ささで選ばせず、同じ列挙も繰り返さない。"""
+    text = _flat(_skill(name))
+    for wording in ("smallest change", "local fix", "reuse of existing handling"):
+        assert wording not in text, wording
 
 
 @pytest.mark.medium

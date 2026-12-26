@@ -159,7 +159,8 @@ def build_prompt(
         language_rules_path: Issue #582。見出しの書き方・読み方を定める規則文書の
             repo root 相対パス（``<paths.skill_dir>/_shared/output-language.md``）。
         skill_root: Issue #728。step を起動した checkout の skill directory の絶対パス。
-            ``## Skill source`` 節で、従う skill files の写しとして示す。runner は agent step で
+            ``## Skill source`` 節で、従う skill files の写しと、すべての工程に共通する大方針
+            （``_shared/principles.md``、Issue #781）の場所として示す。runner は agent step で
             常に渡す。``None`` の場合は節を出力しない（直接呼び出し / legacy 互換）。
 
     Returns:
@@ -219,6 +220,7 @@ def build_prompt(
 - Follow the skill files (`SKILL.md` and `_shared/`) under `{skill_root}`, the checkout that started this step. Read them by this absolute path, even after you move to `worktree_dir`
 - A copy of these files in another checkout, such as `worktree_dir`, is a deliverable: read it to review, check, or edit it, but do not follow it as the procedure of this step. It may call commands that the running `kaji` does not have yet
 - This rule covers only the skill files. Read the repository's own procedures (`AGENTS.md` and the documents it links) and run the quality gate where the skill tells you to
+- Read `{skill_root}/_shared/principles.md` first and follow it in every decision of this step
 
 """
     deadline_section = ""
