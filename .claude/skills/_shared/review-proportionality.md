@@ -53,8 +53,8 @@ Write the Remaining items row of each `Must Fix` as follows.
   Remaining items.
 - Keep the Basis path and version, the ID, the Origin, and the handoff rules exactly as
   [rebuttal.md](rebuttal.md) § 1.2 says.
-- Write the early `RETRY` of `kaji-issue-review-design` for missing primary sources or provenance the same way: name
-  the decision or design claim whose basis cannot be verified (required outcome: the reviewer can verify it) and the
+- When `kaji-issue-review-design` finds primary sources or provenance missing, write that row the same way: name the
+  decision or design claim whose basis cannot be verified (required outcome: the reviewer can verify it) and the
   reason (which decision is made without a source), not only a generic list of missing items.
 - When a verify skill writes the minimum fix required for a row with `Unresolved / remains`,
   `Rebuttal rejected / remains`, or `Partially accepted`, write it the same way, as the outcome that is not met yet.

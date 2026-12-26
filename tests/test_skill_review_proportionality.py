@@ -113,8 +113,7 @@ def test_rule_b1_writes_required_outcome_and_reason(rule: str) -> None:
     assert "Should Fix" in section and "not in the Remaining items" in section
     # Basis・版・ID・引き継ぎ規則は rebuttal.md のまま
     assert "[rebuttal.md](rebuttal.md) § 1.2" in section
-    # review-design の早期 RETRY にも同じ書き方を適用する
-    assert "early `RETRY`" in section
+    # 出典が足りないときの指摘は、確かめられない主張を名指しする
     assert "cannot be verified" in section
     assert "generic list of missing items" in section
     # verify の残件の最小修正も未達の結果として書く
@@ -427,16 +426,6 @@ def test_review_code_back_needs_design_must_fix() -> None:
     status = _section(_skill("kaji-issue-review-code"), "### Choosing the status", "\n> ")
     row = next(line for line in status.splitlines() if line.startswith("| BACK |"))
     assert "`Must Fix` in the design" in row
-
-
-@pytest.mark.medium
-def test_review_design_early_return_names_unverifiable_claim() -> None:
-    text = _skill("kaji-issue-review-design")
-    start = text.index("#### Primary sources or provenance not listed properly")
-    section = text[start : text.index("**The review ends here.", start)]
-    assert "## Remaining items" in section
-    row = next(line for line in section.splitlines() if line.startswith("| Finding 1 |"))
-    assert "cannot be verified" in row and "reason" in row
 
 
 @pytest.mark.medium

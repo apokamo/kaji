@@ -103,84 +103,28 @@ Check that the design document clearly states the following:
 
 #### Order of the Gate Check decision
 
+This check decides only whether to stop with `ABORT`. The gaps in item 3 do not end the review: the workflow does not
+run this review again after a `RETRY`, and `/kaji-issue-verify-design` checks only the findings and the fix diff.
+
 1. Compare the provenance and primary sources against the Issue body, human comments, and the designated
    source of truth
 2. If there is a truly undecided one-way door, or an unresolved contradiction between sources of truth,
    do not proceed to the normal review; `ABORT`
-3. If a human decision exists but the listing or referencing of primary sources or provenance is insufficient, or
-   the design overwrites, weakens, or demotes an explicitly stated approach but can be restored to the original decision,
-   `RETRY` (Changes Requested)
+3. Otherwise go on to Step 2. Note each of the following as a Must Fix, and put it in the one report of Step 3
+   together with the findings of Step 2 and Step 2.5 (`RETRY`):
+   - The listing or referencing of primary sources or provenance is insufficient
+   - The design overwrites, weakens, or demotes an explicitly stated approach but can be restored to the original decision
 
 For `ABORT`, list the undecided decisions, the competing options and sources, and the condition for resuming in a comment
 with `--verdict-step review-design --verdict-status ABORT`, then end. Do not route it to `RETRY` and have
 `/kaji-issue-fix-design` fill in the human judgment.
 
-#### Primary sources or provenance not listed properly → early return
-
-If the human decision itself can be confirmed but the design document does not list primary sources or provenance, or
-lists them insufficiently, **do not enter the main review**; post the following comment and end (this early
-return is equivalent to Changes Requested = `RETRY`, so attach the verdict marker with `RETRY`).
-
-```bash
-kaji issue comment [issue_id] --commit \
-  --verdict-step review-design --verdict-status RETRY \
-  --body-file - <<'EOF'
-# Design review: primary sources / provenance must be listed
-
-## Findings
-
-The design document's **primary sources (Primary Sources) or Key decision provenance are not listed sufficiently**.
-
-To run the design review, add the following to the design document:
-
-### Required information
-
-1. **The list of primary sources referred to**
-   - Official documentation, RFCs, API specifications, library source code, etc.
-   - State the URL or file path
-
-2. **The basis taken from the primary sources**
-   - Quote or summarize the information that supports the design decisions
-
-3. **Key decision provenance**
-   - Decision / approach / source or assumption / refinement made in the design
-   - For AI assumptions, state the basis and where a later step checks them
-
-### Example
-
-\`\`\`markdown
-## References (Primary Sources)
-
-| Source | URL/path | Basis (quote/summary) |
-|--------|----------|-----------------------|
-| Python official documentation | https://docs.python.org/... | "By using ..., ..." (quote of the relevant part) |
-| Pydantic 2 Migration | https://docs.pydantic.dev/... | ... is recommended (summary) |
-\`\`\`
-
-## Remaining items
-
-| ID | Summary | Basis | Origin |
-|----|---------|-------|--------|
-| Finding 1 | (The decision or design claim whose basis cannot be verified) — add its primary sources (Primary Sources) and Key decision provenance so the reviewer can verify that basis (reason: which decision is made without a source; not only a generic list of missing items) | (Path and commit SHA of the design document) | `Initial` |
-
-## Verdict
-
-❌ **Changes Requested** - Add the primary sources, then request the review again.
-
-### Next step
-
-\`/kaji-issue-fix-design [issue_id]\` to add the primary sources
-EOF
-```
-
-**The review ends here. Do not run Step 2 or later.**
-
 ---
 
 ### Step 2: Design review (referring to primary sources)
 
-Proceed to this step only when primary sources and Key decision provenance are listed and the Gate Check found no truly
-undecided one-way door.
+Proceed to this step unless the Gate Check ended with `ABORT`. If an `ABORT` condition of Step 1.5 turns up during this
+step or Step 2.5, stop with `ABORT` in the same way, even when Must Fix items have been noted.
 
 **Important**: when reviewing, check consistency not only with what the design document says but also by **actually referring to the primary sources**.
 
@@ -190,10 +134,12 @@ undecided one-way door.
 2. **Consistency check**: verify that the design does not contradict the primary sources
 3. **Currency check**: check that the primary sources are not outdated (deprecated APIs, etc.)
 
-#### When a primary source cannot be accessed
+#### When a primary source is missing or cannot be accessed
 
-If a primary source cannot be accessed, ask the designer to address it as **Changes Requested**, following the
-"Accessibility rule for primary sources" in `kaji-issue-design`.
+Continue the review with what can be checked, such as the Issue, the source of truth, and the code. Add a Must Fix row to
+the Remaining items for each design claim that could not be verified, with the evidence it needs (for the form of the
+evidence, see "Accessibility rule for primary sources" in `kaji-issue-design`). A claim that is not in the table is
+treated as closed ([_shared/rebuttal.md](../_shared/rebuttal.md) § 1.2).
 
 #### Get the type and weight the viewpoints
 
@@ -245,8 +191,8 @@ general design quality review.
 5. Referring to "Decision axes that tend to be one-way doors" in the same source of truth, whether the AI has not filled
    an undecided representative axis with its own interpretation
 
-Decide by "Order of the Gate Check decision" in Step 1.5. When only refinement of decided approaches and checkable
-two-way-door assumptions remain, continue with the normal review.
+Decide by "Order of the Gate Check decision" in Step 1.5: for its item 2, stop with `ABORT`; note the gaps of its
+item 3 as Must Fix and continue with the review criteria.
 
 #### Review criteria
 

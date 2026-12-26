@@ -158,6 +158,8 @@ dev-small は Pre-Handoff Review の独立工程・報告を持たない。実�
 | 必要な節 | `/kaji-issue-design` Step 2 の雛形、`/kaji-issue-review-design` Step 1.5 と Step 2 |
 | 設計で確かめられる完了条件 | `/kaji-issue-design` Step 2.5、`/kaji-issue-review-design` Step 2.5 |
 
+出典の不足や、元に戻せる範囲での人の決定からの逸脱があっても、設計のレビューは途中で終わらない。Step 2 と Step 2.5 まで行い、ほかの指摘と一緒に 1 つの報告で `RETRY` を返す。修正の後に `/kaji-issue-review-design` がもう一度動くことはないためである。Gate Check がレビューの前に止めるのは `ABORT` のとき、つまり one-way door が未決か、正本どうしの矛盾が解けないときだけである。足された資料は `/kaji-issue-verify-design` が開き、指摘が挙げた設計上の主張を裏付けているかを確かめる。
+
 ## 重要判断と one-way door
 
 `review-ready → design → review-design` では、人間が決めた重要方針と source of truth を
