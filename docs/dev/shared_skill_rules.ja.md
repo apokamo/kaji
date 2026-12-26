@@ -41,6 +41,7 @@ workflow 固有の最終判定は `kaji-i-dev-final-check` または `kaji-i-doc
 
 | 共通ルール | パス | 用途 |
 |-----------|------|------|
+| すべての工程に共通する大方針 | `.claude/skills/_shared/principles.md` | すべての agent step が prompt を通して読む。workflow の外で方針を決める skill（`kaji-issue-create` / `kaji-grill-me` / `kaji-issue-policy-check`）も読む。詳細なルールは書かない |
 | worktree パス解決 | `.claude/skills/_shared/worktree-resolve.md` | Issue 本文 NOTE ブロックから worktree パスを取得 |
 | 無関係な問題の報告 | `.claude/skills/_shared/report-unrelated-issues.md` | 作業中に発見した無関係な問題の報告手順 |
 | レビュー指摘への反論 | `.claude/skills/_shared/rebuttal.md` | 処置表・反論してよい条件・結果区分・修正による退行・最終確認の差し戻しの決まり |

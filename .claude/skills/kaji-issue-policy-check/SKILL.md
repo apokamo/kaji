@@ -10,6 +10,8 @@ workflow runs on it.
 
 Write human-readable output in the output language: follow [_shared/output-language.md](../_shared/output-language.md).
 
+When you decide or recommend a policy, follow [_shared/principles.md](../_shared/principles.md).
+
 ## Position
 
 ```text
@@ -69,9 +71,11 @@ default of that CLI.
    - **What to check**, against the real code, documents, and records: does the policy achieve the purpose, and is there a
      simpler alternative? How deep to look is up to the reviewer.
    - **Material**: the path of `issue-draft.md`, the facts the author confirmed, the human decisions with their sources,
-     where to look, and the path of the repository's `AGENTS.md`. The reviewer cannot reach GitHub and may be unable to run
-     commands, so save the needed parts of related Issues and PRs, and of command output such as `git log` or a diff, as
-     files in `[skill_tmp_dir]` and give their paths. Ask the reviewer to name any material that is missing.
+     where to look, the path of the repository's `AGENTS.md`, and the path of
+     [_shared/principles.md](../_shared/principles.md) as the standard for judging the policy. The reviewer cannot reach
+     GitHub and may be unable to run commands, so save the needed parts of related Issues and PRs, and of command output
+     such as `git log` or a diff, as files in `[skill_tmp_dir]` and give their paths. Ask the reviewer to name any material
+     that is missing.
    - **Severity** of each finding: *must* (run as it is, the policy misses its purpose, rests on a wrong fact, or leaves a
      hard-to-reverse decision open), *should*, or *optional*. What the design can settle is not a *must*; it is a
      *note for the design*.

@@ -98,15 +98,14 @@ Decide `Agree` or `Rebuttal` **one at a time** for each row of the Remaining ite
 - Format of the Disposition table, versions, splitting into child IDs: § 1.1 / § 1.2
 - When a Rebuttal is allowed: § 2 (do not rebut when no condition applies)
 - What to write in a `Rebuttal` row: § 3
-- For each `Agree` row, check first whether deletion, reuse of existing handling, or a local fix is enough, and state in the Reason the requirement or remaining risk behind any added responsibility: [_shared/review-proportionality.md](../_shared/review-proportionality.md) § 3
+- Choose the fix of each `Agree` row, and state in the Reason the requirement or remaining risk behind any added responsibility, as [_shared/review-proportionality.md](../_shared/review-proportionality.md) § 3 says
 - Resolving the finding with a means different from its example is `Agree`, not a `Rebuttal`. Rebut only to reject the request itself; for condition 4, compare the three items of [_shared/review-proportionality.md](../_shared/review-proportionality.md) § 4
 - For findings that need a human decision (including an undecided one-way door), do not rebut; return `ABORT`
 
 ### Step 3: Make the fixes
 
 1. **Fix the code**:
-   Fix the code only for `Agree` rows. Do not fix `Rebuttal` rows. For each `Agree` row, choose the smallest change that meets the required outcome
-   while keeping the contract, safety, and the required tests ([_shared/review-proportionality.md](../_shared/review-proportionality.md) § 3)
+   Fix the code only for `Agree` rows. Do not fix `Rebuttal` rows.
 
 2. **Quality check (required before committing)**:
 

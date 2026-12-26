@@ -31,7 +31,8 @@ The procedure for fixing an Issue of `type:bug` with `/kaji-issue-implement`.
 ### Step B2: Fix the root cause (Green)
 
 - Edit the place described in "Root cause" in the design document
-- Least invasive (no refactoring mixed in)
+- Make the fix that the design document describes, including its structural changes. Do not mix in refactoring
+  unrelated to the bug
 - Check the surroundings for the same defect in related edge cases
 - Also fix the **other broken places** listed in "Root cause" in the design document (to avoid missing places with
   the same root)

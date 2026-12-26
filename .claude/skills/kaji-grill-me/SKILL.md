@@ -11,6 +11,8 @@ that investigation can reveal or about details that can be fixed cheaply later.
 
 Write human-readable output in the output language: follow [_shared/output-language.md](../_shared/output-language.md).
 
+When you decide or recommend a policy, follow [_shared/principles.md](../_shared/principles.md).
+
 ## Position and responsibility boundary
 
 ```text

@@ -358,7 +358,7 @@ suggestion: |
 
 スキルは設計書の置き場所を固定 path として直書きせず、注入された `[design_path]` を参照する（`kaji config design-dir` で directory のみ取得することもできる）。
 
-agent step の prompt には、変数の直後に `## Skill source` 節も入る（Issue #728）。step を起動した checkout の skill directory を絶対パスで示し、`worktree_dir` に移った後もその写しに従うよう agent に伝える。このため、どちらの `_shared/` を読むかを各スキルに書く必要はない。原則と理由は [どの版の kaji と手順が動くか](../guides/git-worktree.ja.md#どの版の-kaji-と手順が動くか) を参照。
+agent step の prompt には、変数の直後に `## Skill source` 節も入る（Issue #728）。step を起動した checkout の skill directory を絶対パスで示し、`worktree_dir` に移った後もその写しに従うよう agent に伝える。このため、どちらの `_shared/` を読むかを各スキルに書く必要はない。同じ節で、すべての工程に共通する大方針 `_shared/principles.md` に従うことも伝えるので、workflow の skill に参照を書く必要もない。原則と理由は [どの版の kaji と手順が動くか](../guides/git-worktree.ja.md#どの版の-kaji-と手順が動くか) を参照。
 
 `previous_verdict` は `resume` 指定ステップに注入される。`review-code` のように独立評価が必要なステップには注入されない。修正系スキルでは、詳細なレビュー内容は Issue コメントを正とし、`previous_verdict` は補助的な要約として扱う。
 

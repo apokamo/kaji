@@ -159,12 +159,12 @@ def _cli_result(
     )
 
 
-def _make_config(tmp_path: Path) -> KajiConfig:
+def _make_config(tmp_path: Path, skill_dir: str = ".claude/skills") -> KajiConfig:
     kaji_dir = tmp_path / ".kaji"
     kaji_dir.mkdir(exist_ok=True)
     config_file = kaji_dir / "config.toml"
     config_file.write_text(
-        '[paths]\nskill_dir = ".claude/skills"\nartifacts_dir = ".kaji/artifacts"\n\n'
+        f'[paths]\nskill_dir = "{skill_dir}"\nartifacts_dir = ".kaji/artifacts"\n\n'
         "[execution]\ndefault_timeout = 1800\n\n"
         '[provider]\ntype = "github"\n\n'
         '[provider.github]\nrepo = "owner/name"\n'
@@ -966,8 +966,9 @@ class TestRunnerSkillSource:
     """Issue #728: prompt.txt が、step の実効 workdir にある skill directory を絶対パスで示す。"""
 
     @staticmethod
-    def _prompt(tmp_path: Path, workflow: Workflow) -> str:
+    def _prompt(tmp_path: Path, workflow: Workflow, skill_dir: str = ".claude/skills") -> str:
         runner = _make_runner(tmp_path, workflow)
+        runner.config = _make_config(tmp_path, skill_dir)
         with (
             patch("kaji_harness.runner.execute_cli", return_value=_cli_result("PASS")),
             patch("kaji_harness.runner.validate_skill_exists"),
@@ -992,3 +993,10 @@ class TestRunnerSkillSource:
 
         assert f"`{(other / '.claude/skills').resolve()}`" in prompt
         assert f"`{(tmp_path / '.claude/skills').resolve()}`" not in prompt
+
+    def test_principles_follow_the_configured_skill_dir(self, tmp_path: Path) -> None:
+        """skill の置き場所を変えた repo でも、大方針の文書の正しい場所を示す（Issue #781）。"""
+        prompt = self._prompt(tmp_path, _single_step_workflow(), skill_dir="tools/skills")
+
+        principles = (tmp_path / "tools/skills/_shared/principles.md").resolve()
+        assert f"Read `{principles}` first and follow it" in prompt

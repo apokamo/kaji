@@ -41,6 +41,7 @@ The six design and code skills (`kaji-issue-review-*` / `kaji-issue-fix-*` / `ka
 
 | Shared rule | Path | Purpose |
 |-----------|------|------|
+| Principles shared by every step | `.claude/skills/_shared/principles.md` | Read in every agent step, through the step prompt, and by the skills that decide a policy outside a workflow (`kaji-issue-create` / `kaji-grill-me` / `kaji-issue-policy-check`). Detailed rules do not go here |
 | Worktree path resolution | `.claude/skills/_shared/worktree-resolve.md` | Get the worktree path from the NOTE block in the Issue body |
 | Reporting unrelated problems | `.claude/skills/_shared/report-unrelated-issues.md` | Procedure for reporting unrelated problems found during work |
 | Rebutting review findings | `.claude/skills/_shared/rebuttal.md` | Rules for the disposition table, when a rebuttal is allowed, result categories, regressions caused by the fix, and send-backs from the final check |

@@ -9,6 +9,8 @@ Create a GitHub Issue and add the right label.
 
 Write human-readable output in the output language: follow [_shared/output-language.md](../_shared/output-language.md).
 
+When you decide or recommend a policy, follow [_shared/principles.md](../_shared/principles.md).
+
 The goal of this skill is a body good enough that `kaji-issue-review-ready` (the common and type-specific aspects in `.claude/skills/kaji-issue-review-ready/SKILL.md`) does not return RETRY. Do not just fill in a template: keep asking in the dialogue until the body states "what", "where", "why", "what must be true to be done", and "the evidence for it".
 
 ## When to use

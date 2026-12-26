@@ -49,8 +49,9 @@ In a bug fix, the interface is kept as a rule. If it changes:
 
 ## Approach (fix approach)
 
-- Prefer the least invasive fix (keep the impact local)
-- Do not mix in refactoring
+- Choose the fix that removes the root cause and leaves the whole simplest. Do not choose by the size of the change.
+- Do not mix in refactoring unrelated to the bug. A structural change that removes the root cause is part of the fix:
+  write it in the change scope and the test strategy.
 
 ## Test strategy (reproduction test required)
 

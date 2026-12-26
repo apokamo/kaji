@@ -6,7 +6,8 @@ The procedure for implementing an Issue of `type:feature` with `/kaji-issue-impl
 
 - Implement the **interface definition** and **use cases** of the design document as the contract.
 - Apply the standard TDD cycle (Red → Green → Refactor) as is.
-- Mostly new code. Keep intrusion into existing code minimal.
+- Mostly new code. Make the changes to existing code that the design document describes, including structural ones.
+  Do not mix in refactoring unrelated to the feature.
 
 ## Procedure
 

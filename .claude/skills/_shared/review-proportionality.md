@@ -72,11 +72,13 @@ the edits are kept and when the run stops" goes in the body under Findings, not 
 
 For each `Agree` row, before changing anything:
 
-- Check first whether deletion, reuse of existing handling, or a local fix is enough.
-- Choose among the options that keep the contract, safety, and the required tests.
-- When the fix adds a responsibility, such as a new write target, persistent state, a dependency, or retries, state
-  briefly in the existing Reason column the requirement that cannot be met without it, or the risk that remains.
-  When the fix removes an unneeded mechanism, state where the requirement is met after the removal.
+- Among the options that keep the contract, safety, and the required tests, choose the one that meets the required
+  outcome and leaves the whole simplest. Do not choose by the size of the change.
+- Before adding a responsibility, such as a new write target, persistent state, a dependency, or retries, check whether
+  deletion or reuse of existing handling is enough. When the fix adds one, state briefly in the existing Reason column
+  the requirement that cannot be met without it, or the risk that remains. When the fix removes an unneeded mechanism,
+  state where the requirement is met after the removal.
+- A structural change that the required outcome needs is part of the fix. Do not mix in refactoring unrelated to it.
 - Do not list alternatives for every row, and do not add a new column or a new report section.
 - Resolving a real problem with a means different from the example in the finding is `Agree`, not `Rebuttal`.
 
