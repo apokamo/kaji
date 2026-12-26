@@ -128,14 +128,16 @@ Verdict output                            同じ。ABORT の行に type:docs を
 文案は次のとおり。意味が同じなら、実装で語を整えてよい。
 
 - **F**: "Have no changes beyond the scope of the Issue slipped in (another feature, a fix for another bug, refactoring unrelated to the Issue, etc.)? A structural change that the approved design document needs is not scope mixing, whatever the type."
-- **D**: "Is the test result of Step 1.5 a pass? Has a safety-net test been added where the existing tests were not enough? Where they were enough, is the evidence written in the design document or the implementation completion report? Has no feature addition or behavior change slipped into `git diff`?"
+- **D**: "Is the test result of Step 1.5 a pass? Has a safety-net test been added where the existing tests were not enough? Where they were enough, does the implementation completion report give the evidence? Has no feature addition or behavior change slipped into `git diff`?"
 
 D は、`clean` なら全件の成功、`known_failures` なら比較で退行 0 件を求めることになる。Step 1.5 の判定をそのまま使うので、許す失敗の範囲を観点の側に書かない。
 
+テストを足さないときの根拠は、実装完了報告で確かめる。実装の担当は Step R2 で、その根拠を実装完了報告に書くよう求められているためである。設計書にある根拠は、変更前の見積もりなので、それだけでは足りない。実装完了報告が設計書の該当する箇所を挙げ、実装の時点でも足りると書いていれば、根拠として認める。
+
 完了条件の文書の review-code × refactor のセルも、同じ内容にする。
 
-- 英語: "The tests pass by the decision of Step 1.5 (no behavior change) / safety net tests added, or evidence that the existing tests are enough"
-- 日本語: 「Step 1.5 の判定でテストが合格（振る舞い非変更） / safety net テストの追加、または既存テストで足りる根拠」
+- 英語: "The tests pass by the decision of Step 1.5 (no behavior change) / safety net tests added, or evidence in the implementation completion report that the existing tests are enough"
+- 日本語: 「Step 1.5 の判定でテストが合格（振る舞い非変更） / safety net テストの追加、または既存テストで足りる根拠が実装完了報告にある」
 
 ### 3. ③ ラベルごとの動作
 
@@ -250,7 +252,7 @@ runtime のコード変更（agent に渡す指示が変わる）と、文書の
 | 維持 | `development_workflow` の日英の表が指す Step、観点 F（範囲の混在）、共通観点 4（テスト）が、レビュー skill にある |
 | 整理 | ラベルが 0 個・2 個以上のときと `type:docs` のときは `ABORT` で、案内先がそれぞれ `/kaji-issue-review-ready` と `/kaji-i-doc-update` である |
 | 整理 | 観点 A〜F が 1 回ずつあり、当てはまる種類が「方針」5 のとおりである。報告の雛形に同じ一覧がない |
-| 整理 | 観点 D は Step 1.5 の判定を使い、既存のテストで足りる根拠を認める。完了条件の文書の日英のセルも同じ |
+| 整理 | 観点 D は Step 1.5 の判定を使い、テストを足さないときは、既存のテストで足りる根拠を実装完了報告で確かめる。根拠の置き場所として設計書を挙げていない。完了条件の文書の日英のセルも同じ |
 | 整理 | 観点 F は、承認された設計に必要な構造の変更を混在に数えず、別の機能と別の不具合の修正は確かめる |
 | 整理 | 共通観点 2・3 に Python の決まりがなく、握りつぶし、境界値、null、`develop` 手順の規約が残っている |
 | 整理 | 失敗ログの段落が完了条件の文書の実在する節を指し、修正前の FAIL のログがないことだけでは差し戻さないとしている |
@@ -277,8 +279,9 @@ agent が指示どおり動くかを見る恒久テストも足さない。結�
 | bug の修正に、別の機能の追加が混ざっている | 観点 F ❌ | 同じ |
 | refactor で、baseline が `known_failures`、比較の退行は 0 件 | 観点 D ❌ と読める | 観点 D ✅ |
 | refactor で、比較に退行がある | `RETRY` | 同じ |
-| refactor でテストを足さず、既存のテストで足りる根拠がある | 観点 D ❌ と読める | 観点 D ✅ |
-| refactor でテストを足さず、根拠もない | 観点 D ❌ | 同じ |
+| refactor でテストを足さず、既存のテストで足りる根拠が実装完了報告にある | 観点 D ❌ と読める | 観点 D ✅ |
+| refactor でテストを足さず、根拠が設計書にだけある | 観点 D ❌ | 同じ |
+| refactor でテストを足さず、根拠がどこにもない | 観点 D ❌ | 同じ |
 | ラベルが 0 個、または 2 個 | `ABORT` か `RETRY` かはっきりしない | `ABORT` |
 | `type:docs` | 返す値がない | `ABORT` |
 | Pre-Handoff Review の記録がなく、ラベルも 0 個 | `BACK_IMPLEMENT` | 同じ |
