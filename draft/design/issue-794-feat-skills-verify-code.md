@@ -71,11 +71,19 @@ kaji の利用者として、修正で壊れたところは、見つけた工程
 
 | 原因 | 扱い |
 |---|---|
-| 入力の指摘がまだ直っていない | その行を `Unresolved / remains` とし、失敗を Basis に書く。新しい行は作らない |
+| 入力の指摘に起因する | 失敗を、その行の判定の証拠にする。結果区分は `rebuttal.md` § 4 のとおり、処置と反論の検証で決める（下の表）。ID は元のまま（子 ID を含む）で、新しい行は作らない |
 | 修正の差分が持ち込んだ | `Regression N` |
 | 上の 2 つと確かめられないが、このブランチを変えれば直せる | 新しい `Finding N`（その cycle で未使用の次の番号）。Origin は `Initial` |
 | このブランチを変えても直らない（実行環境の故障、外部サービスの停止など） | 行を作らず `ABORT` |
 | 必要な比較ができない（baseline の記録がない、読めない、古い） | 行を作らず `ABORT` |
+
+入力の指摘に起因する失敗の結果区分は次のとおり。これは § 4 を当てはめた結果で、skill には写さず § 4 を指す。
+
+| 処置と検証の結果 | 結果区分 | 残件の Summary |
+|---|---|---|
+| `Agree` で、修正が求めた結果を満たしていない | `Unresolved / remains` | まだ満たしていない結果 |
+| `Rebuttal` の主張を、失敗が否定する | `Rebuttal rejected / remains` | 同上 |
+| `Rebuttal` の一部だけが成り立ち、残りを失敗が否定する | `Partially accepted` | 成り立たない部分だけ |
 
 - 残件の行には、失敗したコマンドと結果（Basis）、直った後に成り立つべき状態と理由（Summary）を書く。書き方は `review-proportionality.md` § 2 に従う。
 - 比較のコマンドは、記録がない・古い場合も終了コード 0 と `regressions: []` を返す。そのため `verdict` の値まで見る。
@@ -111,13 +119,15 @@ status は `RETRY`。`fix-code` は `Regression 1` に、同意か反論を 1 �
 
 境界の例:
 
-| 状況 | 扱い |
-|---|---|
-| 同じ原因の別の経路が、修正前から残っていた | 元の指摘の `Unresolved / remains` |
-| 同じ原因の別の経路が、修正で新しく壊れた（#767） | `Regression N` |
-| 修正が、変えないと決めた終了コードを変えた（#721） | 契約の違反なので `Regression N`。契約を変えるかを人が決める必要があれば `ABORT` |
-| 比較で新しい失敗が 0 件で、既知の失敗だけが残る | 合格 |
-| 比較の `verdict` が `stale_baseline` か `missing_baseline` | `ABORT` |
+| 状況 | status | 残件の行 |
+|---|---|---|
+| 同意した指摘と同じ原因の別の経路が、修正前から残っていた | `RETRY` | 元の `Finding N`（`Unresolved / remains`） |
+| 同じ原因の別の経路が、修正で新しく壊れた（#767） | `RETRY` | `Regression N`（`Regression`） |
+| 修正が、変えないと決めた終了コードを変えた（#721） | `RETRY`。契約を変えるかを人が決める必要があれば `ABORT` | `RETRY` なら `Regression N`（`Regression`） |
+| 「既に契約を満たす」という反論を、テストの失敗が否定した | `RETRY` | 元の `Finding N`（`Rebuttal rejected / remains`） |
+| 元の指摘はすべて閉じた。修正が原因と確かめられないが、ブランチで直せるテストの失敗が 1 件ある | `RETRY` | 新しい `Finding N`（`Initial`）の 1 行だけ |
+| 指摘はすべて閉じ、比較で新しい失敗が 0 件で、既知の失敗だけが残る | `PASS` | なし |
+| 比較の `verdict` が `stale_baseline` か `missing_baseline` | `ABORT` | なし |
 
 ### エラー
 
@@ -133,11 +143,12 @@ status は `RETRY`。`fix-code` は `Regression 1` に、同意か反論を 1 �
 |---|---|
 | `.claude/skills/kaji-issue-verify-code/SKILL.md` | 下の「方針」1 |
 | `.claude/skills/kaji-issue-fix-code/SKILL.md` | 40 行の括弧書きを外す。Step 2 の「each row」に `Regression N` を含むと書く |
-| `.claude/skills/_shared/rebuttal.md` | § 1.2 の ID の列と入力元の表、§ 5 |
+| `.claude/skills/_shared/rebuttal.md` | § 1.2 の ID の列、「Verifying side output」（86〜87 行）、入力元の表。§ 5 |
 | `.claude/skills/_shared/review-proportionality.md` | § 5（128〜142 行、155 行）と § 6 の最後の例（166 行） |
 | `.claude/skills/kaji-i-dev-final-check/SKILL.md` | 133〜136 行の「Observations outside the verdict from verify-code」を消す |
 | `docs/dev/shared_skill_rules.md`、`.ja.md` | 28 行と 34〜35 行 |
 | `docs/dev/development_workflow.md`、`.ja.md` | `verify-code` の説明（306 行、307 行） |
+| `docs/dev/workflow_completion_criteria.md`、`.ja.md` | 確認側の新規指摘の説明（226 行、214 行） |
 | `docs/adr/001-review-cycle-pattern.md` | Status の注記（8 行） |
 | `tests/test_skill_rebuttal.py`、`tests/test_skill_review_proportionality.py` | 「テスト戦略」 |
 | `CHANGELOG.md` | `### Changed` |
@@ -158,14 +169,19 @@ status は `RETRY`。`fix-code` は `Regression 1` に、同意か反論を 1 �
    - Step 1 の 3: 合格の条件に、`verdict` の値を見ることと、比較できないときの扱いを足す。
    - 2.2: 題を「included in the verdict」とし、`verify-design` の 2.2 と同じ書き方にする。
    - 「失敗の振り分け」の節を 2.2 の後に足す。提案と無関係な発見の節は、その後ろへ送る。
-   - 報告の雛形: 判定の表と残件表に `Regression 1` の行を足し、「Observations outside the verdict」から不具合の行と注記を外す。列は変えない。
+   - 報告の雛形: 判定の表と残件表に、`Regression 1` の行と、テスト・gate の失敗による新しい `Finding N` の行を足し、「Observations outside the verdict」から不具合の行と注記を外す。列は変えない。
    - 「Choosing the status」: 上の「status の決め方」に合わせる。
 2. **`rebuttal.md`**
    - § 5: skill ごとの表をやめ、「確認する側は、修正で生じた不具合を判定に含め、`RETRY` とする」という 1 つの規則にする。`kaji-pr-verify` の、不具合はスレッドの数え方の対象にしないという注記は残す。
    - § 5 の「unrelated findings are only reported」の制限を受けない確認の一覧に、`verify-code` のテスト・gate の失敗を足す。
-   - § 1.2: ID の列に、確認する工程が新しい `Finding N` を付けるのは、§ 5 のその一覧の確認で見つけたものだけだと足す。
+   - § 5 の冒頭: 確認中の新しい発見を 2 つに分ける説明に、合格の条件を満たさないことは「発見」ではなく、下の一覧に従うと足す。
+   - § 1.2 の「Verifying side output」: `RETRY` の残件表は、閉じていない行、修正で生じた不具合、§ 5 の一覧の確認で見つけた直すべきものの 3 つから作る、とする。これで、元の指摘がすべて閉じていても、失敗の行が `fix-code` に渡る。
+   - § 1.2 の ID の列: 確認する工程が新しい `Finding N` を付けるのは、§ 5 の一覧の確認で見つけたものだけだと足す。
+   - この 2 つは、`verify-change` が今もしていること（「new findings included in the verdict」を残件表に載せる）を正本に書くもので、ほかの 6 つの工程の扱いは変わらない。
 3. **`review-proportionality.md`**: 判定外に書くものを、提案と無関係な発見の 2 種類にする。`Regression N` は、設計でもコードでも判定に含める。累積の比較の「コードではほとんど当たらない」という注記を外す。
-4. **文書**: 例外と「扱いは skill ごと」という記述を外し、日英をそろえる。`docs/rfc/review-proportionality.md` は、基準の版（`0aea134`）を明記した当時の調査の記録なので変えない。
+4. **文書**: 例外と「扱いは skill ごと」という記述を外し、日英をそろえる。
+   「確認側の新規指摘は修正による退行に限る」と書いている `shared_skill_rules`、`workflow_completion_criteria`、ADR 001 の注記には、`rebuttal.md` § 5 の一覧の確認（`verify-code` のテスト・gate の失敗を含む）は別だと足す。`development_workflow` の `verify-code` の説明にも、判定に含めるものとして両方を書く。
+   `docs/rfc/review-proportionality.md` は、基準の版（`0aea134`）を明記した当時の調査の記録なので変えない。
 
 振り分けの規則の正本は `verify-code` に置く。使うのがこの skill だけだからである。
 
@@ -197,10 +213,13 @@ runtime のコード変更として扱う（agent に渡す指示が変わる）
 
 | 対象 | 確かめること |
 |---|---|
+| `rebuttal.md` § 1.2 | 「Verifying side output」が、残件表を作る元として、閉じていない行、修正で生じた不具合、§ 5 の一覧の確認で見つけたものの 3 つを挙げる |
 | `rebuttal.md` § 5 | 判定に含める規則が全体に 1 つだけあり、skill ごとの表がない。`kaji-pr-verify` の注記が残る。`verify-code` のテスト・gate の失敗が、制限を受けない確認にある |
 | 確認の 7 つの skill | 例外なしで、修正で生じた不具合を判定に含めると書いている |
 | `review-proportionality.md` § 5・§ 6 | 判定外の種類が 2 つで、不具合の例の結果が `RETRY` |
 | `verify-code` の雛形 | 残件表に、Origin が `Regression` の行がある。判定外の欄に不具合の行がない。両方の表の列は変わらない |
+| `verify-code` の失敗の振り分け | 入力の指摘に起因する失敗は、`rebuttal.md` § 4 の結果区分と元の ID を使い、1 つの区分に固定していない。修正が原因と確かめられない、直せる失敗は、新しい `Finding N` として残件表に載る |
+| `shared_skill_rules` と `workflow_completion_criteria` の日英 | 確認側の新規指摘の説明が、テスト・gate の失敗を除外していない |
 | `verify-code` の status の表 | `PASS` は、不具合がなく、テストと gate が合格していることを求める。`RETRY` に `Regression N` と直せる失敗がある。`ABORT` に比較できない場合があり、`RETRY` より優先する |
 | `verify-code` の合格の条件 | `known_failures` では、`verdict: ok` と新しい失敗 0 件で合格になる |
 | `fix-code` Step 2 | 残件表の `Regression N` にも、1 件ずつ対応を決める |
@@ -227,7 +246,7 @@ agent が指示どおり判定するかを見る恒久テストも足さない�
     .claude/skills docs --include='*.md' --exclude-dir=rfc
   ```
 
-- 「境界の例」の 5 件を、書き換えた `verify-code` の文章に当てはめ、同じ結果になることを実装の報告に書く
+- 「境界の例」の 7 件を、書き換えた `verify-code` と `rebuttal.md` の文章に当てはめ、status と残件の行が同じになることを実装の報告に書く
 
 ## 影響ドキュメント
 
@@ -235,7 +254,7 @@ agent が指示どおり判定するかを見る恒久テストも足さない�
 |---|---|---|
 | docs/adr/ | あり | ADR 001 の注記が「判定に含めるかはスキルごと」と書いている。決定は変えない |
 | docs/ARCHITECTURE.md | なし | 工程の並びは変わらない |
-| docs/dev/ | あり | `shared_skill_rules` と `development_workflow` の日英。`baseline-check` は比較の手順だけを書いていて、status は skill が決めるので変えない |
+| docs/dev/ | あり | `shared_skill_rules`、`development_workflow`、`workflow_completion_criteria` の日英。`baseline-check` は比較の手順だけを書いていて、status は skill が決めるので変えない |
 | docs/reference/ | なし | API と規約は変わらない |
 | docs/cli-guides/ | なし | CLI は変わらない |
 | docs/rfc/review-proportionality.md | なし | 版を明記した当時の調査の記録である |
@@ -248,14 +267,16 @@ agent が指示どおり判定するかを見る恒久テストも足さない�
 |---|---|---|
 | 要件 | <https://github.com/apokamo/kaji/issues/794>（本文と、方針確認のコメント） | 「方針」「完了条件」「重要判断」、設計への申し送り 1〜5 |
 | 今の例外 | `.claude/skills/_shared/rebuttal.md` § 5（192〜202 行） | 「`kaji-issue-verify-code` … Only recorded and reported (not included in the verdict …)」。ほかの 6 つは「Included in the verdict (`RETRY`)」 |
-| 残件表の契約 | 同 § 1.2 | 「An item not listed in Remaining items is closed」「Do not drop IDs and do not add new IDs」（修正側） |
-| 制限を受けない確認の前例 | 同 § 5 の一覧、`.claude/skills/kaji-issue-small-change-review/SKILL.md` 201〜207 行 | `verify-change` は「verification failure on HEAD」で `RETRY` にする |
+| 残件表の契約 | 同 § 1.2 | 「make Remaining items from the rows that are not closed and the regressions included in the verdict」（確認側の出力。変更する）、「An item not listed in Remaining items is closed」「Do not drop IDs and do not add new IDs」（修正側） |
+| 結果区分 | 同 § 4 | 「`Unresolved / remains` … `Agree` but not resolved」「`Rebuttal rejected / remains`」「`Partially accepted`」。1 行に 1 つ |
+| 制限を受けない確認の前例 | 同 § 5 の一覧、`.claude/skills/kaji-issue-small-change-review/SKILL.md` 201〜207 行、233 行 | `verify-change` は「verification failure on HEAD」で `RETRY` にし、残件表に「regressions and new findings included in the verdict」を載せる |
 | 判定が書かれていない箇所 | `.claude/skills/kaji-issue-verify-code/SKILL.md` Step 1 の 3、「Choosing the status」 | 「0 regressions are required」「all of them must pass」とあるが、status の表にテストの失敗がない |
 | 書き方の手本 | `.claude/skills/kaji-issue-verify-design/SKILL.md` 2.2 と報告の雛形 | 「**include it in the judgment** (`RETRY`)」 |
 | `review-code` の扱い | `.claude/skills/kaji-issue-review-code/SKILL.md` Step 1.5 の 4 | 「A failing gate command, a regression, or a stale / missing baseline: **Changes Requested**」 |
 | `fix-code` の扱い | `.claude/skills/kaji-issue-fix-code/SKILL.md` Step 1 の 2、Step 3 | 入力は最新の `RETRY` の残件表だけ。「A missing or stale baseline is a failed gate, not a pass」 |
 | 比較と測り直し | `docs/dev/baseline-check.md`「Before commit and in later reviews」「Re-measurement and resume」 | 「`verdict: ok` and `regressions: []`」。実装の commit の後は測らず、`ABORT` にする |
 | 比較のコマンドの出力 | `kaji_harness/scripts/baseline_precheck.py` 581〜591 行 | `missing_baseline` と `stale_baseline` は、`regressions: []` と終了コード 0 で返る |
+| 確認側の新規指摘の説明 | `docs/dev/workflow_completion_criteria.md` 226 行、`.ja.md` 214 行、`docs/dev/shared_skill_rules.md` 34 行 | 「new findings on the checking side are limited to regressions caused by the fix」 |
 | 遷移 | `.kaji/wf/official/dev.yaml` 136〜142 行 | `verify-code` の `RETRY: fix-code`、`ABORT: end` |
 | `Must Fix` の定義 | `.claude/skills/_shared/review-proportionality.md` § 2 | 違反（quality gate を含む）、実害、元に戻せない損失か安全上の問題 |
 | 例外を決めた設計 | `draft/design/issue-591-feat-skills-skill.md`「確認側の退行の扱い」 | 記録した不具合は `final-check` が読む、という前提 |
