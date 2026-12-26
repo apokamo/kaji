@@ -1,5 +1,5 @@
 ---
-description: Confirms that the code fixes were made properly. Makes no new findings (regressions caused by the fix are only recorded and reported, so that the review converges).
+description: Confirms that the code fixes were made properly. New findings are limited to regressions caused by the fix and failures of the tests or the gate, both included in the verdict (so that the review converges).
 name: kaji-issue-verify-code
 ---
 
@@ -10,12 +10,11 @@ name: kaji-issue-verify-code
 
 Confirms the code after the fixes.
 
-**Important**: this command decides only "whether the findings were fixed properly".
-**New findings are not included in the decision**. This guarantees that the review cycle converges.
+**Important**: this command decides only "whether the findings were fixed properly, without breaking anything".
+The only new findings it makes are regressions caused by the fix (2.2) and failures of the tests or the gate (2.3).
+This guarantees that the review cycle converges.
 
-The source of truth for judging rebuttals, the result categories, and the handling of regressions is [_shared/rebuttal.md](../_shared/rebuttal.md). In this skill,
-**regressions caused by the fix are only recorded and reported**, and are not included in the verdict (leave them in "Observations outside the verdict" in the report; the later
-`/kaji-i-dev-final-check` reads them when it scans the evidence of earlier steps).
+The source of truth for judging rebuttals, the result categories, and the handling of regressions is [_shared/rebuttal.md](../_shared/rebuttal.md).
 
 Write human-readable output in the output language: follow [_shared/output-language.md](../_shared/output-language.md).
 
@@ -71,7 +70,7 @@ Before starting work, resolve the `develop` and `test` procedures of the reposit
 | Item | review | verify |
 |------|--------|--------|
 | Purpose | Full review | Confirming fixes only |
-| New findings | Yes | **No** (regressions caused by the fix are only recorded and reported) |
+| New findings | Yes | **Only regressions caused by the fix, and failures of the tests or the gate** (both included in the verdict) |
 | Scope | Whole code | The rows of the Disposition table, and the fix diff |
 | When to use | After implementation completes | After fix |
 
@@ -98,14 +97,20 @@ Before starting work, resolve the `develop` and `test` procedures of the reposit
 
 3. **Check the baseline artifact**:
    Check the artifact at the fixed path following [docs/dev/baseline-check.md](../../../docs/dev/baseline-check.md).
-   For the regression decision, resolve the `test` and `commit` procedures with
+   To judge the tests and the gate, resolve the `test` and `commit` procedures with
    [_shared/project-procedures.md](../_shared/project-procedures.md) and run them from `[worktree_dir]`.
    If a required procedure (`test` / `commit`) is missing, stop before running the tests or committing and return `ABORT` with the missing-procedure report of [_shared/project-procedures.md](../_shared/project-procedures.md).
-   If the artifact is `known_failures`, follow the comparison procedure that the repository documents
-   ([_shared/project-procedures.md § Baseline artifact](../_shared/project-procedures.md#baseline-artifact));
-   0 regressions are required. If it is `clean` or `not_applicable`, run the full tests of the resolved `test`
-   procedure as is; all of them must pass (`not_applicable` gives no known-failure allowance).
-   Do not search Issue comments as the source of truth.
+   The pass condition depends on the artifact
+   ([_shared/project-procedures.md § Baseline artifact](../_shared/project-procedures.md#baseline-artifact)):
+
+   | Artifact | Pass condition |
+   |----------|----------------|
+   | `known_failures` | Every gate command other than the plain test run exits 0, and the comparison procedure that the repository documents returns `verdict: ok` and `regressions: []`. The known failures that remain do not fail it. Read the `verdict` too: a missing or stale baseline also gives exit code 0 and `regressions: []` |
+   | `clean` / `not_applicable` | Every command of the full tests and the gate exits 0 (`not_applicable` gives no known-failure allowance) |
+   | None, and you can confirm that the workflow has no baseline step | Same as `clean` |
+   | Missing otherwise, unreadable, or stale | The required comparison is impossible (2.3) |
+
+   When the condition is not met, sort the failure by 2.3. Do not search Issue comments as the source of truth.
 
 4. **Check the fix diff**: use the versions line of the Disposition table (pre-fix SHA → post-fix SHA) as the base (not the single preceding commit).
    ```bash
@@ -130,19 +135,33 @@ For each row (ID) of the Remaining items, judge the row of the Disposition table
   added responsibility without a reason, or a simpler option, does not change the result and may be recorded as a
   `Suggestion on the fix`. Run the Cumulative comparison only under the condition in § 5; the judgment stays based on the current diff
 
-#### 2.2 Regressions caused by the fix (record and report only)
+#### 2.2 Regressions caused by the fix (included in the verdict)
 
-Record defects equivalent to `Must Fix` that the fix diff newly brought in as **regressions caused by the fix**, numbered `Regression N`, but
-**only record and report them**, and do not include them in the verdict (do not put them in the Remaining items either). In "Observations outside the verdict" of the report, write which row of the
-Disposition table brought it in, with the path and version. `/kaji-i-dev-final-check` reads it and decides whether it touches the Completion criteria or the quality gates.
+Record a defect equivalent to `Must Fix` that the fix diff newly brought in as a **regression caused by the fix**, separately from the original findings, with the number
+`Regression N`, and **include it in the verdict** (`RETRY`). `Should Fix`-level issues in the places the fix changed stay in the report but are not a reason for a send-back.
 
-#### 2.3 Suggestions on the fix and unrelated new discoveries
+#### 2.3 Failures of the tests or the gate (included in the verdict)
+
+When the pass condition of Step 1 is not met, never return `PASS`, whatever the cause. Sort each failure by its cause:
+
+| Cause | Handling |
+|-------|----------|
+| It comes from an input finding | Use the failure as evidence for that row. Choose the result category by [_shared/rebuttal.md](../_shared/rebuttal.md) § 4 and keep the original ID (including a child ID). Do not add a row |
+| The fix diff brought it in | `Regression N` (2.2) |
+| It cannot be confirmed as either of the above, but changing this branch fixes it | A new row `Finding N` (the next number not used in this cycle) with the Origin `Initial` |
+| Changing this branch does not fix it (a broken environment, an external service that is down) | No row. `ABORT` |
+| The required comparison is impossible | No row. `ABORT`: the baseline cannot be measured again after the implementation |
+
+In the row, write the failed command and its result in the Basis, and the required outcome and the reason in the Summary
+([_shared/review-proportionality.md](../_shared/review-proportionality.md) § 2).
+
+#### 2.4 Suggestions on the fix and unrelated new discoveries
 
 Do **not include in the decision** an optional suggestion on a fix that meets the required outcome (`Suggestion on the fix`,
 [_shared/review-proportionality.md](../_shared/review-proportionality.md) § 5) or discoveries that relate neither to the previous findings nor to the fixes (`Unrelated discovery`); record them
 under "Observations outside the verdict" with their kind. Report unrelated discoveries following
 [_shared/report-unrelated-issues.md](../_shared/report-unrelated-issues.md) § Use on the verifying side.
-A `Suggestion on the fix` is not a regression, and `/kaji-i-dev-final-check` does not take it as one.
+A failure of 2.3 is not such a discovery.
 
 ### Step 3: Comment the confirmation result
 
@@ -164,22 +183,25 @@ kaji issue comment [issue_id] --commit \
 | Finding 1 | `Fixed` | (basis that the fix meets the intent of the finding) |
 | Finding 2 | `Rebuttal accepted / finding withdrawn` | (judgment on logic, technology, trade-off) |
 | Finding 3 | `Unresolved / remains` | (concrete reason the fix is insufficient) |
+| Regression 1 | (included in the verdict) | (which Disposition table row's fix brought it in) |
+| Finding 4 | (included in the verdict) | (failure of the tests or the gate whose cause cannot be confirmed, 2.3) |
 
 ## Remaining items (for Changes Requested)
 
 | ID | Summary | Basis | Origin |
 |----|---------|-------|--------|
 | Finding 3 | (minimal fix requested, written as the outcome not met yet) | (path and version) | `Unresolved / remains` |
+| Regression 1 | (required outcome and the reason) | (Disposition table row, path and version) | `Regression` |
+| Finding 4 | (required outcome and the reason) | (failed command and its result, version) | `Initial` |
 
 ## Observations outside the verdict (for reference)
 
-> **Note**: the following does not affect this decision. It records regressions caused by the fix (`Regression N`), optional suggestions on a fix that meets
-> the required outcome (`Suggestion on the fix`; not a reason for a send-back), and discoveries that relate neither to the previous findings nor to the fixes.
-> `kaji-i-dev-final-check` judges only the `Regression caused by the fix` rows.
+> **Note**: the following does not affect this decision. Regressions caused by the fix are included in the decision above, and so are failures of the
+> tests or the gate, so they are not listed here. It records optional suggestions on a fix that meets the required outcome (`Suggestion on the fix`;
+> not a reason for a send-back) and discoveries that relate neither to the previous findings nor to the fixes (`Unrelated discovery`).
 
 | ID / discovery | Kind | Basis | Recommended action |
 |----------------|------|-------|--------------------|
-| Regression 1: (the defect) | Regression caused by the fix | (row of the Disposition table, path and version) | Decide in kaji-i-dev-final-check |
 | (the suggestion) | Suggestion on the fix | (row of the Disposition table, path and version) | Optional / consider in the future |
 | (summary of the issue) | Unrelated discovery | (path) | File a separate Issue / consider in the future |
 
@@ -223,7 +245,7 @@ status: PASS
 reason: |
   The fixes were made properly
 evidence: |
-  Confirmed the fixes of all Must Fix items
+  Confirmed the fixes of all Must Fix items; no regression caused by the fix; the tests and the gate meet the pass condition
 suggestion: |
 ---END_VERDICT---
 
@@ -231,8 +253,10 @@ suggestion: |
 
 ### Choosing the status
 
+`ABORT` takes priority over `RETRY`: with an `ABORT` condition, sending the work back to fix-code alone cannot move it forward.
+
 | status | Condition |
 |--------|-----------|
-| PASS | Approve (every row is `Fixed` or `Rebuttal accepted / finding withdrawn`. Regressions caused by the fix are not included in the decision) |
-| RETRY | One or more remaining `Unresolved / remains` / `Rebuttal rejected / remains` / `Partially accepted` |
-| ABORT | Serious problem |
+| PASS | Approve (every row is `Fixed` or `Rebuttal accepted / finding withdrawn`, there is no regression caused by the fix, and the tests and the gate meet the pass condition of Step 1) |
+| RETRY | One or more rows in the Remaining items: `Unresolved / remains` / `Rebuttal rejected / remains` / the rest of `Partially accepted`, a `Regression N`, or a new `Finding N` of 2.3 |
+| ABORT | The required comparison is impossible, a failure that changing this branch does not fix (2.3), a missing required procedure, a finding that needs a human decision (including an undecided one-way door), or another serious problem |

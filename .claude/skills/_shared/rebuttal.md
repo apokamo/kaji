@@ -52,10 +52,10 @@ Remaining items (closed findings are not reopened).
 
 | Column | What to write |
 |--------|---------------|
-| ID | `Finding N` in an initial review. An original finding that remains after a verification keeps its original ID. A regression from the fix is `Regression N` (numbered sequentially within that cycle; numbers assigned in the previous verification are carried over) |
+| ID | `Finding N` in an initial review. An original finding that remains after a verification keeps its original ID. A regression from the fix is `Regression N` (numbered sequentially within that cycle; numbers assigned in the previous verification are carried over). A verification adds a new `Finding N` (the next number not used in that cycle) only for what the checks listed in § 5 find |
 | Summary | The content of the finding. For rows with `Unresolved / remains` / `Rebuttal rejected / remains` / `Partially accepted`, the minimum fix required |
 | Basis | The path and version, or the comparison base and the current version. For a regression, which Disposition table row (fix) introduced it |
-| Origin | `Initial` / a result category (`Unresolved / remains`, etc.) / `Regression` |
+| Origin | `Initial` (also for a new `Finding N` of a verification) / a result category (`Unresolved / remains`, etc.) / `Regression` |
 
 Remaining items format:
 
@@ -84,7 +84,7 @@ Handoff rules:
 - **Verifying side input**: the Disposition table of the latest fix report, and the Remaining items that fix used as
   input (the URL in the Disposition table header).
 - **Verifying side output**: a result category per row (§ 4). If `RETRY`, make Remaining items from the rows that are
-  not closed and the regressions included in the verdict (§ 5).
+  not closed, the regressions from the fix (§ 5), and what the checks listed in § 5 found that must be fixed.
 
 Input source per fixing side (the single latest):
 
@@ -92,7 +92,7 @@ Input source per fixing side (the single latest):
 |-------------|---------------------------------------------|
 | `kaji-issue-fix-ready` | `step=review-ready` |
 | `kaji-issue-fix-design` | `step=review-design` or `step=verify-design` |
-| `kaji-issue-fix-code` | `step=review-code` or `step=verify-code` (regressions found by verify-code are outside the verdict, so they are not in Remaining items) |
+| `kaji-issue-fix-code` | `step=review-code` or `step=verify-code` |
 | `kaji-i-doc-fix` | `step=doc-review` or `step=doc-verify` |
 | `kaji-pr-fix` | The latest Changes Requested on the PR. If the result comment of `kaji-pr-verify` is the latest, its Remaining items. Regressions that do not belong to a thread are answered in the Disposition table of the overall summary (no thread reply). For an external review without Remaining items (a person or an external bot), fetch all pages of the reviews and inline comments (`ABORT` if fetching fails), identify the review ID of the latest Changes Requested, assign `Finding N` in order to the findings in its body and to the inline comments (thread root comments) whose `pull_request_review_id` matches that review ID, include that mapping in the Disposition table, and use it as input |
 | `kaji-incident-fix` | `step=review` or `step=verify`. Extract every ID of the Remaining items (including `Regression N`) |
@@ -179,7 +179,8 @@ Closed findings are not reopened.
 
 ## 5. Regressions from the fix and new findings
 
-New findings during verification are split into the following two.
+New findings during verification are split into the following two. A pass condition that is not met (such as failed
+tests) is not a finding in this sense: the checks listed at the end of this section apply.
 
 - **Regression from the fix**: a defect equivalent to `Must Fix` newly introduced by the fixed part. Record it,
   distinct from the original findings, with a `Regression N` number
@@ -189,17 +190,8 @@ New findings during verification are split into the following two.
 A `Should Fix`-level issue in the parts changed by the fix stays in the report and is not a reason for a send-back.
 An undecided one-way door is `ABORT` whenever it is found, per `critical-decision-checklist.md`.
 
-How the verifying side handles regressions (each skill also states the same handling in its body):
-
-| skill | Regression from the fix |
-|-------|-------------------------|
-| `kaji-issue-review-ready` (re-review after fix-ready) | Included in the verdict (`RETRY`) |
-| `kaji-issue-verify-design` | Included in the verdict (`RETRY`) |
-| `kaji-issue-verify-code` | Only recorded and reported (not included in the verdict; kept in "Observations outside the verdict" of the report, which `kaji-i-dev-final-check` reads) |
-| `kaji-i-doc-verify` | Included in the verdict (`RETRY`) |
-| `kaji-pr-verify` | Included in the verdict (`RETRY`). Regressions do not belong to an existing thread, so they are not part of the population for thread aggregation |
-| `kaji-incident-verify` | Included in the verdict (`RETRY`) |
-| `kaji-issue-small-change-review` (verify-change) | Included in the verdict (`RETRY`) |
+Every verifying side includes a regression from the fix in the verdict (`RETRY`). In `kaji-pr-verify`, regressions do
+not belong to an existing thread, so they are not part of the population for thread aggregation.
 
 The following checks are not subject to the "unrelated findings are only reported" limit; they keep each skill's
 current scope.
@@ -209,6 +201,8 @@ current scope.
 - The `RETRY` from verify-change's checks at HEAD (verification failure at HEAD, Completion criteria not met at HEAD,
   report does not match the actual state, a dirty working tree) and the `ABORT` from the check for "Completion criteria
   that the lightweight path cannot satisfy"
+- The tests and the gate that `kaji-issue-verify-code` runs: when they do not meet the pass condition, the verdict is
+  never `PASS`, whatever the cause (its Step 2.3 sorts the failures)
 - The re-review by `kaji-issue-review-ready` after fix-ready (it judges the readiness of the whole Issue body again)
 
 ## 6. Send-backs from the final check

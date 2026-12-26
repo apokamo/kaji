@@ -152,6 +152,19 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- **`/kaji-issue-verify-code` sends back regressions and failed tests itself** (#794).
+  It used to record a regression caused by the fix and still return `PASS`, and did not
+  say what to return when the tests failed.
+  - A `Must Fix`-level regression is now a `Regression N` row in the Remaining items, and
+    the verdict is `RETRY`. fix-code agrees or rebuts it like any other row.
+  - When the tests or the gate do not pass, the verdict is never `PASS`. It is `RETRY`
+    when changing the branch can fix it, and `ABORT` when it cannot or when the baseline
+    needed for the comparison is missing or stale. Known failures alone still pass.
+  - `_shared/rebuttal.md` § 5 has one rule for every verify skill instead of a table, and
+    `/kaji-i-dev-final-check` no longer reads the regressions that verify-code recorded.
+  - You may see more `RETRY` from this step. The limit of the cycle is unchanged.
+  - Unchanged: the other verify skills, the definition of `Must Fix`, when a rebuttal is
+    allowed, and the columns of the tables.
 - **`/kaji-issue-fix-design` and `/kaji-issue-fix-code` follow the shared rules and
   no longer repeat them** (#789).
   - fix-code commits only the files of the fix. It used to commit every change in the

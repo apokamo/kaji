@@ -130,11 +130,6 @@ Check that the following completion report comments exist:
 > It is normal for earlier Changes Requested to remain in the comment history. Use the **latest judgment** (the verify Approve)
 > as the authoritative judgment. Earlier Changes Requested can be ignored as "resolved findings".
 
-> **Observations outside the verdict from verify-code**: `kaji-issue-verify-code` does not include regressions caused by the fix in its verdict;
-> it records them under "Observations outside the verdict" in its report (`_shared/rebuttal.md` § 5). If the latest verify-code report
-> has this section, read it and judge by the existing criteria whether the recorded regressions affect the completion criteria or the quality gate (Step 4).
-> If they do, that is a reason for a send-back (from the second time on, only when it falls under reason 1 or 3).
-
 ### 2-2. Check against the completion criteria
 
 Get the `## Completion criteria` section (checkbox form) of the Issue body,

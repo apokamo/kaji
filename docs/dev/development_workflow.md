@@ -303,4 +303,4 @@ On PASS of `/kaji-i-dev-final-check`, the design document is attached right unde
 | `/kaji-issue-implement` | Implement with TDD + `make check` |
 | `/kaji-issue-review-code` | Code review (new findings allowed) |
 | `/kaji-issue-fix-code` | Fix the code |
-| `/kaji-issue-verify-code` | Re-check the code (no new findings; regressions caused by the fix are only recorded. `_shared/rebuttal.md`) |
+| `/kaji-issue-verify-code` | Re-check the code (the only new findings are regressions caused by the fix and failures of the tests or the gate; both count toward the verdict. `_shared/rebuttal.md`) |

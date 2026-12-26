@@ -211,7 +211,7 @@ Issue の `type:` ラベルに応じて、前段スキルが確認する完了�
 
 **type:docs の扱い**: dev workflow ではなく docs-only workflow（`/kaji-i-doc-*`）が担当する。dev workflow の各スキルでは対象外として処理を停止し、`/kaji-i-doc-update` に誘導する。
 
-**fix/verify 系スキル（`kaji-issue-fix-*` / `kaji-issue-verify-*` / `kaji-pr-fix` / `kaji-pr-verify` / `kaji-i-doc-fix` / `kaji-i-doc-verify`）では type 別追加確認を行わない**。レビューサイクルの収束保証のため、確認側の新規指摘は修正による退行に限るという [`_shared/rebuttal.md`](../../.claude/skills/_shared/rebuttal.md) の決まりに従う。
+**fix/verify 系スキル（`kaji-issue-fix-*` / `kaji-issue-verify-*` / `kaji-pr-fix` / `kaji-pr-verify` / `kaji-i-doc-fix` / `kaji-i-doc-verify`）では type 別追加確認を行わない**。レビューサイクルの収束保証のため、確認側の新規指摘は修正による退行に限るという [`_shared/rebuttal.md`](../../.claude/skills/_shared/rebuttal.md) の決まりに従う。同 § 5 に挙げた検査は別で、たとえば `kaji-issue-verify-code` が実行するテストと gate の失敗も判定に含める。
 
 ### docs-only / metadata-only / packaging-only の追加確認
 
