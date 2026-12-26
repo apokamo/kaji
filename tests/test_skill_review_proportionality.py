@@ -407,7 +407,7 @@ def test_review_skill_sorts_findings_by_definition(name: str) -> None:
 def test_review_design_weight_does_not_decide_must_fix() -> None:
     text = _flat(_skill("kaji-issue-review-design"))
     begin = text.index("**Applying the weighting**")
-    note = text[begin : text.index("#### Key decision audit", begin)]
+    note = text[begin : text.index("#### Review criteria", begin)]
     assert "where to look closely" in note
     assert "decide CR with a Must Fix" not in text
 

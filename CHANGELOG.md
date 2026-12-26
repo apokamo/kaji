@@ -114,6 +114,22 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- **`/kaji-issue-review-design` no longer repeats its checks or the shared
+  documents** (#779). Each rule that the reviewer and the designer both read is now
+  in one place.
+  - Key decisions are checked once, in Step 1.5, by
+    `_shared/critical-decision-checklist.md`. The section "Key decision audit" of
+    Step 2 is gone; a skill or document of yours that names it should point to
+    Step 1.5.
+  - What to look at closely for each type is one list. It says that alternatives are
+    optional for feat, that a reproduction test is required for bug, and that
+    refactor needs a bridging test only when the existing tests are not enough, as
+    the type guides of `/kaji-issue-design` already do.
+  - The references to the testing convention name sections that exist.
+  - The completion report on stdout is gone. The Issue comment and the verdict carry
+    the same information.
+  - Unchanged: the conditions for `PASS`, `RETRY` and `ABORT`, the definition of
+    `Must Fix`, the verdict marker and the comment format.
 - **The transfer of post-workflow checks at close follows fixed rules** (#767).
   `kaji close finish` makes the same follow-up Issue as before, except for these
   points. See `docs/cli-guides/issue-close.md`.
