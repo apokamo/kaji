@@ -160,7 +160,7 @@ def test_fix_code_stops_before_editing_a_file_with_unrelated_changes() -> None:
     assert "before changing" in action
     assert "do not commit" in action and "`ABORT`" in action
     assert _skill(_FIX_CODE).index("git -C [worktree_dir] status") < _skill(_FIX_CODE).index(
-        "git commit"
+        "commit -m"
     )
 
 
@@ -236,14 +236,46 @@ def test_fix_code_commits_only_the_files_of_the_fix(dirty_repo: Path) -> None:
     (dirty_repo / "old.txt").rename(dirty_repo / "new.txt")
     files = ["fix.txt", "added.txt", "removed.txt", "old.txt", "new.txt"]
 
-    command = _fix_code_command(4, "git commit")
-    _run(command, dirty_repo, **{"<fix-files>": " ".join(files)})
+    command = _fix_code_command(4, "commit -m")
+    _run(command, dirty_repo, **{"<fix-files>": shlex.join(files)})
 
     committed = _git(dirty_repo, "show", "--no-renames", "--name-only", "--format=", "HEAD")
     assert sorted(committed.split()) == sorted(files)
     assert sorted(_status(dirty_repo)) == sorted(_USER_CHANGES)
     assert _git(dirty_repo, "show", ":staged.txt") == "user's change\n"
     assert (dirty_repo / "unstaged.txt").read_text(encoding="utf-8") == "user's change\n"
+
+
+def test_fix_code_commit_takes_file_names_literally(tmp_path: Path) -> None:
+    """git のパターンに見える名前を直しても、一致する別ファイルの部分ステージを変えない。"""
+    changed, removed, added = "[id].tsx", "[old].tsx", "[new] page.tsx"
+    others = ("i.tsx", "o.tsx")
+    for name in (changed, removed, *others):
+        (tmp_path / name).write_text("initial\n", encoding="utf-8")
+    _git(tmp_path, "init")
+    _git(tmp_path, "add", ".")
+    _git(tmp_path, "commit", "-m", "initial")
+    for content in ("staged\n", "worktree\n"):
+        for name in others:
+            (tmp_path / name).write_text(content, encoding="utf-8")
+        if content == "staged\n":
+            _git(tmp_path, "add", *others)
+    for name in (changed, added):
+        (tmp_path / name).write_text("fixed\n", encoding="utf-8")
+    (tmp_path / removed).unlink()
+    files = [changed, removed, added]
+
+    command = _fix_code_command(4, "commit -m")
+    _run(command, tmp_path, **{"<fix-files>": shlex.join(files)})
+
+    committed = _git(tmp_path, "show", "--no-renames", "--name-only", "--format=", "-z", "HEAD")
+    assert sorted(filter(None, committed.split("\0"))) == sorted(files)
+    assert _status(tmp_path) == [f"MM {name}" for name in others]
+    for name in others:
+        assert _git(tmp_path, "show", f":{name}") == "staged\n"
+        assert (tmp_path / name).read_text(encoding="utf-8") == "worktree\n"
+    # 引用しないと、git に渡る前にシェルが別ファイルの名前へ展開する
+    assert "Quote each path" in _flat(_step(_FIX_CODE, 4))
 
 
 @pytest.mark.parametrize(

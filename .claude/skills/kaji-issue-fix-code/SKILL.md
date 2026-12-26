@@ -104,12 +104,15 @@ Decide `Agree` or `Rebuttal` **one at a time** for each row of the Remaining ite
 ### Step 4: Commit
 
 ```bash
-cd [worktree_dir] && git add <fix-files> && git commit -m "fix: address review feedback for [issue_ref]" -- <fix-files>
+cd [worktree_dir] && git --literal-pathspecs add -- <fix-files> && git --literal-pathspecs commit -m "fix: address review feedback for [issue_ref]" -- <fix-files>
 ```
 
 `<fix-files>` are the files changed for the `Agree` rows, including formatted, added and deleted files, and both paths of a
 rename. Leave out the files that Step 3 keeps out of the commit, even if the formatter changed them. `git add` fails on a path
 that `git rm` or `git mv` already removed; leave such a path out of `git add` only.
+
+Quote each path for the shell, and keep `--literal-pathspecs`: otherwise a name such as `[id].tsx` also matches `i.tsx`, and
+the staged state of that file is lost.
 
 If every row is `Rebuttal` and there is no diff, do not create a commit (write the same SHA as the pre-fix and post-fix versions of the Disposition table).
 
