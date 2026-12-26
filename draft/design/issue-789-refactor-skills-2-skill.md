@@ -70,7 +70,7 @@ kaji が渡す値と、手で実行するときの引数（`issue_id`）は今�
 
 - Issue コメントの処置表と「Quality check results」は今と同じ。お礼の文だけがなくなる
 - stdout の「Design fix complete」「Code fix complete」の表がなくなる。内容は Issue コメントにあり、読む処理はない
-- `fix-code` の commit に入るのは、修正で変えたファイルだけになる（④）
+- `fix-code` の commit に入るのは、修正のための変更だけになる。直すファイルに無関係な変更が先にあるときは、そのファイルに手を付けず `ABORT` を返す（④）
 
 ### 使用例
 
@@ -110,7 +110,7 @@ Step 1 の 1  worktree を求め直す         渡された worktree_dir を使�
 Step 1 の 2、3                           同じ
 Step 2  （fix-design）一次情報の案内     出典を求められたときの案内（②）
         処置表の案内                     場面と節の案内だけ（⑥）
-Step 3  （fix-code）3.1、3.2             gate の 1 つの手順（①）
+Step 3  （fix-code）3.1、3.2             直す前に、先にある変更を調べる（④）。gate の 1 つの手順（①）
 Step 4                                   fix-code の commit の対象（④）。fix-design は同じ
 Step 5                                   印の説明とお礼の文を短くする（⑦⑧）
 Step 6 Completion report                 なし（⑧）
@@ -154,12 +154,32 @@ Verdict output                           同じ
 
 ### 5. ④ commit の対象（fix-code）
 
+`git commit` に渡せる単位はファイルなので、同じファイルの中の無関係な変更は、commit のときには分けられない。そこで、直す前に調べる。
+
+**直す前（Step 3 の最初）**
+
+```bash
+git -C [worktree_dir] status --porcelain --untracked-files=all
+```
+
+| 一覧に出たファイル | 扱い |
+|---|---|
+| 今回の `Agree` の行のための変更（中断した前回の修正の続きなど） | そのまま続け、commit の対象に入れる |
+| それ以外の変更、または、どちらか分からない変更で、今回直すファイルではない | 触らず、commit の対象にも入れない |
+| 同じく、今回直すファイルである | そのファイルを変える前に止める。commit せず `ABORT` を返し、`suggestion` に、ファイル名と、先にある変更を commit するか移してから再実行することを書く |
+
+- 調べる対象は、stage 済み、stage していない変更、まだ git に入っていないファイルのすべてである。無関係な変更は、stage の状態も含めて、修正の担当が手を加えない
+- 同じファイルの中を切り分けて commit する手順は設けない。gate は作業ツリーの内容で実行するので、切り分けた版は一度も gate を通らないまま commit されるためである。標準の workflow では、前の工程が commit を終えているので、この `ABORT` はふつう起きない
+- 直している途中で、ほかのファイルも直す必要が分かったときも、変える前に、最初に取った一覧で確かめる
+
+**commit（Step 4）**
+
 ```bash
 cd [worktree_dir] && git add <fix-files> && git commit -m "fix: address review feedback for [issue_ref]" -- <fix-files>
 ```
 
-- `<fix-files>` は、`Agree` の行のために変えたファイルである。整形で変わったもの、足したもの、消したもの、名前を変えたときの前後の両方を含む。関係のない変更は入れず、作業ツリーに残す
-- `-- <fix-files>` を付けると、先に stage されていた無関係な変更は commit に入らず、stage されたまま残る。一時リポジトリで、追加・変更・削除・名前の変更を混ぜて確かめた
+- `<fix-files>` は、`Agree` の行のために変えたファイルである。整形で変わったもの、足したもの、消したもの、名前を変えたときの前後の両方を含む。上の表で対象に入れないとしたファイルは含めない。整形の手順がそのファイルまで変えたときも同じ
+- `-- <fix-files>` を付けると、ほかのファイルで先に stage されていた変更は commit に入らず、stage されたまま残る。一時リポジトリで、追加・変更・削除・名前の変更を混ぜて確かめた
 - `fix-design` の commit（159 行）は表にないので変えない。設計書だけの commit に対する導入先の免除（152〜156 行）も残す
 
 ### 6. ⑤ 文書（skill-authoring の日英）
@@ -228,7 +248,8 @@ cd [worktree_dir] && git add <fix-files> && git commit -m "fix: address review f
 | #787 の後に行う | 並行させない。実案件での確認は待たない | AI の仮定（同 4）。#787 は `2e6230ac` で反映済み | なし |
 | 記録がなく、baseline の工程があるか分からないとき | 失敗とする | AI の仮定。根拠: Issue の ① が、比較できないときを失敗とする扱いを残すとしている。review-design で確かめる | 「方針」2 |
 | 人の決定とされているが、出典をたどれないとき | 決定がない場合と同じに扱い、そのことを記録する | AI の仮定。根拠: `critical-decision-checklist.md` は、確かめられる参照だけを人の決定の出典と認めている。review-design で確かめる | 「方針」3 |
-| stage 済みの無関係な変更を commit に入れない方法 | `git commit` に対象のファイルを渡す | AI の仮定。根拠: 方針確認の申し送り 4 と、一時リポジトリでの確認。review-code で確かめる | 「方針」5 |
+| ほかのファイルにある、stage 済みの無関係な変更を commit に入れない方法 | `git commit` に対象のファイルを渡す | AI の仮定。根拠: 方針確認の申し送り 4 と、一時リポジトリでの確認。review-code で確かめる | 「方針」5 |
+| 直すファイルに、無関係な変更が先にあるとき | そのファイルを変える前に `ABORT` を返す | AI の仮定。根拠: ④ は対象の変更だけを commit することを求める。切り分けた版は gate を通らない。verify-design で確かめる | 「方針」5 |
 | 表にない食い違い | 直さず記録する | Issue 本文「対象スコープ」 | 「方針」9 |
 
 後から変えにくい判断で、未決のものはない。どれも手順書の文章で、記述の単位で戻せる。
@@ -264,7 +285,9 @@ runtime のコード変更（agent に渡す指示が変わる）と、文書の
 | 維持 | fix-code: 比較の退行は 0 件を求め、欠けた記録と古い記録を失敗とする |
 | 維持 | 確認の 2 つの skill が名前で指す報告の見出しが、修正の skill の雛形にある |
 | 整理 | fix-code: baseline の扱いは「Baseline artifact」の節を指し、`clean` と `not_applicable` の扱いを写していない |
-| 整理 | fix-code: commit のコマンドを一時リポジトリで実行すると、対象のファイル（追加と削除を含む）だけが commit に入り、stage 済みの変更としていない変更のどちらも、無関係なものは入らない |
+| 整理 | fix-code: commit のコマンドを一時リポジトリで実行すると、対象のファイル（追加と削除を含む）だけが commit に入り、stage 済みの変更としていない変更のどちらも、無関係なものは入らず、内容と stage の状態も変わらない |
+| 整理 | fix-code: 直す前に調べるコマンドを一時リポジトリで実行すると、直すファイルに先にある変更が、stage 済み、stage していない、git に入っていない、のどれでも一覧に出る。実行の前後で、作業ツリーと stage の状態は変わらない |
+| 整理 | fix-code: 調べる手順は、修正の手順と commit のコマンドより前にある。直すファイルに無関係な変更か、どちらか分からない変更があれば、そのファイルを変える前に止め、commit せず `ABORT` を返すとしている |
 | 整理 | fix-design: 出典の節が、`kaji-issue-design` の実在する見出しと `critical-decision-checklist.md` を指す。人の決定がないときを、AI の仮定と `ABORT` に分けている。出典の種類の表の写しがない |
 | 整理 | 両方: Step 1 が渡された `worktree_dir` を使い、手で実行したときだけ `worktree-resolve.md` を使う |
 | 整理 | `skill-authoring` の日英: 節の中の `read-verdicts` の呼び出しが、実際の引数解析を通り、`fix-design` と `fix-code` の両方がある |
@@ -292,7 +315,10 @@ agent が指示どおり動くかを見る恒久テストも足さない。結�
 | fix-code: 記録が `known_failures` で、比較に退行がある、または記録が古い | commit しない | 同じ |
 | fix-code: baseline の工程がない workflow で、記録もない | 案内がない | gate をそのまま実行する |
 | fix-code: 工程があるのに記録がない | 失敗 | 同じ |
-| fix-code: 無関係な変更が stage されている | commit に入る | 入らない |
+| fix-code: 直さないファイルに、無関係な変更がある（stage の有無を問わない） | commit に入る | 入らず、そのまま残る |
+| fix-code: 直すファイルに、利用者が stage した無関係な変更がある | commit に入る | ファイルを変える前に `ABORT`。変更は stage されたまま残る |
+| fix-code: 直すファイルに、stage していない無関係な変更がある | commit に入る | 同上。変更は作業ツリーに残る |
+| fix-code: 直すファイルに、中断した前回の修正が残っている | commit に入る | 同じ |
 | fix-design: 人の決定の出典を求められ、Issue のコメントに決定がある | 案内がない | 参照を書く |
 | fix-design: 同じく、決定が見つからず、後から変えられる | 案内がない | AI の仮定として書く |
 | fix-design: 同じく、決定が見つからず、変えにくい | `ABORT` | 同じ |
@@ -326,7 +352,7 @@ agent が指示どおり動くかを見る恒久テストも足さない。結�
 | ②: 人の決定 | `.claude/skills/_shared/critical-decision-checklist.md`「Three categories of key decisions」「Handling the source of truth」「Provenance record format」 | 「When unsure about the boundary between categories 2 and 3, stop as category 3」「give a verifiable reference such as a section of the Issue body, a comment, or an existing contract」 |
 | ②: 確認する側 | `.claude/skills/kaji-issue-verify-design/SKILL.md` 119〜122 行 | 「When asked to add a primary source or the source of a decision, open the added source … and check that it supports the design claim named in the finding」 |
 | ③④: 合わせる先 | `.claude/skills/kaji-issue-implement/SKILL.md` Step 1、Step 8 | 「Use `[worktree_dir]` from the context variables. In a manual run, resolve it with …」「do not stage unrelated changes」 |
-| ④: `git commit` に渡すファイル | <https://git-scm.com/docs/git-commit>（`--only`） | パスを渡したときの既定の動作。渡したパスの今の内容だけを commit し、ほかのパスの stage 済みの内容は無視する |
+| ④: `git commit` に渡すファイル | <https://git-scm.com/docs/git-commit>（`--only`） | パスを渡したときの既定の動作。渡したパスの今の内容だけを commit し、ほかのパスの stage 済みの内容は無視する。渡したパスの中の変更は区別しない |
 | ⑤: 正本と案内 | `kaji_harness/verdict_history.py` の `READ_RULES`、`docs/dev/shared_skill_rules.md`「Verdict marker contract」 | 「`fix-code` … The latest `RETRY` of `review-code` / `verify-code`」「On any exit code other than 0 the skill returns `ABORT`」 |
 | ⑤: `previous_verdict` | `kaji_harness/prompt.py` 203〜208 行、`.kaji/wf/official/dev.yaml` | `resume` のある step にだけ渡す。`dev.yaml` では `fix-design` にだけ `resume` があり、`fix-code` にはない |
 | ⑥: 正本 | `.claude/skills/_shared/rebuttal.md` 冒頭、§ 1〜3。`review-proportionality.md` § 3、§ 4 | 「Skills do not copy the definitions in this file; they point to it」 |
