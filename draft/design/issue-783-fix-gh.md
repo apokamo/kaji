@@ -117,7 +117,7 @@ changes GitHub, the change may already be done. Check GitHub before you run it a
 | `scripts/codex_review_poll.py` | 起動を `run_gh` に替え、周の `except` に `GhTimeoutError` を加える |
 | `scripts/review_poll_entry.py` | `kaji pr list` / `view` の起動をやめ、`run_gh` で直接調べる |
 | `scripts/maintainer_sweep/github.py`、`doctor/proc.py` | 起動を `run_gh` に替える |
-| `watch/service.py`、`issue_close.py` | 繰り返す読み取りに、やり直さない provider を使う |
+| `watch/__main__.py`、`issue_close.py` | 繰り返す読み取りに、やり直さない provider を使う |
 | `tests/`、docs、`CHANGELOG.md` | 「テスト戦略」と「影響ドキュメント」のとおり |
 
 ## 方針
@@ -145,8 +145,10 @@ changes GitHub, the change may already be done. Check GitHub before you run it a
 
 複製を使うのは次の 2 か所だけ。
 
-- `watch/service.py` の `make_deps`: `kaji watch` の周の読み取りすべて。起動時のラベルの確認（`preflight`）は繰り返さないので、元の provider のまま
+- `watch/__main__.py`: 常駐監視の loop に渡す provider。次の周があるので、周の読み取りはやり直さない
 - `issue_close.py` の `_merge`: merge 後の状態の確認。ループの前に 1 回だけ複製を作る
+
+`kaji watch` のほかの入口（`status`、`once`、`once --dry-run`）は 1 周で終わり、失敗を取り戻す次の周がない。起動時のラベルの確認（`preflight`）も同じ。どれも元の provider のままで、時間切れなら 1 回やり直す。入口が共有する `make_deps` は変えない。
 
 ### 工程の中かどうか
 
@@ -154,7 +156,11 @@ changes GitHub, the change may already be done. Check GitHub before you run it a
 
 ### `review-poll` の入口
 
-工程の中の `kaji pr list` は `FORWARD` になり、やり直されない。外側で `kaji` を打ち切ってやり直すと、その先の `gh` が残る。そこで `kaji` を挟まず、`gh pr list` / `gh pr view` を `READ` で直接呼ぶ。`--repo` には、入口がすでに git remote から求め、レビューの取得にも使っている `owner/repo` を渡す。調べる項目、`--jq`、0 件や空のときの `ABORT` は変えない。
+工程の中の `kaji pr list` は `FORWARD` になり、やり直されない。外側で `kaji` を打ち切ってやり直すと、その先の `gh` が残る。そこで `kaji` を挟まず、`gh pr list` / `gh pr view` を `READ` で直接呼ぶ。調べる対象は変えない。`kaji pr` は、実行した場所の設定の `[provider.github] repo` を `--repo` に渡していた。入口も、同じ場所（`KAJI_WORKTREE_DIR`、なければ今のディレクトリ）から設定を読み、同じ値を渡す。git remote の `owner/repo` は使わない。設定の `repo` は、remote が fork を指していても対象を保つための項目で（`docs/reference/configuration.md`）、2 つが違う構成は正しい構成だから。
+
+レビューの取得は、今のまま remote の `owner/repo` を使う。2 つが違い、同じ番号で head の違う PR が両方にあるときは、設定の `repo` で調べた head と、remote から取得した PR の head が一致せず、`head changed` で `ABORT` になる。入口も remote で調べると、この照合が remote の PR 同士の比較になり、別の PR のレビューを採用しうる。
+
+設定を読めないときや `repo` が空のときは、今と同じく例外のまま工程を失敗にする。調べる項目、`--jq`、0 件や空のときの `ABORT` も変えない。
 
 ### 書き込みの結果
 
@@ -177,7 +183,7 @@ changes GitHub, the change may already be done. Check GitHub before you run it a
 | 起動の共通化 | 1 つの関数にまとめる。共通の関数は起動、制限、指定されたやり直しだけ | Issue 本文「方針」、方針確認コメントの「共通化の範囲」 | `kaji_harness/gh.py`。`doctor` も同じ関数を使い、30 秒と環境変数を渡す |
 | 用途の指定 | 呼び出す側が指定する。メソッド名では決めない | Issue 本文「方針」、方針確認コメントの「再試行の指定」 | `call` を必須の引数にする |
 | 工程の中の見分け方 | `KAJI_TMP_DIR` の有無 | AI の仮定。根拠: `docs/dev/skill-authoring.ja.md` が、すべての工程に入る変数と定めている。`review-code` で確認する | `gh.py` の中で `FORWARD` のときだけ見る |
-| `review-poll` の入口の `--repo` | git remote の `owner/repo` | AI の仮定。根拠: レビューの取得が同じ値を使っている。今は設定の `repo` で探し、remote の `repo` で取得するので、2 つが違う構成はもともと動かない。`review-code` で確認する | `kaji pr` を挟まずに `gh` を呼ぶ |
+| `review-poll` の入口が調べる対象 | 今と同じ、設定の `[provider.github] repo` | 既存の契約（`docs/reference/configuration.md` の `[provider.github]`、`commands/pr.py` の `_handle_pr`） | `kaji pr` を挟まずに `gh` を呼び、同じ設定の値を `--repo` に渡す |
 | 転送の時間切れの終了コード | 3 | AI の仮定。根拠: `gh` を起動できないときの今の値（`EXIT_RUNTIME_ERROR`）。`review-code` で確認する | — |
 
 未決の一方通行の判断はない。
@@ -199,27 +205,48 @@ changes GitHub, the change may already be done. Check GitHub before you run it a
 - エラーの内容: `WRITE` と `FORWARD` は「済んでいるかもしれない」を含む。投稿の本文が、例外の文字列にも traceback にも出ない
 - `review-poll`: 3 回続けて時間切れになると、理由の付いた `ABORT` になり、証跡のファイルがない。`PASS` を確定する前の再取得の時間切れも、失敗として数える
 - provider: 読み取りは 2 回、`without_read_retry()` では 1 回、書き込みは 1 回だけ起動する。どれも `GitHubProviderError` になる
+- `review-poll` の入口の対象: 設定の `repo` と git remote が違うとき、3 つの問い合わせ（一覧、head、コミットの日時）がすべて設定の `repo` に向く
 - 呼び出し側: 上の「呼び出しごとの指定」の各行が、表のつなぎ先になる。merge 後の確認は、1 周につき 1 回だけ起動する
 
 ### Medium テスト
 
 - `kaji issue set-pr-note`: 更新が時間切れでも、読み直した本文が意図どおりなら成功になる。元のままなら `not_updated`、読み直せなければ `unconfirmed` になる。更新は再送しない
-- `kaji watch`: 収集で時間切れになった周を飛ばし、次の周で判定する。周の読み取りは重ねてやり直さない
+- `kaji watch` の常駐監視: 収集で時間切れになった周を飛ばし、次の周で判定する。1 周の中で同じ読み取りをやり直さない
+- `kaji watch status` / `once` / `once --dry-run`: 読み取りが 1 回時間切れになっても、やり直しが成功すれば、時間切れがないときと同じ結果になる
 - 起動の一元化: `kaji_harness/` の構文木を調べ、先頭が `"gh"` のコマンドの列が `gh.py` の 1 か所だけにあること。`tests/test_private_imports.py` と同じ種類の検査
 
 ### Large テスト
 
-`large_local`。実際のプロセスとして偽の `gh` を起動する。子プロセスには、制限を 1 秒、`review-poll` の間隔を短い値にしてから kaji の `main` を呼ぶ起動スクリプトを使い、製品に設定は加えない。`checkout_env()` を渡す。
+`large_local`。実際のプロセスとして偽の `gh` を起動する。製品に設定は加えず、`PATH` の先頭のディレクトリに 2 つのスクリプトを置いて再現する。
+
+- `gh`: 指定した呼び出しだけ、指定した回数だけ 15 秒待つ。待ち始めと、待ち終えて自分で終わったことを記録する
+- `kaji`: `gh.GH_TIMEOUT_SECONDS` を 1 秒、`codex_review_poll.POLL_INTERVAL_SEC` を 0.2 秒に置き換えてから、テスト対象の `main` を呼ぶ起動スクリプト
+
+`review-poll` は `kaji run` の子プロセスで動くので、親の定数を置き換えても効かない。workflow には公式の `dev.yaml` と同じ `exec: [kaji, pr, review-poll]` を書く。runner は `PATH` と `PYTHONPATH` を子に引き継ぐので、子もこの `kaji` を通り、`gh` を実際に待つプロセスに短い制限が入る。`PYTHONPATH` は `checkout_env()` で設定する。
+
+時間切れを確かめるテストでは、偽の `gh` が自分で終わった記録がないことも確かめる。記録があれば、制限が効いていない。
+
+この方法は、修正前のコードで試作して確かめた。まだない `run_gh` の代わりに、起動スクリプトの中で `gh` の起動へ 1 秒の制限を付けた。
+
+| 返らない呼び出し | 結果 | 証跡 | `gh` が自分で終わった回数 | `kaji run` の時間 |
+|---|---|---|---|---|
+| なし | `PASS` | あり | 0 | 1.5 秒 |
+| コメントの取得が 1 回 | `api_retry:1/3` の後に `PASS` | あり | 0 | 2.6 秒 |
+| コメントの取得が 3 回 | `ABORT`（`gh api failed 3 times in a row`） | なし | 0 | 4.7 秒 |
+| 入口の `pr list` が 1 回 | `PASS` | あり | 0 | 2.3 秒 |
+
+確かめること:
 
 - `kaji run`（`review-poll` だけの workflow）: コメントの取得が 1 回返らなくても `PASS` になり、証跡が残る。3 回返らなければ `ABORT` になり、証跡は残らない。入口の PR の取得が 1 回返らなくても判定に進む
+- 入口の対象: 設定の `repo` と git remote に、同じ番号で head の違う PR があると `ABORT` になり、証跡は残らない
 - `kaji run`（工程が始まる前）: Issue の取得と PR の検索が、それぞれ 1 回返らなくても工程が始まる。2 回返らなければ、Issue の取得はエラーで終了し、PR の検索は警告を出して工程が始まる
-- `kaji issue` / `kaji pr` の転送: `KAJI_TMP_DIR` があると制限時間で終了コード 3 になり、`gh` の起動は 1 回だけ。なければ、制限より長くかかる `gh` も最後まで待ち、標準入出力と終了コードがそのまま伝わる
+- `kaji issue` / `kaji pr` の転送: `KAJI_TMP_DIR` があると制限時間で終了コード 3 になり、`gh` の起動は 1 回だけ。なければ、制限より長くかかる `gh`（2 秒待たせる）も最後まで待ち、標準入出力と終了コードがそのまま伝わる
 
 `large_forge`（本物の GitHub）のテストは増やさない。`gh` が返らない状態を本物の GitHub で起こす方法がない。共通の関数を通した本物の `gh` の動作は、今ある `large_forge` のテスト（`tests/test_issue_close_large_forge.py`、`tests/test_maintainer_sweep_large_forge.py`）が確かめる。
 
 ### 今あるテスト
 
-`patch("subprocess.run")` は、どの module の名前で書いても同じ `subprocess` の属性を差し替えるので、起動が `gh.py` に移っても効く。書き換えるのは、`review-poll` の入口で `kaji pr` の引数を確かめているもの、`make_deps` に渡す代役の provider、`tests/test_layer_imports.py` の module の分類（`gh.py` を foundation に加える）。
+`patch("subprocess.run")` は、どの module の名前で書いても同じ `subprocess` の属性を差し替えるので、起動が `gh.py` に移っても効く。書き換えるのは、`review-poll` の入口の `kaji pr` を代役にしているもの（`tests/test_review_poll_entry.py`、`tests/test_review_poll_large_local.py`。`gh` の代役に替え、worktree に設定を置く）、常駐監視に渡す代役の provider、`tests/test_layer_imports.py` の module の分類（`gh.py` を foundation に加える）。
 
 ### 長時間 acceptance の配置
 
@@ -234,7 +261,7 @@ changes GitHub, the change may already be done. Check GitHub before you run it a
 | 予備 R = min(max(300, 600), 1500) | 600 |
 | 合計 | 5700（≤ 6000） |
 
-`large_local` の 1 件ごとに 30 秒の上限を付ける。最も長く待つのは、周で 3 回続けて時間切れになる場合（1 秒 × 3 回と、短くした間隔）で、起動を含めて 10 秒程度の見込み。
+`large_local` の 1 件ごとに 30 秒の上限を付ける。最も長いのは、周で 3 回続けて時間切れになる場合で、試作では 4.7 秒だった。
 
 ## 完了条件との対応
 
@@ -244,7 +271,7 @@ changes GitHub, the change may already be done. Check GitHub before you run it a
 | 3 回続けて返らない | 既存の連続失敗の上限 | Small、Large |
 | 入口で 1 回返らない | 入口は `READ` | Large |
 | 工程が始まる前の取得と検索 | provider の `READ`、既存の失敗の扱い | Small、Large |
-| `kaji watch` の収集 | `without_read_retry()`、既存の「周を飛ばす」 | Medium |
+| `kaji watch` の収集 | 常駐監視は `without_read_retry()` と既存の「周を飛ばす」。1 周で終わる入口は `READ` | Medium |
 | 時間切れの書き込み | `WRITE`、「書き込みの結果」 | Small、Medium |
 | 工程の中の転送 | `FORWARD` と `KAJI_TMP_DIR` | Small、Large |
 | 人が直接実行する転送 | 同上 | Small、Large |
@@ -262,7 +289,7 @@ changes GitHub, the change may already be done. Check GitHub before you run it a
 | docs/reference/ | なし | 設定も規約も変わらない |
 | docs/cli-guides/github-mode.md | あり | 時間制限の規則と、「済んでいるかもしれない」と出たときの対処をトラブルシューティングに加える |
 | docs/cli-guides/watch.md | なし | 収集の失敗の扱いは変わらない |
-| .claude/skills/kaji-review-poll/SKILL.md | あり | 連続失敗に、`gh` が制限時間内に返らない場合も数えると書く |
+| .claude/skills/kaji-review-poll/SKILL.md | あり | 連続失敗に、`gh` が制限時間内に返らない場合も数えると書く。環境変数の表の `kaji pr list` を、入口の実装に合わせて直す |
 | AGENTS.md | なし | 開発の手順は変わらない |
 | CHANGELOG.md | あり | `Fixed` に修正を書く。工程の中の転送が 60 秒で終わることは `BREAKING CHANGE` に書く（ADR 008 の 3 要素）。影響するのは `kaji pr checks --watch` のように長く待つ使い方で、対処は `gh` を直接呼ぶこと。この repository の skill と workflow に、その使い方はない |
 
@@ -279,5 +306,6 @@ changes GitHub, the change may already be done. Check GitHub before you run it a
 | AWS: Timeouts, retries, and backoff with jitter | https://aws.amazon.com/builders-library/timeouts-retries-and-backoff-with-jitter/ | "our best practice is to retry at a single point in the stack"、"A timeout or failure doesn't necessarily mean that side effects haven't happened." |
 | RFC 9110 § 9.2.2 | https://www.rfc-editor.org/rfc/rfc9110.html#section-9.2.2 | "A client SHOULD NOT automatically retry a request with a non-idempotent method unless it has some means to know that the request semantics are actually idempotent" |
 | 工程に渡す環境変数 | `docs/dev/skill-authoring.ja.md`、`kaji_harness/runner.py` の `_dispatch` | `KAJI_TMP_DIR` などは「agent step を含む全 dispatch 経路」に入る。ほかの `KAJI_*` は script-like 専用（agent には `KAJI_VERDICT_CONTRACT` だけが加わる） |
+| 設定の `repo` の役割 | `docs/reference/configuration.md` の `[provider.github]` | "Setting it keeps the write target stable even when the worktree's git remote points at a fork." |
 | 層の規則 | `docs/adr/009-module-boundary-private-import.md`、`tests/test_layer_imports.py` | foundation は `kaji_harness` のほかの module に依存しない |
 | 破壊的変更の書き方 | `docs/adr/008-no-backward-compat-layer.md` | 壊れる契約、影響の判定方法、適用指針の 3 要素を書く |
