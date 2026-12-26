@@ -100,6 +100,7 @@ def _install(
     github = github or FakeGitHub()
     gh = HangingGh(github.respond, hang)
 
+    # Any にする理由: 本物の subprocess.run にもそのまま渡すので、値の型が引数ごとに違う
     def run(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
         # worktree の解決に使う git は、本物を起動する
         if argv[0] != "gh":

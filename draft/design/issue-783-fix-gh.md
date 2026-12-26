@@ -60,7 +60,11 @@ class GhCall(Enum):       # Issue の方針の表の 1 行に 1 つずつ対応�
     WRITE = ...           # 書き込み。やり直さない
     FORWARD = ...         # 出力をそのまま流す。工程の中だけ制限を付け、やり直さない
 
-class GhTimeoutError(HarnessError): ...
+class GhTimeoutError(HarnessError):
+    operation: str        # 操作名（gh issue comment など）
+    call: GhCall
+    timeout: float        # 1 回あたりの時間制限（秒）
+    attempts: int         # 起動した回数
 
 def run_gh(args, *, call: GhCall, timeout: float | None = None, **options) -> CompletedProcess
 ```
@@ -81,6 +85,7 @@ def run_gh(args, *, call: GhCall, timeout: float | None = None, **options) -> Co
 | `FORWARD` | 操作名、制限時間、「GitHub を変更するコマンドなら、済んでいるかもしれない。やり直す前に確かめること」 |
 
 - 操作名は `gh issue comment` のように、先頭の最大 2 語（`-` で始まる引数の手前まで）で作る。引数の全体は出さない
+- `GhTimeoutError` は、上の 4 つを属性に持つ（`docs/reference/python/error-handling.md`）。引数の全体は、本文を含みうるので持たない
 - `GhTimeoutError` は、`TimeoutExpired` を捕まえた `except` 節の外で送出し、`__cause__` にも `__context__` にも残さない。`TimeoutExpired` の文字列は引数の全体、つまり投稿の本文を含み、`from exc` でつなぐと traceback にも出る（手元で確認した）
 
 `kaji watch once`（`--dry-run` なし）で、ラベルの更新か停止の報告を確かめられなかったとき:

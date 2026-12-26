@@ -419,8 +419,10 @@ class TestPullRequestLookup:
         gh = HangingGh(respond, hang)
         git = _fake_subprocess_run_factory()
 
-        def run(args: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
-            return git(args, **kwargs) if args[0] == "git" else gh(args, **kwargs)
+        def run(
+            args: list[str], *, timeout: float | None = None, **_: object
+        ) -> subprocess.CompletedProcess[str]:
+            return git(args) if args[0] == "git" else gh(args, timeout=timeout)
 
         polled: list[list[str]] = []
 

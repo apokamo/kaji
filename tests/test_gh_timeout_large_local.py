@@ -17,7 +17,7 @@ import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, cast
+from typing import cast
 
 import pytest
 import yaml
@@ -126,7 +126,7 @@ class World:
     def repo(self) -> Path:
         return self.root / "main"
 
-    def gh(self, hang: dict[str, int], **data: Any) -> None:
+    def gh(self, hang: dict[str, int], **data: object) -> None:
         """``gh`` の応答と、返らない呼び出し（引数の一部 → 回数）を決める。"""
         payload = {**_data(), "heads": {"owner/repo": HEAD}, "linked_pr": True, "hang": hang}
         (self.root / "gh-data.json").write_text(json.dumps({**payload, **data}), encoding="utf-8")

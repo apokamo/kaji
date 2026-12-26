@@ -792,9 +792,9 @@ class TestPaginationEndToEnd:
 
 
 def _hanging_gh(
-    monkeypatch: pytest.MonkeyPatch, comments: list[dict[str, Any]], hang: dict[str, int]
+    monkeypatch: pytest.MonkeyPatch, comments: list[dict[str, object]], hang: dict[str, int]
 ) -> HangingGh:
-    routes: dict[str, Any] = {
+    routes: dict[str, object] = {
         str(PR): _pr_object(),
         "reactions": [_load("reactions_plus_one.json")],
         "reviews": [[]],

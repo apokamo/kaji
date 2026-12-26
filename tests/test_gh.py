@@ -13,7 +13,6 @@ import subprocess
 import traceback
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
 
 import pytest
 
@@ -182,6 +181,35 @@ class TestTimeoutMessage:
             run_gh(args, call=GhCall.READ_ONCE)
         assert str(caught.value).startswith(f"{operation} did not finish")
 
+    @pytest.mark.parametrize(
+        ("call", "timeout", "limit", "attempts"),
+        [
+            (GhCall.READ, None, 60.0, 2),
+            (GhCall.READ_ONCE, 30.0, 30.0, 1),
+            (GhCall.WRITE, None, 60.0, 1),
+            (GhCall.FORWARD, None, 60.0, 1),
+        ],
+    )
+    def test_context_is_kept_as_attributes_without_the_body(
+        self,
+        install_gh: InstallGh,
+        call: GhCall,
+        timeout: float | None,
+        limit: float,
+        attempts: int,
+    ) -> None:
+        install_gh({"issue comment": 9})
+        with pytest.raises(GhTimeoutError) as caught:
+            run_gh(["issue", "comment", "783", "--body", SECRET], call=call, timeout=timeout)
+        assert vars(caught.value) == {
+            "operation": "gh issue comment",
+            "call": call,
+            "timeout": limit,
+            "attempts": attempts,
+        }
+        assert caught.value.__cause__ is None
+        assert caught.value.__context__ is None
+
     def test_body_never_reaches_the_traceback(self, install_gh: InstallGh) -> None:
         install_gh({"issue comment": 9})
         provider = GitHubProvider(repo="o/r", repo_root=Path("/repo"))
@@ -251,11 +279,11 @@ class TestProvider:
         gh = install_gh(stdout="[]")
         probes: list[object] = []
 
-        def run(argv: list[str], **kwargs: Any) -> object:
+        def run(argv: list[str], *, timeout: float, **_: object) -> object:
             if argv[1:] == ["--version"]:
-                probes.append(kwargs["timeout"])
-                raise subprocess.TimeoutExpired(argv, kwargs["timeout"])
-            return gh(argv, **kwargs)
+                probes.append(timeout)
+                raise subprocess.TimeoutExpired(argv, timeout)
+            return gh(argv, timeout=timeout)
 
         monkeypatch.setattr("subprocess.run", run)
         provider = GitHubProvider(repo="o/r", repo_root=Path("/repo"))

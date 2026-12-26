@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import subprocess
 from collections.abc import Callable, Mapping
-from typing import Any
 
 import pytest
 
@@ -36,18 +35,19 @@ class HangingGh:
         self.calls: list[list[str]] = []
         self.timeouts: list[float | None] = []
 
-    def __call__(self, argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+    def __call__(
+        self, argv: list[str], *, timeout: float | None = None, **_: object
+    ) -> subprocess.CompletedProcess[str]:
         assert argv[0] == "gh", argv
         args = list(argv[1:])
         if args == ["--version"]:
             return subprocess.CompletedProcess(argv, 0, GH_VERSION, "")
         self.calls.append(args)
-        self.timeouts.append(kwargs.get("timeout"))
+        self.timeouts.append(timeout)
         command = " ".join(args)
         for part, left in self._hang.items():
             if part in command and left > 0:
                 self._hang[part] = left - 1
-                timeout = kwargs.get("timeout")
                 if timeout is None:
                     pytest.fail(f"kaji would wait forever for: gh {command[:80]}")
                 raise subprocess.TimeoutExpired(argv, timeout)

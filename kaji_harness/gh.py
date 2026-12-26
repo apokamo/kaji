@@ -40,9 +40,27 @@ class GhCall(Enum):
 
 
 class GhTimeoutError(HarnessError):
-    """``gh`` が時間内に終わらなかった。"""
+    """``gh`` が時間内に終わらなかった。
+
+    ``gh`` の引数は投稿の本文を含みうるので、操作名だけを持つ。
+
+    Attributes:
+        operation: ``gh issue comment`` のような操作名。
+        call: 呼び出しの用途。
+        timeout: 1 回あたりの時間制限（秒）。
+        attempts: 起動した回数。
+    """
+
+    def __init__(self, operation: str, call: GhCall, timeout: float, attempts: int) -> None:
+        self.operation = operation
+        self.call = call
+        self.timeout = timeout
+        self.attempts = attempts
+        super().__init__(_timeout_message(operation, call, timeout, attempts))
 
 
+# Any にする理由: options は subprocess.run の引数で、型が 1 つずつ違う。出力も、本文を bytes で渡す
+# 転送と text=True の読み取りが同じ関数を使うので、options によって str にも bytes にもなる。
 def run_gh(
     args: Sequence[str], *, call: GhCall, timeout: float | None = None, **options: Any
 ) -> subprocess.CompletedProcess[Any]:
@@ -72,11 +90,12 @@ def run_gh(
         except subprocess.TimeoutExpired:
             continue
     # except 節の外で送出する。TimeoutExpired の文字列は、投稿の本文を含む引数の全体を出す。
-    raise GhTimeoutError(_timeout_message(args, call, limit, attempts))
+    assert limit is not None  # 制限がなければ、時間切れは起きない
+    raise GhTimeoutError(_operation(args), call, limit, attempts)
 
 
-def _timeout_message(args: Sequence[str], call: GhCall, limit: float | None, attempts: int) -> str:
-    message = f"{_operation(args)!r} did not finish within {limit:g} seconds and was stopped"
+def _timeout_message(operation: str, call: GhCall, timeout: float, attempts: int) -> str:
+    message = f"{operation!r} did not finish within {timeout:g} seconds and was stopped"
     if call is GhCall.WRITE:
         return (
             f"{message}. The change may already be done on GitHub. "

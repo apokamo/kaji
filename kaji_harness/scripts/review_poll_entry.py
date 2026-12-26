@@ -10,8 +10,8 @@ catastrophic 失敗は raise させ harness 側で ``ScriptExecutionError`` と�
 fail-loud に扱わせる（exit code と verdict の優先順位は設計書参照）。
 
 PR と head は、実行した場所の設定の ``[provider.github] repo`` で調べる。remote が fork を指して
-いても対象を保つためで、レビューの取得に使う remote の ``owner/repo`` とは別に決める。2 つが違う PR を
-指せば、polling 側の head の照合が ABORT にする（Issue #783）。
+いても対象を保つためで、レビューの取得に使う remote の ``owner/repo`` とは別に決める。2 つの PR の
+head が違えば、polling 側の照合が ABORT にする（Issue #783）。
 """
 
 from __future__ import annotations
