@@ -83,6 +83,7 @@ kaji_harness/
   __init__.py
   errors.py       # エラー階層 (ConfigNotFoundError / SyncError 等) — foundation
   fsio.py         # atomic write helper (atomic_write / atomic_write_new / atomic_publish_new) — foundation
+  gh.py           # `gh` を起動する唯一の場所 (run_gh)。時間制限と、呼び出し側が指定した 1 回のやり直し — foundation (#783)
   design_dir.py   # [paths].design_dir の規約 (LEGACY_DESIGN_DIR) と lexical 検証 — foundation (#397)
   agents.py       # agent capability registry — foundation
   deadline.py     # attempt の hard deadline (AttemptDeadline)。prompt 表示と runner backend の単一計算元 — foundation (#421)
@@ -139,7 +140,7 @@ kaji_harness/
 依存は下位層から上位層へ向かってはならない。
 
 ```
-[foundation]  errors.py / fsio.py / design_dir.py / deadline.py ← kaji_harness 内部依存ゼロ
+[foundation]  errors.py / fsio.py / gh.py / design_dir.py / deadline.py ← kaji_harness 内部依存ゼロ
       ▲
 [provider]    providers/                     ← foundation のみに依存
       ▲
@@ -149,6 +150,10 @@ kaji_harness/
       ▲
 [shim]        cli_main.py                    （entrypoint のみ。#284 で re-export 撤去）
 ```
+
+`gh` は `gh.run_gh` だけで起動し、呼び出しの用途（`GhCall`）を必ず指定する。ここで時間制限が付くので、`gh` が返らなくても
+工程や `kaji watch` は止まらない（Issue #783）。`kaji_harness/` のほかの場所で `gh` を起動していないことは、
+[`tests/test_gh.py`](../tests/test_gh.py) が検査する。
 
 private module（`_*.py`）を package 外から読むことは禁止し、外部公開が必要なら `__init__.py`
 facade の `__all__` に必要最小限のシンボルだけを載せる。private 境界は

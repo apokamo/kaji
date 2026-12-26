@@ -25,6 +25,7 @@ MODULE_LAYERS: dict[str, str] = {
     "kaji_harness.design_dir": "foundation",
     "kaji_harness.errors": "foundation",
     "kaji_harness.fsio": "foundation",
+    "kaji_harness.gh": "foundation",
     "kaji_harness.providers": "provider",
     "kaji_harness.adapters": "application",
     "kaji_harness.artifact_verdict": "application",

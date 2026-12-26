@@ -416,11 +416,13 @@ def _merge(
         session.record("pr_merge_result", f"merge not confirmed ({_NEEDS_ACTION})")
         raise
     detail = ""
+    # このループが読み直すので、時間切れの読み取りを provider ではやり直さない（Issue #783）
+    provider = session.provider.without_read_retry()
     for attempt in range(_MERGED_CHECKS):
         if attempt:
             sleep(_MERGED_CHECK_INTERVAL)
         try:
-            state = session.provider.view_pull_request(number).state
+            state = provider.view_pull_request(number).state
         except GitHubProviderError as exc:
             detail = str(exc)
             continue

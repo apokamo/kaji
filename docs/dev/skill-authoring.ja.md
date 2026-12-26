@@ -218,7 +218,7 @@ exec_script: kaji_harness.scripts.review_poll_entry
 | `KAJI_DEFAULT_BRANCH` | default branch 名 |
 | `KAJI_PR_ID` | PR 解決済みなら数値文字列、未解決なら未注入 |
 | `KAJI_PR_REF` | `#<n>` 形式の PR 参照 |
-| `KAJI_TMP_DIR` | attempt 固有の一時作業ディレクトリ（正規化済み絶対パス。Issue #407） |
+| `KAJI_TMP_DIR` | attempt 固有の一時作業ディレクトリ（正規化済み絶対パス。Issue #407）。設定されていると、`kaji issue` / `kaji pr` は工程の中の呼び出しとみなし、60 秒で終わらない `gh` を打ち切る（[詳細](../cli-guides/github-mode.ja.md#36-gh--did-not-finish-within-60-seconds-and-was-stopped)） |
 | `TMPDIR` / `TMP` / `TEMP` | `KAJI_TMP_DIR` と同値。標準的な一時ファイル API を同ディレクトリへ誘導する |
 
 `KAJI_TMP_DIR` / `TMPDIR` / `TMP` / `TEMP` は `exec_script` に限らず **agent step を含む全 dispatch 経路**

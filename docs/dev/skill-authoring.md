@@ -220,7 +220,7 @@ Current exec_script skills: `kaji-review-poll` (`kaji_harness.scripts.review_pol
 | `KAJI_DEFAULT_BRANCH` | default branch name |
 | `KAJI_PR_ID` | A numeric string if the PR is resolved; not injected if unresolved |
 | `KAJI_PR_REF` | PR reference in `#<n>` form |
-| `KAJI_TMP_DIR` | Attempt-specific temporary work directory (normalized absolute path. Issue #407) |
+| `KAJI_TMP_DIR` | Attempt-specific temporary work directory (normalized absolute path. Issue #407). When it is set, `kaji issue` / `kaji pr` treat the call as part of a step and stop a `gh` that does not finish within 60 seconds ([details](../cli-guides/github-mode.md#36-gh--did-not-finish-within-60-seconds-and-was-stopped)) |
 | `TMPDIR` / `TMP` / `TEMP` | Same value as `KAJI_TMP_DIR`. Steers standard temporary-file APIs to the same directory |
 
 `KAJI_TMP_DIR` / `TMPDIR` / `TMP` / `TEMP` are set in the process environment of **all dispatch routes including agent steps**, not only `exec_script`

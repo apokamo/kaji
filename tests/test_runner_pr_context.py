@@ -16,18 +16,28 @@ The runner is exercised in two slices:
 from __future__ import annotations
 
 import io
+import json
 import re
 from contextlib import redirect_stderr
+from dataclasses import replace
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
 
-from kaji_harness.config import ExecutionConfig, KajiConfig, PathsConfig
+from kaji_harness.config import (
+    ExecutionConfig,
+    GitHubProviderConfig,
+    KajiConfig,
+    PathsConfig,
+    ProviderConfig,
+)
+from kaji_harness.errors import IssueContextResolutionError
 from kaji_harness.models import CLIResult, CostInfo, Step, Verdict, Workflow
 from kaji_harness.providers import PRContext
 from kaji_harness.providers.github import GitHubProvider, GitHubProviderError
 from kaji_harness.runner import WorkflowRunner
+from tests.gh_helpers import HangingGh
 
 
 @pytest.fixture
@@ -98,6 +108,72 @@ class TestResolvePrContextSafe:
         provider.resolve_pr_context.side_effect = TypeError("contract violation")
         with pytest.raises(TypeError, match="contract violation"):
             runner._resolve_pr_context_safe(provider, "feat/x")
+
+
+def _respond_before_steps(args: list[str]) -> str:
+    if args[:2] == ["issue", "view"]:
+        labels = [{"name": "type:bug"}]
+        return json.dumps({"number": 1, "title": "t", "body": "", "labels": labels})
+    assert args[:2] == ["pr", "list"], args
+    return json.dumps([{"number": 42, "headRefName": "fix/1"}])
+
+
+@pytest.mark.small
+class TestGhHangsBeforeSteps:
+    """Issue #783: 工程が始まる前の取得で ``gh`` が返らなくても、``kaji run`` は止まらない。"""
+
+    @pytest.fixture
+    def github_runner(self, runner: WorkflowRunner) -> WorkflowRunner:
+        runner.config = replace(
+            runner.config,
+            provider=ProviderConfig(type="github", github=GitHubProviderConfig(repo="owner/name")),
+        )
+        return runner
+
+    @staticmethod
+    def _gh(monkeypatch: pytest.MonkeyPatch, hang: dict[str, int]) -> HangingGh:
+        gh = HangingGh(_respond_before_steps, hang)
+        monkeypatch.setattr("shutil.which", lambda name: f"/usr/bin/{name}")
+        monkeypatch.setattr("subprocess.run", gh)
+        return gh
+
+    def test_issue_is_read_again_after_one_hang(
+        self, github_runner: WorkflowRunner, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        gh = self._gh(monkeypatch, {"issue view": 1})
+        assert github_runner._resolve_issue_context().branch_name == "fix/1"
+        assert gh.count("issue view") == 2
+
+    def test_issue_fails_after_two_hangs(
+        self, github_runner: WorkflowRunner, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        gh = self._gh(monkeypatch, {"issue view": 5})
+        with pytest.raises(IssueContextResolutionError, match="gh issue view"):
+            github_runner._resolve_issue_context()
+        assert gh.count("issue view") == 2
+
+    def test_pull_request_is_searched_again_after_one_hang(
+        self, github_runner: WorkflowRunner, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        gh = self._gh(monkeypatch, {"pr list": 1})
+        provider = GitHubProvider(repo="owner/name", repo_root=tmp_path)
+        assert github_runner._resolve_pr_context_safe(provider, "fix/1") == PRContext(
+            pr_id="42", pr_ref="gh:42"
+        )
+        assert gh.count("pr list") == 2
+
+    def test_pull_request_is_skipped_with_a_warning_after_two_hangs(
+        self,
+        github_runner: WorkflowRunner,
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        self._gh(monkeypatch, {"pr list": 5})
+        provider = GitHubProvider(repo="owner/name", repo_root=tmp_path)
+        assert github_runner._resolve_pr_context_safe(provider, "fix/1") is None
+        err = capsys.readouterr().err
+        assert "WARNING" in err and "'gh pr list' did not finish within 60 seconds" in err
 
 
 def _make_verdict_output(status: str = "PASS") -> str:

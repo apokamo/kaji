@@ -258,6 +258,24 @@ provider.type='github' (kaji requires gh >= 2.50.0). ...` で exit する。
 [公式インストール手順](https://github.com/cli/cli#installation)に従って
 GitHub CLI を更新し、`gh --version` で `>= 2.50.0` を再確認する。
 
+### 3.6 `'gh ...' did not finish within 60 seconds and was stopped`
+
+原因: `gh` が返らなかった。workflow の工程や `kaji watch` が待ち続けないように、kaji が 60 秒で打ち切る。
+この長さは設定できない。
+
+| 呼び出し | 制限 | 時間切れの後 |
+|---|---|---|
+| 読み取り | 60 秒（`kaji doctor` は 30 秒） | 1 回だけやり直す。呼び出し側が読み取りを繰り返すもの（`review-poll`、`kaji watch` の常駐監視、merge 後の確認）と `kaji doctor` ではやり直さない |
+| 書き込み | 60 秒 | 再送しない |
+| `gh` の出力をそのまま流す `kaji issue` / `kaji pr` のコマンド（`view`、`comment`、`checks` など） | workflow の工程の中では 60 秒。人が直接実行するときは制限なし | やり直さない。終了コードは 3 |
+
+対処:
+
+- 「the change may already be done」と出たときは、先に GitHub で Issue や PR を確かめ、変更が入っていないときだけ
+  もう一度実行する。確かめずに実行すると、コメントなどが二重になりうる。
+- それ以外のときは、もう一度実行する。繰り返し起きるなら、ネットワークと `gh auth status` を確かめる。
+- 工程の中で 60 秒より長く待つ場合（`kaji pr checks --watch` など）は、`gh` を直接呼ぶ。
+
 ## 4. 参照
 
 - 設計書: `draft/design/issue-34-github-pr-context-auto-injection-kaji-sy.md`

@@ -10,6 +10,7 @@ import subprocess
 import sys
 
 from ..errors import ConfigLoadError, ConfigNotFoundError
+from ..gh import GhCall, GhTimeoutError, run_gh
 from ..providers import get_provider
 from ..providers.github import build_kaji_review_marker
 from .config import _load_config_for_dispatch
@@ -103,14 +104,16 @@ def _run_gh(group: str, args: list[str], *, stdin_data: bytes | None = None) -> 
         )
         return EXIT_RUNTIME_ERROR
 
-    cmd = ["gh", group, *args]
     try:
         if stdin_data is None:
-            result = subprocess.run(cmd, check=False)
+            result = run_gh([group, *args], call=GhCall.FORWARD, check=False)
         else:
-            result = subprocess.run(cmd, check=False, input=stdin_data)
+            result = run_gh([group, *args], call=GhCall.FORWARD, check=False, input=stdin_data)
     except OSError as exc:
         print(f"Error: failed to invoke 'gh': {exc}", file=sys.stderr)
+        return EXIT_RUNTIME_ERROR
+    except GhTimeoutError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
         return EXIT_RUNTIME_ERROR
     return result.returncode
 
@@ -155,13 +158,17 @@ def _detect_repo(*, override: str | None = None) -> str | None:
     if override:
         return override
     try:
-        result = subprocess.run(
-            ["gh", "repo", "view", "--json", "nameWithOwner", "-q", ".nameWithOwner"],
+        result = run_gh(
+            ["repo", "view", "--json", "nameWithOwner", "-q", ".nameWithOwner"],
+            call=GhCall.READ,
             capture_output=True,
             text=True,
             check=False,
         )
     except OSError:
+        return None
+    except GhTimeoutError as exc:
+        sys.stderr.write(f"Error: {exc}\n")
         return None
     if result.returncode != 0:
         return None
@@ -231,11 +238,21 @@ def _forward_pr_api_list(
     # 一覧 API は既定 30 件/ページ。--paginate --slurp で全ページを取り、1 つの配列に平坦化する。
     # gh は --slurp と --jq を併用できないため、--jq は平坦化後の配列全体に外部 jq で適用する
     # （ページごとに適用すると length / sort_by / last などの集約が壊れる）。
-    cmd = ["gh", "api", "--paginate", "--slurp", f"repos/{repo}/pulls/{pr_id}/{path_suffix}"]
+    path = f"repos/{repo}/pulls/{pr_id}/{path_suffix}"
     try:
-        proc = subprocess.run(cmd, stdout=subprocess.PIPE, text=True, encoding="utf-8", check=False)
+        proc = run_gh(
+            ["api", "--paginate", "--slurp", path],
+            call=GhCall.READ,
+            stdout=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            check=False,
+        )
     except OSError as exc:
         sys.stderr.write(f"Error: failed to invoke 'gh': {exc}\n")
+        return EXIT_RUNTIME_ERROR
+    except GhTimeoutError as exc:
+        sys.stderr.write(f"Error: {exc}\n")
         return EXIT_RUNTIME_ERROR
     if proc.returncode != 0:
         # 途中ページの失敗を含む。一部の結果を出さないよう stdout は捨てる
@@ -245,7 +262,7 @@ def _forward_pr_api_list(
         if json_fields:
             items = _project_fields(items, json_fields)
     except ValueError as exc:
-        sys.stderr.write(f"Error: unexpected response from 'gh api {cmd[-1]}': {exc}\n")
+        sys.stderr.write(f"Error: unexpected response from 'gh api {path}': {exc}\n")
         return EXIT_RUNTIME_ERROR
     payload = json.dumps(items, ensure_ascii=False, separators=(",", ":"))
     if not jq_expr:
@@ -422,8 +439,7 @@ def _forward_pr_reply_to_comment(
             "Run 'gh repo view --json nameWithOwner' in a checked-out repo first.\n"
         )
         return EXIT_RUNTIME_ERROR
-    cmd = [
-        "gh",
+    args = [
         "api",
         "--method",
         "POST",
@@ -432,9 +448,12 @@ def _forward_pr_reply_to_comment(
         f"body={body}",
     ]
     try:
-        return subprocess.run(cmd, check=False).returncode
+        return run_gh(args, call=GhCall.FORWARD, check=False).returncode
     except OSError as exc:
         sys.stderr.write(f"Error: failed to invoke 'gh': {exc}\n")
+        return EXIT_RUNTIME_ERROR
+    except GhTimeoutError as exc:
+        sys.stderr.write(f"Error: {exc}\n")
         return EXIT_RUNTIME_ERROR
 
 
@@ -624,14 +643,14 @@ def _gh_capture_value(args: list[str]) -> str | None:
     昇格する責務を持つ）。
     """
     try:
-        result = subprocess.run(
-            ["gh", *args],
-            capture_output=True,
-            text=True,
-            check=False,
+        result: subprocess.CompletedProcess[str] = run_gh(
+            args, call=GhCall.READ, capture_output=True, text=True, check=False
         )
     except OSError as exc:
         sys.stderr.write(f"Error: failed to invoke 'gh': {exc}\n")
+        return None
+    except GhTimeoutError as exc:
+        sys.stderr.write(f"Error: {exc}\n")
         return None
     if result.returncode != 0:
         if result.stderr:
@@ -647,8 +666,7 @@ def _gh_post_issue_comment_silent(*, repo: str, pr_id: str, body: str) -> int:
     本関数は ``capture_output=True`` で stdout を捨て、rc のみを返す
     （stdout contract は「空 + rc のみ」と定義する）。
     """
-    cmd = [
-        "gh",
+    args = [
         "api",
         "--method",
         "POST",
@@ -657,9 +675,12 @@ def _gh_post_issue_comment_silent(*, repo: str, pr_id: str, body: str) -> int:
         f"body={body}",
     ]
     try:
-        result = subprocess.run(cmd, capture_output=True, text=True, check=False)
+        result = run_gh(args, call=GhCall.WRITE, capture_output=True, text=True, check=False)
     except OSError as exc:
         sys.stderr.write(f"Error: failed to invoke 'gh': {exc}\n")
+        return EXIT_RUNTIME_ERROR
+    except GhTimeoutError as exc:
+        sys.stderr.write(f"Error: {exc}\n")
         return EXIT_RUNTIME_ERROR
     if result.returncode != 0:
         if result.stderr:
@@ -814,8 +835,8 @@ def _handle_pr(raw_args: list[str]) -> int:
     ):
         return _github_pr_review(args[1:], repo_override=repo_override)
     # review-poll は workflow 専用 step（#234 で exec step 化）。repo は
-    # review_poll_entry が KAJI_GIT_REMOTE→`git remote get-url` から一意に
-    # 解決するため、CLI `-R` / config `repo_override` のいずれも受理しない。
+    # review_poll_entry が自分で解決する（レビューの取得は KAJI_GIT_REMOTE の
+    # remote、PR の検索は config の repo）ため、CLI `-R` / config `repo_override` のいずれも受理しない。
     # 他 builtin と違い repo_override を渡さないのはこのため（gh-api 直叩き
     # builtin ではないので _PR_BUILTIN_SUBCOMMANDS からも除外している）。
     # bare-provider ガードと repo 必須検証は上で通過済みなので挙動は不変。

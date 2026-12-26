@@ -12,6 +12,8 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Protocol
 
+from kaji_harness.gh import GhCall, GhTimeoutError, run_gh
+
 #: Runs ``gh`` with the given arguments (without the leading ``gh``).
 GhRunner = Callable[[list[str]], subprocess.CompletedProcess[str]]
 
@@ -73,9 +75,11 @@ class SweepReader(Protocol):
 
 def _default_runner(args: list[str]) -> subprocess.CompletedProcess[str]:
     try:
-        return subprocess.run(["gh", *args], capture_output=True, text=True, check=False)
+        return run_gh(args, call=GhCall.READ, capture_output=True, text=True, check=False)
     except OSError as exc:
         raise SweepGitHubError(f"failed to invoke 'gh': {exc}") from exc
+    except GhTimeoutError as exc:
+        raise SweepGitHubError(str(exc)) from exc
 
 
 def _str(payload: dict[str, object], key: str) -> str:

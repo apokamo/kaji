@@ -1,6 +1,6 @@
 """Large (local) tests: `review_poll_entry` を実 subprocess として端から端まで検証する (Issue #429).
 
-stub の `gh` / `kaji` / `git` 実行ファイルを `PATH` の先頭に置き、fixture JSON を返させる。
+stub の `gh` / `git` 実行ファイルを `PATH` の先頭に置き、fixture JSON を返させる。
 env の解釈 → argv の受け渡し → 取得 / 判定 → 証跡の保存 → stdout の verdict という経路を
 実プロセスで通す。実 GitHub API（bot の非同期応答）に依存する確認は、ワークフロー完了後の
 確認項目として実 PR で行う（CI で再現できないため恒久テストにしない）。
@@ -21,6 +21,7 @@ import pytest
 
 from kaji_harness.review_poll_evidence import EVIDENCE_FILENAME, load_evidence
 from kaji_harness.verdict import parse_verdict_block
+from tests.runstate_helpers import write_config
 
 pytestmark = [pytest.mark.large, pytest.mark.large_local]
 
@@ -36,6 +37,12 @@ import json, os, sys
 
 data = json.load(open(os.environ["STUB_DATA"]))
 args = sys.argv[1:]
+if args[:3] == ["pr", "view", "163"]:
+    if args[args.index("--repo") + 1] != "owner/name":
+        sys.exit("the PR must be looked up in the configured repo: %r" % (args,))
+    jq = args[args.index("--jq") + 1]
+    print(data["pr_view"][{".headRefOid": "headRefOid", ".commits[-1].committedDate": "committedDate"}[jq]])
+    sys.exit(0)
 if args[:1] != ["api"]:
     sys.exit("unexpected gh invocation: %r" % (args,))
 if args[:2] == ["api", "graphql"]:
@@ -55,22 +62,6 @@ else:
     if not paginated:
         sys.exit("list endpoint %s must be fetched with --paginate --slurp" % path)
     print(json.dumps(pages))
-"""
-
-_KAJI_STUB = """
-import json, os, sys
-
-data = json.load(open(os.environ["STUB_DATA"]))
-args = sys.argv[1:]
-if args[:2] == ["pr", "view"]:
-    jq = args[args.index("--jq") + 1]
-    if jq == ".headRefOid":
-        print(data["pr_view"]["headRefOid"])
-        sys.exit(0)
-    if jq == ".commits[-1].committedDate":
-        print(data["pr_view"]["committedDate"])
-        sys.exit(0)
-sys.exit("unexpected kaji invocation: %r" % (args,))
 """
 
 _GIT_STUB = """
@@ -166,7 +157,6 @@ def _run_entry(
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     _write_stub(bin_dir, "gh", _GH_STUB)
-    _write_stub(bin_dir, "kaji", _KAJI_STUB)
     _write_stub(bin_dir, "git", _GIT_STUB)
     data_path = tmp_path / "stub-data.json"
     data_path.write_text(json.dumps(data), encoding="utf-8")
@@ -175,6 +165,7 @@ def _run_entry(
     attempt_dir.mkdir(parents=True)
     worktree = tmp_path / "worktree"
     worktree.mkdir()
+    write_config(worktree)
 
     env = {
         **os.environ,

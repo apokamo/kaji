@@ -8,6 +8,10 @@ env から argv 変換と PR / head 解決を担当し、polling 本体である
 ABORT verdict は **stdout に emit して return 0**。``gh`` CLI 不在のような
 catastrophic 失敗は raise させ harness 側で ``ScriptExecutionError`` として
 fail-loud に扱わせる（exit code と verdict の優先順位は設計書参照）。
+
+PR と head は、実行した場所の設定の ``[provider.github] repo`` で調べる。remote が fork を指して
+いても対象を保つためで、レビューの取得に使う remote の ``owner/repo`` とは別に決める。2 つが違う PR を
+指せば、polling 側の head の照合が ABORT にする（Issue #783）。
 """
 
 from __future__ import annotations
@@ -20,6 +24,9 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from kaji_harness.config import KajiConfig
+from kaji_harness.gh import GhCall, run_gh
+from kaji_harness.providers import GitHubProvider, get_provider
 from kaji_harness.review_poll_evidence import EVIDENCE_FILENAME
 
 from . import codex_review_poll
@@ -50,26 +57,41 @@ def parse_remote_url(url: str) -> tuple[str, str]:
     return m.group("owner"), m.group("repo")
 
 
+def _configured_repo(start_dir: Path) -> str:
+    """``start_dir`` の設定の ``[provider.github] repo`` を返す。
+
+    Raises:
+        ConfigNotFoundError: 設定がない。
+        ConfigLoadError: 設定を読めない。
+        ValueError: ``[provider]`` がない、または ``repo`` が空。
+    """
+    provider = get_provider(KajiConfig.discover(start_dir=start_dir))
+    assert isinstance(provider, GitHubProvider)
+    return provider.repo
+
+
 def _gh_json(args: list[str], cwd: str | None = None) -> Any:
-    """``gh`` / ``kaji`` CLI を実行し JSON を返す。失敗は raise（catastrophic）。
+    """``gh`` を実行し JSON を返す。失敗は raise（catastrophic）。
 
     `--jq` で object/array を抽出する用途専用。``--jq`` のスカラー（string）抽出は
     クォートなし生文字列を出力するため json.loads に渡せない。スカラーは
     ``_gh_raw`` を使うこと。
     """
-    result = subprocess.run(args, check=True, capture_output=True, text=True, cwd=cwd)
+    result = run_gh(args, call=GhCall.READ, check=True, capture_output=True, text=True, cwd=cwd)
     if not result.stdout.strip():
         return None
     return json.loads(result.stdout)
 
 
 def _gh_raw(args: list[str], cwd: str | None = None) -> str:
-    """CLI を実行し ``--jq`` スカラーの生 stdout を返す（json.loads しない）。
+    """``gh`` を実行し ``--jq`` スカラーの生 stdout を返す（json.loads しない）。
 
-    ``gh`` / ``kaji pr view --jq '.headRefOid'`` 等は string scalar を
+    ``gh pr view --jq '.headRefOid'`` 等は string scalar を
     クォートなし生文字列で出力する。失敗は raise（catastrophic）。
     """
-    result = subprocess.run(args, check=True, capture_output=True, text=True, cwd=cwd)
+    result: subprocess.CompletedProcess[str] = run_gh(
+        args, call=GhCall.READ, check=True, capture_output=True, text=True, cwd=cwd
+    )
     return result.stdout.strip()
 
 
@@ -140,10 +162,11 @@ def main(argv: list[str] | None = None) -> int:
                 f"KAJI_PR_ID={pr_id_env!r}",
             )
 
+    configured_repo = _configured_repo(Path(worktree_dir) if worktree_dir else Path.cwd())
+
     if pr_id is None:
         pr_list = _gh_json(
             [
-                "kaji",
                 "pr",
                 "list",
                 "--search",
@@ -152,12 +175,14 @@ def main(argv: list[str] | None = None) -> int:
                 "number,headRefName,headRefOid",
                 "--jq",
                 ".[0]",
+                "--repo",
+                configured_repo,
             ],
             cwd=worktree_dir or None,
         )
         if not pr_list or not isinstance(pr_list, dict):
             return _abort(
-                "PR not resolved: kaji pr list returned no match.",
+                "PR not resolved: gh pr list returned no match.",
                 f"search key issue_id={issue_id!r}",
             )
         pr_id_raw = pr_list.get("number")
@@ -175,7 +200,6 @@ def main(argv: list[str] | None = None) -> int:
     if not head_sha:
         head_sha = _gh_raw(
             [
-                "kaji",
                 "pr",
                 "view",
                 str(pr_id),
@@ -183,6 +207,8 @@ def main(argv: list[str] | None = None) -> int:
                 "headRefOid",
                 "--jq",
                 ".headRefOid",
+                "--repo",
+                configured_repo,
             ],
             cwd=worktree_dir or None,
         )
@@ -196,7 +222,6 @@ def main(argv: list[str] | None = None) -> int:
     # head committed_at を取得（--jq スカラーは生日付文字列。json.loads 不可）
     head_committed_at = _gh_raw(
         [
-            "kaji",
             "pr",
             "view",
             str(pr_id),
@@ -204,6 +229,8 @@ def main(argv: list[str] | None = None) -> int:
             "commits",
             "--jq",
             ".commits[-1].committedDate",
+            "--repo",
+            configured_repo,
         ],
         cwd=worktree_dir or None,
     )

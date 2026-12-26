@@ -56,6 +56,7 @@ from pydantic import (
     model_validator,
 )
 
+from kaji_harness.gh import GhCall, GhTimeoutError, run_gh
 from kaji_harness.review_poll_evidence import (
     EVIDENCE_KIND,
     EVIDENCE_SCHEMA_VERSION_V3,
@@ -538,11 +539,13 @@ def _gh_api(path: str) -> list[dict[str, Any]]:
     page as a separate JSON value, so `--slurp` is needed to wrap them in one outer
     array that can be parsed once; the pages are then flattened here.
 
-    Raises subprocess.CalledProcessError on non-zero exit and ValueError on an
-    unexpected shape, propagated to the caller so it can count consecutive failures.
+    Raises subprocess.CalledProcessError on non-zero exit, GhTimeoutError when gh does not
+    return in time, and ValueError on an unexpected shape, propagated to the caller so it can
+    count consecutive failures. A timeout is not retried here: the next poll reads it again.
     """
-    proc = subprocess.run(
-        ["gh", "api", "--paginate", "--slurp", path],
+    proc = run_gh(
+        ["api", "--paginate", "--slurp", path],
+        call=GhCall.READ_ONCE,
         capture_output=True,
         text=True,
         check=True,
@@ -560,8 +563,9 @@ def _gh_api(path: str) -> list[dict[str, Any]]:
 
 def _gh_api_object(path: str) -> dict[str, Any]:
     """Invoke `gh api <path>` for a single-object endpoint (no pagination)."""
-    proc = subprocess.run(
-        ["gh", "api", path],
+    proc = run_gh(
+        ["api", path],
+        call=GhCall.READ_ONCE,
         capture_output=True,
         text=True,
         check=True,
@@ -601,16 +605,17 @@ def _gh_graphql(query: str, variables: dict[str, str | int | None]) -> dict[str,
 
     String variables are passed with `-f` and integers with `-F` (typed). A None variable is
     omitted so GraphQL sees it as null. Raises subprocess.CalledProcessError on non-zero exit
-    (gh exits 1 when the response carries `errors`) and ValueError when the response has
+    (gh exits 1 when the response carries `errors`), GhTimeoutError when gh does not return in
+    time, and ValueError when the response has
     `errors` or no `data` object, propagated to the caller's consecutive failure counter.
     """
-    args = ["gh", "api", "graphql", "-f", f"query={query}"]
+    args = ["api", "graphql", "-f", f"query={query}"]
     for name, value in variables.items():
         if value is None:
             continue
         flag = "-F" if isinstance(value, int) and not isinstance(value, bool) else "-f"
         args += [flag, f"{name}={value}"]
-    proc = subprocess.run(args, capture_output=True, text=True, check=True)
+    proc = run_gh(args, call=GhCall.READ_ONCE, capture_output=True, text=True, check=True)
     parsed = json.loads(proc.stdout)
     if not isinstance(parsed, dict):
         raise ValueError(f"expected object from gh api graphql, got {type(parsed).__name__}")
@@ -648,6 +653,7 @@ def _fetch_review_threads(owner: str, repo: str, pr_number: int) -> list[dict[st
     Raises:
         ValueError: 応答の形が想定外、または `hasNextPage` なのに `endCursor` が無い・進まない場合。
         subprocess.CalledProcessError: `gh` が失敗した場合。
+        GhTimeoutError: `gh` が時間内に終わらなかった場合。
     """
     threads: list[dict[str, Any]] = []
     cursor: str | None = None
@@ -1124,7 +1130,12 @@ def run_polling(
                     bot_id=bot_id,
                 )
             consecutive_failures = 0
-        except (subprocess.CalledProcessError, ValueError, json.JSONDecodeError) as exc:
+        except (
+            subprocess.CalledProcessError,
+            GhTimeoutError,
+            ValueError,
+            json.JSONDecodeError,
+        ) as exc:
             consecutive_failures += 1
             if consecutive_failures >= api_failure_limit:
                 return PollResult(

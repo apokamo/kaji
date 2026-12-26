@@ -83,6 +83,7 @@ kaji_harness/
   __init__.py
   errors.py       # Error hierarchy (ConfigNotFoundError / SyncError, etc.) — foundation
   fsio.py         # atomic write helper (atomic_write / atomic_write_new / atomic_publish_new) — foundation
+  gh.py           # The only place that starts `gh` (run_gh): time limit, and one retry when the caller asks for it — foundation (#783)
   design_dir.py   # Convention for [paths].design_dir (LEGACY_DESIGN_DIR) and lexical validation — foundation (#397)
   agents.py       # agent capability registry — foundation
   deadline.py     # Hard deadline of an attempt (AttemptDeadline). Single source of computation for the prompt display and the runner backend — foundation (#421)
@@ -159,7 +160,7 @@ kaji_harness/
 Dependencies must never point from a lower layer to an upper layer.
 
 ```
-[foundation]  errors.py / fsio.py / design_dir.py / deadline.py ← zero internal kaji_harness dependencies
+[foundation]  errors.py / fsio.py / gh.py / design_dir.py / deadline.py ← zero internal kaji_harness dependencies
       ▲
 [provider]    providers/                     ← depends only on foundation
       ▲
@@ -169,6 +170,10 @@ Dependencies must never point from a lower layer to an upper layer.
       ▲
 [shim]        cli_main.py                    (entrypoint only. re-exports removed in #284)
 ```
+
+Start `gh` only with `gh.run_gh` and state what the call is for (`GhCall`). It sets the time limit, so a `gh` that never
+returns cannot stop a step or `kaji watch` (Issue #783). [`tests/test_gh.py`](../tests/test_gh.py) checks that nothing else
+in `kaji_harness/` starts `gh`.
 
 Reading a private module (`_*.py`) from outside its package is forbidden; when something must be exposed, put only the
 minimum necessary symbols in `__all__` of the `__init__.py` facade. The private boundary is enforced mechanically

@@ -8,6 +8,20 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### BREAKING CHANGE
 
+- **`kaji issue` / `kaji pr` commands inside a workflow step stop after 60
+  seconds** (#783). They passed the output of `gh` through without a time limit,
+  so a `gh` that never returned held the step until its deadline.
+  - What breaks: inside a step, a command that passes the output of `gh` through
+    now exits 3 when `gh` does not finish within 60 seconds. This includes
+    commands that wait on purpose, such as `kaji pr checks --watch`. Commands that
+    you run yourself in a terminal still have no limit.
+  - How to tell if you are affected: run
+    `rg -n 'kaji (pr|issue) .*--watch' .claude/skills .kaji/wf scripts`, and look for
+    other `kaji pr` / `kaji issue` commands in skills and workflows that take longer
+    than a minute. The skills and workflows of kaji have none.
+  - How to adapt: call `gh` directly for these commands, for example
+    `gh pr checks <pr> --watch`. See `docs/cli-guides/github-mode.md` § 3.6.
+
 - **`kaji watch` no longer launches a triage for a stop that is already
   resolved** (#737). An event that waited for an open triage tab to close was
   launched without checking whether the stop had been handled in the meantime.
@@ -274,6 +288,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **A `gh` that never returns no longer stops a workflow or `kaji watch`** (#783).
+  kaji started `gh` without a time limit, so one call that did not return held
+  `review-poll`, the preparation before the first step, or the watch forever. Every
+  `gh` now has a limit of 60 seconds. A read is tried once more unless the caller
+  already repeats it. A write is never sent again, and the error says that the
+  change may already be done on GitHub. After that, the existing handling of a
+  failed `gh` applies: for example, `review-poll` reads again and ends with `ABORT`
+  after three failures in a row, and `kaji watch` skips the round.
 - **`/kaji-issue-review-design` reviews the whole design before it sends it back**
   (#778). When a source was missing or the design departed from a human decision,
   the skill could return `RETRY` without the design review. The workflow does not
