@@ -10,47 +10,11 @@ Rather than accepting the findings blindly, it considers their technical validit
 
 Write human-readable output in the output language: follow [_shared/output-language.md](../_shared/output-language.md).
 
-## When to use
-
-| Timing | Use this skill |
-|--------|----------------|
-| After Changes Requested from `/kaji-issue-review-code` | ✅ Required |
-| Responding to review comments from a human | ✅ Can be used |
-
-**Position in the workflow**: implement → review-code → (**fix** → verify) → kaji-i-dev-final-check → kaji-i-pr → close
-
 ## Input
 
-### Via the harness (context variables)
+`issue_id`, `issue_ref` and `worktree_dir` are context variables.
 
-**Always injected:**
-
-| Variable | Type | Description |
-|----------|------|-------------|
-| `issue_id` | str | Normalized Issue ID (GitHub number) |
-| `issue_ref` | str | Human-readable Issue reference (`#<issue_id>` on GitHub) |
-| `step_id` | str | Current step ID |
-
-**Injected conditionally:**
-
-| Variable | Type | Condition | Description |
-|----------|------|-----------|-------------|
-| `previous_verdict` | str | Steps with `resume` | The verdict of the previous step |
-| `cycle_count` | int | Steps inside a cycle only | Current iteration number |
-| `max_iterations` | int | Steps inside a cycle only | Upper limit of the cycle |
-
-### Manual run (slash command)
-
-```
-$ARGUMENTS = <issue_id>
-```
-
-### Resolution rule
-
-If the context variable `issue_id` exists, use it.
-Otherwise, use the first argument of `$ARGUMENTS` as `issue_id`.
-
-Via the harness, `issue_ref` is injected into the prompt automatically (formatted per provider in `prompt.py`). On a manual run, derive `#<issue_id>` from `issue_id`.
+In a manual run, `issue_id` is the first argument of `$ARGUMENTS`, and `issue_ref` is `#<issue_id>`.
 
 ## Loading background knowledge
 
@@ -68,7 +32,8 @@ Before starting work, resolve the `develop` and `test` procedures of the reposit
 
 ### Step 1: Get the context
 
-1. Get the absolute path of the worktree following [_shared/worktree-resolve.md](../_shared/worktree-resolve.md).
+1. Use `[worktree_dir]` from the context variables. In a manual run, resolve it with [_shared/worktree-resolve.md](../_shared/worktree-resolve.md).
+   If the directory does not exist, stop with `ABORT` and point to `/kaji-issue-start [issue_id]`.
 
 2. **Get the input (Remaining items)**: following [_shared/rebuttal.md](../_shared/rebuttal.md) § 1.2, take as input only the
    Remaining items of **the latest one** of the marker-carrying `RETRY` comments whose body line 1 is
@@ -96,45 +61,55 @@ kaji issue read-verdicts [issue_id] --for fix-code
 Decide `Agree` or `Rebuttal` **one at a time** for each row of the Remaining items, and build the Disposition table following [_shared/rebuttal.md](../_shared/rebuttal.md).
 
 - Format of the Disposition table, versions, splitting into child IDs: § 1.1 / § 1.2
-- When a Rebuttal is allowed: § 2 (do not rebut when no condition applies)
+- Rebut only when § 2 allows it
 - What to write in a `Rebuttal` row: § 3
-- Choose the fix of each `Agree` row, and state in the Reason the requirement or remaining risk behind any added responsibility, as [_shared/review-proportionality.md](../_shared/review-proportionality.md) § 3 says
-- Resolving the finding with a means different from its example is `Agree`, not a `Rebuttal`. Rebut only to reject the request itself; for condition 4, compare the three items of [_shared/review-proportionality.md](../_shared/review-proportionality.md) § 4
+- Choose the fix of each `Agree` row by [_shared/review-proportionality.md](../_shared/review-proportionality.md) § 3
+- To reject the request itself, follow [_shared/review-proportionality.md](../_shared/review-proportionality.md) § 4
 - For findings that need a human decision (including an undecided one-way door), do not rebut; return `ABORT`
 
 ### Step 3: Make the fixes
 
-1. **Fix the code**:
+1. **Check the changes that are already there**, before you change any file:
+
+   ```bash
+   git -C [worktree_dir] status --porcelain --untracked-files=all
+   ```
+
+   | Listed file | Handling |
+   |-------------|----------|
+   | Changed for the `Agree` rows of this fix (for example, an interrupted earlier fix) | Continue from it, and include it in the commit |
+   | Any other change, or one you cannot tell, in a file you are not going to fix | Leave the file and its staged state as they are, and keep it out of the commit |
+   | Any other change, or one you cannot tell, in a file you are going to fix | Stop before changing that file: do not commit, and return `ABORT`. In the `suggestion`, name the file and say to commit or move the existing change, then run this skill again |
+
+   When it turns out during the fix that another file must change, check it against this list before changing it.
+
+2. **Fix the code**:
    Fix the code only for `Agree` rows. Do not fix `Rebuttal` rows.
 
-2. **Quality check (required before committing)**:
+3. **Quality check (required before committing)**:
 
    Run the `commit` procedure resolved with [_shared/project-procedures.md](../_shared/project-procedures.md)
    in `[worktree_dir]`, and **do not commit until all criteria are met**. If something fails, fix the cause and run it again.
    If a required procedure (`test` / `commit`) is missing, stop before running the tests or committing and return `ABORT` with the missing-procedure report of [_shared/project-procedures.md](../_shared/project-procedures.md).
 
-   #### 3.1 Run the resolved `commit` gate (exit 0 required)
-
-   When the baseline artifact (`[worktree_dir]/.kaji-artifacts/baseline/baseline.json`) is `clean` or
-   `not_applicable`, run every resolved gate command as is (`not_applicable` gives no known-failure allowance).
-   Every command must exit 0.
-
-   > If a non-destructive format check of the gate FAILs on formatting differences, format with the formatter
-   > that the repository's procedures name, include the resulting diff in the commit, and check again.
-
-   #### 3.2 Run the tests
-
-   Only when the artifact is `known_failures`, run the non-test part of the gate as is, and replace the plain
-   test run with the comparison procedure that the repository documents
-   ([_shared/project-procedures.md § Baseline artifact](../_shared/project-procedures.md#baseline-artifact)).
-   The comparison must report 0 regressions (a stale or missing baseline is a failure, not a pass).
-   The source of truth for the artifact / stale decisions is [docs/dev/baseline-check.md](../../../docs/dev/baseline-check.md).
+   - If a non-destructive format check of the gate FAILs on formatting differences, format with the formatter
+     that the repository's procedures name, include the resulting diff in the commit, and check again.
+   - How the baseline artifact changes the gate and the tests:
+     [_shared/project-procedures.md § Baseline artifact](../_shared/project-procedures.md#baseline-artifact).
+     When a comparison is needed, it must report 0 regressions.
+   - A missing artifact means a workflow without a baseline step only when you can confirm that; otherwise the baseline
+     is missing. A missing or stale baseline is a failed gate, not a pass
+     (stale: [docs/dev/baseline-check.md](../../../docs/dev/baseline-check.md)).
 
 ### Step 4: Commit
 
 ```bash
-cd [worktree_dir] && git add . && git commit -m "fix: address review feedback for [issue_ref]"
+cd [worktree_dir] && git add <fix-files> && git commit -m "fix: address review feedback for [issue_ref]" -- <fix-files>
 ```
+
+`<fix-files>` are the files changed for the `Agree` rows, including formatted, added and deleted files, and both paths of a
+rename. Leave out the files that Step 3 keeps out of the commit, even if the formatter changed them. `git add` fails on a path
+that `git rm` or `git mv` already removed; leave such a path out of `git add` only.
 
 If every row is `Rebuttal` and there is no diff, do not create a commit (write the same SHA as the pre-fix and post-fix versions of the Disposition table).
 
@@ -142,15 +117,13 @@ If every row is `Rebuttal` and there is no diff, do not create a commit (write t
 
 Comment on the Issue:
 
-**Unconditionally add the verdict marker (required)**: **always** add `--verdict-step fix-code --verdict-status <STATUS>` to the decision comment. Replace `<STATUS>` with the status this skill returns in "Verdict output" (`PASS` / `ABORT`). The CLI adds `<!-- kaji-verdict: step=fix-code status=<STATUS> -->` to line 1 of the body, and `kaji issue resolve-verdict --step fix-code` and the runner's comment fallback identify the issuing step by this marker. Do not omit it even for PASS (conditional adding is forbidden. [docs/dev/shared_skill_rules.md § verdict marker contract](../../../docs/dev/shared_skill_rules.md#verdict-marker-contract-producer--consumer)). Fix the decision before posting, then decide the status.
+**Always** add `--verdict-step fix-code --verdict-status <STATUS>` to the decision comment, whatever the decision. Replace `<STATUS>` with the status this skill returns in "Verdict output" (`PASS` / `ABORT`). Fix the decision before posting.
 
 ```bash
 kaji issue comment [issue_id] --commit \
   --verdict-step fix-code --verdict-status <STATUS> \
   --body "$(cat <<'EOF'
 # Response to review findings
-
-Thank you for the review. We considered and handled the findings as follows.
 
 ### Disposition table
 
@@ -173,22 +146,6 @@ Thank you for the review. We considered and handled the findings as follows.
 Please confirm the fixes with `/kaji-issue-verify-code [issue_id]`.
 EOF
 )"
-```
-
-### Step 6: Completion report
-
-```
-## Code fix complete
-
-| Item | Value |
-|------|-------|
-| Issue | [issue_ref] |
-| Agree | N |
-| Rebuttal | M |
-
-### Next step
-
-Confirm the fixes with `/kaji-issue-verify-code [issue_id]`.
 ```
 
 ## Verdict output

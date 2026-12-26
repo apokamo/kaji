@@ -461,14 +461,17 @@ $ARGUMENTS = <issue_id>
 
 ### fix スキルのレビュー結果取得
 
-`kaji-issue-fix-code`、`kaji-issue-fix-design` では、ハーネス経由でも手動実行でも、Issue コメントをレビュー結果の正として取得する。`previous_verdict` が存在する場合は補助情報として使ってよい。
+`kaji-issue-fix-code` と `kaji-issue-fix-design` は、ハーネス経由でも手動実行でも、入力にする判定を `kaji issue read-verdicts` で取得する。Issue コメントを自分で探さない。終了コードが 0 でなければ、skill は `ABORT` を返す。`previous_verdict` は補助情報で、workflow の step に `resume` があるときだけ渡される。
 
-```markdown
-### レビュー結果の取得
+```bash
+# kaji-issue-fix-code
+kaji issue read-verdicts [issue_id] --for fix-code
 
-1. Issue コメントから最新のレビュー結果を取得する
-2. コンテキスト変数 `previous_verdict` が存在する場合は補助情報として確認する
+# kaji-issue-fix-design
+kaji issue read-verdicts [issue_id] --for fix-design
 ```
+
+どの判定が選ばれるかと、終了コードの意味は、[`shared_skill_rules.ja.md`](shared_skill_rules.ja.md) § verdict マーカー契約 を参照。
 
 ## 関連ドキュメント
 
