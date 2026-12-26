@@ -223,7 +223,7 @@ Depending on the Issue's `type:` label, the additional completion-criteria items
 
 **Handling of type:docs**: it is handled by the docs-only workflow (`/kaji-i-doc-*`), not the dev workflow. Each skill of the dev workflow treats it as out of scope, stops processing, and directs the user to `/kaji-i-doc-update`.
 
-**fix/verify skills (`kaji-issue-fix-*` / `kaji-issue-verify-*` / `kaji-pr-fix` / `kaji-pr-verify` / `kaji-i-doc-fix` / `kaji-i-doc-verify`) do not perform per-type additional checks**. To guarantee that the review cycle converges, they follow the rule in [`_shared/rebuttal.md`](../../.claude/skills/_shared/rebuttal.md) that new findings on the checking side are limited to regressions caused by the fix.
+**fix/verify skills (`kaji-issue-fix-*` / `kaji-issue-verify-*` / `kaji-pr-fix` / `kaji-pr-verify` / `kaji-i-doc-fix` / `kaji-i-doc-verify`) do not perform per-type additional checks**. To guarantee that the review cycle converges, they follow the rule in [`_shared/rebuttal.md`](../../.claude/skills/_shared/rebuttal.md) that new findings on the checking side are limited to regressions caused by the fix. The checks listed in its § 5 are separate, such as the tests and the gate that `kaji-issue-verify-code` runs: a failure there also counts toward the verdict.
 
 ### Additional checks for docs-only / metadata-only / packaging-only
 

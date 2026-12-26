@@ -126,20 +126,16 @@ A finding that needs a human decision (including an undecided one-way door) is n
   simpler option merely exists, do not change the result (`Fixed` when the outcome is met); write it outside the
   verdict only when it is useful.
 - Write observations outside the verdict in the existing section "Observations outside the verdict" and separate
-  three kinds:
-  - `Regression caused by the fix`: `Regression N`, a defect equivalent to `Must Fix` that the diff newly introduced
+  two kinds:
   - `Suggestion on the fix`: an optional suggestion on a fix that meets the required outcome; not a reason for a
     send-back
   - `Unrelated discovery`: unrelated to both the previous findings and the fix
     ([report-unrelated-issues.md](report-unrelated-issues.md) § Use on the verifying side)
 
-  A `Suggestion on the fix` is not a regression and is not handed to `kaji-i-dev-final-check` as a regression. Keep the
-  columns and the verdict values: `kaji-issue-verify-code` writes the kind in its existing Kind column, and
-  `kaji-issue-verify-design` writes it at the start of its existing Discovery column. `kaji-issue-verify-design`
-  includes regressions in the verdict, so its section lists only the other two kinds.
+  Keep the columns and the verdict values: `kaji-issue-verify-code` writes the kind in its existing Kind column, and
+  `kaji-issue-verify-design` writes it at the start of its existing Discovery column.
 - When the diff newly introduces a contract violation or a failure path equivalent to `Must Fix`, it is
-  `Regression N`, handled as [rebuttal.md](rebuttal.md) § 5 says: `kaji-issue-verify-design` includes it in the verdict
-  (`RETRY`); `kaji-issue-verify-code` only records and reports it outside the verdict, for `kaji-i-dev-final-check`.
+  `Regression N`, included in the verdict (`RETRY`) as [rebuttal.md](rebuttal.md) § 5 says.
 - Do not send a fix back only because of its line count, the number of rounds, or a short explanation.
 - `Rebuttal` rows under condition 4: check independently whether the three-item comparison of § 4 holds, and whether
   the evidence, the alternative, and the remaining risk can be verified (a concrete form of the three viewpoints of
@@ -152,7 +148,6 @@ A finding that needs a human decision (including an undecided one-way door) is n
   chain), compare it with the current place as a reference, and check what each added piece of handling protects. If
   you cannot identify it, skip the comparison and write "initial version cannot be identified, cumulative comparison
   skipped" in the report. The judgment stays based on the current diff. Closed items are not reopened.
-  In code verification, regressions do not enter the Remaining items, so this rarely applies, but the rule is the same.
 
 ## 6. Examples
 
@@ -163,4 +158,4 @@ A finding that needs a human decision (including an undecided one-way door) is n
 | Rebuttal rejected: a file whose content changed after the confirmation is still overwritten. The contract requires checking again and protecting the change | `Rebuttal`, condition 4. **Evidence**: checking again adds one read. **Alternative**: warn the user not to edit during the run. **Remaining risk**: an edit that another process saved after the confirmation is lost | `Rebuttal rejected / remains`. The remaining risk is the very loss the contract requires protection from, so it is not acceptable, and a warning does not meet the protection requirement. Saving one read does not justify the loss. Remaining item: "when the second check detects a change, do not write" |
 | Same cause not resolved: the fix checks only the direct parent, so a link at a higher ancestor still lets it write outside | `Agree` | `Unresolved / remains`. The original outcome is not met; this is not a new regression |
 | Simplification suggestion: to show one kind of failure reason, the fix adds an option for future use and a registration step per format. No contract violation or malfunction | `Agree` | `Fixed`. The maintenance cost of keeping two places in sync goes outside the verdict with the kind `Suggestion on the fix` (neither a regression nor an unrelated discovery; not a reason for a send-back) |
-| Regression: to report read failures, the fix adds local persistent storage that was not requested, and it records even input that must not be stored | `Agree` | Judge whether the original finding is `Fixed` separately. The storage violation is `Regression N` (design verification: in the verdict, `RETRY`; code verification: recorded outside the verdict for the final check) |
+| Regression: to report read failures, the fix adds local persistent storage that was not requested, and it records even input that must not be stored | `Agree` | Judge whether the original finding is `Fixed` separately. The storage violation is `Regression N`, included in the verdict (`RETRY`) |

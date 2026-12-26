@@ -37,7 +37,7 @@ Before starting work, resolve the `develop` and `test` procedures of the reposit
 
 2. **Get the input (Remaining items)**: following [_shared/rebuttal.md](../_shared/rebuttal.md) § 1.2, take as input only the
    Remaining items of **the latest one** of the marker-carrying `RETRY` comments whose body line 1 is
-   `step=review-code` or `step=verify-code` (do not read earlier reports. Regressions found by verify-code are outside the verdict, so they are not in the Remaining items).
+   `step=review-code` or `step=verify-code` (do not read earlier reports).
    `previous_verdict` (via the harness) is for reference only; the source of truth for the input is this comment.
 
 ```bash
@@ -58,7 +58,7 @@ kaji issue read-verdicts [issue_id] --for fix-code
 
 ### Step 2: Decide how to respond
 
-Decide `Agree` or `Rebuttal` **one at a time** for each row of the Remaining items, and build the Disposition table following [_shared/rebuttal.md](../_shared/rebuttal.md).
+Decide `Agree` or `Rebuttal` **one at a time** for each row of the Remaining items, including `Regression N` rows, and build the Disposition table following [_shared/rebuttal.md](../_shared/rebuttal.md).
 
 - Format of the Disposition table, versions, splitting into child IDs: § 1.1 / § 1.2
 - Rebut only when § 2 allows it

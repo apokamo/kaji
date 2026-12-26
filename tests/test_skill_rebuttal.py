@@ -82,6 +82,11 @@ def _section(text: str, heading: str, next_prefix: str) -> str:
     return text[begin : end if end != -1 else len(text)]
 
 
+def _flat(text: str) -> str:
+    """折り返しで行をまたぐ語句を照合できるよう、連続する空白を 1 つの空白にまとめる。"""
+    return re.sub(r"\s+", " ", text)
+
+
 @pytest.fixture(scope="module")
 def rebuttal() -> str:
     return _REBUTTAL.read_text(encoding="utf-8")
@@ -150,20 +155,49 @@ def test_rebuttal_defines_child_ids_and_missing_cases(rebuttal: str) -> None:
 
 
 @pytest.mark.medium
-def test_rebuttal_regression_table_covers_verify_skills(rebuttal: str) -> None:
-    table = _section(
-        rebuttal, "How the verifying side handles regressions", "\n\nThe following checks"
-    )
-    rows = {
-        line.split("|")[1].strip(): line for line in table.splitlines() if line.startswith("| `")
-    }
-    for skill in VERIFY_SKILLS:
-        matches = [row for key, row in rows.items() if f"`{skill}`" in key]
-        assert len(matches) == 1, skill
-        if skill == "kaji-issue-verify-code":
-            assert "Only recorded and reported" in matches[0]
-        else:
-            assert "Included in the verdict (`RETRY`)" in matches[0], skill
+def test_rebuttal_has_one_regression_rule_for_every_verifying_side(rebuttal: str) -> None:
+    """修正による退行は、確認側のどの skill でも判定に含める。skill ごとの表や例外はない。"""
+    section = _section(rebuttal, "## 5. Regressions from the fix and new findings", "\n## ")
+    assert not [line for line in section.splitlines() if line.startswith("|")]
+    flat = _flat(section)
+    assert flat.count("in the verdict (`RETRY`)") == 1
+    begin = flat.index("in the verdict (`RETRY`)")
+    rule = flat[flat.rindex(". ", 0, begin) : begin]
+    assert "verifying side" in rule and "regression" in rule
+    # スレッドの数え方の注記だけは残す
+    note = flat[begin : flat.index("The following checks")]
+    assert "`kaji-pr-verify`" in note and "population for thread aggregation" in note
+    assert "kaji-i-dev-final-check" not in flat
+
+
+@pytest.mark.medium
+def test_rebuttal_exempts_verify_code_test_and_gate_failures(rebuttal: str) -> None:
+    """合格の条件を満たさないことは「発見」ではなく、判定外に書いて済ませられない。"""
+    section = _section(rebuttal, "## 5. Regressions from the fix and new findings", "\n## ")
+    listed = section[section.index("The following checks") :]
+    items = [_flat(item) for item in re.split(r"^- ", listed, flags=re.MULTILINE)[1:]]
+    verify_code = [item for item in items if "`kaji-issue-verify-code`" in item]
+    assert len(verify_code) == 1
+    assert "tests" in verify_code[0] and "gate" in verify_code[0]
+    # 既存の 3 つの確認は残る
+    assert sum("verify-change" in item for item in items) == 2
+    assert sum("`kaji-issue-review-ready`" in item for item in items) == 1
+    opening = _flat(section[: section.index("- **Regression from the fix**")])
+    assert "not a finding" in opening
+
+
+@pytest.mark.medium
+def test_rebuttal_verifying_side_output_has_three_sources(rebuttal: str) -> None:
+    """元の指摘がすべて閉じても、検査で見つけたものが残件表で修正側に渡る。"""
+    section = _section(rebuttal, "### 1.2 Remaining items and handoff", "\n### ")
+    begin = section.index("- **Verifying side output**")
+    output = _flat(section[begin : section.index("\n\n", begin)])
+    for source in ("rows that are not closed", "regressions", "checks listed in § 5"):
+        assert source in output, source
+    id_row = next(line for line in section.splitlines() if line.startswith("| ID | `Finding N`"))
+    assert "checks listed in § 5" in id_row
+    fix_code = next(ln for ln in section.splitlines() if ln.startswith("| `kaji-issue-fix-code` |"))
+    assert "outside the verdict" not in fix_code
 
 
 @pytest.mark.medium
@@ -344,12 +378,8 @@ def test_verify_skill_uses_result_words_and_regression_rule(name: str) -> None:
     for word in RESULT_WORDS:
         assert word in text, (name, word)
     assert re.search(r"regressions? (?:caused by|introduced by|from) the fix", text, re.IGNORECASE)
-    expected = (
-        "only recorded and reported"
-        if name == "kaji-issue-verify-code"
-        else "included in the verdict"
-    )
-    assert expected in text.lower(), name
+    assert "included in the verdict" in text.lower(), name
+    assert "only recorded and reported" not in text.lower(), name
     assert "report-unrelated-issues.md" in text
 
 
@@ -419,6 +449,29 @@ def test_docs_drop_no_new_findings_wording(doc: str) -> None:
 
 
 @pytest.mark.medium
+@pytest.mark.parametrize(
+    ("doc", "anchor", "words"),
+    (
+        ("shared_skill_rules.md", "New findings on the verifying side", ("tests", "gate")),
+        ("shared_skill_rules.ja.md", "確認側の新規指摘", ("テスト", "gate")),
+        ("workflow_completion_criteria.md", "new findings on the checking side", ("tests", "gate")),
+        ("workflow_completion_criteria.ja.md", "確認側の新規指摘", ("テスト", "gate")),
+    ),
+)
+def test_docs_do_not_exclude_test_and_gate_failures(
+    doc: str, anchor: str, words: tuple[str, ...]
+) -> None:
+    """確認側の新規指摘を「退行に限る」とだけ書かず、verify-code の失敗の判定を別に示す。"""
+    text = (_ROOT / "docs" / "dev" / doc).read_text(encoding="utf-8")
+    begin = text.index(anchor)
+    paragraph = text[begin : text.index("\n\n", begin)]
+    assert "kaji-issue-verify-code" in paragraph
+    assert "§ 5" in paragraph
+    for word in words:
+        assert word in paragraph, word
+
+
+@pytest.mark.medium
 def test_shared_skill_rules_lists_rebuttal_in_reference_table() -> None:
     text = (_ROOT / "docs" / "dev" / "shared_skill_rules.md").read_text(encoding="utf-8")
     assert "新規指摘を行わない原則" not in text
@@ -431,6 +484,97 @@ def test_report_unrelated_issues_has_verify_usage() -> None:
     section = _section(text, "## Use on the verifying side", "\n## ")
     assert "Observations outside the verdict" in section
     assert "git diff [git_remote]/[default_branch]...HEAD" in section
+
+
+# ============================================================
+# verify-code の判定（修正による退行と、テスト・gate の失敗）
+# ============================================================
+
+
+def _status_rows(text: str) -> dict[str, str]:
+    section = _section(text, "### Choosing the status", "\n## ")
+    rows = [line for line in section.splitlines() if re.match(r"^\| [A-Z]+ \|", line)]
+    return {row.split("|")[1].strip(): row for row in rows}
+
+
+def _failure_rows() -> list[list[str]]:
+    section = _section(_skill("kaji-issue-verify-code"), "#### 2.3 ", "\n#### ")
+    lines = [line for line in section.splitlines() if line.startswith("| ")]
+    return [[cell.strip() for cell in line.strip().strip("|").split(" | ")] for line in lines[1:]]
+
+
+@pytest.mark.medium
+def test_verify_code_template_puts_regression_in_remaining_items() -> None:
+    text = _skill("kaji-issue-verify-code")
+    decision = _section(text, "## Decision on the Disposition table", "\n## ")
+    assert "| Finding | Result | Reason |" in decision
+    assert "| Regression 1 | (included in the verdict) |" in decision
+    remaining = _section(text, "## Remaining items (for Changes Requested)", "\n## ")
+    assert "| ID | Summary | Basis | Origin |" in remaining
+    origins = {
+        line.split("|")[1].strip(): line.split("|")[-2].strip()
+        for line in remaining.splitlines()
+        if re.match(r"^\| (Finding|Regression) \d", line)
+    }
+    assert origins["Regression 1"] == "`Regression`"
+    # 失敗だけで差し戻すときの、新しい Finding の行
+    assert "`Initial`" in origins.values()
+
+
+@pytest.mark.medium
+def test_verify_code_status_covers_regressions_failures_and_comparison() -> None:
+    text = _skill("kaji-issue-verify-code")
+    rows = _status_rows(text)
+    assert set(rows) == {"PASS", "RETRY", "ABORT"}
+    assert "no regression" in rows["PASS"]
+    assert "tests" in rows["PASS"] and "gate" in rows["PASS"]
+    assert "Remaining items" in rows["RETRY"]
+    assert "Regression N" in rows["RETRY"] and "2.3" in rows["RETRY"]
+    assert "comparison" in rows["ABORT"]
+    section = _flat(_section(text, "### Choosing the status", "\n## "))
+    assert "`ABORT` takes priority over `RETRY`" in section
+
+
+@pytest.mark.medium
+def test_verify_code_pass_condition_reads_the_comparison_verdict() -> None:
+    """比較は記録がない・古い場合も exit 0 で空の regressions を返すので、verdict まで見る。"""
+    step1 = _flat(_section(_skill("kaji-issue-verify-code"), "### Step 1:", "\n### Step 2:"))
+    assert "`known_failures`" in step1
+    assert "`verdict: ok`" in step1 and "`regressions: []`" in step1
+    assert "known failures that remain do not fail" in step1
+
+
+@pytest.mark.medium
+def test_verify_code_sorts_failures_by_cause() -> None:
+    rows = _failure_rows()
+    by_finding = next(row for row in rows if "input finding" in row[0])
+    # 1 つの結果区分に固定せず、§ 4 と元の ID に従う
+    assert "§ 4" in by_finding[1] and "original ID" in by_finding[1]
+    assert not any(f"`{word}`" in by_finding[1] for word in RESULT_WORDS)
+    by_fix = next(row for row in rows if "fix diff" in row[0])
+    assert "`Regression N`" in by_fix[1]
+    unknown = next(row for row in rows if "`Finding N`" in row[1])
+    assert "cannot be confirmed" in unknown[0] and "changing this branch" in unknown[0]
+    assert "`Initial`" in unknown[1]
+    aborts = [row[0] for row in rows if "`ABORT`" in row[1]]
+    assert len(aborts) == 2
+    assert any("does not fix" in cause for cause in aborts)
+    assert any("comparison" in cause for cause in aborts)
+
+
+@pytest.mark.medium
+def test_fix_code_decides_each_regression_row() -> None:
+    text = _skill("kaji-issue-fix-code")
+    step2 = _flat(_section(text, "### Step 2:", "\n### Step 3:"))
+    sentence = step2[: step2.index("build the Disposition table")]
+    assert "**one at a time**" in sentence and "`Regression N`" in sentence
+
+
+@pytest.mark.medium
+def test_dev_final_check_does_not_read_observations_of_verify_code() -> None:
+    text = _skill("kaji-i-dev-final-check")
+    assert "Observations outside the verdict from verify-code" not in text
+    assert "does not include regressions" not in text
 
 
 # ============================================================

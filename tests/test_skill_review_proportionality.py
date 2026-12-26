@@ -35,7 +35,6 @@ SECTION_HEADINGS = (
     "## 6. Examples",
 )
 OBSERVATION_KINDS = (
-    "Regression caused by the fix",
     "Suggestion on the fix",
     "Unrelated discovery",
 )
@@ -278,13 +277,16 @@ def test_rule_verify_side(rule: str) -> None:
     assert "same cause" in section and "`Unresolved / remains`" in section
     assert "not a new `Regression N`" in section
     assert "simpler option" in section
+    begin = section.index('"Observations outside the verdict"')
+    kinds = section[begin : section.index("When the diff newly introduces", begin)]
     for kind in OBSERVATION_KINDS:
-        assert f"`{kind}`" in section, kind
-    assert "Observations outside the verdict" in section
-    assert "not handed to `kaji-i-dev-final-check` as a regression" in section
-    # 回帰の扱いは rebuttal.md § 5 のまま
+        assert f"`{kind}`" in kinds, kind
+    assert "two kinds" in kinds
+    assert "`Regression caused by the fix`" not in section
+    # 回帰は設計でもコードでも判定に含める（rebuttal.md § 5）
     assert "[rebuttal.md](rebuttal.md) § 5" in section
-    assert "`RETRY`" in section and "only records and reports" in section
+    assert "`RETRY`" in section
+    assert "kaji-i-dev-final-check" not in section
     assert "line count" in section
     # 条件 4 の反論の独立照合
     assert "evidence, the alternative, and the remaining risk" in section
@@ -321,6 +323,9 @@ def test_rule_examples_cover_expected_results(rule: str) -> None:
     simplification = next(row for row in rows if row[0].startswith("Simplification suggestion:"))
     assert "`Fixed`" in simplification[-1]
     assert "not a reason for a send-back" in simplification[-1]
+    regression = next(row for row in rows if row[0].startswith("Regression:"))
+    assert "`RETRY`" in regression[-1]
+    assert "outside the verdict" not in regression[-1]
 
 
 @pytest.mark.medium
@@ -495,9 +500,5 @@ def test_verify_skill_observations_separate_kinds(name: str, header: str) -> Non
     assert any(cell.startswith("Unrelated discovery") for cell in kind_cells)
     note = _flat(observations)
     assert "not a reason for a send-back" in note
-    if name == "kaji-issue-verify-code":
-        assert any(cell.startswith("Regression caused by the fix") for cell in kind_cells)
-        assert "judges only the `Regression caused by the fix` rows" in note
-    else:
-        assert not any(cell.startswith("Regression") for cell in kind_cells)
-        assert "included in the judgment above" in note
+    assert not any("Regression" in cell for row in rows for cell in row)
+    assert "Regressions caused by the fix are included in the" in note

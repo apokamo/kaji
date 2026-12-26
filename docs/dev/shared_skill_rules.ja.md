@@ -25,15 +25,14 @@ workflow 固有の最終判定は `kaji-i-dev-final-check` または `kaji-i-doc
 | 責務 | 担当スキル |
 |------|-----------|
 | 新規指摘 | `kaji-issue-review-design`, `kaji-issue-review-code`, `kaji-i-doc-review` |
-| 修正確認（新規指摘は修正による退行に限る。扱いは skill ごと） | `kaji-issue-verify-design`, `kaji-issue-verify-code`, `kaji-i-doc-verify`, `kaji-pr-verify`, `kaji-incident-verify` |
+| 修正確認（新規指摘は修正による退行に限り、判定に含める） | `kaji-issue-verify-design`, `kaji-issue-verify-code`, `kaji-i-doc-verify`, `kaji-pr-verify`, `kaji-incident-verify` |
 | dev-small の独立レビュー・最終確認 | `kaji-issue-small-change-review`（`review-change` は新規指摘、`verify-change` は修正確認。ただし全体レビューが未完了の範囲には新規指摘可） |
 
 `fix/verify` 系（`kaji-issue-fix-*` / `kaji-issue-verify-*` / `kaji-pr-fix` / `kaji-pr-verify` / `kaji-i-doc-fix` / `kaji-i-doc-verify` / `kaji-incident-fix` / `kaji-incident-verify`）は
 レビューサイクルの収束保証のため、反論の扱いを [`_shared/rebuttal.md`](../../.claude/skills/_shared/rebuttal.md) に揃える。
 修正側は処置表（`同意` / `反論`）で答え、確認側は処置表の行ごとに共通の結果区分で採否を決める。
-確認側の新規指摘は修正による退行に限り、判定に含めるかは `rebuttal.md` § 5 の表に従う
-（`kaji-issue-verify-code` だけ記録・報告にとどめる）。前回の指摘とも修正とも関係のない発見は判定に含めず報告だけにする。
-ただし `verify-change` の全体レビュー・HEAD 時点の検査と、fix-ready の後の `kaji-issue-review-ready` の再レビューは範囲を狭めない。
+確認側の新規指摘は修正による退行に限り、必ず判定に含める（`rebuttal.md` § 5）。前回の指摘とも修正とも関係のない発見は判定に含めず報告だけにする。
+ただし `rebuttal.md` § 5 に挙げた検査は範囲を狭めない。`verify-change` の全体レビュー・HEAD 時点の検査、`kaji-issue-verify-code` が実行するテストと gate（失敗したら `PASS` にしない）、fix-ready の後の `kaji-issue-review-ready` の再レビューである。
 最終確認（`kaji-i-dev-final-check` / `kaji-i-doc-final-check`）の 2 回目以降の `BACK` 系は、理由を `rebuttal.md` § 6 の 3 つに限る。
 設計・コードの 6 skill（設計・コードの `kaji-issue-review-*` / `kaji-issue-fix-*` / `kaji-issue-verify-*`）は加えて [`_shared/review-proportionality.md`](../../.claude/skills/_shared/review-proportionality.md) に従う。この 6 skill の `Must Fix` の定義は、その § 2 だけに置く。違反、対応している使い方で起こる実害、元に戻せない損失か安全上の問題のどれかに当たるものを指す。review は、当たらない指摘をすべて `Should Fix` として報告に残し、差し戻しの理由にしない。Must Fix には、必要な結果と理由を書く。fix は同意した修正の範囲を指摘に見合うよう保ち、定義のどれにも当たらない指摘には `Not a Must Fix` として反論できる。verify はその反論を同じ定義で判定し、結果を満たす別解を受け入れる。他の skill はこのファイルを使わず、そのレビューで反論できるのは `rebuttal.md` § 2 の 4 条件だけである。
 

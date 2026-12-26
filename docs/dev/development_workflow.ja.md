@@ -304,4 +304,4 @@ PR 作成後（`/kaji-i-pr` が PR 番号を追記）:
 | `/kaji-issue-implement` | TDD で実装 + `make check` |
 | `/kaji-issue-review-code` | コードレビュー（新規指摘可） |
 | `/kaji-issue-fix-code` | コード修正 |
-| `/kaji-issue-verify-code` | コード再確認（新規指摘なし。修正による退行は記録のみ。`_shared/rebuttal.md`） |
+| `/kaji-issue-verify-code` | コード再確認（新規指摘は修正による退行と、テスト・gate の失敗だけで、どちらも判定に含める。`_shared/rebuttal.md`） |

@@ -25,15 +25,14 @@ The workflow-specific final judgment belongs to `kaji-i-dev-final-check` or `kaj
 | Responsibility | Skill in charge |
 |------|-----------|
 | New findings | `kaji-issue-review-design`, `kaji-issue-review-code`, `kaji-i-doc-review` |
-| Fix confirmation (new findings are limited to regressions caused by the fix; handling differs per skill) | `kaji-issue-verify-design`, `kaji-issue-verify-code`, `kaji-i-doc-verify`, `kaji-pr-verify`, `kaji-incident-verify` |
+| Fix confirmation (new findings are limited to regressions caused by the fix, which count toward the verdict) | `kaji-issue-verify-design`, `kaji-issue-verify-code`, `kaji-i-doc-verify`, `kaji-pr-verify`, `kaji-incident-verify` |
 | Independent review and final check for dev-small | `kaji-issue-small-change-review` (`review-change` makes new findings, `verify-change` confirms fixes; new findings are still allowed for the parts the full review has not yet covered) |
 
 To guarantee that the review cycle converges, the `fix/verify` family (`kaji-issue-fix-*` / `kaji-issue-verify-*` / `kaji-pr-fix` / `kaji-pr-verify` / `kaji-i-doc-fix` / `kaji-i-doc-verify` / `kaji-incident-fix` / `kaji-incident-verify`)
 aligns its handling of rebuttals with [`_shared/rebuttal.md`](../../.claude/skills/_shared/rebuttal.md).
 The fixing side answers with a disposition table (`同意` (agree) / `反論` (rebut)), and the verifying side decides acceptance per row of the disposition table using the shared result categories.
-New findings on the verifying side are limited to regressions caused by the fix, and whether they count toward the verdict follows the table in `rebuttal.md` § 5
-(only `kaji-issue-verify-code` limits itself to recording and reporting them). Discoveries unrelated to both the previous findings and the fix do not count toward the verdict and are only reported.
-However, the full review and the HEAD-time checks of `verify-change`, and the re-review by `kaji-issue-review-ready` after fix-ready, do not narrow their scope.
+New findings on the verifying side are limited to regressions caused by the fix, and they always count toward the verdict (`rebuttal.md` § 5). Discoveries unrelated to both the previous findings and the fix do not count toward the verdict and are only reported.
+However, the checks listed in `rebuttal.md` § 5 do not narrow their scope: the full review and the HEAD-time checks of `verify-change`, the tests and the gate that `kaji-issue-verify-code` runs (when they fail, the verdict is never `PASS`), and the re-review by `kaji-issue-review-ready` after fix-ready.
 For the final checks (`kaji-i-dev-final-check` / `kaji-i-doc-final-check`), a `BACK`-family verdict from the second run on must have one of the 3 reasons in `rebuttal.md` § 6.
 The six design and code skills (`kaji-issue-review-*` / `kaji-issue-fix-*` / `kaji-issue-verify-*` for design and code) also follow [`_shared/review-proportionality.md`](../../.claude/skills/_shared/review-proportionality.md). Its § 2 is the only definition of `Must Fix` for these skills: a violation, real harm on a path that occurs in supported use, or an irreversible loss or safety problem. The review reports every other finding as `Should Fix`, which is not a reason for a send-back, and writes the required outcome and its reason for each Must Fix item. The fix keeps an agreed fix proportionate, and can rebut a finding that meets none of the definition as `Not a Must Fix`. The verify judges that rebuttal by the same definition, and accepts an alternative fix that meets the outcome. Other skills do not use this file; in their reviews only the four conditions of `rebuttal.md` § 2 allow a rebuttal.
 
