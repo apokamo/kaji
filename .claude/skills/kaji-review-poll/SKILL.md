@@ -44,8 +44,8 @@ On either path, the source of truth for the input (env) / verdict specification 
 | `KAJI_ISSUE_ID` | ✅ | Search key for resolving the PR |
 | `KAJI_PROVIDER_TYPE` | ✅ | ABORT if not `github` |
 | `KAJI_GIT_REMOTE` | ✅ | Resolves owner/repo (`git remote get-url`) |
-| `KAJI_WORKTREE_DIR` | ✅ | cwd for running `git remote get-url` |
-| `KAJI_PR_ID` | Optional | Only when already resolved on the harness side. If unset, obtained with `kaji pr list` |
+| `KAJI_WORKTREE_DIR` | ✅ | cwd for running `git remote get-url`. The PR and its head are looked up in the `[provider.github] repo` of the config found from here |
+| `KAJI_PR_ID` | Optional | Only when already resolved on the harness side. If unset, the entry module looks it up on GitHub |
 | `KAJI_VERDICT_PATH` | Required for PASS | Absolute path of `verdict.yaml` injected by the runner. Used to derive the approval evidence location `<dirname>/review-poll-evidence.json`. If the PASS conditions are met while it is unset, the result is `ABORT` (`evidence unavailable`) |
 
 The entry module (`review_poll_entry`) interprets these env variables as the source of truth. The `exec` step of
@@ -114,7 +114,7 @@ With `eyes` it is in_progress; otherwise it keeps the previous state and waits, 
 | Observation | verdict |
 |------|---------|
 | None of the above is observed after `NO_REACTION_TIMEOUT_SEC` (60s) (including only a stale `+1`, only a `+1` without a summary, only a `+1` on a summary without state, or only a `+1` in the same second as completion) | `BACK_FALLBACK` |
-| No conclusion after `IN_PROGRESS_TIMEOUT_SEC` (1800s), or consecutive GitHub API failures | `ABORT` |
+| No conclusion after `IN_PROGRESS_TIMEOUT_SEC` (1800s), or 3 consecutive GitHub API failures (a `gh` that does not return within 60 seconds counts as a failure) | `ABORT` |
 | During polling or before/after confirmation, the PR head changed from the fixed head / the PR is not open (`head changed`) | `ABORT` |
 | `--head-sha` is not 40 lowercase hex characters, evidence validation or write failed, `KAJI_VERDICT_PATH` unset (`evidence unavailable`) | `ABORT` |
 

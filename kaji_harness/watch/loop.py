@@ -150,12 +150,22 @@ class Facts:
 
 @dataclass
 class PollResult:
-    """1 周の結果。"""
+    """1 周の結果。
+
+    Attributes:
+        exit: 監視を終えてよいか。
+        plan: 周の計画（``kaji watch once`` の出力）。
+        open_triage: 開いている triage タブ。
+        suppressed: 進捗があるまで event を出さない Issue。
+        unconfirmed: ラベルの更新か停止の報告を確かめられなかった Issue。GitHub では済んでいる
+            かもしれない。次の周が確かめるので、次の周がない ``once`` だけが失敗にする（#783）。
+    """
 
     exit: bool
     plan: JsonDict
     open_triage: dict[int, TabRef] = field(default_factory=dict)
     suppressed: frozenset[int] = frozenset()
+    unconfirmed: tuple[int, ...] = ()
 
 
 def _state_labels(labels: list[str]) -> tuple[str, ...]:
@@ -517,7 +527,7 @@ def run_once(deps: WatchDeps, *, dry_run: bool = False) -> PollResult:
     _store_tracking(state, result.tracking)
     store.save_state(state)
 
-    _apply_labels(deps, store, state, issues_by_id, targets)
+    unconfirmed = _apply_labels(deps, store, state, issues_by_id, targets)
     if deps.herdr is not None:
         _launch_triage(
             deps,
@@ -528,7 +538,7 @@ def run_once(deps: WatchDeps, *, dry_run: bool = False) -> PollResult:
             ledger=ledger,
             waiting=frozenset(result.waiting),
         )
-    _report_aborted(deps, store, state, targets)
+    unconfirmed += _report_aborted(deps, store, state, targets)
 
     active = count_active(facts.issues, targets)
     state.empty_polls = state.empty_polls + 1 if active == 0 else 0
@@ -543,7 +553,7 @@ def run_once(deps: WatchDeps, *, dry_run: bool = False) -> PollResult:
             build_payload("watch_exit", repo=deps.repo, issue=None, summary="kaji watch finished"),
             cwd=deps.repo_root,
         )
-    return PollResult(exit=finished, plan=plan)
+    return PollResult(exit=finished, plan=plan, unconfirmed=tuple(unconfirmed))
 
 
 def _peek_state(store: WatchStore) -> WatchState:
@@ -563,8 +573,13 @@ def _apply_labels(
     state: WatchState,
     issues: dict[int, WatchIssue],
     targets: dict[int, Target],
-) -> None:
-    """付ける → 外す の 2 段で付け替え、済んだら ``pending_labels`` から消す。"""
+) -> list[int]:
+    """付ける → 外す の 2 段で付け替え、済んだら ``pending_labels`` から消す。
+
+    Returns:
+        更新を確かめられなかった Issue。
+    """
+    unconfirmed: list[int] = []
     for key in list(state.pending_labels):
         number = int(key)
         issue = issues.get(number)
@@ -580,10 +595,12 @@ def _apply_labels(
                 deps.provider.edit_issue(key, remove_labels=remove)
                 store.append_label_log(number, [], remove)
         except Exception as exc:  # noqa: BLE001 — 書き込みの失敗は次の周で直す（冪等）
-            _console.warning("label update failed for #%s: %s", key, type(exc).__name__)
+            _console.warning("label update failed for #%s: %s: %s", key, type(exc).__name__, exc)
+            unconfirmed.append(number)
             continue
         state.pending_labels.pop(key, None)
         store.save_state(state)
+    return unconfirmed
 
 
 def _owns_tab(state: WatchState, event: EventState, tab: TabRef) -> bool:
@@ -746,8 +763,13 @@ def _triage_workspace(deps: WatchDeps, store: WatchStore, event: EventState) -> 
 
 def _report_aborted(
     deps: WatchDeps, store: WatchStore, state: WatchState, targets: dict[int, Target]
-) -> None:
-    """ラベルが ``aborted`` に揃った Issue に 1 回だけ報告する（marker で重複を防ぐ）。"""
+) -> list[int]:
+    """ラベルが ``aborted`` に揃った Issue に 1 回だけ報告する（marker で重複を防ぐ）。
+
+    Returns:
+        報告を確かめられなかった Issue。
+    """
+    unconfirmed: list[int] = []
     for issue_key, event_key in list(state.pending_reports.items()):
         number = int(issue_key)
         target = targets.get(number)
@@ -760,20 +782,24 @@ def _report_aborted(
         marker = ABORTED_MARKER.format(key=event_key)
         event = state.events.get(event_key)
         try:
-            url = None
-            for comment in deps.provider.list_issue_comments_all(issue_key):
-                if comment.body.splitlines()[:1] == [marker]:
-                    url = comment.ref or None
-                    break
-            if url is None:
-                created = deps.provider.comment_issue(
-                    issue_key, _aborted_body(marker, event, store)
-                )
-                url = created.ref or None
+            # 一覧で読んだコメントには ref がないので、投稿済みかどうかは marker だけで決める
+            report = next(
+                (
+                    comment
+                    for comment in deps.provider.list_issue_comments_all(issue_key)
+                    if comment.body.splitlines()[:1] == [marker]
+                ),
+                None,
+            )
+            if report is None:
+                report = deps.provider.comment_issue(issue_key, _aborted_body(marker, event, store))
         except Exception as exc:  # noqa: BLE001 — 結果不明は次の周に marker 確認からやり直す
-            _console.warning("aborted report failed for #%s: %s", issue_key, type(exc).__name__)
+            _console.warning(
+                "aborted report failed for #%s: %s: %s", issue_key, type(exc).__name__, exc
+            )
+            unconfirmed.append(number)
             continue
-        state.reports[event_key] = ReportState(comment_url=url, notified=True)
+        state.reports[event_key] = ReportState(comment_url=report.ref or None, notified=True)
         state.pending_reports.pop(issue_key)
         store.save_state(state)
         send_notification(
@@ -783,12 +809,13 @@ def _report_aborted(
                 repo=deps.repo,
                 issue=number,
                 summary=_summary(event, store),
-                comment_url=url,
+                comment_url=report.ref or None,
                 pane_id=event.triage_pane if event is not None else None,
                 event_key=event_key,
             ),
             cwd=deps.repo_root,
         )
+    return unconfirmed
 
 
 def _event_file(event: EventState | None, store: WatchStore) -> WatchEventFile | None:

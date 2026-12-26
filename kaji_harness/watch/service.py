@@ -21,7 +21,7 @@ from ..errors import AutoRecoveryLimitReached, ContinueSendRefused, WatchPrecond
 from ..self_command import SelfCommandError, kaji_argv, kaji_command_prefix
 from .constants import AUTO_RECOVERY_LIMITS, POLL_INTERVAL_SECONDS, RETRY_TAB_PREFIX
 from .herdr import WATCH_TAB_LABEL, CliHerdrClient, HerdrClient, tabs_with_label
-from .loop import WatchDeps, WatchProvider, _peek_state, run_once
+from .loop import PollResult, WatchDeps, WatchProvider, _peek_state, run_once
 from .models import OutcomeName, WatchEventFile, WatchRecord
 from .notify import build_payload, send_notification
 from .preflight import WatchContext
@@ -116,14 +116,14 @@ def start(context: WatchContext, herdr: HerdrClient) -> str:
     return f"watch started (pane {pane_id})"
 
 
-def once(deps: WatchDeps, *, dry_run: bool, pane_id: str | None) -> JsonDict:
+def once(deps: WatchDeps, *, dry_run: bool, pane_id: str | None) -> PollResult:
     """1 周分を実行する（``dry_run`` 以外は lock を取る）。
 
     Raises:
         WatchPreconditionError: lock を取れない場合（``watch is running``）。
     """
     if dry_run:
-        return run_once(deps, dry_run=True).plan
+        return run_once(deps, dry_run=True)
     store = deps.store
     try:
         store.acquire_lock(pane_id)
@@ -132,7 +132,7 @@ def once(deps: WatchDeps, *, dry_run: bool, pane_id: str | None) -> JsonDict:
     try:
         if deps.herdr_workspace:
             store.save_origin(deps.herdr_workspace, pane_id)
-        return run_once(deps).plan
+        return run_once(deps)
     finally:
         store.release_lock()
 

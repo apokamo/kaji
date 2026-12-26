@@ -38,7 +38,8 @@ def cmd_watch(args: argparse.Namespace) -> int:
     Returns:
         0 = 正常、2 = 引数の誤り・config / ``[watch]`` / ラベルがない・Herdr の外での書き込み・
         ``[execution] herdr_workspace`` から起動先を決められない（#705）、
-        3 = 予期しないエラー（``send-continue`` の送信が ``failed`` / ``uncertain`` を含む）、
+        3 = 予期しないエラー（``send-continue`` の送信が ``failed`` / ``uncertain``、
+        ``once`` が GitHub への書き込みを確かめられない場合を含む）、
         5 = 自動復旧の上限（追記していない）、6 = 送信台帳が ``continue`` を拒否（送っていない。#661）。
     """
     action: str = args.watch_command
@@ -70,8 +71,17 @@ def cmd_watch(args: argparse.Namespace) -> int:
             assert herdr is not None  # require_herdr=True で検証済み
             print(service.start(context, herdr))
         elif action == "once":
-            plan = service.once(deps, dry_run=dry_run, pane_id=context.herdr_pane_id)
-            print(json.dumps(plan, ensure_ascii=False, indent=2))
+            polled = service.once(deps, dry_run=dry_run, pane_id=context.herdr_pane_id)
+            print(json.dumps(polled.plan, ensure_ascii=False, indent=2))
+            if polled.unconfirmed:
+                issues = ", ".join(f"#{number}" for number in polled.unconfirmed)
+                print(
+                    f"Error: GitHub updates were not confirmed for {issues}. They may already be "
+                    "done. Run 'kaji watch once' again: it reads GitHub first and sends only what "
+                    "is missing.",
+                    file=sys.stderr,
+                )
+                return EXIT_RUNTIME_ERROR
         elif action == "status":
             document = service.status(deps)
             if args.json:

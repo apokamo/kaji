@@ -320,6 +320,9 @@ def test_preconditions_read_inherited_workspace_only_in_caller_mode(
 
 
 class _WatchProvider(_LabelProvider):
+    def without_read_retry(self) -> _WatchProvider:
+        return self
+
     def search_issues_all(self, *, labels: list[str], state: str = "all") -> list[Issue]:
         return []
 

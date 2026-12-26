@@ -10,6 +10,7 @@ provider 化する。**Phase 3-ab の段階では `cli_main.py` の dispatcher �
 
 from __future__ import annotations
 
+import copy
 import json
 import re
 import shutil
@@ -22,6 +23,7 @@ from urllib.parse import quote
 
 from pydantic import BaseModel, ConfigDict, Field, StrictStr, TypeAdapter, ValidationError
 
+from ..gh import GhCall, GhTimeoutError, run_gh
 from ._mappings import labels_to_branch_prefix
 from .context import (
     build_branch_name,
@@ -147,6 +149,8 @@ class GitHubProvider:
         design_dir: ``[paths].design_dir`` config 由来。``IssueContext.design_path`` の
             directory。空文字（無設定）なら ``build_design_path`` 側で legacy default
             ``draft/design`` にフォールバックする（Issue #397）。
+        retry_reads: 読み取りの ``gh`` が時間切れになったとき、1 回だけやり直すか（Issue #783）。
+            呼び出し側が繰り返す読み取りには ``without_read_retry()`` を使う。
     """
 
     repo: str
@@ -155,6 +159,7 @@ class GitHubProvider:
     git_remote: str = "origin"
     worktree_prefix: str = ""
     design_dir: str = ""
+    retry_reads: bool = True
 
     # gh version probe の memo（Issue #372）。dataclass の等価性・repr からは除外する。
     _gh_version: tuple[int, int, int] | None = field(
@@ -166,21 +171,36 @@ class GitHubProvider:
     def is_readonly(self) -> bool:
         return False
 
+    def without_read_retry(self) -> GitHubProvider:
+        """読み取りの時間切れをやり直さない複製を返す。
+
+        呼び出し側が同じ読み取りを繰り返すときに使う（Issue #783）。
+        """
+        clone = copy.copy(self)
+        clone.retry_reads = False
+        return clone
+
     # -------- 内部 ----------
+
+    @property
+    def _read(self) -> GhCall:
+        return GhCall.READ if self.retry_reads else GhCall.READ_ONCE
 
     def _detect_gh_version(self) -> tuple[int, int, int] | None:
         """``gh --version`` を起動し ``(major, minor, patch)`` を返す。
 
         解析できない場合（未知フォーマット・probe 失敗）は ``None``（fail-open）。
-        ``_run_gh()`` の内部で使われるため、無限再帰を避けて ``subprocess.run``
-        を直接呼ぶ。
+        ``_run_gh()`` の内部で使われるため、無限再帰を避けて ``run_gh`` を
+        直接呼ぶ。
 
         Returns:
             解析できた場合は int 3 要素の tuple。解析不能なら ``None``。
         """
         try:
-            proc = subprocess.run(["gh", "--version"], check=False, capture_output=True, text=True)
-        except OSError:
+            proc = run_gh(
+                ["--version"], call=self._read, check=False, capture_output=True, text=True
+            )
+        except (OSError, GhTimeoutError):
             return None
         if proc.returncode != 0:
             return None
@@ -218,7 +238,7 @@ class GitHubProvider:
             )
 
     def _run_gh(
-        self, *args: str, capture: bool = True, stdin_text: str | None = None
+        self, *args: str, call: GhCall, capture: bool = True, stdin_text: str | None = None
     ) -> subprocess.CompletedProcess[str]:
         """``gh`` を subprocess で起動。
 
@@ -226,18 +246,22 @@ class GitHubProvider:
 
         Args:
             args: ``gh`` に渡す引数。
+            call: 呼び出しの用途（読み取りは ``self._read``、書き込みは ``GhCall.WRITE``）。
             capture: stdout / stderr を取得するか。
             stdin_text: 標準入力に渡す文字列。``None`` なら渡さない。
+
+        Raises:
+            GitHubProviderError: ``gh`` がない、起動できない、または時間内に終わらなかった。
         """
         if shutil.which("gh") is None:
             raise GitHubProviderError(
                 "'gh' CLI not found in PATH. Install GitHub CLI to use provider.type='github'."
             )
         self._ensure_gh_version()
-        cmd = ["gh", *args]
         try:
-            return subprocess.run(
-                cmd,
+            return run_gh(
+                args,
+                call=call,
                 check=False,
                 capture_output=capture,
                 text=True,
@@ -245,10 +269,12 @@ class GitHubProvider:
             )
         except OSError as exc:
             raise GitHubProviderError(f"failed to invoke 'gh': {exc}") from exc
+        except GhTimeoutError as exc:
+            raise GitHubProviderError(str(exc)) from exc
 
     def _gh_json(self, *args: str) -> object:
         """``gh ... --json ...`` を起動し JSON を parse して返す。"""
-        proc = self._run_gh(*args)
+        proc = self._run_gh(*args, call=self._read)
         if proc.returncode != 0:
             raise GitHubProviderError(
                 f"gh failed (exit {proc.returncode}): {proc.stderr.strip() or proc.stdout.strip()}"
@@ -272,7 +298,7 @@ class GitHubProvider:
             parse_constant: ``NaN`` / ``Infinity`` / ``-Infinity`` の扱い（``json.loads`` に渡す）。
                 ``None`` なら ``json.loads`` の既定どおり受理する。
         """
-        proc = self._run_gh("api", "--paginate", "--slurp", *args)
+        proc = self._run_gh("api", "--paginate", "--slurp", *args, call=self._read)
         if proc.returncode != 0:
             raise GitHubProviderError(
                 f"gh api failed (exit {proc.returncode}): "
@@ -396,7 +422,7 @@ class GitHubProvider:
         args = ["issue", "create", "--repo", self.repo, "--title", title, "--body", body]
         for label in labels or []:
             args.extend(["--label", label])
-        proc = self._run_gh(*args)
+        proc = self._run_gh(*args, call=GhCall.WRITE)
         if proc.returncode != 0:
             raise GitHubProviderError(
                 f"gh issue create failed: {proc.stderr.strip() or proc.stdout.strip()}"
@@ -460,7 +486,7 @@ class GitHubProvider:
             args.extend(["--add-label", label])
         for label in remove_labels or []:
             args.extend(["--remove-label", label])
-        proc = self._run_gh(*args, stdin_text=body)
+        proc = self._run_gh(*args, call=GhCall.WRITE, stdin_text=body)
         if proc.returncode != 0:
             raise GitHubProviderError(
                 f"gh issue edit failed: {proc.stderr.strip() or proc.stdout.strip()}"
@@ -468,7 +494,9 @@ class GitHubProvider:
         return self.view_issue(issue_id)
 
     def comment_issue(self, issue_id: str, body: str) -> Comment:
-        proc = self._run_gh("issue", "comment", issue_id, "--repo", self.repo, "--body", body)
+        proc = self._run_gh(
+            "issue", "comment", issue_id, "--repo", self.repo, "--body", body, call=GhCall.WRITE
+        )
         if proc.returncode != 0:
             raise GitHubProviderError(
                 f"gh issue comment failed: {proc.stderr.strip() or proc.stdout.strip()}"
@@ -483,7 +511,7 @@ class GitHubProvider:
         args = ["issue", "close", issue_id, "--repo", self.repo]
         if reason:
             args.extend(["--reason", reason])
-        proc = self._run_gh(*args)
+        proc = self._run_gh(*args, call=GhCall.WRITE)
         if proc.returncode != 0:
             raise GitHubProviderError(
                 f"gh issue close failed: {proc.stderr.strip() or proc.stdout.strip()}"
@@ -589,6 +617,7 @@ class GitHubProvider:
             color,
             "--description",
             description,
+            call=GhCall.WRITE,
         )
         if proc.returncode == 0:
             return True
@@ -819,7 +848,7 @@ class GitHubProvider:
         args = ["pr", "merge", str(number), "--repo", self.repo, "--merge"]
         if match_head_commit is not None:
             args.extend(["--match-head-commit", match_head_commit])
-        proc = self._run_gh(*args)
+        proc = self._run_gh(*args, call=GhCall.WRITE)
         if proc.returncode != 0:
             raise GitHubProviderError(
                 f"gh pr merge failed: {proc.stderr.strip() or proc.stdout.strip()}"

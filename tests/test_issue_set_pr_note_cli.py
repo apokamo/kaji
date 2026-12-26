@@ -121,6 +121,10 @@ class _FakeGh:
         self.calls: list[list[str]] = []
         self.fail_edit = False
         self.crash_after_edit = False
+        #: ``issue edit`` never returns; the value tells whether GitHub had stored the body.
+        self.hang_edit: bool | None = None
+        #: Every ``issue view`` after the edit never returns.
+        self.hang_view_after_edit = False
         #: Per ``issue view`` call: drop ``body`` from the response when True.
         self.drop_body: Iterator[bool] = iter(())
 
@@ -130,8 +134,15 @@ class _FakeGh:
             return subprocess.CompletedProcess(cmd, 0, "gh version 2.80.0 (2025-09-01)\n", "")
         if self.crash_after_edit and self.calls[-1:] == [_EDIT]:
             raise RuntimeError("unexpected")
+        edited = _EDIT in self.calls
         self.calls.append(cmd[1:3])
+        if edited and self.hang_view_after_edit and cmd[1:3] == _VIEW:
+            raise subprocess.TimeoutExpired(cmd, cast(float, kwargs["timeout"]))
         if cmd[1:3] == ["issue", "edit"]:
+            if self.hang_edit is not None:
+                if self.hang_edit:
+                    self.body = str(kwargs["input"])
+                raise subprocess.TimeoutExpired(cmd, cast(float, kwargs["timeout"]))
             if self.fail_edit:
                 return subprocess.CompletedProcess(cmd, 1, "", "HTTP 502")
             assert cmd[-2:] == ["--body-file", "-"]
@@ -210,6 +221,32 @@ class TestDispatch:
         assert json.loads(out)["result"] == "not_updated"
         assert "HTTP 502" in err
         assert fake_gh.body == _BEFORE
+
+    @pytest.mark.parametrize(
+        ("stored", "hang_view", "result", "rc"),
+        [
+            pytest.param(True, False, "added", 0, id="stored"),
+            pytest.param(False, False, "not_updated", 3, id="not-stored"),
+            pytest.param(True, True, "unconfirmed", 3, id="cannot-be-read-again"),
+        ],
+    )
+    def test_edit_that_never_returns_is_decided_by_the_body(
+        self,
+        fake_gh: _FakeGh,
+        capsys: pytest.CaptureFixture[str],
+        stored: bool,
+        hang_view: bool,
+        result: str,
+        rc: int,
+    ) -> None:
+        """Issue #783: a timed-out update is not sent again."""
+        fake_gh.hang_edit = stored
+        fake_gh.hang_view_after_edit = hang_view
+        assert _handle_issue(_ARGS) == rc
+        out, err = capsys.readouterr()
+        assert json.loads(out)["result"] == result
+        assert fake_gh.calls == [_VIEW, _EDIT, *([_VIEW] * (2 if hang_view else 1))]
+        assert ("change may already be done" in err) is bool(rc)
 
     def test_missing_body_in_the_first_response_stops_before_the_edit(
         self, fake_gh: _FakeGh, capsys: pytest.CaptureFixture[str]

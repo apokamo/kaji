@@ -328,15 +328,13 @@ class TestGhAuth:
         monkeypatch.setenv("GH_HOST", "enterprise.example.test")
         calls: list[list[str]] = []
 
-        def fake_run(
-            argv: Sequence[str], *, cwd: Path | None, timeout: float, env: dict[str, str] | None
-        ) -> proc.ProcResult:
-            calls.append(list(argv))
-            if "--help" in argv:
-                return _ok("--no-refresh")
-            return _ok("tok" if argv[1] == "auth" else "[]")
+        def fake_run(argv: list[str], **_: object) -> subprocess.CompletedProcess[str]:
+            calls.append(argv)
+            answer = "tok" if argv[1] == "auth" else "[]"
+            stdout = "--no-refresh" if "--help" in argv else answer
+            return subprocess.CompletedProcess(argv, 0, stdout, "")
 
-        monkeypatch.setattr(proc, "_run", fake_run)
+        monkeypatch.setattr("subprocess.run", fake_run)
         ctx = _ctx(config=_config())
         ctx.gh = proc.run_gh
         assert doctor_checks.check_gh_auth(ctx).status is Status.OK

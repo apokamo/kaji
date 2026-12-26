@@ -23,6 +23,7 @@ from kaji_harness.scripts.codex_review_poll import (
     run_polling,
 )
 from kaji_harness.verdict import parse_verdict_block
+from tests.gh_helpers import HangingGh
 
 FIXTURES = Path(__file__).parent / "fixtures" / "codex_review_poll"
 HEAD = "abc123def4567890abc123def4567890abc123de"
@@ -785,6 +786,65 @@ class TestPaginationEndToEnd:
         assert load_evidence(evidence_path).approval.reaction.id == 1
         gh_list_calls = [c for c in calls if not c[-1].endswith(f"/pulls/{PR}")]
         assert gh_list_calls and all("--paginate" in c and "--slurp" in c for c in gh_list_calls)
+
+
+# --- gh that never returns (Issue #783) -------------------------------------
+
+
+def _hanging_gh(
+    monkeypatch: pytest.MonkeyPatch, comments: list[dict[str, object]], hang: dict[str, int]
+) -> HangingGh:
+    routes: dict[str, object] = {
+        str(PR): _pr_object(),
+        "reactions": [_load("reactions_plus_one.json")],
+        "reviews": [[]],
+        "comments": [comments],
+    }
+
+    def respond(args: list[str]) -> str:
+        if args[:2] == ["api", "graphql"]:
+            return json.dumps({"data": _review_threads_data([])})
+        return json.dumps(routes[args[-1].rsplit("/", 1)[1]])
+
+    gh = HangingGh(respond, hang)
+    monkeypatch.setattr("subprocess.run", gh)
+    return gh
+
+
+@pytest.mark.small
+class TestGhHangs:
+    """返らない ``gh`` を 1 回の取得失敗として数え、今ある取り直しに任せる。"""
+
+    def test_one_hang_is_decided_by_the_next_poll(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        findings = [_state_comment(_state_marker(_entry(findings=True)))]
+        gh = _hanging_gh(monkeypatch, findings, {"/comments": 1})
+        progress: list[str] = []
+        assert _run(None, emit_progress=progress.append).state == "done_retry"
+        assert ["api_retry:1/3" in line for line in progress] == [True]
+        # 1 周の中ではやり直さない
+        assert gh.count("/comments") == 2
+
+    def test_three_hangs_abort_with_a_reason(
+        self, monkeypatch: pytest.MonkeyPatch, evidence_path: Path
+    ) -> None:
+        gh = _hanging_gh(monkeypatch, [_pass_summary()], {"/comments": 9})
+        result = _run(evidence_path)
+        assert result.state == "done_abort"
+        assert "gh api failed 3 times in a row" in result.reason
+        assert "did not finish within 60 seconds" in result.reason
+        assert gh.count("/comments") == 3
+        assert not evidence_path.exists()
+
+    def test_hangs_while_finalizing_count_as_failures(
+        self, monkeypatch: pytest.MonkeyPatch, evidence_path: Path
+    ) -> None:
+        summary = _state_comment(_state_marker(_entry(), _entry(findings=None)))
+        gh = _hanging_gh(monkeypatch, [summary], {"graphql": 9})
+        result = _run(evidence_path)
+        assert result.state == "done_abort"
+        assert "gh api failed 3 times in a row" in result.reason
+        assert gh.count("graphql") == 3
+        assert not evidence_path.exists()
 
 
 # --- heartbeat in run_polling (Medium) --------------------------------------

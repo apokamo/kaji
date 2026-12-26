@@ -18,6 +18,7 @@ from typing import Literal, TypeVar
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from ..errors import HarnessError
+from ..gh import GhCall, GhTimeoutError, run_gh
 
 PHASE_THREADS_LOOKUP = "reviewThreads lookup"
 PHASE_COMMENTS_LOOKUP = "thread comments lookup"
@@ -121,7 +122,7 @@ class ReviewThreadResolveFailed(ReviewThreadError):
 
 
 class GitHubGraphQLRequestError(ReviewThreadError):
-    """``gh api graphql`` が非 0 終了した、または起動できなかった。
+    """``gh api graphql`` が非 0 終了した、起動できなかった、または時間内に終わらなかった。
 
     ``gh_stderr`` は CLI handler が自前のメッセージより先に中継する gh の stderr。
     """
@@ -269,6 +270,7 @@ class ResolveOutcome:
 def _run_graphql(
     query: str,
     *,
+    call: GhCall,
     phase: str,
     string_vars: dict[str, str],
     int_vars: dict[str, str] | None = None,
@@ -277,6 +279,7 @@ def _run_graphql(
 
     Args:
         query: GraphQL クエリ文字列（ユーザー入力を埋め込まない）。
+        call: 呼び出しの用途（検索は ``READ``、mutation は ``WRITE``）。
         phase: エラーメッセージに含める処理段階名。
         string_vars: ``-f``（文字列）で渡す GraphQL 変数。
         int_vars: ``-F``（gh が数値へ型変換する）で渡す GraphQL 変数。
@@ -285,17 +288,21 @@ def _run_graphql(
         gh の stdout（JSON 文字列）。
 
     Raises:
-        GitHubGraphQLRequestError: gh を起動できない、または非 0 終了した場合。
+        GitHubGraphQLRequestError: gh を起動できない、非 0 終了した、または時間内に終わらない場合。
     """
-    cmd = ["gh", "api", "graphql", "-f", f"query={query}"]
+    args = ["api", "graphql", "-f", f"query={query}"]
     for key, value in string_vars.items():
-        cmd.extend(["-f", f"{key}={value}"])
+        args.extend(["-f", f"{key}={value}"])
     for key, value in (int_vars or {}).items():
-        cmd.extend(["-F", f"{key}={value}"])
+        args.extend(["-F", f"{key}={value}"])
     try:
-        result = subprocess.run(cmd, capture_output=True, text=True, check=False)
+        result: subprocess.CompletedProcess[str] = run_gh(
+            args, call=call, capture_output=True, text=True, check=False
+        )
     except OSError as exc:
         raise GitHubGraphQLRequestError(phase, f"Error: failed to invoke 'gh': {exc}\n") from exc
+    except GhTimeoutError as exc:
+        raise GitHubGraphQLRequestError(phase, f"Error: {exc}\n") from exc
     if result.returncode != 0:
         raise GitHubGraphQLRequestError(phase, result.stderr or "")
     return result.stdout
@@ -336,6 +343,7 @@ def _thread_has_comment(thread: _ThreadNode, comment_id: str) -> bool:
         after = _next_cursor(comments.page_info, phase=PHASE_COMMENTS_LOOKUP)
         stdout = _run_graphql(
             _THREAD_COMMENTS_QUERY,
+            call=GhCall.READ,
             phase=PHASE_COMMENTS_LOOKUP,
             string_vars={"threadId": thread.id, "after": after},
         )
@@ -381,6 +389,7 @@ def find_review_thread(repo: str, pr_id: str, comment_id: str) -> ReviewThreadRe
             string_vars["after"] = after
         stdout = _run_graphql(
             _REVIEW_THREADS_QUERY,
+            call=GhCall.READ,
             phase=PHASE_THREADS_LOOKUP,
             string_vars=string_vars,
             int_vars={"number": pr_id},
@@ -425,7 +434,10 @@ def resolve_review_thread_for_comment(repo: str, pr_id: str, comment_id: str) ->
     if not thread.viewer_can_resolve:
         raise ReviewThreadPermissionDenied(thread.thread_id, comment_id)
     stdout = _run_graphql(
-        _RESOLVE_MUTATION, phase=PHASE_RESOLVE, string_vars={"threadId": thread.thread_id}
+        _RESOLVE_MUTATION,
+        call=GhCall.WRITE,
+        phase=PHASE_RESOLVE,
+        string_vars={"threadId": thread.thread_id},
     )
     resolved = _parse(
         ResolveReviewThreadPayload, stdout, phase=PHASE_RESOLVE

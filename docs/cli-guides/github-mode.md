@@ -372,6 +372,27 @@ Fix: upgrade GitHub CLI following the
 [official installation instructions](https://github.com/cli/cli#installation),
 then re-run `gh --version` to confirm `>= 2.50.0`.
 
+### 3.6 `'gh ...' did not finish within 60 seconds and was stopped`
+
+Cause: `gh` did not return. kaji stops it after 60 seconds, so that a workflow
+step or `kaji watch` does not wait forever. The limit cannot be configured.
+
+| Call | Limit | After a timeout |
+|---|---|---|
+| Reads | 60 seconds (`kaji doctor`: 30) | Tried once more. Not when the caller already repeats the read (`review-poll`, the `kaji watch` loop, the check after a merge) or in `kaji doctor` |
+| Writes | 60 seconds | Never sent again |
+| `kaji issue` / `kaji pr` commands that pass the output of `gh` through (`view`, `comment`, `checks`, ...) | 60 seconds inside a workflow step. No limit when you run them yourself | Not tried again. Exit code 3 |
+
+Fix:
+
+- When the message says that **the change may already be done**, look at the Issue
+  or PR on GitHub first, and run the command again only if the change is missing.
+  Otherwise a comment, for example, can be posted twice.
+- For other messages, run the command again. If it keeps happening, check the
+  network and `gh auth status`.
+- To wait longer than 60 seconds inside a step (`kaji pr checks --watch`), call
+  `gh` directly.
+
 ## 4. References
 
 - Design: `draft/design/issue-34-github-pr-context-auto-injection-kaji-sy.md`

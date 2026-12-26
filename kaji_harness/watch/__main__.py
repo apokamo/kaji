@@ -9,10 +9,12 @@ import argparse
 import sys
 from dataclasses import replace
 from pathlib import Path
+from typing import cast
 
 from kaji_harness.config import KajiConfig
 from kaji_harness.console_log import configure_console_logging
 from kaji_harness.errors import ConfigLoadError, ConfigNotFoundError, WatchPreconditionError
+from kaji_harness.providers import GitHubProvider
 from kaji_harness.watch.preflight import check_watch_preconditions
 from kaji_harness.watch.service import default_herdr, make_deps, run_loop
 
@@ -39,7 +41,12 @@ def main(argv: list[str] | None = None) -> int:
     except (ConfigNotFoundError, ConfigLoadError, WatchPreconditionError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 2
-    deps = replace(make_deps(context, default_herdr(context)), herdr_workspace=args.herdr_workspace)
+    deps = replace(
+        make_deps(context, default_herdr(context)),
+        # 次の周が読み直すので、時間切れの読み取りを provider ではやり直さない（Issue #783）
+        provider=cast(GitHubProvider, context.provider).without_read_retry(),
+        herdr_workspace=args.herdr_workspace,
+    )
     print(run_loop(deps, pane_id=context.herdr_pane_id))
     return 0
 

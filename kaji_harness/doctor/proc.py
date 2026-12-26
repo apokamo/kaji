@@ -1,6 +1,6 @@
 """``kaji doctor`` の外部コマンド呼び出し口（Issue #671）。
 
-doctor が起動する ``gh`` / ``git`` はすべてここを通す。引数の列で起動し、時間制限・
+doctor が起動する ``gh`` / ``git`` はすべてここを通す。引数の列で（``gh`` は ``kaji_harness.gh`` で）起動し、時間制限・
 ``capture_output``・``check=False`` を必ず付ける。時間切れと起動失敗は ``returncode=None`` で返し、
 呼び出し側が「確認できない」（NG）にする。標準エラーは返さない（表示に使わせないため）。
 """
@@ -12,6 +12,8 @@ import subprocess
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
+
+from .. import gh
 
 #: ``gh`` 1 回の時間制限（秒）。テストでは短く差し替える。
 GH_TIMEOUT_SECONDS = 30.0
@@ -47,30 +49,23 @@ class ProcResult:
         return self.returncode is not None
 
 
-def _run(
-    argv: Sequence[str], *, cwd: Path | None, timeout: float, env: dict[str, str] | None
-) -> ProcResult:
+def run_git(args: Sequence[str], *, cwd: Path) -> ProcResult:
+    """``git <args>`` を時間制限つきで読み取り専用に起動する。"""
     try:
         proc = subprocess.run(
-            list(argv),
+            ["git", *args],
             cwd=cwd,
-            env=env,
             capture_output=True,
             text=True,
             errors="replace",
             check=False,
-            timeout=timeout,
+            timeout=GIT_TIMEOUT_SECONDS,
         )
     except subprocess.TimeoutExpired:
         return ProcResult(returncode=None, timed_out=True)
     except OSError:
         return ProcResult(returncode=None)
     return ProcResult(returncode=proc.returncode, stdout=proc.stdout)
-
-
-def run_git(args: Sequence[str], *, cwd: Path) -> ProcResult:
-    """``git <args>`` を時間制限つきで読み取り専用に起動する。"""
-    return _run(["git", *args], cwd=cwd, timeout=GIT_TIMEOUT_SECONDS, env=None)
 
 
 def run_gh(args: Sequence[str], *, cwd: Path, token: str | None = None) -> ProcResult:
@@ -85,4 +80,20 @@ def run_gh(args: Sequence[str], *, cwd: Path, token: str | None = None) -> ProcR
     env = {**os.environ, **_GH_QUIET_ENV}
     if token is not None:
         env["GH_TOKEN"] = token
-    return _run(["gh", *args], cwd=cwd, timeout=GH_TIMEOUT_SECONDS, env=env)
+    try:
+        proc = gh.run_gh(
+            args,
+            call=gh.GhCall.READ_ONCE,
+            timeout=GH_TIMEOUT_SECONDS,
+            cwd=cwd,
+            env=env,
+            capture_output=True,
+            text=True,
+            errors="replace",
+            check=False,
+        )
+    except gh.GhTimeoutError:
+        return ProcResult(returncode=None, timed_out=True)
+    except OSError:
+        return ProcResult(returncode=None)
+    return ProcResult(returncode=proc.returncode, stdout=proc.stdout)
