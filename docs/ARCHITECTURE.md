@@ -83,7 +83,7 @@ kaji_harness/
   __init__.py
   errors.py       # Error hierarchy (ConfigNotFoundError / SyncError, etc.) — foundation
   fsio.py         # atomic write helper (atomic_write / atomic_write_new / atomic_publish_new) — foundation
-  gh.py           # The only place that starts `gh` (run_gh): time limit, and one retry when the caller asks for it — foundation (#783)
+  gh.py           # The only place that starts `gh` (run_gh): time limit, and one retry when the caller asks for it — provider (#783)
   design_dir.py   # Convention for [paths].design_dir (LEGACY_DESIGN_DIR) and lexical validation — foundation (#397)
   agents.py       # agent capability registry — foundation
   deadline.py     # Hard deadline of an attempt (AttemptDeadline). Single source of computation for the prompt display and the runner backend — foundation (#421)
@@ -160,9 +160,9 @@ kaji_harness/
 Dependencies must never point from a lower layer to an upper layer.
 
 ```
-[foundation]  errors.py / fsio.py / gh.py / design_dir.py / deadline.py ← zero internal kaji_harness dependencies
+[foundation]  errors.py / fsio.py / design_dir.py / deadline.py ← zero internal kaji_harness dependencies
       ▲
-[provider]    providers/                     ← depends only on foundation
+[provider]    providers/ / gh.py             ← depends only on foundation
       ▲
 [application] state.py / artifacts.py / worktree_discovery.py / runner.py / series/ …
       ▲

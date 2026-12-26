@@ -27,6 +27,7 @@ from kaji_harness.commands.pr_review_thread import (
 )
 from kaji_harness.config import ExecutionConfig, KajiConfig, PathsConfig
 from kaji_harness.doctor import proc
+from kaji_harness.errors import HarnessError
 from kaji_harness.gh import GhCall, GhTimeoutError, run_gh
 from kaji_harness.providers.github import GitHubProvider, GitHubProviderError
 from kaji_harness.scripts.maintainer_sweep.github import SweepGitHub, SweepGitHubError
@@ -90,6 +91,11 @@ class TestRunGh:
         with pytest.raises(GhTimeoutError):
             run_gh(["issue", "view"], call=call)
         assert len(gh.calls) == launches
+
+    def test_timeout_is_a_harness_error(self, install_gh: InstallGh) -> None:
+        install_gh({"issue view": 1})
+        with pytest.raises(HarnessError):
+            run_gh(["issue", "view"], call=GhCall.READ_ONCE)
 
     def test_other_failures_are_not_tried_again(self, monkeypatch: pytest.MonkeyPatch) -> None:
         for error in (FileNotFoundError("gh"), subprocess.CalledProcessError(1, ["gh"])):

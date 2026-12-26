@@ -22,6 +22,18 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   - How to adapt: call `gh` directly for these commands, for example
     `gh pr checks <pr> --watch`. See `docs/cli-guides/github-mode.md` § 3.6.
 
+- **`kaji watch once` exits 3 when it cannot confirm a change on GitHub** (#783).
+  A failed label update or stop report was only a warning, and the command exited
+  0. The loop checks again in its next poll, but `once` has no next poll.
+  - What breaks: `kaji watch once` (without `--dry-run`) now exits 3 instead of 0
+    in this case. It still prints the plan to stdout, and names the Issues on
+    stderr.
+  - How to tell if you are affected: run `rg -n 'kaji watch once'` in your scripts
+    and scheduled jobs, and look for callers that use the exit code.
+    `kaji watch once --dry-run` and the loop of `kaji watch start` are unchanged.
+  - How to adapt: run `kaji watch once` again. It reads GitHub first and sends only
+    what is missing. See `docs/cli-guides/watch.md`.
+
 - **`kaji watch` no longer launches a triage for a stop that is already
   resolved** (#737). An event that waited for an open triage tab to close was
   launched without checking whether the stop had been handled in the meantime.
@@ -291,11 +303,16 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **A `gh` that never returns no longer stops a workflow or `kaji watch`** (#783).
   kaji started `gh` without a time limit, so one call that did not return held
   `review-poll`, the preparation before the first step, or the watch forever. Every
-  `gh` now has a limit of 60 seconds. A read is tried once more unless the caller
+  `gh` now has a limit of 60 seconds, except in `kaji doctor` (30 seconds, as before)
+  and in `kaji issue` / `kaji pr` commands that pass the output of `gh` through when
+  you run them yourself (no limit). A read is tried once more unless the caller
   already repeats it. A write is never sent again, and the error says that the
   change may already be done on GitHub. After that, the existing handling of a
   failed `gh` applies: for example, `review-poll` reads again and ends with `ABORT`
   after three failures in a row, and `kaji watch` skips the round.
+- **`kaji watch` no longer posts a second stop report after a post whose result was
+  unknown** (#783). The next poll found the report on the Issue, but took it for
+  missing because a comment read from GitHub carries no URL.
 - **`/kaji-issue-review-design` reviews the whole design before it sends it back**
   (#778). When a source was missing or the design departed from a human decision,
   the skill could return `RETRY` without the design review. The workflow does not

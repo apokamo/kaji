@@ -59,6 +59,10 @@ kaji watch recoveries [--issue N] [--json]    # 自動復旧の一覧（読む�
 `[execution] herdr_workspace` も必要で、`start` は監視が動作中でも設定を求める。`OUTCOME` は `handoff` / `still-working`（`pane_idle` 専用）/
 `not-stalled`（`log_stall` 専用）/ `recovered` と、下の自動復旧の outcome（`retry-sent` は `kaji watch retry` だけが書く）。
 
+`once` は、ラベルの更新か停止の報告を GitHub で確かめられないと、計画を出した後に、対象の Issue を stderr に示して
+exit 3 で終わる。GitHub では済んでいるかもしれない。もう一度 `once` を実行すれば、先に GitHub を読み、足りない分だけを
+送る。常駐の監視は次の周が同じように確かめるので、止まらない（Issue #783）。
+
 ## タブの作り先 workspace（Issue #627）
 
 kaji が作るタブ（`kaji-series-<id>`・`kaji-watch`・`watch-triage-<issue>`・`kaji-retry-<issue>`）は、すべて
@@ -140,7 +144,7 @@ kaji のソースの root で始まる（`<python> -P -c '<bootstrap>' <kaji の
 |------|---------|
 | 0 | 正常（2 周続けて対象が 0 件になって終えた場合、動作中の `start` を含む） |
 | 2 | 引数の誤り・config がない・`[watch]` がない・ラベルがない・github 以外の provider・Herdr の外での `start` / `once` / `retry`（`retry` は `HERDR_WORKSPACE_ID` が無い場合を含む）・`start` / `once`（`--dry-run` なし）で `[execution] herdr_workspace` が未設定か、1 つの workspace に決まらない・`retry` の event に作り先の記録が無い・lock 保持中の `once`・不正な event ファイルや outcome・outcome と event の kind の不一致・`--reason` / `--until` / `--path` の不足や不正・`retry` の workflow を解決できない |
-| 3 | 予期しないエラー（`retry` で記録の後にタブの起動に失敗した場合を含む。記録は残る） |
+| 3 | 予期しないエラー（`retry` で記録の後にタブの起動に失敗した場合を含む。記録は残る。`once` がラベルの更新か停止の報告を確かめられなかった場合も含む。もう一度実行する） |
 | 5 | 自動復旧の上限に達した。追記しない（`retry` はタブも起動しない）。stderr に単位と上限を 1 行出す |
 | 6 | `send-continue` のみ: 共有の送信台帳が claim を拒否した（送り手を問わず attempt あたり 3 回の上限・直前の送信の確定から 120 秒のクールダウン・送信中または結果不明の送信あり・台帳を読めない）。何も送っていない（#661） |
 

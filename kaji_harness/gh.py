@@ -17,6 +17,8 @@ from enum import Enum, auto
 from itertools import takewhile
 from typing import Any
 
+from .errors import HarnessError
+
 #: ``gh`` 1 回の時間制限（秒）。認証の更新中に止めると再ログインが必要になりうるので、短くしない。
 GH_TIMEOUT_SECONDS = 60.0
 
@@ -37,7 +39,7 @@ class GhCall(Enum):
     FORWARD = auto()
 
 
-class GhTimeoutError(RuntimeError):
+class GhTimeoutError(HarnessError):
     """``gh`` が時間内に終わらなかった。"""
 
 

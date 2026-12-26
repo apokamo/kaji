@@ -83,7 +83,7 @@ kaji_harness/
   __init__.py
   errors.py       # エラー階層 (ConfigNotFoundError / SyncError 等) — foundation
   fsio.py         # atomic write helper (atomic_write / atomic_write_new / atomic_publish_new) — foundation
-  gh.py           # `gh` を起動する唯一の場所 (run_gh)。時間制限と、呼び出し側が指定した 1 回のやり直し — foundation (#783)
+  gh.py           # `gh` を起動する唯一の場所 (run_gh)。時間制限と、呼び出し側が指定した 1 回のやり直し — provider (#783)
   design_dir.py   # [paths].design_dir の規約 (LEGACY_DESIGN_DIR) と lexical 検証 — foundation (#397)
   agents.py       # agent capability registry — foundation
   deadline.py     # attempt の hard deadline (AttemptDeadline)。prompt 表示と runner backend の単一計算元 — foundation (#421)
@@ -140,9 +140,9 @@ kaji_harness/
 依存は下位層から上位層へ向かってはならない。
 
 ```
-[foundation]  errors.py / fsio.py / gh.py / design_dir.py / deadline.py ← kaji_harness 内部依存ゼロ
+[foundation]  errors.py / fsio.py / design_dir.py / deadline.py ← kaji_harness 内部依存ゼロ
       ▲
-[provider]    providers/                     ← foundation のみに依存
+[provider]    providers/ / gh.py             ← foundation のみに依存
       ▲
 [application] state.py / artifacts.py / worktree_discovery.py / runner.py / series/ …
       ▲
