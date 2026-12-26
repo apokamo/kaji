@@ -5,74 +5,23 @@ name: kaji-issue-verify-code
 
 # Issue Verify Code
 
-> **Important**: it is recommended to run this skill in a **different session** from the one that did the implementation/fix.
-> Running it in the same session may let the bias from the implementation affect the confirmation decisions.
+For a manual run, a different session from the one that did the implementation or the fix is recommended.
 
-Confirms the code after the fixes.
-
-**Important**: this command decides only "whether the findings were fixed properly, without breaking anything".
-The only new findings it makes are regressions caused by the fix (2.2) and failures of the tests or the gate (2.3).
-This guarantees that the review cycle converges.
-
-The source of truth for judging rebuttals, the result categories, and the handling of regressions is [_shared/rebuttal.md](../_shared/rebuttal.md).
+Checks whether the findings of the code review were resolved, and whether the fix broke anything.
 
 Write human-readable output in the output language: follow [_shared/output-language.md](../_shared/output-language.md).
 
-## When to use
-
-| Timing | Use this skill |
-|--------|----------------|
-| Confirming fixes after `/kaji-issue-fix-code` | ✅ Required |
-| When a new review is needed | ❌ Use `/kaji-issue-review-code` |
-
-**Position in the workflow**: implement → review-code → (fix → **verify**) → kaji-i-dev-final-check → kaji-i-pr → close
-
 ## Input
 
-### Via the harness (context variables)
+`issue_id` and `worktree_dir` are context variables.
 
-**Always injected:**
-
-| Variable | Type | Description |
-|----------|------|-------------|
-| `issue_id` | str | Normalized Issue ID (GitHub number) |
-| `issue_ref` | str | Human-readable Issue reference (`#<issue_id>` on GitHub) |
-| `step_id` | str | Current step ID |
-
-**Injected conditionally:**
-
-| Variable | Type | Condition | Description |
-|----------|------|-----------|-------------|
-| `cycle_count` | int | Steps inside a cycle only | Current iteration number |
-| `max_iterations` | int | Steps inside a cycle only | Upper limit of the cycle |
-
-### Manual run (slash command)
-
-```
-$ARGUMENTS = <issue_id>
-```
-
-### Resolution rule
-
-If the context variable `issue_id` exists, use it.
-Otherwise, use the first argument of `$ARGUMENTS` as `issue_id`.
-
-Via the harness, `issue_ref` is injected into the prompt automatically (formatted per provider in `prompt.py`). On a manual run, derive `#<issue_id>` from `issue_id`.
+In a manual run, `issue_id` is the first argument of `$ARGUMENTS`.
 
 ## Loading background knowledge
 
 Before starting work, resolve the `develop` and `test` procedures of the repository with
 [_shared/project-procedures.md](../_shared/project-procedures.md) and read only the linked sections
 (coding conventions, test conventions).
-
-## Difference between verify and review
-
-| Item | review | verify |
-|------|--------|--------|
-| Purpose | Full review | Confirming fixes only |
-| New findings | Yes | **Only regressions caused by the fix, and failures of the tests or the gate** (both included in the verdict) |
-| Scope | Whole code | The rows of the Disposition table, and the fix diff |
-| When to use | After implementation completes | After fix |
 
 ## Common rules
 
@@ -84,7 +33,8 @@ Before starting work, resolve the `develop` and `test` procedures of the reposit
 
 ### Step 1: Get the context
 
-1. Get the absolute path of the worktree following [_shared/worktree-resolve.md](../_shared/worktree-resolve.md).
+1. Use `[worktree_dir]` from the context variables. In a manual run, resolve it with [_shared/worktree-resolve.md](../_shared/worktree-resolve.md).
+   If the directory does not exist, stop with `ABORT` and point to `/kaji-issue-start [issue_id]`.
 
 2. **Get the previous findings**:
    ```bash
@@ -100,47 +50,53 @@ Before starting work, resolve the `develop` and `test` procedures of the reposit
    To judge the tests and the gate, resolve the `test` and `commit` procedures with
    [_shared/project-procedures.md](../_shared/project-procedures.md) and run them from `[worktree_dir]`.
    If a required procedure (`test` / `commit`) is missing, stop before running the tests or committing and return `ABORT` with the missing-procedure report of [_shared/project-procedures.md](../_shared/project-procedures.md).
-   The pass condition depends on the artifact
-   ([_shared/project-procedures.md § Baseline artifact](../_shared/project-procedures.md#baseline-artifact)):
+   Which commands to run depends on the artifact:
+   [_shared/project-procedures.md § Baseline artifact](../_shared/project-procedures.md#baseline-artifact).
+   A missing artifact means a workflow without a baseline step only when you can confirm that.
+   Do not search Issue comments as the source of truth.
 
-   | Artifact | Pass condition |
-   |----------|----------------|
-   | `known_failures` | Every gate command other than the plain test run exits 0, and the comparison procedure that the repository documents returns `verdict: ok` and `regressions: []`. The known failures that remain do not fail it. Read the `verdict` too: a missing or stale baseline also gives exit code 0 and `regressions: []` |
-   | `clean` / `not_applicable` | Every command of the full tests and the gate exits 0 (`not_applicable` gives no known-failure allowance) |
-   | None, and you can confirm that the workflow has no baseline step | Same as `clean` |
-   | Missing otherwise, unreadable, or stale | The required comparison is impossible (2.3) |
+   **Pass condition**: every command to run exits 0. When the comparison procedure replaces the plain test run
+   (`known_failures`), it must also return `verdict: ok` and `regressions: []`; the known failures that remain do not fail
+   it. Read the `verdict` too: a missing or stale baseline also gives exit code 0 and `regressions: []`.
 
-   When the condition is not met, sort the failure by 2.3. Do not search Issue comments as the source of truth.
+   When the condition is not met, sort the failure by 2.3. When the artifact is missing otherwise, unreadable, or stale,
+   the required comparison is impossible (2.3).
 
-4. **Check the fix diff**: use the versions line of the Disposition table (pre-fix SHA → post-fix SHA) as the base (not the single preceding commit).
+4. **Check the fix diff** from the versions line of the Disposition table ([_shared/rebuttal.md](../_shared/rebuttal.md) § 1.3).
    ```bash
    cd [worktree_dir] && git diff <pre-fix SHA>..<post-fix SHA>
    ```
-   If they are the same SHA (all rebutted, no commit), there is no diff. If the post-fix SHA differs from HEAD, treat it as "a mismatch between the report and the actual state" and
-   mark the affected rows `Unresolved / remains`.
+   If the post-fix SHA differs from HEAD, treat it as "a mismatch between the report and the actual state" and
+   mark the affected rows `Unresolved / remains`. When a recorded version cannot be referenced, follow § 1.4.
 
 ### Step 2: Confirm the fixes
 
 #### 2.1 Decision per row of the Disposition table
 
-For each row (ID) of the Remaining items, judge the row of the Disposition table from the three viewpoints of [_shared/rebuttal.md](../_shared/rebuttal.md) § 4
-(logic, technology, trade-off), and record it with a result category (`Fixed` / `Unresolved / remains` / `Rebuttal accepted / finding withdrawn` /
-`Rebuttal rejected / remains` / `Partially accepted`). Judge child IDs (`Finding N.1` etc.) one child at a time.
+Give each row (ID) of the Remaining items one result category of [_shared/rebuttal.md](../_shared/rebuttal.md) § 4 and the
+reason. Child IDs: § 1.2.
 
-- `Agree` rows: does the fix meet the required outcome of the finding?
-- `Rebuttal` rows: check the claimed condition and the evidence, alternative, and remaining risk. Do not ignore the rebuttal.
-  Under condition 4, check the three-item comparison independently ([_shared/review-proportionality.md](../_shared/review-proportionality.md) § 4)
-- Apply [_shared/review-proportionality.md](../_shared/review-proportionality.md) § 5: a fix whose means differs from the example is `Fixed` when it meets the outcome; another path with the
-  same cause that remains within the finding and the diff makes the row `Unresolved / remains` (not a `Regression N`); an
-  added responsibility without a reason, or a simpler option, does not change the result and may be recorded as a
-  `Suggestion on the fix`. Run the Cumulative comparison only under the condition in § 5; the judgment stays based on the current diff
+- `Agree` rows: decide by [_shared/review-proportionality.md](../_shared/review-proportionality.md) § 5 whether the fix meets the
+  required outcome, also when its means differs from the example or another path with the same cause remains
+- `Rebuttal` rows: never ignore one. Judge it from the three viewpoints of [_shared/rebuttal.md](../_shared/rebuttal.md) § 4.
+  For condition 4 and `Not a Must Fix`, also follow [_shared/review-proportionality.md](../_shared/review-proportionality.md) § 5
+- Cumulative comparison: only under the condition in [_shared/review-proportionality.md](../_shared/review-proportionality.md) § 5
 
-#### 2.2 Regressions caused by the fix (included in the verdict)
+#### 2.2 New findings
 
-Record a defect equivalent to `Must Fix` that the fix diff newly brought in as a **regression caused by the fix**, separately from the original findings, with the number
-`Regression N`, and **include it in the verdict** (`RETRY`). `Should Fix`-level issues in the places the fix changed stay in the report but are not a reason for a send-back.
+Follow [_shared/rebuttal.md](../_shared/rebuttal.md) § 5. Only these are included in the verdict:
 
-#### 2.3 Failures of the tests or the gate (included in the verdict)
+- A `Must Fix`-level regression caused by the fix (`Regression N`): `RETRY`
+- A failure of the tests or the gate: sort it by 2.3
+
+The following are not a reason for a send-back:
+
+- A `Should Fix`-level issue in the places the fix changed: keep it in the report
+- A `Suggestion on the fix` or an `Unrelated discovery` ([_shared/review-proportionality.md](../_shared/review-proportionality.md) § 5): write it under
+  "Observations outside the verdict". Report an `Unrelated discovery` following
+  [_shared/report-unrelated-issues.md](../_shared/report-unrelated-issues.md) § Use on the verifying side
+
+#### 2.3 Failures of the tests or the gate
 
 When the pass condition of Step 1 is not met, never return `PASS`, whatever the cause. Sort each failure by its cause:
 
@@ -155,17 +111,9 @@ When the pass condition of Step 1 is not met, never return `PASS`, whatever the 
 In the row, write the failed command and its result in the Basis, and the required outcome and the reason in the Summary
 ([_shared/review-proportionality.md](../_shared/review-proportionality.md) § 2).
 
-#### 2.4 Suggestions on the fix and unrelated new discoveries
-
-Do **not include in the decision** an optional suggestion on a fix that meets the required outcome (`Suggestion on the fix`,
-[_shared/review-proportionality.md](../_shared/review-proportionality.md) § 5) or discoveries that relate neither to the previous findings nor to the fixes (`Unrelated discovery`); record them
-under "Observations outside the verdict" with their kind. Report unrelated discoveries following
-[_shared/report-unrelated-issues.md](../_shared/report-unrelated-issues.md) § Use on the verifying side.
-A failure of 2.3 is not such a discovery.
-
 ### Step 3: Comment the confirmation result
 
-**Unconditionally add the verdict marker (required)**: **always** add `--verdict-step verify-code --verdict-status <STATUS>` to the decision comment. Replace `<STATUS>` with the status this skill returns in "Verdict output" (`PASS` / `RETRY` / `ABORT`). The CLI adds `<!-- kaji-verdict: step=verify-code status=<STATUS> -->` to line 1 of the body, and `kaji issue resolve-verdict --step verify-code` and the runner's comment fallback identify the issuing step by this marker. Do not omit it even for PASS (conditional adding is forbidden. [docs/dev/shared_skill_rules.md § verdict marker contract](../../../docs/dev/shared_skill_rules.md#verdict-marker-contract-producer--consumer)). Fix the decision before posting, then decide the status.
+**Always** add `--verdict-step verify-code --verdict-status <STATUS>` to the decision comment, whatever the decision. Replace `<STATUS>` with the status this skill returns in "Verdict output" (`PASS` / `RETRY` / `ABORT`). Fix the decision before posting.
 
 ```bash
 kaji issue comment [issue_id] --commit \
@@ -218,22 +166,6 @@ Run the final check with `/kaji-i-dev-final-check [issue_id]`.
 (For Changes Requested)
 Fix again with `/kaji-issue-fix-code [issue_id]`.
 EOF
-```
-
-### Step 4: Completion report
-
-```
-## Code fix confirmation complete
-
-| Item | Value |
-|------|-------|
-| Issue | [issue_ref] |
-| Decision | Approve / Changes Requested |
-
-### Next step
-
-- Approve: final check with `/kaji-i-dev-final-check [issue_id]`
-- Changes Requested: fix again with `/kaji-issue-fix-code [issue_id]`
 ```
 
 ## Verdict output

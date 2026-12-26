@@ -5,79 +5,30 @@ name: kaji-issue-verify-design
 
 # Issue Verify Design
 
-> **Important**: running this skill in a **different session** from the one that did the design or the fix is recommended.
-> Running it in the same session can let the bias from the design work affect the verification.
+For a manual run, a different session from the one that did the design or the fix is recommended.
 
-Verifies the design after the fix.
+Checks whether the findings of the design review were resolved, and whether the fix broke anything.
 
 Write human-readable output in the output language: follow [_shared/output-language.md](../_shared/output-language.md).
 
-**Important**: this command checks only "whether the findings were fixed properly" and the **regressions caused by the fix** that the fix brought in.
-New findings unrelated to both the fix and the previous findings are not included in the verdict. This guarantees that the review cycle converges.
-
-The source of truth for judging Rebuttals, the result categories, and handling regressions is [_shared/rebuttal.md](../_shared/rebuttal.md). In this skill,
-**regressions caused by the fix are included in the verdict** (`RETRY`).
-
-## When to use
-
-| Timing | Use this skill |
-|--------|----------------|
-| Verifying the fix after `/kaji-issue-fix-design` | ✅ Required |
-| A new review is needed | ❌ Use `/kaji-issue-review-design` |
-
-**Position in the workflow**: design → review-design → (fix → **verify**) → implement
-
 ## Input
 
-### Through the harness (context variables)
+`issue_id`, `worktree_dir` and `design_path` are context variables.
+`[design_dir]` below is the directory part of `design_path`.
 
-**Always injected:**
+In a manual run:
 
-| Variable | Type | Description |
-|----------|------|-------------|
-| `issue_id` | str | Normalized Issue ID (GitHub number) |
-| `issue_ref` | str | Human-readable Issue reference (`#<issue_id>` on GitHub) |
-| `step_id` | str | Current step ID |
-
-**Injected under conditions:**
-
-| Variable | Type | Condition | Description |
-|----------|------|-----------|-------------|
-| `cycle_count` | int | Steps inside a cycle only | Current iteration number |
-| `max_iterations` | int | Steps inside a cycle only | Upper limit of the cycle |
-
-### Manual run (slash command)
-
-```
-$ARGUMENTS = <issue_id>
-```
-
-### Resolution rule
-
-If the context variable `issue_id` exists, use it.
-Otherwise use the first argument of `$ARGUMENTS` as `issue_id`.
-
-Through the harness, `issue_ref` is injected into the prompt automatically (formatted per provider in `prompt.py`). In a manual run, derive `#<issue_id>` from `issue_id`.
-
-`[design_dir]` is the directory part of `design_path`; in a manual run, it is the output of `kaji config design-dir`.
+- `issue_id` is the first argument of `$ARGUMENTS`
+- `[design_dir]` is the output of `kaji config design-dir`
 
 ## Background to load
 
-Read the following documents with the Read tool before starting the work.
+Read the following documents before starting the work.
 
 1. **Development procedures**: resolve the `test` procedure (test size definitions and strategy) and the `develop`
    procedure (coding conventions) with [_shared/project-procedures.md](../_shared/project-procedures.md), and read only
    the linked sections. This step runs no tests: when a category is missing, write `<category>: not defined` in the
    report and continue
-
-## Difference between verify and review
-
-| Item | review | verify |
-|------|--------|--------|
-| Purpose | Full review | Fix verification only |
-| New findings | Yes | **Only regressions caused by the fix** (included in the verdict) |
-| Scope | The whole design | The rows of the Disposition table and the fix diff |
-| When used | After the design is complete | After fix |
 
 ## Common rules
 
@@ -89,7 +40,8 @@ Read the following documents with the Read tool before starting the work.
 
 ### Step 1: Get the context
 
-1. Get the absolute path of the worktree by following [_shared/worktree-resolve.md](../_shared/worktree-resolve.md).
+1. Use `[worktree_dir]` from the context variables. In a manual run, resolve it with [_shared/worktree-resolve.md](../_shared/worktree-resolve.md).
+   If the directory does not exist, stop with `ABORT` and point to `/kaji-issue-start [issue_id]`.
 
 2. **Get the previous findings**:
    ```bash
@@ -101,7 +53,8 @@ Read the following documents with the Read tool before starting the work.
    affected rows `Unresolved / remains` according to § 1.4.
 
    Look at the fix diff from the version line of the Disposition table with `git -C [worktree_dir] diff <pre-fix SHA>..<post-fix SHA> -- [design_dir]/`
-   (do not use `HEAD~1` as the base). If the post-fix SHA differs from HEAD, treat it as "mismatch between the report and the actual state".
+   ([_shared/rebuttal.md](../_shared/rebuttal.md) § 1.3). When the post-fix SHA differs from HEAD, § 1.3 applies too.
+   When a recorded version cannot be referenced, follow § 1.4.
 
 3. **Check the current design document**:
    ```bash
@@ -112,36 +65,37 @@ Read the following documents with the Read tool before starting the work.
 
 #### 2.1 Judge each row of the Disposition table
 
-For each row (ID) of the Remaining items, judge the row of the Disposition table from the 3 viewpoints of [_shared/rebuttal.md](../_shared/rebuttal.md) § 4
-(logic, technical, trade-off), and record a result category (`Fixed` / `Unresolved / remains` / `Rebuttal accepted / finding withdrawn` /
-`Rebuttal rejected / remains` / `Partially accepted`). Judge child IDs (`Finding N.1`, etc.) one by one.
+Give each row (ID) of the Remaining items one result category of [_shared/rebuttal.md](../_shared/rebuttal.md) § 4 and the
+reason. Child IDs: § 1.2.
 
-- `Agree` rows: whether the fix meets the required outcome of the finding. When asked to add a primary source or the
-  source of a decision, open the added source (or the copy or quote that "Accessibility rule for primary sources" in
-  `kaji-issue-design` allows) and check that it supports the design claim named in the finding. If it cannot be opened or
-  does not support the claim, the row is `Unresolved / remains`, not a new finding. Check only the claims the finding names
-- `Rebuttal` rows: check the claimed condition, the evidence, the alternative, and the remaining risk. Do not ignore a Rebuttal.
-  Under condition 4, check the three-item comparison independently ([_shared/review-proportionality.md](../_shared/review-proportionality.md) § 4)
-- Apply [_shared/review-proportionality.md](../_shared/review-proportionality.md) § 5: a fix whose means differs from the example is `Fixed` when it meets the outcome; another path with the
-  same cause that remains within the finding and the diff makes the row `Unresolved / remains` (not a `Regression N`); an
-  added responsibility without a reason, or a simpler option, does not change the result and may be recorded as a
-  `Suggestion on the fix`. Run the Cumulative comparison only under the condition in § 5; the judgment stays based on the current diff
+- `Agree` rows: decide by [_shared/review-proportionality.md](../_shared/review-proportionality.md) § 5 whether the fix meets the
+  required outcome, also when its means differs from the example or another path with the same cause remains
+- When the finding asked for a source, check only the claims that the finding names:
 
-#### 2.2 Check for regressions caused by the fix (included in the verdict)
+  | What the fix did | `Fixed` when |
+  |------------------|--------------|
+  | Added a primary source, or the source of a human decision | You opened it (or the copy or quote that "Accessibility rule for primary sources" in `kaji-issue-design` allows), and it supports the claim. If it cannot be opened or does not support the claim, the row is `Unresolved / remains`, not a new finding |
+  | Found no human decision, and rewrote the row as an AI assumption | The rewrite follows "When a finding asks for a source" in `kaji-issue-fix-design`. For every row: you find no human decision in the places it names either, the policy itself is unchanged, and the grounds and where later steps check it are written. Only when the pre-fix design document presented the policy as a human decision, in any column: the grounds also say so and that no source was found. If a condition that applies to the row is not met, the row is `Unresolved / remains`. This does not replace a missing primary source |
 
-Record a `Must Fix`-level defect newly brought in by the fix diff as a **regression caused by the fix**, separately from the original findings, with the number
-`Regression N`, and **include it in the judgment** (`RETRY`). `Should Fix`-level issues in the places the fix changed are kept in the report but are not a reason for a send-back.
+- `Rebuttal` rows: never ignore one. Judge it from the three viewpoints of [_shared/rebuttal.md](../_shared/rebuttal.md) § 4.
+  For condition 4 and `Not a Must Fix`, also follow [_shared/review-proportionality.md](../_shared/review-proportionality.md) § 5
+- Cumulative comparison: only under the condition in [_shared/review-proportionality.md](../_shared/review-proportionality.md) § 5
 
-#### 2.3 Suggestions on the fix and unrelated new discoveries
+#### 2.2 New findings
 
-An optional suggestion on a fix that meets the required outcome (`Suggestion on the fix`, [_shared/review-proportionality.md](../_shared/review-proportionality.md) § 5) and discoveries
-unrelated to both the previous findings and the fix (`Unrelated discovery`) are **not included in the verdict**; record them
-under "Observations outside the verdict". Report unrelated discoveries following
-[_shared/report-unrelated-issues.md](../_shared/report-unrelated-issues.md) § Use on the verifying side.
+Follow [_shared/rebuttal.md](../_shared/rebuttal.md) § 5. A new finding is included in the verdict (`RETRY`) only when it is a
+`Must Fix`-level regression caused by the fix (`Regression N`).
+
+The following are not a reason for a send-back:
+
+- A `Should Fix`-level issue in the places the fix changed: keep it in the report
+- A `Suggestion on the fix` or an `Unrelated discovery` ([_shared/review-proportionality.md](../_shared/review-proportionality.md) § 5): write it under
+  "Observations outside the verdict". Report an `Unrelated discovery` following
+  [_shared/report-unrelated-issues.md](../_shared/report-unrelated-issues.md) § Use on the verifying side
 
 ### Step 3: Comment the verification result
 
-**Always add the verdict marker (required)**: the judgment comment **always** gets `--verdict-step verify-design --verdict-status <STATUS>`. Replace `<STATUS>` with the status this skill returns in "Verdict output" (`PASS` / `RETRY` / `ABORT`). The CLI adds `<!-- kaji-verdict: step=verify-design status=<STATUS> -->` as body line 1, and `kaji issue resolve-verdict --step verify-design` and the runner's comment fallback identify the issuing step by this marker. Do not omit it on PASS either (adding it only under conditions is forbidden; [docs/dev/shared_skill_rules.md § verdict marker contract](../../../docs/dev/shared_skill_rules.md#verdict-marker-contract-producer--consumer)). Settle the judgment before posting, then decide the status.
+**Always** add `--verdict-step verify-design --verdict-status <STATUS>` to the judgment comment, whatever the judgment. Replace `<STATUS>` with the status this skill returns in "Verdict output" (`PASS` / `RETRY` / `ABORT`). Settle the judgment before posting.
 
 ```bash
 kaji issue comment [issue_id] --commit \
@@ -187,29 +141,11 @@ kaji issue comment [issue_id] --commit \
 ## Next step
 
 (For Approve)
-Start the implementation with \`/kaji-issue-implement [issue_id]\`.
+Start the implementation with `/kaji-issue-implement [issue_id]`.
 
 (For Changes Requested)
-Fix again with \`/kaji-issue-fix-design [issue_id]\`.
+Fix again with `/kaji-issue-fix-design [issue_id]`.
 EOF
-```
-
-### Step 4: Completion report
-
-Report in the following format:
-
-```
-## Design fix verification complete
-
-| Item | Value |
-|------|-------|
-| Issue | [issue_ref] |
-| Judgment | Approve / Changes Requested |
-
-### Next step
-
-- Approve: start the implementation with `/kaji-issue-implement [issue_id]`
-- Changes Requested: fix again with `/kaji-issue-fix-design [issue_id]`
 ```
 
 ## Verdict output
