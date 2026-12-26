@@ -133,6 +133,11 @@ def test_verify_design_accepts_a_missing_decision_rewritten_as_an_assumption() -
     assert "where later steps check it" in condition
     # 人の決定として示していたかは、出典の欄だけで判断しない
     assert "in any column" in condition
+    # 「記録されていた」の記述は、人の決定として示していた行だけの追加条件で、
+    # 示していなかった行を未解消にする理由にならない
+    assert "Only when the pre-fix design document presented" in condition
+    unresolved = next(s for s in condition.split(". ") if "`Unresolved / remains`" in s)
+    assert "condition that applies" in unresolved
     assert "does not replace a missing primary source" in condition
 
 
