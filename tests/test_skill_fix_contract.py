@@ -97,7 +97,9 @@ def test_verify_skills_name_the_heading_of_the_fix_report(verify: str, fix: str)
 # ============================================================
 
 
-@pytest.mark.parametrize("name", _FIX_SKILLS)
+@pytest.mark.parametrize(
+    "name", (*_FIX_SKILLS, "kaji-issue-verify-design", "kaji-issue-verify-code")
+)
 def test_worktree_is_resolved_only_in_a_manual_run(name: str) -> None:
     item = _flat(_section(_step(name, 1), "1. ", "\n2. "))
     given, _, manual = item.partition("In a manual run")

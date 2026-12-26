@@ -152,6 +152,20 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- **`/kaji-issue-verify-design` and `/kaji-issue-verify-code` follow the shared rules
+  and no longer repeat them** (#795).
+  - verify-design accepts a row that fix-design rewrote as an AI assumption because no
+    human decision was found. It checks that there is no such decision, that the policy
+    is unchanged, and that the grounds and a later check are written. The text could be
+    read as leaving such a row unresolved. This does not replace a missing primary source.
+  - In a workflow, both skills work in the `worktree_dir` that kaji passes. A manual
+    run still reads it from the Issue body.
+  - Both skills point to the rule for a recorded version that can no longer be
+    referenced (`_shared/rebuttal.md` § 1.4).
+  - The completion report on stdout is gone. The Issue comment and the verdict carry
+    the same information.
+  - Unchanged: the other conditions for `PASS`, `RETRY` and `ABORT`, the columns of the
+    tables, and the verdict marker.
 - **`/kaji-issue-verify-code` sends back regressions and failed tests itself** (#794).
   It used to record a regression caused by the fix and still return `PASS`, and did not
   say what to return when the tests failed.

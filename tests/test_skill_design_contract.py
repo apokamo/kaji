@@ -246,18 +246,26 @@ def test_review_design_continues_without_an_accessible_source() -> None:
 
 def test_verify_design_checks_that_added_sources_support_the_claim() -> None:
     judge = _section(_VERIFY_DESIGN, "#### 2.1 ", "\n#### ")
-    agree = _flat(judge[judge.index("- `Agree` rows") : judge.index("- `Rebuttal` rows")])
-    assert "supports the design claim named in the finding" in agree
-    assert "cannot be opened or does not support the claim" in agree
-    assert "`Unresolved / remains`" in agree
-    assert "review-design" not in agree
+    row = next(line for line in judge.splitlines() if "| Added a primary source" in line)
+    assert "You opened it" in row
+    assert "supports the claim" in row
+    assert "cannot be opened or does not support the claim" in row
+    assert "`Unresolved / remains`" in row
+    rule = "Accessibility rule for primary sources"
+    assert f'"{rule}" in `kaji-issue-design`' in row
+    assert f"\n### {rule}\n" in _DESIGN.read_text(encoding="utf-8")
+    # 指摘が挙げていない主張まで調べない
+    assert "only the claims that the finding names" in _flat(judge)
 
 
 def test_verify_design_scope_stays_on_findings_and_fix() -> None:
-    intro = _flat(_section(_VERIFY_DESIGN, "# Issue Verify Design", "\n## "))
-    assert "checks only" in intro
-    assert "regressions caused by the fix" in intro
-    assert "not included in the verdict" in intro
+    scope = _flat(_section(_VERIFY_DESIGN, "#### 2.2 ", "\n### "))
+    included, separator, excluded = scope.partition("not a reason for a send-back:")
+    assert separator
+    assert re.search(
+        r"included in the verdict \(`RETRY`\) only when .* caused by the fix", included
+    )
+    assert "`Unrelated discovery`" in excluded
 
 
 # ============================================================

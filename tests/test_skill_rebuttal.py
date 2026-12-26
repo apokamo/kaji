@@ -498,7 +498,7 @@ def _status_rows(text: str) -> dict[str, str]:
 
 
 def _failure_rows() -> list[list[str]]:
-    section = _section(_skill("kaji-issue-verify-code"), "#### 2.3 ", "\n#### ")
+    section = _section(_skill("kaji-issue-verify-code"), "#### 2.3 ", "\n### ")
     lines = [line for line in section.splitlines() if line.startswith("| ")]
     return [[cell.strip() for cell in line.strip().strip("|").split(" | ")] for line in lines[1:]]
 

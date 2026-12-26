@@ -471,11 +471,19 @@ def test_fix_skill_leaves_the_choice_of_fix_to_the_rule(name: str) -> None:
 @pytest.mark.medium
 @pytest.mark.parametrize("name", VERIFY_SKILLS)
 def test_verify_skill_step2_applies_rule(name: str) -> None:
-    step2 = _flat(_section(_skill(name), "### Step 2:", "\n### Step 3:"))
-    assert f"[{_REF}](../{_REF}) § 5" in step2
-    assert "same cause" in step2
-    assert "Run the Cumulative comparison only under the condition in § 5" in step2
-    assert "`Suggestion on the fix`" in step2
+    """決まりは § 5 にだけ書き、skill はそれを使う場面を示す。"""
+    judge = _section(_skill(name), "#### 2.1 ", "\n#### ")
+    items = [_flat(item) for item in re.split(r"^- ", judge, flags=re.MULTILINE)[1:]]
+    section5 = f"[{_REF}](../{_REF}) § 5"
+    agree = next(item for item in items if item.startswith("`Agree` rows"))
+    assert section5 in agree
+    assert "required outcome" in agree
+    assert "differs from the example" in agree and "same cause" in agree
+    rebuttal = next(item for item in items if item.startswith("`Rebuttal` rows"))
+    assert section5 in rebuttal
+    assert "condition 4" in rebuttal and "`Not a Must Fix`" in rebuttal
+    cumulative = next(item for item in items if item.startswith("Cumulative comparison"))
+    assert "only under the condition" in cumulative and section5 in cumulative
 
 
 @pytest.mark.medium
