@@ -353,7 +353,6 @@ def test_test_evidence_is_not_tied_to_pytest(skill: str) -> None:
 def test_review_code_runs_test_commands_outside_the_gate() -> None:
     text = (SKILLS_DIR / "kaji-issue-review-code" / "SKILL.md").read_text(encoding="utf-8")
     assert "Also run every command of the `test` procedure that the `commit` gate does not" in text
-    assert "only when the baseline artifact is `known_failures`, the comparison result" in text
 
 
 def test_typescript_fixture_has_a_test_command_outside_the_commit_gate() -> None:

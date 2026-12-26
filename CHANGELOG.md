@@ -152,6 +152,26 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- **`/kaji-issue-review-code` judges by the same rules as the design and
+  implementation skills, and no longer repeats its checks** (#787).
+  - A structural change that the approved design document needs is not scope mixing.
+    Changes beyond the scope of the Issue are still checked.
+  - For refactor, the tests pass by the decision of Step 1.5, which compares with the
+    baseline when it has known failures. A safety-net test is needed only where the
+    existing tests are not enough; otherwise the implementation completion report
+    gives the evidence. `docs/dev/workflow_completion_criteria.md` says the same.
+  - Without exactly one `type:*` label, or with `type:docs`, the skill returns
+    `ABORT` and names the skill to go to. The text also asked for a send-back, which
+    could let the workflow go on without a code review.
+  - The rules for `Any`, type hints and generic exceptions are gone. The coding
+    conventions of your repository's `develop` procedure apply.
+  - The aspects for each type are one list, and the report shows only those that
+    apply. The conditions for using a real failure log are only in
+    `docs/dev/workflow_completion_criteria.md`.
+  - The completion report on stdout is gone. The Issue comment and the verdict carry
+    the same information.
+  - Unchanged: the conditions for `PASS`, `RETRY`, `BACK` and `BACK_IMPLEMENT`, the
+    definition of `Must Fix`, the verdict marker and the table of remaining items.
 - **`/kaji-issue-review-design` no longer repeats its checks or the shared
   documents** (#779). Each rule that the reviewer and the designer both read is now
   in one place.

@@ -5,21 +5,11 @@ name: kaji-issue-review-code
 
 # Issue Review Code
 
-> **Important**: it is recommended to run this skill in a **different session** from the one that did the implementation/design.
-> Running it in the same session may let the bias from the implementation affect the review decisions.
+For a manual run, a different session from the one that did the implementation is recommended.
 
 Runs a strict code review of the implementation code based on the design document.
 
 Write human-readable output in the output language: follow [_shared/output-language.md](../_shared/output-language.md).
-
-## When to use
-
-| Timing | Use this skill |
-|--------|----------------|
-| After `/kaji-issue-implement` completes | ✅ Required |
-| During implementation | ⚠️ Optional (as an interim review) |
-
-**Position in the workflow**: implement → **review-code** → (fix → verify) → kaji-i-dev-final-check → kaji-i-pr → close
 
 ## Input
 
@@ -34,13 +24,6 @@ Write human-readable output in the output language: follow [_shared/output-langu
 | `step_id` | str | Current step ID |
 | `git_remote` | str | git remote name (resolved from the `provider.<type>.git_remote` config). Used for the base of the diff range, `[git_remote]/[default_branch]` |
 | `default_branch` | str | default branch name (resolved from the `provider.<type>.default_branch` config). Used for the base of the diff range |
-
-**Injected conditionally:**
-
-| Variable | Type | Condition | Description |
-|----------|------|-----------|-------------|
-| `cycle_count` | int | Steps inside a cycle only | Current iteration number |
-| `max_iterations` | int | Steps inside a cycle only | Upper limit of the cycle |
 
 ### Manual run (slash command)
 
@@ -143,9 +126,6 @@ The purpose is to verify the test results independently, without relying only on
 
 5. Record each command that was run, its exit code, and the test totals as the repository's test runner reports them (include them in the comment of Step 3). No particular test runner is required.
 
-> The final gate is `kaji-i-dev-final-check`, which re-runs the equivalent gate according to the artifact status. review-code's position is that the reviewer
-> independently passes a lightweight gate and also cross-checks the quality check evidence presented by the implementer.
-
 ### Step 2: Run the code review
 
 #### Get the type
@@ -156,30 +136,34 @@ Get the type from the Issue labels (several type labels are not allowed, so get 
 kaji issue view [issue_id] --json labels --jq '[.labels[].name] | map(select(startswith("type:")))'
 ```
 
-**Order of precedence of the decision**:
+| `type:*` labels | Action |
+|---|---|
+| None, or two or more | Do not start the review. Return `ABORT`, and point to `/kaji-issue-review-ready` in the `suggestion` |
+| `type:docs` | Do not start the review. Return `ABORT`, and point to `/kaji-i-doc-update` in the `suggestion` |
+| `type:feature` / `type:bug` / `type:refactor` | Apply the aspects of that type |
+| Any other `type:*` | Treat it the same as `type:feature` |
 
-1. **Array has ≥ 2 elements** → several type labels are attached. Do not start the code review; post a send-back to `/kaji-issue-review-ready` as a Must Fix (the duty to limit type labels to one)
-2. **Array is empty** → no type label. Do not start the code review; post a send-back to `/kaji-issue-review-ready` as a Must Fix (the duty of the earlier readiness step to ensure a type label)
-3. **Array has 1 element**: take that element and decide as follows:
-   - **canonical (`type:feature` / `type:bug` / `type:refactor` / `type:docs`)** → apply the corresponding additional aspects
-   - **non-canonical (`type:test` / `type:chore` / `type:perf` / `type:security` etc.)** → treat it the same as `type:feature` (fallback rule)
+For these `ABORT` rows, post a comment with the labels, the skill to go to, and the result of Step 1.5, using
+`--verdict-step review-code --verdict-status ABORT`, and end. Return `ABORT` even when Step 1.5 failed: with `RETRY`,
+the workflow could go on without a code review.
 
 #### Type-specific additional aspects
 
-In addition to the common aspects (1–4, below), check the following per type.
+In addition to the common aspects (1–4, below), check the aspects that apply to the type.
 
-| Aspect | feat | bug | refactor | docs |
-|--------|:----:|:---:|:--------:|:----:|
-| A. **Faithfulness to the IF contract** — Is the IF exactly as in "Interface" and "Usage examples" of the design document? Types, naming, return values, error behavior | ✅ | — | — | — |
-| B. **Existence of a reproduction test and Red→Green evidence** — Does a reproduction test corresponding to "Steps to reproduce" of the design document exist, and does the implementation completion report include the logs of FAIL before and PASS after the implementation? | — | ✅ | — | — |
-| C. **Fixing the spread of same-root defects** — Are the other broken places listed in "Root cause" of the design document fixed at the same time? | — | ✅ | — | — |
-| D. **Guarantee of unchanged behavior** — Do all existing tests PASS and has a safety-net test been added? Has no feature addition or behavior change slipped into `git diff`? | — | — | ✅ | — |
-| E. **Achieving the improvement metrics** — Are the baseline measurements / post-change measurements included in the Issue comments, and do they achieve "Improvement metrics" of the design document? | — | — | ✅ | — |
-| F. **No scope mixing** — Have no changes beyond the type's area of responsibility slipped in (fix/refactor in feat, feat/refactor in bug, feat/fix in refactor, etc.)? | ✅ | ✅ | ✅ | — |
+| Aspect | Applies to |
+|--------|------------|
+| A. **Faithfulness to the IF contract** — Is the IF exactly as in "Interface" and "Usage examples" of the design document? Types, naming, return values, error behavior | feat |
+| B. **Existence of a reproduction test and Red→Green evidence** — Does a reproduction test corresponding to "Steps to reproduce" of the design document exist, and does the implementation completion report include the logs of FAIL before and PASS after the implementation? | bug |
+| C. **Fixing the spread of same-root defects** — Are the other broken places listed in "Root cause" of the design document fixed at the same time? | bug |
+| D. **Guarantee of unchanged behavior** — Is the test result of Step 1.5 a pass? Has a safety-net test been added where the existing tests were not enough? Where they were enough, does the implementation completion report give the evidence? Has no feature addition or behavior change slipped into `git diff`? | refactor |
+| E. **Achieving the improvement metrics** — Are the baseline measurements / post-change measurements included in the Issue comments, and do they achieve "Improvement metrics" of the design document? | refactor |
+| F. **No scope mixing** — Have no changes beyond the scope of the Issue slipped in (another feature, a fix for another bug, refactoring unrelated to the Issue, etc.)? A structural change that the approved design document needs is not scope mixing, whatever the type. | feat, bug, refactor |
 
-> **Escape clause of aspect B (real logs as a substitute for pre-implementation Red)**: when the bug Issue body or what it links to contains real-world failure logs that directly show the OB (failing command, error message, exit code, API response, execution logs of related Issues/PRs, etc.), and the permanent regression test verifies the EB corresponding to that OB, treat those real logs as a substitute for the pre-implementation Red evidence. In that case, do not mark aspect B ❌ only because the implementation completion report has no pre-implementation FAIL log (do not send back only for the lack of a synthetic Red). However, post-fix regression test Green, the quality gates over the affected range (aspect F etc.), and the check for same-root defects (aspect C) are not waived. If the real logs do not correspond to the OB, or the reason is mere labor saving, shortening run time, or after-the-fact convenience, the substitute is not allowed.
-
-**Handling of type=docs**: the source of truth for a docs-only review is `/kaji-i-doc-review`. Coming to this skill is a wrong route → consider a send-back to `/kaji-i-doc-review`.
+For aspect B, a real-world failure log that meets the conditions in
+[workflow_completion_criteria.md § Items to check additionally per type](../../../docs/dev/workflow_completion_criteria.md#items-to-check-additionally-per-type)
+replaces the FAIL log before the fix. Then do not send the work back only because the FAIL log before the fix is missing.
+Write that it was used, and where the log is, in the basis of aspect B in the report.
 
 #### Common aspects (independent of type)
 
@@ -197,24 +181,18 @@ Must / Should by [_shared/review-proportionality.md](../_shared/review-proportio
      A comment that leaves no gap uncorrected, including one in the earlier format, asks for nothing here.
 
 2. **Safety and robustness**:
-   - Is error handling appropriate? (no swallowing, no generic Exception)
+   - Is error handling appropriate? (no swallowing)
    - Are boundary values and null safety considered?
 
 3. **Code quality**:
-   - Are the type hints specific? (no overuse of `Any`)
    - Are the names appropriate and descriptive?
    - Does it comply with the coding conventions of the resolved `develop` procedure? (the source of truth for the conventions is the repository's docs + its lint / type-check settings)
 
 4. **Tests**:
    - Are the tests for the added features sufficient?
-   - Do the implemented tests correspond to "Test strategy" of the design document?
-   - **Verification check by change type (required)**:
-     - [ ] For a runtime code change, are the Small / Medium / Large tests defined in the design document implemented and PASSED?
-     - [ ] For a docs-only / metadata-only / packaging-only change, has the change-specific verification defined in the design document been done?
-     - [ ] Does the reason for not adding permanent tests not contradict the test conventions of the resolved `test` procedure?
-     - [ ] Is the output of the resolved `test` / `commit` commands included in the Issue comments (and, only when the baseline artifact is `known_failures`, the comparison result)?
-   - If tests / verification were not done: **Changes Requested** unless approved in the design review
-   - If there is no output of the resolved `test` / `commit` commands: **Changes Requested** (the output of whatever test runner the repository uses counts)
+   - Have all the tests and the change-specific verification that "Test strategy" of the design document defines been done? If any were not done: **Changes Requested** unless approved in the design review
+   - Does the reason for not adding permanent tests not contradict the test conventions of the resolved `test` procedure?
+   - Do the Issue comments include the implementer's output of the resolved `test` / `commit` commands (and, only when the baseline artifact is `known_failures`, the comparison result)? The output of whatever test runner the repository uses counts. If there is no such output: **Changes Requested**
 
 ### Step 2.5: Staged check of the Completion criteria
 
@@ -224,7 +202,7 @@ Include the results in the Issue comment of Step 3 as evidence for later steps.
 
 ### Step 3: Post the review result comment
 
-**Unconditionally add the verdict marker (required)**: **always** add `--verdict-step review-code --verdict-status <STATUS>` to the decision comment. Replace `<STATUS>` with the status this skill returns per "Verdict output § Choosing the status" (`PASS` / `RETRY` / `BACK` / `BACK_IMPLEMENT` / `ABORT`). The CLI deterministically adds `<!-- kaji-verdict: step=review-code status=<STATUS> -->` to line 1 of the body, and the BACK re-entry detection of `kaji-issue-design` Step 1.6 refers only to this marker (the source of truth for the contract is the CLI code. ADR 008 decision 3). Conditional output such as "add it only on BACK" is forbidden (decision 3. Forgetting it recurs, so always add it, also for `PASS` / `RETRY` etc.). Fix the decision before posting, then fix the status.
+**Always** add `--verdict-step review-code --verdict-status <STATUS>` to the decision comment, whatever the decision. Replace `<STATUS>` with the status this skill returns per "Verdict output § Choosing the status" (`PASS` / `RETRY` / `BACK` / `BACK_IMPLEMENT` / `ABORT`). Fix the decision before posting.
 
 ```bash
 kaji issue comment [issue_id] --commit \
@@ -250,14 +228,9 @@ kaji issue comment [issue_id] --commit \
 
 Target type: `type:___`
 
-| Aspect | Applies to | Result | Basis |
-|--------|:---:|:---:|------|
-| A. Faithfulness to the IF contract | feat | ✅ / ❌ / — | (basis) |
-| B. Reproduction test Red→Green | bug | ✅ / ❌ / — | (basis. If the real-log substitute was applied, say so and state where the real logs showing the OB are) |
-| C. Fixing the spread of same-root defects | bug | ✅ / ❌ / — | (basis) |
-| D. Guarantee of unchanged behavior | refactor | ✅ / ❌ / — | (basis) |
-| E. Achieving the improvement metrics | refactor | ✅ / ❌ / — | (basis) |
-| F. No scope mixing | feat/bug/refactor | ✅ / ❌ | (basis) |
+| Aspect | Result | Basis |
+|--------|:---:|------|
+| (one row for each aspect that applies to the type: its letter and name) | ✅ / ❌ | (basis) |
 
 ## Findings (Must Fix)
 
@@ -297,24 +270,6 @@ EOF
 )"
 ```
 
-### Step 4: Completion report
-
-```
-## Code review complete
-
-| Item | Value |
-|------|-------|
-| Issue | [issue_ref] |
-| Decision | Approve / Changes Requested |
-| Must Fix | N |
-| Should Fix | M |
-
-### Next step
-
-- Approve: final check with `/kaji-i-dev-final-check [issue_id]`
-- Changes Requested: fix with `/kaji-issue-fix-code [issue_id]`
-```
-
 ## Verdict output
 
 After finishing, output the verdict in the following format:
@@ -338,6 +293,6 @@ suggestion: |
 | RETRY | Changes Requested |
 | BACK | The code review found a `Must Fix` in the design (→ design). **Can be issued only when the workflow's `review-code.on` has a `BACK` key** |
 | BACK_IMPLEMENT | The Step 1.4 hard gate fired (Pre-Handoff Review evidence missing). implement Step 8.5 was not run (→ implement) |
-| ABORT | Serious problem (no type label, several type labels, etc.) |
+| ABORT | Serious problem (no type label, several type labels, `type:docs`, etc.) |
 
 > **Authority of valid_statuses**: the single source of the statuses that can be issued is `valid_statuses` injected into the prompt (= the workflow's `step.on.keys()`). Do not return a status that is not in the YAML's `on:` (see: [`docs/dev/workflow-authoring.md`](../../../docs/dev/workflow-authoring.md) § `BACK_*` prefix extension). `BACK` and `BACK_IMPLEMENT` send back to different destinations (design / implement), so a missing-evidence case in Step 1.4 must always use `BACK_IMPLEMENT`, never a bare `BACK`.
