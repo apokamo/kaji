@@ -123,9 +123,10 @@ Verdict output                            同じ
 | 修正の担当がしたこと | `Fixed` とする条件 |
 |---|---|
 | 一次情報か、人の決定の出典を足した | 足された出典を開き、指摘された主張を支えていることを確かめた。開けない出典は、`kaji-issue-design` の「Accessibility rule for primary sources」が認める写しか引用で確かめる。開けないか、支えていなければ、新しい指摘ではなく `Unresolved / remains`（今と同じ） |
-| 人の決定が見つからず、AI の仮定に書き直した | 書き直しが `kaji-issue-fix-design` の「When a finding asks for a source」に従っている。人の決定と書かれていた行なら、方針そのものは元のままで、人の決定と記録されていたことと、出典が見つからなかったことが根拠にある。一次情報の不足には使わない |
+| 人の決定が見つからず、AI の仮定に書き直した | 書き直しが `kaji-issue-fix-design` の「When a finding asks for a source」に従っている。次の 3 つを、どの行でも確かめる。(1) その節が挙げる場所（Issue 本文、人のコメント、既存の契約）を自分でも見て、人の決定が見つからない。(2) 方針が元のままである。(3) 根拠と、後の工程での確認先が書かれている。設計書がその方針を人の決定として示していたなら、そのことと、出典が見つからなかったことも根拠にある。一次情報の不足には使わない |
 
-- 出典の欄が初めから空だった行には「人の決定と記録されていた」事実がない。その場合は、根拠と後の工程での確認先だけを確かめる
+- 人の決定として示していたかは、出典の欄が空かどうかではなく、修正前の設計書の記載全体で判断する。出典の欄が空でも、方針の欄などに「保守者が指定」とあれば、人の決定として示していたことになる
+- どこにもそう書かれていなかった行に求めないのは、「人の決定と記録されていた」という記述だけである。(1)〜(3) は省かない
 - 書き直しがこの節に従っていなければ `Unresolved / remains`。たとえば、方針を変えた、実在する人の決定を見落とした、一次情報の不足を仮定で済ませた、という場合である
 - 後から変えにくい判断を AI の仮定にしていたら、今と同じく `ABORT` になる。`rebuttal.md` § 5 の「An undecided one-way door is `ABORT` whenever it is found」に当たる。2.2 が § 5 を指すので、skill には写さない
 
@@ -137,7 +138,7 @@ Verdict output                            同じ
   | What the fix did | `Fixed` when |
   |------------------|--------------|
   | Added a primary source, or the source of a human decision | You opened it (or the copy or quote that "Accessibility rule for primary sources" in `kaji-issue-design` allows), and it supports the claim. If it cannot be opened or does not support the claim, the row is `Unresolved / remains`, not a new finding |
-  | Found no human decision, and rewrote the row as an AI assumption | The rewrite follows "When a finding asks for a source" in `kaji-issue-fix-design`. When the row was recorded as a human decision, the policy itself is unchanged, and the grounds say so and that no source was found. This does not replace a missing primary source |
+  | Found no human decision, and rewrote the row as an AI assumption | The rewrite follows "When a finding asks for a source" in `kaji-issue-fix-design`: you find no human decision in the places it names either, the policy itself is unchanged, and the grounds and where later steps check it are written. When the pre-fix design document presented the policy as a human decision, in any column, the grounds also say so and that no source was found. This does not replace a missing primary source |
 ```
 
 ### 3. ② worktree の場所（両方）
@@ -275,8 +276,9 @@ reason. Child IDs: § 1.2.
 | 2 つの skill をまとめて扱う | 外す要素 1 つと数える | AI の仮定（同 2。#710「段階 4」の数え方）。完了後の実案件で確かめる | skill ごとに独立した差分にし、片方だけ戻せるようにする |
 | 報告の読み方をコマンドに移すこと | この整理に含めない | AI の仮定（同 3）。review-design で確かめる | Step 1 の 2 の選び方を変えない |
 | 食い違いをどちらに合わせるか | 共通の規約と、先に直した skill | AI の仮定（同 4。#760・#766・#787・#789 と同じ方針）。review-design で確かめる | 「方針」2、3 |
-| #794 の後に行う | 並行させない。実案件での確認は待たない | 順番は人の決定: 保守者の指示（同 5）。確認を待たないことは AI の仮定 | `f09fc247` で反映済み。①〜⑦ が残っていることを確かめた |
-| 出典の欄が初めから空だった行の書き直し | 「人の決定と記録されていた」という記述を求めない | AI の仮定。根拠: `kaji-issue-fix-design` は、人の決定と書かれていた場合にだけ、この記述を求める。review-design で確かめる | 「方針」2 |
+| #794 の後に行う | 並行させない | 人の決定: 保守者の指示（2026-12-27。同 5） | `f09fc247` で反映済み。①〜⑦ が残っていることを確かめた |
+| #794 の実案件での確認を待たない | #794 が main に入った時点で進める | AI の仮定（同 5。後から変えられる）。根拠: 方針確認の結論が「#794 が main に入った後に、起動してよい」であること。#794 が決めた失敗の分け方（2.3 の表）と判定の選び方の表は、この整理で変えないので、#794 に問題が見つかっても、そこだけを直せること。確認先: 変えていないことは review-code が差分で確かめる。実案件への影響は、Issue の「ワークフロー完了後の確認項目」で、`verify-code` を通った 3 件を変更前と比べ、#794 の影響と分けて書く | なし |
+| 人の決定として示していなかった行の書き直し | 「人の決定と記録されていた」という記述だけを求めない。人の決定がないことと、方針が元のままであることは、どの行でも確かめる | AI の仮定。根拠: `kaji-issue-fix-design` は、設計書が人の決定として示していた場合にだけ、この記述を求める。verify-design で確かめる | 「方針」2 |
 | ⑤ の表 | 実行するコマンドの選び方を参照に変え、合格の条件だけを残す | Issue の ⑤。文章の形は AI の仮定で、review-design と review-code で確かめる | 「方針」6 |
 | 表にない食い違い | 直さず記録する | Issue 本文「対象スコープ」 | 「方針」8 |
 
@@ -323,7 +325,7 @@ runtime のコード変更（agent に渡す指示が変わる）。`kaji_harnes
 | 維持 | 両方: 反論の行を無視せず、`rebuttal.md` § 4 で判断する |
 | 維持 | 両方: `Should Fix` 相当の問題、修正への提案、無関係な発見が、差し戻しの理由にならない |
 | 維持 | verify-code: 修正後の版が HEAD と違えば、該当する行を `Unresolved / remains` にする |
-| 整理 | verify-design: 人の決定が見つからないときの行が、`kaji-issue-fix-design` の実在する見出しを指し、方針が元のままであることと、一次情報の不足には使わないことを示す |
+| 整理 | verify-design: 人の決定が見つからないときの行が、`kaji-issue-fix-design` の実在する見出しを指し、人の決定がないことを自分でも確かめること、方針が元のままであること、一次情報の不足には使わないことを示す |
 | 整理 | 両方: Step 1 が渡された `worktree_dir` を使い、手で実行したときだけ `worktree-resolve.md` を使う |
 | 整理 | 両方: 参照できない版の扱いとして § 1.4 を指す |
 | 整理 | 両方: 判定に含めるものと含めないものが、どちらも Step 2.2 にある。verify-code の 2.2 は 2.3 を指し、`rebuttal.md` § 5 が挙げる「Step 2.3」が実在する |
@@ -349,7 +351,10 @@ agent が指示どおり動くかを見る恒久テストも足さない。結�
 |---|---|---|
 | verify-design: 足された一次情報を開くと、主張を支えていない | 未解消 | 同じ |
 | verify-design: 人の決定が見つからず、`fix-design` の節どおり AI の仮定に書き直した | 未解消とも読める | `Fixed` |
-| verify-design: 同じ書き直しで、方針も変えた | 未解消 | 同じ |
+| verify-design: 同じ書き直しで、方針も変えた（出典の欄が空だった行も含む） | 未解消 | 同じ |
+| verify-design: AI の仮定に書き直したが、Issue のコメントに人の決定がある（出典の欄が空だった行も含む） | 未解消 | 同じ |
+| verify-design: 出典の欄は空で、方針の欄に「保守者が指定」とあった行を書き直したが、そのことが根拠にない | 未解消 | 同じ |
+| verify-design: 人の決定とはどこにも書かれていなかった行を、方針を変えずに AI の仮定に書き直し、根拠と確認先を書いた | 未解消とも読める | `Fixed` |
 | verify-design: 一次情報の不足を、AI の仮定への書き直しで済ませた | 未解消 | 同じ |
 | verify-design: 後から変えにくい判断を、AI の仮定に書き直した | `ABORT`（`rebuttal.md` § 5） | 同じ |
 | 両方: 例と違う手段で直し、求めた結果を満たす | `Fixed` | 同じ |
