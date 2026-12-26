@@ -158,6 +158,8 @@ The design session does not score its own design document. It reads the criteria
 | Required sections | The template in `/kaji-issue-design` Step 2, `/kaji-issue-review-design` Step 1.5 and Step 2 |
 | Completion criteria that can be checked at the design stage | `/kaji-issue-design` Step 2.5, `/kaji-issue-review-design` Step 2.5 |
 
+A missing source, or a departure from a human decision that can be restored, does not end the design review early. The review goes through Step 2 and Step 2.5 and returns these gaps together with its other findings in one `RETRY` report, because the workflow does not run `/kaji-issue-review-design` again after the fix. The Gate Check stops before the review only with `ABORT`: a one-way door is undecided, or a contradiction between sources of truth cannot be resolved. `/kaji-issue-verify-design` opens each added source and checks that it supports the design claim named in the finding.
+
 ## Critical decisions and one-way doors
 
 In `review-ready → design → review-design`, the critical policies and source of truth a human decided are propagated

@@ -44,8 +44,8 @@ Always write the following in its header.
 
 ### 1.2 Remaining items and handoff
 
-A report that returns `RETRY` / a `BACK` variant (initial reviews = `kaji-issue-review-ready` / `kaji-issue-review-design`
-(including the early `RETRY` for missing primary sources) / `kaji-issue-review-code` / `kaji-i-doc-review` / `kaji-incident-review` /
+A report that returns `RETRY` / a `BACK` variant (initial reviews = `kaji-issue-review-ready` / `kaji-issue-review-design` /
+`kaji-issue-review-code` / `kaji-i-doc-review` / `kaji-incident-review` /
 `review` (PR) / `review-change`, verifications, and final-check) always has **Remaining items**: the list of items the
 next fixing side reads. An item not listed in Remaining items is closed. Closed items are not listed in later
 Remaining items (closed findings are not reopened).

@@ -246,6 +246,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **`/kaji-issue-review-design` reviews the whole design before it sends it back**
+  (#778). When a source was missing or the design departed from a human decision,
+  the skill could return `RETRY` without the design review. The workflow does not
+  run it again after the fix, so the design reached the implementation without a
+  review. The skill now reports these gaps together with its other findings, and
+  `/kaji-issue-verify-design` checks that an added source supports the design
+  claim. An undecided one-way door or an unresolved contradiction between sources
+  of truth still stops with `ABORT` before the review. The verdicts, the report
+  format and the workflow transitions are unchanged.
 - **Interrupting Codex and closing its Herdr pane no longer files an incident**
   (#770). The check compared the end of the screen with a fixed text, which the exit
   screen of recent Codex versions (seen with 0.172.0 and 0.180.0) does not match,

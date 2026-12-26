@@ -116,8 +116,10 @@ For each row (ID) of the Remaining items, judge the row of the Disposition table
 (logic, technical, trade-off), and record a result category (`Fixed` / `Unresolved / remains` / `Rebuttal accepted / finding withdrawn` /
 `Rebuttal rejected / remains` / `Partially accepted`). Judge child IDs (`Finding N.1`, etc.) one by one.
 
-- `Agree` rows: whether the fix meets the required outcome of the finding. When asked to add primary sources, whether "References (primary sources)" has
-  verifiable URLs/paths (whether the content of the primary sources is valid is checked by the next `/kaji-issue-review-design`)
+- `Agree` rows: whether the fix meets the required outcome of the finding. When asked to add a primary source or the
+  source of a decision, open the added source (or the copy or quote that "Accessibility rule for primary sources" in
+  `kaji-issue-design` allows) and check that it supports the design claim named in the finding. If it cannot be opened or
+  does not support the claim, the row is `Unresolved / remains`, not a new finding. Check only the claims the finding names
 - `Rebuttal` rows: check the claimed condition, the evidence, the alternative, and the remaining risk. Do not ignore a Rebuttal.
   Under condition 4, check the three-item comparison independently ([_shared/review-proportionality.md](../_shared/review-proportionality.md) § 4)
 - Apply [_shared/review-proportionality.md](../_shared/review-proportionality.md) § 5: a fix whose means differs from the example is `Fixed` when it meets the outcome; another path with the

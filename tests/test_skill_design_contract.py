@@ -1,4 +1,4 @@
-"""設計書を扱う skill の取り決めを検証する（Issue #745、#751、#763）。
+"""設計書を扱う skill の取り決めを検証する（Issue #745、#751、#763、#778）。
 
 skill は agent 向けの手順書で kaji のコードではないため、文章の完全一致ではなく、節の中の要点の語で照合する
 （ファイル I/O のため medium）。
@@ -6,6 +6,7 @@ skill は agent 向けの手順書で kaji のコードではないため、文�
 - 既存の設計書を上書きしないための Step 1.6 の分岐と、設計書を探す場所・書く場所の一致
 - 「長時間 acceptance の配置」の節を、該当する検証があるときだけ求めること
 - 設計書を扱う skill が、``[paths] design_dir`` で設定した場所を見ること
+- 出典の不足や人の決定からの逸脱があっても、設計のレビューを最後まで行うこと
 """
 
 from __future__ import annotations
@@ -23,6 +24,7 @@ pytestmark = pytest.mark.medium
 _SKILLS = Path(__file__).resolve().parent.parent / ".claude" / "skills"
 _DESIGN = _SKILLS / "kaji-issue-design" / "SKILL.md"
 _REVIEW_DESIGN = _SKILLS / "kaji-issue-review-design" / "SKILL.md"
+_VERIFY_DESIGN = _SKILLS / "kaji-issue-verify-design" / "SKILL.md"
 
 _RESERVE_FORMULA = "min(max(300 seconds, 0.1 × T), 0.25 × T)"
 
@@ -174,6 +176,90 @@ def test_review_design_judges_long_running_acceptance_by_applicability() -> None
     assert "even when the subsection is missing" in applies
     nothing = item[item.index("Nothing applies") :]
     assert "not a finding" in nothing
+
+
+# ============================================================
+# 出典の不足や決定からの逸脱: レビューを最後まで行う（Issue #778）
+# ============================================================
+# ``type:*`` ラベルが 1 つに決まらないときの差し戻しは、この取り決めの対象外（今の動作のまま）。
+
+
+def _gate_decision() -> list[str]:
+    """Step 1.5 の判定順の項目 1〜3 を、番号順に返す。"""
+    section = _section(_REVIEW_DESIGN, "#### Order of the Gate Check decision", "\n### Step 2:")
+    items = re.split(r"^\d\. ", section.partition("\nFor `ABORT`")[0], flags=re.MULTILINE)[1:]
+    assert len(items) == 3
+    return [_flat(item) for item in items]
+
+
+def test_review_design_has_no_report_that_skips_the_review() -> None:
+    """``RETRY`` の後に ``review-design`` は再実行されないので、省いたレビューは補われない。"""
+    gate = _flat(_section(_REVIEW_DESIGN, "### Step 1.5:", "\n### Step 2:"))
+    for phrase in ("early return", "do not enter the main review", "The review ends here"):
+        assert phrase not in gate
+    blocks = extract_shell_blocks(_REVIEW_DESIGN.read_text(encoding="utf-8"))
+    report = _only([block for block in blocks if "kaji issue comment" in block])
+    assert "--verdict-status <STATUS>" in report
+
+
+def test_review_design_notes_fixable_gaps_and_goes_on() -> None:
+    fixable = _gate_decision()[2]
+    assert "primary sources or provenance is insufficient" in fixable
+    assert "overwrites, weakens, or demotes" in fixable
+    assert "go on to Step 2" in fixable
+    assert "Must Fix" in fixable
+    assert "one report of Step 3" in fixable
+
+
+def test_review_design_aborts_before_the_review_on_undecided_one_way_door() -> None:
+    stop = _gate_decision()[1]
+    assert "undecided one-way door" in stop
+    assert "contradiction between sources of truth" in stop
+    assert "do not proceed to the normal review; `ABORT`" in stop
+
+
+def test_review_design_enters_the_review_unless_aborted() -> None:
+    opening = _flat(
+        _section(_REVIEW_DESIGN, "### Step 2:", "\n#### ").partition("**Important**")[0]
+    )
+    assert "unless" in opening and "`ABORT`" in opening
+    assert "are listed" not in opening
+    # 指摘を控えた後に ABORT の条件が見つかったとき
+    assert "even when Must Fix items have been noted" in opening
+
+
+def test_review_design_continues_without_an_accessible_source() -> None:
+    section = _flat(
+        _section(_REVIEW_DESIGN, "#### When a primary source is missing or cannot", "\n#### ")
+    )
+    assert "Continue the review" in section
+    assert "each design claim that could not be verified" in section
+    assert "evidence it needs" in section
+    assert "Remaining items" in section
+
+
+def test_review_design_audit_stops_only_for_abort() -> None:
+    audit = _section(_REVIEW_DESIGN, "#### Key decision audit", "\n#### ")
+    ending = _flat(audit[audit.index("\n5. ") :].partition("\n\n")[2])
+    assert "stop with `ABORT`" in ending
+    assert "Must Fix" in ending and "continue" in ending
+    assert "`RETRY`" not in ending
+
+
+def test_verify_design_checks_that_added_sources_support_the_claim() -> None:
+    judge = _section(_VERIFY_DESIGN, "#### 2.1 ", "\n#### ")
+    agree = _flat(judge[judge.index("- `Agree` rows") : judge.index("- `Rebuttal` rows")])
+    assert "supports the design claim named in the finding" in agree
+    assert "cannot be opened or does not support the claim" in agree
+    assert "`Unresolved / remains`" in agree
+    assert "review-design" not in agree
+
+
+def test_verify_design_scope_stays_on_findings_and_fix() -> None:
+    intro = _flat(_section(_VERIFY_DESIGN, "# Issue Verify Design", "\n## "))
+    assert "checks only" in intro
+    assert "regressions caused by the fix" in intro
+    assert "not included in the verdict" in intro
 
 
 # ============================================================

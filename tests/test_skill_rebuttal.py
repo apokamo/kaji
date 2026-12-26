@@ -247,16 +247,6 @@ def test_initial_review_skill_outputs_remaining_table(name: str) -> None:
 
 
 @pytest.mark.medium
-def test_review_design_early_return_has_remaining_table() -> None:
-    text = _skill("kaji-issue-review-design")
-    start = text.index("#### Primary sources or provenance not listed properly")
-    end = text.index("**The review ends here.", start)
-    section = text[start:end]
-    assert "## Remaining items" in section
-    assert "| Finding 1 |" in section
-
-
-@pytest.mark.medium
 def test_pr_fix_maps_external_review_to_finding_ids() -> None:
     text = _skill("kaji-pr-fix")
     assert "Mapping an external review that has no Remaining items" in text
