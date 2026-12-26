@@ -36,7 +36,7 @@ Issue の ①〜⑥ は、`fbfbf0fe` でもすべて残っていた。#778 で�
 | M2a（②）: Step 2 にある、重要判断の確認の節 | 1 | 0 |
 | M2b（②）: チェックリストから写した、記録の書式の行 | 2 | 0 |
 | M3（③）: 省く理由にならない例に付けた説明の行 | 3 | 0 |
-| M4（④）: 25% の条件と、予備時間を含む計算の行 | 2 | 0 |
+| M4（④）: 予備時間を含む計算の内訳の行 | 1 | 0 |
 | M5（⑤）: 重み付けの表と、種類別の観点の見出し | 2 | 0（1 つの一覧になる） |
 | M6（⑥）: 不要な説明の行 | 7 | 0 |
 
@@ -54,8 +54,8 @@ grep -c '^#### Key decision audit' $F
 grep -cE '4 elements|Even for "None"' $F
 # M3: 3
 grep -cE 'shortened with a sample|fixable problems, not reasons|differs by test size' $F
-# M4: 2
-grep -cE '25%|reserve time R' $F
+# M4: 1
+grep -c 'reserve time R' $F
 # M5: 2
 grep -cE '^\*\*(Weighting per type|Type-specific additional viewpoints)' $F
 # M6: 7
@@ -94,8 +94,8 @@ stdout に出していた「Design review complete」の表だけがなくなる
 |---|---|
 | 重要判断の分類、記録の書式、`RETRY` と `ABORT` の選び方の基準 | `_shared/critical-decision-checklist.md` |
 | 重要判断を確かめることと、止まるか続けるかの順序 | レビュー skill Step 1.5 |
-| 長い受け入れ確認に当たる条件、(a) と (b) の内容 | 設計 skill Step 2 |
-| 当たるかどうかの判断と、差し戻しの条件 | レビュー skill Step 2 |
+| 長い受け入れ確認の、(a) の計算の内訳 | 設計 skill Step 2 |
+| 長い受け入れ確認に当たる条件、(b) で確かめること、差し戻しの条件 | レビュー skill Step 2（今の文面のまま。「方針」4） |
 | テストの不足で差し戻す条件 | レビュー skill Step 2（導入先の規約に基準がなくても効くように残す） |
 | 種類ごとに、どこをよく見るか | レビュー skill Step 2 の 1 つの一覧 |
 
@@ -170,14 +170,23 @@ Step 1.5 の「Order of the Gate Check decision」の項目 1 にまとめる。
 |---|---|
 | 217: テストケースの列挙でなく、確かめる観点を書く | 残す |
 | 219〜223: 変更の種類、S/M/L の観点、4 条件に沿った理由、省く根拠の証拠、隔離の方針 | 5 点とも残し、チェック欄の列挙を短い文にまとめる |
-| 224〜226: 長い受け入れ確認 | 当たるかどうかは、設計 skill Step 2「Long-running acceptance」の条件を使い、**検証の内容からレビュー役が判断する**。当たるのに同じ場所の (a) も (b) もなければ、節がなくても `RETRY`。当たらなければ、節がないことも根拠のない「なし」も指摘にしない |
+| 224〜226: 長い受け入れ確認 | 当たる条件（224）、(b) の内容、`RETRY` の条件（225）、当たらないとき（226）は、文面を変えずに残す。変えるのは (a) の括弧の中だけで、計算の内訳を消し、設計 skill Step 2「Long-running acceptance」の (a) の式を指す |
 | 227: 新しいテストが原則要る 5 種類の変更で、テストを省いていれば Changes Requested | 5 種類の列挙と条件を残す。参照だけを直す（①） |
 | 228〜231: 省く理由にならないもの。当たれば Changes Requested | 条件と理由の例を残す。各例の「→」の後の説明だけを消す |
 
 219〜223 をテスト規約への参照だけにしない理由は 2 つある。導入先の規約に同じ基準があるとは限らないことと、222（省く根拠の証拠）はテスト規約の「Review checklist」にもないことである。
 
-④の条件は、設計 skill とレビュー skill で少し言い方が違う（「nested `kaji run`」と「nested full workflow」、「for each fix」の有無）。
-#745 の設計書は、条件を 1 組だけ定めて両方の skill を直しているので、同じ条件として扱い、設計 skill の書き方に合わせる。設計の担当はすでにその条件で節を書いているので、求める内容は増えない。
+④で条件を設計 skill への参照に置き換えないのは、2 つの skill の文面に差があり、置き換えると判定が変わるためである。
+
+| | レビュー skill（224〜225） | 設計 skill（247〜257） | 置き換えたときに変わること | 扱い |
+|---|---|---|---|---|
+| 新しい環境での反復 | 「repeated in a fresh environment」 | 「for each fix」が付く | 修正と関係なく反復する確認が、対象から外れる | 今の文面を残す |
+| 入れ子の実行 | 「nested full workflow」 | 「nested `kaji run`」 | workflow の一部だけの短い実行も、対象に入る | 同上 |
+| (b) | 分ける先と、証跡の置き場所 | 完了条件に書くことも求める | 完了条件に書いていない設計が、差し戻しになる | 同上 |
+| (a) | 実装、検証、回数の上限 × 見積もり、報告、予備時間 R の合計が timeout 以下 | 同じ項目の合計が T 以下。失敗の修正の時間を明記し、R の式もある | なし。失敗の修正は、今の「the whole attempt of that step」にも含まれる。R の式はレビュー skill になく、今も設計 skill を見ないと計算を確かめられない | 設計 skill を指す |
+
+外部 agent と 25% の条件は、どちらの skill でも同じである。
+設計の担当が書く条件とレビューの条件に差があること自体は、合わせると判定が変わるので、この Issue では直さない。Issue 本文の「対象スコープ」に従って食い違いとしてここに記録し、直すなら別の Issue で扱う。
 
 ### 5. ⑤ 種類ごとによく見る点
 
@@ -211,6 +220,7 @@ Step 1.5 の「Order of the Gate Check decision」の項目 1 にまとめる。
 | 記述 | 残す理由 |
 |---|---|
 | テストの不足で差し戻す条件と、その対象の列挙（227〜231） | 導入先の規約に基準がないと、今は差し戻す設計が通ってしまう |
+| 長い受け入れ確認に当たる条件と、(b) の内容（224〜225） | 設計 skill の条件とは範囲が違い、参照に置き換えると判定が変わる（「方針」4） |
 | `ABORT` で書く内容が 2 か所（118〜119 と 348〜349）にあること | 前者は Issue コメント、後者は verdict の `suggestion` の指示で、出す先が違う |
 | 「Criteria for choosing the status」の、`RETRY` と `ABORT` の条件（345〜346） | 判定の条件そのもの。②の対象の行ではない |
 | Input の `step_id`（36） | 使っていないが、Issue の一覧にない |
@@ -233,7 +243,7 @@ Step 1.5 の「Order of the Gate Check decision」の項目 1 にまとめる。
 | 先に入った変更の実案件での確認を待つか | 待たない | AI の仮定（同 4）。実案件 5 件の確認項目で確かめる | 項目ごとに独立した差分にし、記述の単位で戻せるようにする |
 | ②をどこにまとめるか | Step 1.5 | AI の仮定。根拠: `ABORT` をレビューの前に決める今の順序を保て、確認が 1 回で済む。review-design で確かめる | 「判断の順序」の項目 1 に置き、項目 2 と 3 の文面を変えない |
 | ③をどこまで減らすか | 重なる説明だけ。5 つの観点と差し戻しの条件は残す | AI の仮定（Issue の方針の最終確認コメント、旧③・⑥の指摘への対応）。review-design で確かめる | 「方針」4 の表 |
-| ④の参照先 | 設計 skill の Step 2 | AI の仮定（同コメント「設計への申し送り」2）。review-design で確かめる | 言い方の違いは、設計 skill の条件に合わせる |
+| ④で設計 skill に任せる範囲 | (a) の計算の内訳だけ。当たる条件と (b) は今の文面を残す | 動作を変えないという人の決定（上の 2 行目）に従う。任せる範囲は AI の仮定（同コメント「設計への申し送り」2 を、判定が変わらない範囲に限った）。verify-design で確かめる | 2 つの skill の文面の差を「方針」4 の表で照合した |
 | ⑤の形 | 種類ごとの 1 つの一覧。High などの段階は書かない | AI の仮定（Issue 本文の⑤）。review-code で差分を見て確かめる | 任意・必須・条件付きを一覧に書く。見出しは残し、文書からの参照を保つ |
 | 完了報告を消すか | 消す。次の工程の案内を別の場所に移さない | AI の仮定（Issue 本文の⑥）。根拠: 雛形の「Verdict」が、実装に進めるか設計を直すかを示している。review-design で確かめる | Issue コメントの雛形は変えない |
 
@@ -280,7 +290,7 @@ skill と文書の文章の変更。`kaji_harness/` の処理は変えない。
 | テスト | 扱い |
 |---|---|
 | `test_review_design_audit_stops_only_for_abort` | 節がなくなるので消す。止まる条件は `_gate_decision` を使う既存の 2 件が、確かめる内容は上の「整理」のうち Step 1.5 の検査が守る |
-| `test_review_design_judges_long_running_acceptance_by_applicability` | 25% の照合を、設計 skill Step 2 の「Long-running acceptance」への参照の照合に変える。当たるときの `RETRY`、節がないとき、当たらないときの照合は残す。25% と計算式は `test_design_asks_for_long_running_acceptance_only_when_it_applies` が守る |
+| `test_review_design_judges_long_running_acceptance_by_applicability` | 今の照合はすべて残し、2 つ足す。1 つは、当たる 4 つの条件（入れ子の full workflow、外部 agent、新しい環境での反復、25%）がそろっていること（維持）。もう 1 つは、(a) が設計 skill の式を指していること（整理）。式そのものは `test_design_asks_for_long_running_acceptance_only_when_it_applies` が守る |
 | `tests/test_skill_review_proportionality.py` の `test_review_design_weight_does_not_decide_must_fix` | 終わりの目印を、次の見出し（Review criteria）に変える。「よく見る場所を示す」ことと、必須かどうかを § 2 で決めることの照合は残す |
 
 ### Large テスト
@@ -293,7 +303,7 @@ agent が指示どおり動くかを見る恒久テストも足さない。結�
 - `make check`（commit の前）、`make verify-docs`（文書のリンク）
 - M1〜M6 の再計測
 - `git diff origin/main...HEAD -- .kaji/wf kaji_harness .claude/skills/kaji-issue-design .claude/skills/_shared` が空である
-- レビュー skill の差分で、次の範囲に変更行がない: 「判断の順序」の項目 2 と 3、154〜155、Step 2.5、Step 3 の雛形、「Verdict output」以降
+- レビュー skill の差分で、次の範囲に変更行がない: 「判断の順序」の項目 2 と 3、154〜155、224 と 226、225 の (a) の括弧の中以外、Step 2.5、Step 3 の雛形、「Verdict output」以降
 - 消した行を 1 つずつ見て、「方針」のどの項目に当たり、残す内容がどこにあるかを実装の報告に書く
 - 次の事例を変更の前後の文面に当てはめ、結果が同じになることを確かめて、実装の報告に書く
 
@@ -306,6 +316,9 @@ agent が指示どおり動くかを見る恒久テストも足さない。結�
 | 条件分岐を足すのに、テストを省いている | `RETRY` |
 | 省く理由が「Small で足りている」（実行時のコード変更） | `RETRY` |
 | 外部 agent を使う確認があるのに、(a) も (b) もなく、節もない | `RETRY` |
+| 修正の有無と関係なく、毎回新しい環境を作って同じ確認を 3 回行う（1 回は timeout の 10%、外部 agent も入れ子の workflow もない）。(a) も (b) もなく、節もない | `RETRY` |
+| 入れ子の `kaji run` で、agent を使わない 1 つの step だけを 1 回動かす（timeout の 25% 以下）。節がない | 指摘しない |
+| (b) として、分ける先と証跡の置き場所を書いたが、Issue の完了条件には書いていない | 長い受け入れ確認の項目では指摘しない |
 | 長い受け入れ確認がなく、節もない | 指摘しない |
 | feat の設計書に代案の検討がない（ほかに不足なし） | 必須の指摘にしない |
 | refactor で bridging test がなく、今のテストで足りる根拠がある | 必須の指摘にしない |
@@ -330,8 +343,8 @@ agent が指示どおり動くかを見る恒久テストも足さない。結�
 | 整理する skill | `.claude/skills/kaji-issue-review-design/SKILL.md`（`fbfbf0fe`） | 「背景・目的」の表の行 |
 | 重要判断の正本 | `.claude/skills/_shared/critical-decision-checklist.md` 冒頭、「Provenance record format」、「Choosing the verdict」 | 「refer to this document and do not copy its judgment criteria into individual skills」「If there is nothing to decide, do not omit the table; record "none" and the grounds for that check」「Do not use `RETRY` to make the AI's fix step fill in a one-way door」 |
 | テスト規約 | `docs/dev/testing-convention.md` 65、139、228〜235 行 | 見出しは「Changes that change runtime behavior」「Invalid reasons (automatically Changes Requested)」。Review checklist は 4 項目で、省く根拠の証拠は含まない |
-| 長い受け入れ確認の条件 | `.claude/skills/kaji-issue-design/SKILL.md` Step 2「Long-running acceptance」 | 当たる条件、(a) の計算式、(b) の内容がここにある |
-| 条件を設計 skill に置いた決定 | #745 の Issue 本文にある設計書 | 「数値の決まりの置き場所: `kaji-issue-design` に残す」 |
+| 長い受け入れ確認の条件 | `.claude/skills/kaji-issue-design/SKILL.md` Step 2「Long-running acceptance」 | (a) の計算式と R の式がここにある。当たる条件と (b) は、レビュー skill の 224〜225 行と範囲が違う |
+| 計算式を設計 skill に置いた決定 | #745 の Issue 本文にある設計書 | 「数値の決まりの置き場所: `kaji-issue-design` に残す」 |
 | 種類別の案内 | `.claude/skills/_shared/design-by-type/feat.md`、`bug.md`、`refactor.md` | 「Alternatives and why they were rejected (optional but recommended)」「always define at least one reproduction test」「If existing tests are enough, none is needed (write the evidence)」 |
 | 必須の指摘の定義 | `.claude/skills/_shared/review-proportionality.md` § 2 | 「The weight or result of a review viewpoint shows where to look closely; it does not make a finding `Must Fix`」「Send-backs a skill states directly (…) stay as is」 |
 | skill の書き方 | `docs/dev/skill-authoring.md` § Progressive disclosure and lazy loading | 「Do not copy rule text under a skill」「Leave how to read to the agent」「Externalization must not remove responsibilities such as gates, evidence, verdicts, and stop criteria」 |
