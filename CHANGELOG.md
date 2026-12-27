@@ -207,6 +207,19 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- **The result of `/kaji-review` says what was compared with what, and the skill no longer
+  repeats itself** (#813).
+  - The result on the PR has "What was compared" instead of the list of sources and the
+    table that graded five aspects. An approval has it too, with the places and the
+    commands.
+  - Approve and Changes Requested use one template with the decision at the top. An
+    approval can list optional suggestions. "Next step" is gone; the verdict has it.
+  - What to look at is a short list in the skill itself. It used to point to the aspects
+    of `/kaji-issue-review-code`.
+  - The completion report on stdout is gone. The PR comment and the verdict carry the
+    same information.
+  - Unchanged: the conditions for `PASS`, `RETRY` and `ABORT`, the handling of existing
+    findings, the columns of the Remaining items, and the markers of the PR comments.
 - **`/kaji-review` does not repeat the checks that the code review passed, and approves
   only the version it reviewed** (#812). Its `PASS` leads straight to the merge.
   - It skips the tests and the gate only when the latest verdict of
