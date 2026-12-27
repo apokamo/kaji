@@ -87,7 +87,7 @@ def _posts() -> dict[str, str]:
 def test_the_skill_is_only_for_the_first_review() -> None:
     text = _skill()
     # frontmatter ではなく、手順を読み始める前の本文にある
-    intro = _flat(_section(text, "\n# ", "\n### Step 0"))
+    intro = _flat(_section(text, "\n# ", "\n### Step 1"))
     assert re.search(r"\*\*(new|first) reviews?\*\*", intro)
     assert re.search(r"fix[^.]*`/kaji-pr-verify`|`/kaji-pr-verify`[^.]*fix", intro)
 
@@ -312,7 +312,6 @@ def test_status_lists_every_condition() -> None:
         "PR or the worktree is not found",
         "cannot be narrowed down to one",
         "fetching the reviews, the head of the PR, the start of the diff, or the verdicts failed",
-        "provider mismatch",
     ):
         assert word in rows["ABORT"], word
     section = _flat(_section(_skill(), "### Status selection criteria", "\n### "))

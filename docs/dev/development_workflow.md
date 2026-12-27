@@ -190,8 +190,12 @@ A mismatch stops with **exit 2** + switching steps on stderr before the dispatch
   ([workflow_guide.md](workflow_guide.md) § provider × workflow mapping table)
 - A workflow with `requires_provider: any` passes regardless of provider (`design-only.yaml`)
 
-Combined with the skill layer (the provider resolution check in Step 0 of `kaji-pr-fix` / `kaji-pr-verify` / `kaji-i-pr`),
-this stops forge features from being started by mistake.
+When `[provider]` is missing or invalid, `kaji run` stops with exit 2 even before it loads the workflow.
+
+When a skill is run by hand, `kaji issue` and `kaji pr` do the same validation: they stop with exit 2 without
+contacting GitHub, and stderr says how to fix the config. The four skills of the PR phase (`kaji-i-pr` / `kaji-review` /
+`kaji-pr-fix` / `kaji-pr-verify`) read with these commands before their first write or push, and return `ABORT` when the
+read fails. They do not check the provider themselves.
 
 ## Managing the minimum GitHub CLI version (Issue #372)
 

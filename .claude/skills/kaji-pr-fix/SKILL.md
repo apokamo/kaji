@@ -31,44 +31,6 @@ linked sections (coding conventions such as type hints, docstrings, and error ha
 
 ## Steps
 
-### Step 0: provider check
-
-This skill is for forge providers only. First resolve `provider_type`;
-if it is not `github`, **do not proceed to the following steps; output an ABORT verdict and end**.
-
-**Procedure**:
-
-1. **Resolve `provider_type`** (priority: harness injection → manual fallback):
-
-   ```bash
-   PROVIDER_TYPE="${provider_type:-$(kaji config provider-type 2>/dev/null || true)}"
-   ```
-
-   `|| true` keeps the whole shell from failing when `kaji config provider-type` returns
-   exit 2 because `[provider]` is missing in a manual run. It degrades to an empty string.
-
-2. **Decide and output the verdict**:
-
-   - `PROVIDER_TYPE` is `github` → proceed to Step 1
-   - `PROVIDER_TYPE` is anything else (empty string / unknown value) → output the following ABORT verdict
-     and end:
-
-     ```text
-     ---VERDICT---
-     status: ABORT
-     reason: |
-       kaji-pr-fix could not resolve provider_type.
-     evidence: |
-       provider_type was not injected and `kaji config provider-type` failed
-       (likely missing `[provider]` section in .kaji/config.toml).
-     suggestion: |
-       Add `[provider]` to .kaji/config.toml. See docs/cli-guides/github-mode.md.
-     ---END_VERDICT---
-     ```
-
-> **Important**: The agent itself must **output the ABORT verdict to stdout, not rely on the shell's
-> `exit`**. The workflow runner reads that verdict and ends the workflow with `on: ABORT: end`.
-
 ### Step 1: Get the context
 
 1. **Identify the PR**: use `[pr_id]` and `[pr_ref]` from the context variables. If they are not there, run
@@ -244,7 +206,6 @@ suggestion: |
 | status | Condition |
 |--------|------|
 | PASS | Fixes complete |
-| ABORT | The provider is not `github` (Step 0) |
 | ABORT | The input cannot be identified, or a fetch failed (Step 1) |
 | ABORT | A finding needs a human decision (Step 2) |
 | ABORT | A file to fix has a change that is not of this fix (Step 3) |

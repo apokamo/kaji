@@ -109,7 +109,6 @@ def test_pr_verify_status_covers_the_gate_and_the_versions() -> None:
         "undecided one-way door",
         "PR or the worktree is not found",
         "fetching the reviews or the head of the PR failed",
-        "provider mismatch",
     ):
         assert word in rows["ABORT"], word
     section = _flat(_section(_skill(_PR_VERIFY), "### Status selection criteria", "\n## "))

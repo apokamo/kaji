@@ -485,9 +485,7 @@ the only accepted value, a successful run always prints `github` (exit 0). It go
 provider validation as `kaji issue` / `kaji pr` / `kaji run` (`get_provider`), so it exits 2 with a
 stderr diagnostic when the config is missing or invalid, when `[provider]` is unset, when
 `[provider.github] repo` is empty, or when `--workdir` is not a directory.
-Manually invoked skills that do not receive the harness-injected `provider_type` (`kaji-pr-fix` /
-`kaji-pr-verify` / `kaji-review` / `kaji-i-pr`) use it as the fallback, and `kaji-series-create` stops unless it prints
-`github`.
+`kaji-series-create` stops unless it prints `github`.
 
 ### `[provider.github]`
 

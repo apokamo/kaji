@@ -29,23 +29,6 @@ Before starting work, resolve the `develop` and `test` procedures of the reposit
 
 ## Steps
 
-### Step 0: provider check
-
-This skill is for forge providers only. First resolve `provider_type`; if it is not `github`,
-**do not proceed to the following steps; output an ABORT verdict and end**.
-
-1. **Resolve `provider_type`** (priority: harness injection → manual fallback):
-
-   ```bash
-   PROVIDER_TYPE="${provider_type:-$(kaji config provider-type 2>/dev/null || true)}"
-   ```
-
-2. **Decide and output the verdict**:
-
-   - `PROVIDER_TYPE` is `github` → proceed to Step 1
-   - `PROVIDER_TYPE` is anything else → output an ABORT verdict (reason: `review could not resolve
-     provider_type`, suggestion: `Add [provider] to .kaji/config.toml.`) and end
-
 ### Step 1: Resolve the PR
 
 **Identify the PR**: use `[pr_id]` and `[pr_ref]` from the context variables. If they are not there, run
@@ -286,7 +269,7 @@ suggestion: |
 |--------|------|
 | PASS | Approve posted. No remaining item, the record or the runs confirm that the tests and the gate pass, and both comparisons of the versions hold |
 | RETRY | Changes Requested posted (the signal to proceed to pr-fix). One or more rows in the Remaining items: your own findings, existing findings that still apply, or failures of the tests or the gate |
-| ABORT | A comparison of the versions does not hold, a missing required procedure (`test` / `commit`, only when Step 4 runs them), the required comparison with the baseline is impossible, a failure that changing this branch does not fix, a finding that needs a human decision (including an undecided one-way door), the PR or the worktree is not found, the PR cannot be narrowed down to one, fetching the reviews, the head of the PR, the start of the diff, or the verdicts failed, provider mismatch in Step 0, or another serious problem |
+| ABORT | A comparison of the versions does not hold, a missing required procedure (`test` / `commit`, only when Step 4 runs them), the required comparison with the baseline is impossible, a failure that changing this branch does not fix, a finding that needs a human decision (including an undecided one-way door), the PR or the worktree is not found, the PR cannot be narrowed down to one, fetching the reviews, the head of the PR, the start of the diff, or the verdicts failed, or another serious problem |
 
 ### How to resume
 
