@@ -35,7 +35,7 @@ comment is `## show-and-grill provenance`. To update it, re-run `install.sh`.
 
 | Condition | Workflow to use | Main skills |
 |-----------|-----------------|-------------|
-| Includes code changes | dev workflow | `/kaji-issue-create` → `/kaji-issue-review-ready` → `/kaji-issue-start` → `/kaji-issue-design` → `/kaji-issue-review-design` → `/kaji-issue-implement` → `/kaji-issue-review-code` → `/kaji-i-dev-final-check` → `/kaji-i-pr` → `/kaji-issue-close` |
+| Includes code changes | dev workflow | `/kaji-issue-create` → `/kaji-issue-review-ready` → `/kaji-issue-start` → `/kaji-issue-design` → `/kaji-issue-review-design` → `/kaji-issue-implement` → `/kaji-issue-review-code` → `/kaji-i-pr` → `/kaji-issue-close` |
 | Changes docs only | docs-only workflow | `/kaji-issue-create` → `/kaji-issue-review-ready` → `/kaji-issue-start` → `/kaji-i-doc-update` → `/kaji-i-doc-review` → `/kaji-i-doc-final-check` → `/kaji-i-pr` → `/kaji-issue-close` |
 | A small fix that includes code changes, but whose expected behavior and fix scope are settled in the Issue and leaves no large design decisions (chosen explicitly by whoever starts it) | dev-small (custom, on trial) | `/kaji-issue-create` → `/kaji-issue-review-ready` → `/kaji-issue-start` → `kaji-worktree-prepare` → `kaji-issue-small-change-execute` → `kaji-issue-small-change-review` → `/kaji-i-pr` → `/kaji-issue-close` |
 
@@ -67,7 +67,7 @@ branches is the check viewpoints, templates, and implementation procedures each 
 
 - Detailed rules use `docs/dev/` as the source of truth, not the skill bodies
 - Each skill reads only the docs it needs
-- In-workflow completion criteria are checked step by step in each phase, and final-check settles the whole except for post-workflow checks
+- In-workflow completion criteria are checked step by step in each phase, and `review-code` (dev) or final-check (docs-only) settles the whole except for post-workflow checks
 - `.claude/skills/` holds the real files, and `.agents/skills/` follows them via symlinks (required for skills used in codex steps; preflight verifies it)
 
 ## Shared skills

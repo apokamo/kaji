@@ -1,8 +1,8 @@
 # Handling rebuttals to review findings (shared)
 
 The source of truth for how a "Rebuttal" to findings from a review, a verification, or a final check is handled.
-It is referenced by the fixing side (fix skills), the verifying side (verify skills and re-reviews), the final check
-(final-check), and the sides that receive its send-backs (design / implement / doc-update).
+It is referenced by the fixing side (fix skills), the verifying side (verify skills and re-reviews), the final check of
+the docs workflow (final-check), and the side that receives its send-backs (doc-update).
 Skills do not copy the definitions in this file; they point to it. The **terms** such as the result categories are used
 in each skill's report templates and judgment conditions.
 
@@ -106,8 +106,8 @@ How the post-fix SHA is checked against HEAD depends on where the verification h
 
 - **Verification right after the fix** (verify skills and re-reviews; the step that runs right after the fix report):
   if the post-fix SHA differs from HEAD, treat it as "report does not match the actual state".
-- **When final-check judges the response to its previous send-back** (§ 6): after the `PASS` of the send-back target
-  step, review, implementation, and fix steps adding commits is the normal flow, so a match with HEAD is not required.
+- **When final-check judges the response to its previous send-back** (§ 6): after the `PASS` of `doc-update`, review
+  and fix steps adding commits is the normal flow, so a match with HEAD is not required.
   Check that the post-fix SHA is an ancestor of HEAD (`git merge-base --is-ancestor <post-fix SHA> HEAD`); if it is not
   an ancestor, treat it as "report does not match the actual state". Check the resolution with
   `git diff <pre-fix SHA>..<post-fix SHA>`, then look at the changes in `git diff <post-fix SHA>..HEAD` that touch the
@@ -203,14 +203,17 @@ current scope.
   that the lightweight path cannot satisfy"
 - The tests and the gate that `kaji-issue-verify-code` runs: when they do not meet the pass condition, the verdict is
   never `PASS`, whatever the cause (its Step 2.3 sorts the failures)
+- A Completion criterion that `kaji-issue-verify-code` finds unmet while checking the fixes: `RETRY` with a new
+  `Finding N`, also when it is unrelated to the findings and the fix, because no later step checks the criteria. The
+  post-workflow checks are not included
 - The re-review by `kaji-issue-review-ready` after fix-ready (it judges the readiness of the whole Issue body again)
 
-## 6. Send-backs from the final check
+## 6. Send-backs from the final check of the docs workflow
 
-Applies to `kaji-i-dev-final-check` / `kaji-i-doc-final-check`.
+Applies to `kaji-i-doc-final-check`. The dev workflow has no final check: `kaji-issue-review-code` checks every
+Completion criterion.
 
-- **Transitions counted**: count only the `BACK` variants that return to an earlier phase (`BACK_DESIGN` /
-  `BACK_IMPLEMENT` / `BACK`). A `RETRY` that reruns final-check itself is not counted. To count, use the marker-tagged
+- **Transitions counted**: count only the `BACK` variants that return to an earlier phase. A `RETRY` that reruns final-check itself is not counted. To count, use the marker-tagged
   comments on that Issue whose body's first line is `<!-- kaji-verdict: step=final-check status=BACK... -->` (`BACK` /
   `BACK_DESIGN` / `BACK_IMPLEMENT`). Count those from past workflow runs too. If fetching fails, do not treat it as the
   first time with an unknown count; `ABORT`.
@@ -235,13 +238,6 @@ Applies to `kaji-i-dev-final-check` / `kaji-i-doc-final-check`.
 - A final-check `BACK`-variant report has Remaining items (§ 1.2). Numbers are `Finding N` (from the second run on,
   rows carried over from the previous run keep their previous numbers).
 
-When the receiving side of a send-back (`kaji-issue-design` / `kaji-issue-implement` / `kaji-i-doc-update`) re-enters from a
-final-check `BACK` variant, it builds a Disposition table (§ 1) using those Remaining items as input, and does not fix
-`Rebuttal` rows. An open send-back is one where "there is no `PASS` marker of the send-back target step after the
-latest send-back marker".
-
-| Receiving side | Original send-back | Condition for consumed (processed) |
-|----------------|--------------------|------------------------------------|
-| `kaji-issue-design` | The latest `step=final-check status=BACK_DESIGN` | A later `step=design status=PASS` |
-| `kaji-issue-implement` | The latest `step=final-check status=BACK_IMPLEMENT` | A later `step=implement status=PASS` (a `RETRY` / `ABORT` of the Pre-deadline checkpoint does not count as consuming) |
-| `kaji-i-doc-update` | The latest `step=final-check status=BACK` | A later `step=doc-update status=PASS` |
+When `kaji-i-doc-update` re-enters from a final-check `BACK`, it builds a Disposition table (§ 1) using those Remaining
+items as input, and does not fix `Rebuttal` rows. The send-back is open while there is no `step=doc-update status=PASS`
+marker after the latest `step=final-check status=BACK` marker.

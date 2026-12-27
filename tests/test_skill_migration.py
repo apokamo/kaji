@@ -108,7 +108,7 @@ class TestSkillNoHashIssueIdHardcode:
 
     `#` の hard-code は `[issue_ref]` に集約する。`prompt.py` 側で provider に応じて
     `#153` 形式にフォーマットされるため、Skill 側は `[issue_ref]`
-    を使うのが正解。`promote-design.md` の `git commit` 例で `#[issue_id]` が
+    を使うのが正解。skill の `git commit` 例で `#[issue_id]` が
     残っていた事案（PR review 指摘）の回帰防止。
     """
 

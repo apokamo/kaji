@@ -353,6 +353,7 @@ The following variables are injected automatically into the skill prompt.
 | `previous_verdict` | str | Summary of the previous step's verdict (resume steps, etc.) |
 | `cycle_count` | int | Current cycle iteration (steps inside a cycle only) |
 | `max_iterations` | int | Upper limit of cycle iterations (steps inside a cycle only) |
+| `pr_requires_code_review` | str | `true` when the running workflow has a step with the skill `kaji-issue-review-code`, otherwise `false`. It depends only on the definition, so it is the same when you start with `--from`. `kaji-i-pr` uses it to decide whether to run `kaji issue prepare-pr` (Issue #800) |
 | `output_language` | str | Output language. Effective value of `[output] language` (default `en`). Artifacts are written in this language (Issue #582. Agent steps only. § Skill language and output language) |
 
 A skill does not hardcode the location of the design document as a fixed path; it references the injected `[design_path]` (you can also get only the directory with `kaji config design-dir`).

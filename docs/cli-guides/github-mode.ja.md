@@ -224,6 +224,33 @@ Issue の状態を読み取りだけで参照する（Issue #612）。
   | 5 | `fix-ready` だけ: 最新の `review-ready` の marker が不正 |
 
 - `kaji issue resolve-verdict` と違い、artifact の `verdict.yaml` は読まない。`KAJI_VERDICT_PATH` があっても結果は変わらない。
+- kaji の dev workflow に `final-check` の step はないため、kaji の skill は `--for implement` を使わない。この規則は、その step を持つ独自の workflow のために残している。
+
+### 2.1.2 合格した版だけを出す `kaji issue criteria` / `kaji issue prepare-pr`
+
+コードレビューと PR をつなぐコマンド（Issue #800）。前者は `/kaji-issue-review-code`、後者は `/kaji-i-pr` が使う。
+
+`kaji issue criteria <issue_id>` は、完了後の確認項目を除く完了条件を JSON 1 行で出力する: `{"issue": "12", "digest": "<16 進 64 桁>", "text": "- [ ] ..."}`。digest は文面が変われば変わり、チェック欄の状態と改行コードの種類では変わらない。読み取り専用。条件を読み取れなければ stdout は空で、終了コードは 3（引数の誤りは 2）。
+
+`kaji issue prepare-pr <issue_id> --worktree <path>` は、次の順に行う。`--commit` は受け取るだけで何もしない。
+
+1. **何も書き込まずに確かめる**: `review-code` / `verify-code` の最新の判定が、版（`head`）の記録がある `PASS` であること。その版が worktree の HEAD であること。未 commit の変更がないこと。Issue 本文の完了条件の digest が、`review-code` の記録（`criteria`）と同じこと。その版に設計書 `<design_dir>/issue-<id>-*.md` があること
+2. **Issue 本文を更新する**: 完了後の確認項目を除く完了条件のチェック欄をチェックし、NOTE に、設計書の path を並べた `> **Design**: ...` の行を書く。本文のほかの部分は変えない
+3. **その版だけを push する**: NOTE の branch に force なしで push し、`git ls-remote` で remote を確かめる
+
+- **stdout**: JSON 1 行。`{"issue": "12", "result": "updated", "head": "<sha>", "branch": "feat/12"}`。`result` が `blocked` のとき `head` と `branch` は `null`。失敗の理由と次にすることは stderr に出す。
+
+  | `result` | 意味 | 終了コード |
+  |---|---|---|
+  | `updated` | 本文を更新し、remote の branch は合格した版にある | 0 |
+  | `unchanged` | 本文はすでに最新で、remote の branch は合格した版にある | 0 |
+  | `blocked` | 1 の確認に通らなかった。書き込みも push もしていない。commit の追加や条件の変更の後は `kaji run <workflow> <issue_id> --from review-code` で再開する | 3 |
+  | `not_updated` | 本文は元のまま。同じコマンドをもう一度実行する | 3 |
+  | `unconfirmed` | 更新を試みたが、本文を確認できない。Issue を手で確かめる | 3 |
+  | `not_pushed` | 本文は最新だが、push に失敗したか、remote が別の版にある | 3 |
+
+- 引数の誤りは JSON を出さずに 2 で終わる。同じコマンドを繰り返し実行しても問題ない。
+- `review-code` でレビューしていない Issue（docs-only、dev-small）には使わない。必ず `blocked` になる。使うかどうかは、`/kaji-i-pr` が workflow の定義（`pr_requires_code_review`）で決める。
 
 ## 3. トラブルシューティング
 

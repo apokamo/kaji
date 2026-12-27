@@ -12,10 +12,14 @@ from pathlib import Path
 import pytest
 
 from kaji_harness.commands.issue import _handle_issue_read_verdicts
-from kaji_harness.errors import VerdictMarkerMalformedError, VerdictMarkerNotFoundError
+from kaji_harness.errors import (
+    VerdictMarkerMalformedError,
+    VerdictMarkerMetaMissingError,
+    VerdictMarkerNotFoundError,
+)
 from kaji_harness.providers import Comment
 from kaji_harness.providers.github import GitHubProvider, GitHubProviderError
-from kaji_harness.verdict_history import READ_RULES, read_verdicts
+from kaji_harness.verdict_history import READ_RULES, read_verdicts, resolve_passed_review
 
 pytestmark = pytest.mark.small
 
@@ -571,3 +575,114 @@ def test_cli_never_reads_the_artifact(tmp_path: Path, monkeypatch: pytest.Monkey
     monkeypatch.setenv("KAJI_VERDICT_PATH", str(verdict))
     rc = _handle_issue_read_verdicts(_Provider(tmp_path, []), ["12", "--for", "fix-code"])
     assert rc == 4
+
+
+# ============================================================
+# 合格した版と、照合した完了条件（Issue #800）
+# ============================================================
+
+
+def _passed(step: str, status: str = "PASS", **meta: str) -> str:
+    fields = "".join(f" {key}={value}" for key, value in sorted(meta.items()))
+    return f"<!-- kaji-verdict: step={step} status={status}{fields} -->\n本文"
+
+
+_REVIEW_PASS = _passed("review-code", head="aaa", criteria="c1")
+_REVIEW_RETRY = _passed("review-code", "RETRY", criteria="c1")
+_VERIFY_PASS = _passed("verify-code", head="bbb")
+
+
+@pytest.mark.parametrize(
+    ("bodies", "head", "criteria"),
+    [
+        pytest.param([_REVIEW_PASS], "aaa", "c1", id="review"),
+        pytest.param([_REVIEW_RETRY, _VERIFY_PASS], "bbb", "c1", id="verify"),
+        pytest.param(
+            [
+                _REVIEW_RETRY,
+                _passed("verify-code", "RETRY"),
+                _marker("fix-code", "PASS"),
+                _VERIFY_PASS,
+            ],
+            "bbb",
+            "c1",
+            id="second-verify",
+        ),
+        pytest.param(
+            [_REVIEW_RETRY, _VERIFY_PASS, _passed("review-code", head="ccc", criteria="c2")],
+            "ccc",
+            "c2",
+            id="reviewed-again",
+        ),
+        pytest.param(
+            [_REVIEW_PASS, _marker("pr", "RETRY"), _marker("final-check", "PASS"), "説明"],
+            "aaa",
+            "c1",
+            id="other-steps-after-it",
+        ),
+        pytest.param([_REVIEW_PASS.replace("\n", "\r\n")], "aaa", "c1", id="crlf"),
+    ],
+)
+def test_passed_review(bodies: list[str], head: str, criteria: str) -> None:
+    passed = resolve_passed_review(_comments(bodies))
+    assert (passed.head, passed.criteria) == (head, criteria)
+
+
+@pytest.mark.parametrize(
+    ("bodies", "error", "message"),
+    [
+        pytest.param([], VerdictMarkerNotFoundError, "no verdict marker", id="empty"),
+        pytest.param(
+            [_marker("review-change", "PASS"), _marker("final-check", "PASS")],
+            VerdictMarkerNotFoundError,
+            "no verdict marker",
+            id="only-other-routes",
+        ),
+        pytest.param(
+            [_REVIEW_PASS, _passed("review-code", "RETRY", criteria="c1")],
+            VerdictMarkerNotFoundError,
+            "review-code.*RETRY",
+            id="retry-after-pass",
+        ),
+        pytest.param(
+            [_REVIEW_PASS, _passed("verify-code", "ABORT")],
+            VerdictMarkerNotFoundError,
+            "verify-code.*ABORT",
+            id="abort-after-pass",
+        ),
+        pytest.param(
+            [_REVIEW_PASS, _trailing_text("verify-code", "PASS")],
+            VerdictMarkerMalformedError,
+            "verify-code",
+            id="malformed-latest",
+        ),
+        pytest.param(
+            [_passed("review-code", criteria="c1")],
+            VerdictMarkerMetaMissingError,
+            "head",
+            id="no-head",
+        ),
+        pytest.param(
+            [_passed("review-code", head="aaa")],
+            VerdictMarkerMetaMissingError,
+            "criteria",
+            id="no-criteria",
+        ),
+        pytest.param(
+            [_REVIEW_PASS, _passed("review-code", "RETRY"), _VERIFY_PASS],
+            VerdictMarkerMetaMissingError,
+            "criteria",
+            id="latest-review-without-criteria",
+        ),
+        pytest.param([_VERIFY_PASS], VerdictMarkerNotFoundError, "review-code", id="only-verify"),
+        pytest.param(
+            [_REVIEW_PASS, _duplicate_key("review-code", "RETRY"), _VERIFY_PASS],
+            VerdictMarkerMalformedError,
+            "review-code",
+            id="malformed-review",
+        ),
+    ],
+)
+def test_no_passed_review(bodies: list[str], error: type[Exception], message: str) -> None:
+    with pytest.raises(error, match=message):
+        resolve_passed_review(_comments(bodies))

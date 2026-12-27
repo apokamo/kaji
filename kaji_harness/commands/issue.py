@@ -9,6 +9,9 @@ import sys
 from collections.abc import Callable
 from pathlib import Path
 
+from kaji_harness.commands.issue_body import update_issue_body
+from kaji_harness.commands.issue_prepare_pr import handle_issue_criteria, handle_issue_prepare_pr
+
 from ..artifact_verdict import (
     RunContext,
     parse_run_id,
@@ -103,6 +106,10 @@ def _handle_issue(raw_args: list[str]) -> int:
         )
     if args and args[0] == "read-verdicts":
         return _handle_issue_read_verdicts(provider, args[1:])
+    if args and args[0] == "criteria":
+        return handle_issue_criteria(provider, args[1:])
+    if args and args[0] == "prepare-pr":
+        return handle_issue_prepare_pr(config, provider, args[1:])
 
     # verdict marker 付与要求（`--verdict-step` / `--verdict-status`）は gh へ
     # passthrough せず構造化経路へ振り分ける。gh issue comment は verdict
@@ -489,10 +496,7 @@ def _handle_issue_set_pr_note(provider: IssueProvider, rest: list[str]) -> int:
 
 
 def _set_pr_note(provider: IssueProvider, issue_id: str, pr_number: str) -> tuple[str, str | None]:
-    """Update the PR line and decide the result from the body that GitHub has afterwards.
-
-    ``edit_issue`` also raises when only its read-back fails after a successful update, so an
-    exception alone never means "not updated".
+    """Update the PR line.
 
     Returns:
         The ``result`` value and the error message (``None`` on success).
@@ -504,21 +508,8 @@ def _set_pr_note(provider: IssueProvider, issue_id: str, pr_number: str) -> tupl
         return "not_updated", str(exc)
     if update.result == "unchanged":
         return update.result, None
-
-    error = "the Issue body is not the expected one after the update"
-    after: str | None = None
-    try:
-        after = provider.edit_issue(issue_id, body=update.body).body
-    except GitHubProviderError as exc:
-        error = str(exc)
-    if after != update.body:
-        try:
-            after = provider.view_issue(issue_id).body
-        except GitHubProviderError as exc:
-            return "unconfirmed", f"{error}; reading the Issue body again failed: {exc}"
-    if after == update.body:
-        return update.result, None
-    return ("not_updated" if after == before else "unconfirmed"), error
+    state, error = update_issue_body(provider, issue_id, before=before, after=update.body)
+    return (update.result if state == "updated" else state), error
 
 
 def _handle_issue_context(provider: IssueProvider, rest: list[str]) -> int:

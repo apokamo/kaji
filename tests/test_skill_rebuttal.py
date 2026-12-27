@@ -34,8 +34,8 @@ VERIFY_SKILLS = (
     "kaji-incident-verify",
     "kaji-issue-small-change-review",
 )
-FINAL_CHECK_SKILLS = ("kaji-i-dev-final-check", "kaji-i-doc-final-check")
-REENTRY_SKILLS = ("kaji-issue-design", "kaji-issue-implement", "kaji-i-doc-update")
+FINAL_CHECK_SKILLS = ("kaji-i-doc-final-check",)
+REENTRY_SKILLS = ("kaji-i-doc-update",)
 
 RESULT_WORDS = (
     "Fixed",
@@ -167,7 +167,6 @@ def test_rebuttal_has_one_regression_rule_for_every_verifying_side(rebuttal: str
     # スレッドの数え方の注記だけは残す
     note = flat[begin : flat.index("The following checks")]
     assert "`kaji-pr-verify`" in note and "population for thread aggregation" in note
-    assert "kaji-i-dev-final-check" not in flat
 
 
 @pytest.mark.medium
@@ -177,8 +176,11 @@ def test_rebuttal_exempts_verify_code_test_and_gate_failures(rebuttal: str) -> N
     listed = section[section.index("The following checks") :]
     items = [_flat(item) for item in re.split(r"^- ", listed, flags=re.MULTILINE)[1:]]
     verify_code = [item for item in items if "`kaji-issue-verify-code`" in item]
-    assert len(verify_code) == 1
+    assert len(verify_code) == 2
     assert "tests" in verify_code[0] and "gate" in verify_code[0]
+    # 完了条件を後で照合する工程はない（Issue #800）
+    assert "Completion criterion" in verify_code[1] and "`RETRY`" in verify_code[1]
+    assert "`Finding N`" in verify_code[1] and "post-workflow checks" in verify_code[1]
     # 既存の 3 つの確認は残る
     assert sum("verify-change" in item for item in items) == 2
     assert sum("`kaji-issue-review-ready`" in item for item in items) == 1
@@ -339,7 +341,7 @@ def test_pr_fix_replies_only_to_input_inline_ids() -> None:
 
 
 @pytest.mark.medium
-@pytest.mark.parametrize("skill", ["kaji-i-dev-final-check", "kaji-i-doc-final-check"])
+@pytest.mark.parametrize("skill", FINAL_CHECK_SKILLS)
 def test_final_check_retry_report_has_residual_table(skill: str) -> None:
     """final-check の RETRY 報告にも残件表を載せる（RETRY は BACK 系の回数に数えない）。"""
     text = _skill(skill)
@@ -568,13 +570,6 @@ def test_fix_code_decides_each_regression_row() -> None:
     step2 = _flat(_section(text, "### Step 2:", "\n### Step 3:"))
     sentence = step2[: step2.index("build the Disposition table")]
     assert "**one at a time**" in sentence and "`Regression N`" in sentence
-
-
-@pytest.mark.medium
-def test_dev_final_check_does_not_read_observations_of_verify_code() -> None:
-    text = _skill("kaji-i-dev-final-check")
-    assert "Observations outside the verdict from verify-code" not in text
-    assert "does not include regressions" not in text
 
 
 # ============================================================

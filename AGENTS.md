@@ -79,7 +79,7 @@ review convergence cycle after a PR is created.
 | Design | `/kaji-issue-design` → `/kaji-issue-review-design` → (`/kaji-issue-fix-design` → `/kaji-issue-verify-design`) |
 | Implementation | `/kaji-issue-implement` → `/kaji-issue-review-code` → (`/kaji-issue-fix-code` → `/kaji-issue-verify-code`) |
 | docs-only | `/kaji-i-doc-update` → `/kaji-i-doc-review` → (`/kaji-i-doc-fix` → `/kaji-i-doc-verify`) |
-| Final check | `/kaji-i-dev-final-check` / `/kaji-i-doc-final-check` |
+| Final check (docs-only) | `/kaji-i-doc-final-check` |
 | Light route (custom `dev-small`, on trial, chosen explicitly. Small fixes whose design decisions are already made) | `kaji-worktree-prepare` (prepare, before the baseline) → `kaji-issue-small-change-execute` (change / fix-change) → separate session `kaji-issue-small-change-review` (review-change / verify-change) |
 | PR creation | `/kaji-i-pr` |
 | After PR review | `/kaji-pr-fix` / `/kaji-pr-verify` / `/kaji-review-cycle` |

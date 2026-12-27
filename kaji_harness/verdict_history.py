@@ -1,7 +1,8 @@
 """Issue コメントから過去の判定を読む規則。
 
 ``kaji issue read-verdicts``（Issue #720）と、``kaji issue resolve-verdict`` / ``kaji close`` が
-使う最新の marker の解決（``resolve_latest_verdict``）を持つ。
+使う最新の marker の解決（``resolve_latest_verdict``）、``kaji issue prepare-pr`` が使う合格した版の
+解決（``resolve_passed_review``、Issue #800）を持つ。
 
 「ある step が始めるときに読む過去の判定」を Issue コメントの列から選ぶ。差し戻しの数え方の
 ような skill をまたぐ契約を、SKILL.md ではなくコードの 1 つの表に置く（ADR 008 決定 3）。
@@ -331,3 +332,60 @@ def _resolved_marker(marker: KajiVerdictMarker, created_at: str) -> ResolvedVerd
         meta=marker.meta,
         created_at=created_at,
     )
+
+
+_REVIEW_STEP = "review-code"
+_REVIEW_STEPS = (_REVIEW_STEP, "verify-code")
+
+
+@dataclass(frozen=True)
+class PassedReview:
+    """コードレビューが合格にした版と、照合した完了条件。
+
+    Attributes:
+        head: 合格にした commit の SHA。
+        criteria: ``review-code`` が照合した完了条件の digest。
+    """
+
+    head: str
+    criteria: str
+
+
+def resolve_passed_review(comments: Sequence[Comment]) -> PassedReview:
+    """最新の ``review-code`` / ``verify-code`` の合格から、合格した版を読む。
+
+    条件をすべて照合するのは ``review-code`` だけなので、``verify-code`` が合格にしたときも、digest は
+    最新の ``review-code`` から読む。
+
+    Args:
+        comments: 投稿順の Issue コメント。取得の失敗や欠落は、渡す前に検出しておくこと。
+
+    Returns:
+        合格した版と、照合した条件の digest。
+
+    Raises:
+        VerdictMarkerNotFoundError: 判定がない、または最新の判定が ``PASS`` でない。
+        VerdictMarkerMalformedError: 最新の候補の marker が不正。古い合格には戻らない。
+        VerdictMarkerMetaMissingError: ``head`` か ``criteria`` の記録がない。
+    """
+    latest_step = next(
+        (
+            step
+            for comment in reversed(comments)
+            for step in _REVIEW_STEPS
+            if is_verdict_marker_candidate(_first_line(comment.body), step=step)
+        ),
+        None,
+    )
+    if latest_step is None:
+        raise VerdictMarkerNotFoundError(
+            f"no verdict marker found for steps {' / '.join(_REVIEW_STEPS)}"
+        )
+    status = resolve_latest_verdict(comments, step=latest_step).status
+    if status != "PASS":
+        raise VerdictMarkerNotFoundError(
+            f"latest verdict for step {latest_step!r} is {status}, not PASS"
+        )
+    passed = resolve_latest_verdict(comments, step=latest_step, required_meta=("head",))
+    review = resolve_latest_verdict(comments, step=_REVIEW_STEP, required_meta=("criteria",))
+    return PassedReview(head=passed.meta["head"], criteria=review.meta["criteria"])

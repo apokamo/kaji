@@ -39,7 +39,7 @@ Example: the step sequence of `.kaji/wf/official/dev.yaml` is as follows (both d
 
 ```
 design → review-design → (fix-design → verify-design) → baseline → implement
-       → review-code → (fix-code → verify-code) → final-check → pr
+       → review-code → (fix-code → verify-code) → pr
        → review-poll → (pr-fix → pr-verify) → close → end
 ```
 
@@ -60,7 +60,7 @@ Reference: [Skill authoring manual](dev/skill-authoring.md)
 
 `<name>/SKILL.md` under the canonical directory set by `paths.skill_dir` in `.kaji/config.toml`. It is loaded natively when the CLI runs with `cwd=workdir`. Directories for other agents (for example `.agents/skills/`) are set up as symbolic links to the canonical directory. For a codex step, preflight requires that `.agents/skills/<skill>/SKILL.md` exists at one of the levels from workdir up to the Git repo root (both ends included; outside a Git repo, only directly under workdir), and if it is missing it stops with an error before starting Codex (#408 / #489).
 
-The kaji standard skill set (the real files in `.claude/skills/`, 23 in total) is organized into the following categories in lifecycle order.
+The kaji standard skill set (the real files in `.claude/skills/`, 22 in total) is organized into the following categories in lifecycle order.
 
 | Category | Skills |
 |----------|--------|
@@ -69,7 +69,7 @@ The kaji standard skill set (the real files in `.claude/skills/`, 23 in total) i
 | Design cycle | `kaji-issue-design`, `kaji-issue-review-design`, `kaji-issue-fix-design`, `kaji-issue-verify-design` |
 | Implement cycle | `kaji-issue-implement`, `kaji-issue-review-code`, `kaji-issue-fix-code`, `kaji-issue-verify-code` |
 | Docs cycle | `kaji-i-doc-update`, `kaji-i-doc-review`, `kaji-i-doc-fix`, `kaji-i-doc-verify` |
-| Final check | `kaji-i-dev-final-check`, `kaji-i-doc-final-check` |
+| Final check (docs-only) | `kaji-i-doc-final-check` |
 | PR | `kaji-i-pr` |
 | Post-PR-review cycle | `kaji-pr-fix`, `kaji-pr-verify` |
 | Other | `kaji-run-verify` |
@@ -113,7 +113,9 @@ kaji_harness/
     redact.py     # Displayable parts of exceptions only (path, class name, TOML line/column, pydantic loc)
     model.py      # CheckResult and the OK / WARN / NG status
   verdict.py      # Verdict parser (3-stage fallback) and serialization with a round-trip guarantee (dump_verdict_yaml)
-  verdict_history.py  # Rules of `kaji issue read-verdicts`: which past verdicts a step reads (Issue #720)
+  verdict_history.py  # Rules of `kaji issue read-verdicts`: which past verdicts a step reads (Issue #720). Also selects the passed version for `kaji issue prepare-pr` (Issue #800)
+  issue_markdown.py  # Line classification of an Issue body and the headings of the completion criteria — foundation (Issue #800)
+  completion_criteria.py  # Extracts the completion criteria, their digest, and checks their boxes (Issue #800)
   verdict_publish.py  # Verdict publication contract for agent steps and the body of `kaji verdict publish` (#568)
   adapters.py     # CLI event adapters (Claude/Codex/Antigravity)
   cli.py          # CLI argument building & subprocess execution
@@ -142,6 +144,8 @@ kaji_harness/
     update.py     # `kaji update`: arguments, confirmation, plan and conflict output, exit codes (Issue #673)
     install_validation.py  # Validation of the official workflows with every profile after `kaji init` / `kaji update`
     doctor.py     # `kaji doctor`: report and exit code (Issue #671)
+    issue_body.py  # Updates an Issue body and reads it back to decide the result (Issue #800)
+    issue_prepare_pr.py  # `kaji issue criteria` / `kaji issue prepare-pr` (Issue #800)
   cli_main.py     # Only for the console entry point `kaji` / `python -m` (compatibility shim removed in #284)
   runstate/       # Facts about run liveness, the latest run, the failed step, required artifacts (Issue #540)
   watch/          # Series monitoring `kaji watch` (opt-in `[watch]`. Uses only query from runstate. Issue #543)
@@ -160,7 +164,7 @@ kaji_harness/
 Dependencies must never point from a lower layer to an upper layer.
 
 ```
-[foundation]  errors.py / fsio.py / design_dir.py / deadline.py ← zero internal kaji_harness dependencies
+[foundation]  errors.py / fsio.py / design_dir.py / deadline.py / issue_markdown.py ← zero internal kaji_harness dependencies
       ▲
 [provider]    providers/ / gh.py             ← depends only on foundation
       ▲

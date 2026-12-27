@@ -24,9 +24,8 @@ _CALL_RE = re.compile(r"\bkaji issue read-verdicts\b(?P<args>.*)")
 _CONTRACT = {
     "review-ready": {"kaji-issue-review-ready"},
     "design": {"kaji-issue-design"},
-    "implement": {"kaji-issue-implement"},
     "doc-update": {"kaji-i-doc-update"},
-    "final-check": {"kaji-i-dev-final-check", "kaji-i-doc-final-check"},
+    "final-check": {"kaji-i-doc-final-check"},
     "fix-ready": {"kaji-issue-fix-ready"},
     "fix-design": {"kaji-issue-fix-design"},
     "fix-code": {"kaji-issue-fix-code"},
@@ -54,7 +53,8 @@ def test_skill_calls_match_the_contract() -> None:
 
 
 def test_every_rule_has_a_consumer() -> None:
-    assert set(READ_RULES) == set(_CONTRACT)
+    """``implement`` の規則は、CLI だけを先に更新した利用者の skill のために残す（Issue #800）。"""
+    assert set(READ_RULES) == set(_CONTRACT) | {"implement"}
 
 
 def test_skills_have_no_marker_grammar() -> None:

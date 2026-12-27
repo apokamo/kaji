@@ -13,7 +13,7 @@ repository as code and goes through the same review process.
 
 - Manage Markdown under `docs/`
 - Include documentation updates caused by code changes in the same PR
-- Check documentation impact in each phase and finalize it in `/kaji-i-dev-final-check`
+- Check documentation impact in each phase and finalize it in `/kaji-issue-review-code`
 
 ### 2. Progressive disclosure
 
@@ -46,10 +46,10 @@ Documentation consistency is protected by three lines of defense:
 
 1. **Design document table**: include an "Affected documentation" table in the
    design document and make the expected scope explicit
-2. **Impact checks inside each cycle**: check impact-scope diffs in the design,
-   implementation, and review cycles
-3. **`/kaji-i-dev-final-check`**: gate completeness before PR creation and send work
-   back if anything is missing
+2. **Impact check during implementation**: check again against the actual diff, and
+   write the documents that the design decided on
+3. **`/kaji-issue-review-code`**: compare the documents with the table and the change,
+   and send work back if anything is missing or contradicts the change
 
 ### docs
 
@@ -62,5 +62,5 @@ Documentation consistency is protected by three lines of defense:
 | Phase | Location | Description |
 |-------|----------|-------------|
 | In progress | `<design_dir>/issue-XXX-*.md` (default `draft/design`; set via `[paths].design_dir`) | In the worktree; committed |
-| At final-check | Archived in the issue body | Inserted directly below the NOTE block under a collapsible `<details>` tag (responsibility of the `/kaji-i-dev-final-check` skill) |
-| Permanent | `docs/adr/` or `docs/dev/` | Promoted as an ADR / general guide only when applicable (procedure: `.claude/skills/_shared/promote-design.md`) |
+| After the merge | The same path on the default branch | `kaji issue prepare-pr` writes the path in the NOTE block of the issue body before the PR is created |
+| Permanent documents | `docs/adr/` or `docs/dev/` | Written during implementation as independent documents (ADR / general guide), only when the design decided that one is needed |

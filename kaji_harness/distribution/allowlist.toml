@@ -31,7 +31,6 @@ include = [
     "kaji-issue-review-code",
     "kaji-issue-fix-code",
     "kaji-issue-verify-code",
-    "kaji-i-dev-final-check",
     "kaji-i-pr",
     "kaji-review",
     "kaji-pr-fix",

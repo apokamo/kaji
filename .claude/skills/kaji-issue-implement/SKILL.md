@@ -167,29 +167,6 @@ Use the source of truth for each situation:
 - When checking the Completion criteria: `docs/dev/workflow_completion_criteria.md` (Step 7.5)
 - Only when the whole workflow or the return destination is unclear: the relevant section of `docs/dev/workflow_guide.md`
 
-### Step 2.8: Re-entry from a final-check send-back
-
-When re-entering from `kaji-i-dev-final-check`'s `BACK_IMPLEMENT`, answer the send-back's findings with a Disposition table
-(source of truth: [_shared/rebuttal.md](../_shared/rebuttal.md) § 1 and § 6). Decide whether the send-back is open
-(whether there is no `step=implement status=PASS` marker after the latest `step=final-check status=BACK_IMPLEMENT` marker).
-
-```bash
-kaji issue read-verdicts [issue_id] --for implement
-```
-
-| Result | Handling |
-|--------|----------|
-| `state` is `open` | A final-check send-back is open. Build a Disposition table from the Remaining items in `latest_open.body` |
-| `state` is `none` / `closed` | Normal implementation |
-| Exit code other than 0 | Do not go on. Print a `---VERDICT---` block with `status: ABORT`, with the exit code and stderr in the evidence (going on without knowing whether the send-back is open would skip the Disposition table) |
-
-- **`open`**: do not implement the `Rebuttal` rows. Put the Disposition table in the completion report of Step 9.
-- **`none` / `closed`**: proceed as a normal implementation (no Disposition table needed).
-- **When a pre-deadline checkpoint comes in between**: the checkpoint of Step 1.5 (`step=implement status=RETRY|ABORT`) is not a consuming marker;
-  the send-back stays open as long as there is no `implement PASS`. Put the Disposition table as of that moment (including rows not yet started) in the checkpoint comment.
-  The next attempt takes over the Disposition table of the latest checkpoint together with the checkpoint takeover of Step 1.5 item 2, and continues without rebuilding it.
-  Put all rows of the final Disposition table in the completion report (`implement PASS`) (final-check reads this report).
-
 ### Step 3: Implement the tests (Red)
 
 > At each boundary of Steps 3–8.5, check the remaining time as in Step 1.5 (when `attempt_deadline_utc` exists).
@@ -226,6 +203,11 @@ Update the documents marked as needing an update in "Affected documents" of the 
 [documentation_update_criteria.md § Cases that often require an update](../../../docs/dev/documentation_update_criteria.md#cases-that-often-require-an-update) and
 [§ Cases where docs-only should stop](../../../docs/dev/documentation_update_criteria.md#cases-where-docs-only-should-stop).
 
+Write each permanent document that the design decided on (an ADR, a development guide) as an independent document, not a
+copy of the design document: keep the decisions, leave out the history of the Issue (Issue numbers, worktree paths,
+temporary discussion), and refer to other documents by their paths under `docs/`. For an ADR, take the next number after
+the largest one in `docs/adr/`.
+
 ### Step 7: Quality check (required before committing)
 
 Run every command of the resolved `commit` gate in `[worktree_dir]` (`cd [worktree_dir] && <resolved gate command>`).
@@ -259,7 +241,6 @@ After the commit, follow [references/pre-handoff-review.md](references/pre-hando
 
 After the Pre-Handoff Review is complete, use [templates/implement-report.md](templates/implement-report.md). Fill in the kept output of the resolved `test` / `commit` gate commands, the changed files, the Pre-Handoff Review, and the Completion criteria, and post it.
 If Step 8.5 corrected a gap, use the output of the last Step 7 run, not the one from before the correction.
-If the send-back was `open` in Step 2.8, also include the Disposition table (all rows).
 
 **Always** add `--verdict-step implement --verdict-status <STATUS>` to the implementation completion report. Do not add them to the Baseline / Pre-Handoff evidence comments.
 

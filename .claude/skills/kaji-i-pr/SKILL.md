@@ -1,5 +1,5 @@
 ---
-description: PR creation skill shared by all workflows. Handles only worktree resolution, the uncommitted-changes check, push, and kaji pr create.
+description: PR creation skill shared by all workflows. Handles only worktree resolution, confirming the version that goes into the PR, push, and kaji pr create.
 name: kaji-i-pr
 ---
 
@@ -14,16 +14,14 @@ Write human-readable output in the output language: follow [_shared/output-langu
 
 | Timing | Use this skill |
 |--------|----------------|
-| After `kaji-i-dev-final-check` completes | ✅ Required |
+| After `kaji-issue-review-code` or `kaji-issue-verify-code` PASS (`dev`) | ✅ Required |
 | After `kaji-i-doc-final-check` completes | ✅ Required |
 | After `kaji-issue-small-change-review` PASS (custom `dev-small`) | ✅ Required |
 | Under `provider.type='github'` | ✅ Accepted (via the gh CLI) |
 
 ## What this skill does not do
 
-- Running the quality checks (the `commit` gate) → responsibility of `kaji-i-dev-final-check` / `kaji-i-doc-final-check` / `kaji-issue-small-change-review` (dev-small)
-- Archiving the design document → responsibility of `kaji-i-dev-final-check` (dev-small has no design document)
-- Collecting evidence → responsibility of `kaji-i-dev-final-check` / `kaji-i-doc-final-check` / `kaji-issue-small-change-review` (dev-small)
+- Running the quality checks (the `commit` gate) and deciding whether the Completion criteria are met → responsibility of `kaji-issue-review-code` / `kaji-issue-verify-code` (`dev`), `kaji-i-doc-final-check` (`docs`), `kaji-issue-small-change-review` (`dev-small`)
 - Merging the PR and deleting the branch → responsibility of `kaji-issue-close`
 
 ## Input
@@ -38,13 +36,16 @@ Write human-readable output in the output language: follow [_shared/output-langu
 | `issue_ref` | str | Human-readable Issue reference (`#<issue_id>` on GitHub) |
 | `step_id` | str | Current step ID |
 | `provider_type` | str | `github` (currently the only provider). Used for the guard in Step 0 |
-| `git_remote` | str | git remote name (resolved from the `provider.<type>.git_remote` config. The fallback when unset is defined in `kaji_harness.config`). Used as the argument of `git push -u` in Step 4 |
+| `git_remote` | str | git remote name (resolved from the `provider.<type>.git_remote` config. The fallback when unset is defined in `kaji_harness.config`). Used in Step 4 |
+| `pr_requires_code_review` | str | `true` when the running workflow has a `kaji-issue-review-code` step. Decides the route in Step 1.5 |
 
 ### Manual run (slash command)
 
 ```
-$ARGUMENTS = <issue_id>
+$ARGUMENTS = <issue_id> [dev-small]
 ```
+
+Give `dev-small` when the Issue went through the custom `dev-small` workflow (Step 1.5).
 
 ### Resolution rule
 
@@ -118,16 +119,51 @@ Use this path in the following steps.
 
 Also extract `> **Branch**: \`[prefix]/[issue_id]\`` from the Issue body to get the prefix.
 
-### Step 2: Check for uncommitted changes
+### Step 1.5: Decide the route
+
+Use the context variable `pr_requires_code_review`. In a manual run it does not exist, so take the first row that applies:
+
+| Manual run | Value |
+|------------|-------|
+| The Issue has the label `type:docs` | `false` |
+| `dev-small` is given in `$ARGUMENTS` | `false` |
+| Anything else | `true` |
+
+Do not decide it from the comments of the Issue: they can contain a PASS of another route.
+
+- **`true`** → Step 1.6, then Step 4. Skip Step 2 and Step 3
+- **`false`** → Step 2, Step 3, and Step 4. Skip Step 1.6
+
+### Step 1.6: Confirm and push the passed version (only when `true`)
+
+```bash
+kaji issue prepare-pr [issue_id] --commit --worktree [worktree_dir]
+```
+
+The command compares the worktree and the Completion criteria with what `review-code` / `verify-code` passed. When they
+are the same, it checks the boxes of the criteria, writes the path of the design document in the NOTE of the Issue body,
+and pushes the passed commit. It prints one JSON line with `result`, `head`, and `branch`
+(details: [docs/cli-guides/github-mode.md § 2](../../../docs/cli-guides/github-mode.md#2-kaji-issue--kaji-pr-behavior)).
+
+| Command result | What to do |
+|----------------|------------|
+| `updated` / `unchanged` with exit 0 | Go to Step 4 with `head` and `branch` of the result |
+| `not_updated` with exit 3 | `RETRY`. There is no PR yet, so the same step can run again |
+| Anything else: `blocked`, `unconfirmed`, `not_pushed`, no JSON, or a `result` that does not match the exit code | `ABORT`. Put stderr in the evidence, and its `Next:` line in the `suggestion` |
+
+From here on, do not commit, run `git absorb`, run `git push`, or edit the Issue body to get past a stop: a change after
+the PASS has not been reviewed.
+
+### Step 2: Check for uncommitted changes (only when `false`)
 
 ```bash
 cd [worktree_dir] && git status
 ```
 
 If there are uncommitted changes, commit them first.
-The workflow-specific decision about which docs to include belongs to `kaji-i-dev-final-check` / `kaji-i-doc-final-check` / `kaji-issue-small-change-review` (dev-small).
+The workflow-specific decision about which docs to include belongs to `kaji-i-doc-final-check` / `kaji-issue-small-change-review` (dev-small).
 
-### Step 3: Tidy the commit history
+### Step 3: Tidy the commit history (only when `false`)
 
 ```bash
 cd [worktree_dir] && git absorb --and-rebase
@@ -138,14 +174,39 @@ If `git absorb` is not installed, skip this step.
 
 ### Step 4: Push and create the PR
 
+Only when `pr_requires_code_review` is `false` (Step 1.6 has already pushed the passed version when it is `true`):
+
 ```bash
 cd [worktree_dir] && git push -u [git_remote] HEAD
 ```
 
+Then run this block as one command, so that nothing comes between the check of the remote and the creation. Set
+`passed_head` and `passed_branch` to `head` and `branch` of Step 1.6; leave both empty when the route is `false`.
+
 ```bash
+passed_head=""
+passed_branch=""
+abort_reason=""
+head_args=()
+if [ -n "$passed_head" ]; then
+    # --head keeps gh from pushing the local branch, which may have moved.
+    head_args=(--head "$passed_branch")
+    # Compare the whole line: ls-remote also lists a ref that only ends with this name.
+    remote_line=$(git -C [worktree_dir] ls-remote [git_remote] "refs/heads/$passed_branch")
+    remote_rc=$?
+    if [ "$remote_rc" -ne 0 ]; then
+        abort_reason="git ls-remote exited with rc=$remote_rc, so the remote branch is not confirmed at the passed $passed_head. No PR was created"
+    elif [ "$remote_line" != "$(printf '%s\t%s' "$passed_head" "refs/heads/$passed_branch")" ]; then
+        abort_reason="the remote has '$remote_line', not refs/heads/$passed_branch at the passed $passed_head. No PR was created"
+    fi
+fi
+
 # Capture stderr separately from stdout instead of discarding it (so failures are not swallowed).
 # Do not use the ``2>&1 | tail -1`` form: the pipeline exit status becomes tail's 0.
-pr_output=$(cd [worktree_dir] && kaji pr create --base main --title "[prefix]: Title ([issue_ref])" --body "$(cat <<'EOF'
+pr_output=""
+pr_create_rc=0
+if [ -z "$abort_reason" ]; then
+pr_output=$(cd [worktree_dir] && kaji pr create --base main "${head_args[@]}" --title "[prefix]: Title ([issue_ref])" --body "$(cat <<'EOF'
 ## Summary
 
 (Summary of the Issue in 1-2 sentences)
@@ -158,7 +219,7 @@ Closes [issue_ref]
 
 ## Documentation
 
-- (documentation updates: design document promotion / existing docs updated / none)
+- (documentation updates: permanent documents added / existing docs updated / none)
 
 ## Test Plan
 
@@ -168,6 +229,7 @@ Closes [issue_ref]
 EOF
 )")
 pr_create_rc=$?
+fi
 
 # Take the last line only on success (so the stdout of a failure is not mistaken for a URL).
 pr_url=""
@@ -177,11 +239,21 @@ fi
 
 # On a failure or a format mismatch, put the diagnosis in abort_reason and branch.
 # pr_id / pr_ref are determined only when abort_reason is empty (never create broken values).
-abort_reason=""
-if [ "$pr_create_rc" -ne 0 ]; then
+if [ -n "$abort_reason" ]; then
+    :  # stopped before the creation
+elif [ "$pr_create_rc" -ne 0 ]; then
     abort_reason="kaji pr create exited with rc=$pr_create_rc"
 elif ! printf '%s' "$pr_url" | grep -Eq '^https://github\.com/[^/]+/[^/]+/pull/[1-9][0-9]*$'; then
     abort_reason="kaji pr create last line is not a PR URL: '$pr_url'"
+elif [ -n "$passed_head" ]; then
+    # GitHub cannot create a PR on the condition of a SHA, so check the version of the created PR too.
+    created_head=$(kaji pr view "${pr_url##*/}" --json headRefOid -q .headRefOid)
+    view_rc=$?
+    if [ "$view_rc" -ne 0 ]; then
+        abort_reason="$pr_url was created, but kaji pr view exited with rc=$view_rc, so its version is not confirmed as the passed $passed_head"
+    elif [ "$created_head" != "$passed_head" ]; then
+        abort_reason="$pr_url was created at '$created_head', not at the passed $passed_head"
+    fi
 fi
 
 if [ -n "$abort_reason" ]; then
@@ -197,8 +269,8 @@ else
 fi
 ```
 
-> **Handling a failure**: if `abort_reason` is non-empty (= `pr_create_rc` is non-zero, or
-> `pr_url` does not match the `https://github.com/.../pull/<N>` format),
+> **Handling a failure**: if `abort_reason` is non-empty (= the remote is not confirmed at the passed version, `pr_create_rc` is
+> non-zero, `pr_url` does not match the `https://github.com/.../pull/<N>` format, or the created PR is not confirmed at the passed version),
 > **do not go on to the following steps (Step 5: add the PR number to the Issue body, Step 6: completion report)**.
 > `pr_id` / `pr_ref` are not determined, and overwriting the Issue body with undetermined values
 > would leave a broken `**PR**:` line.
@@ -220,6 +292,14 @@ fi
 >   (`gh auth status`) and `kaji pr list --head <branch>`.
 > ---END_VERDICT---
 > ```
+>
+> When the version is the reason, write both SHAs (or the exit code of the failed read) in the evidence, and in the `suggestion`:
+>
+> - The remote could not be read: fix the cause of the error, then resume with `kaji run <workflow> [issue_id] --from pr`
+> - The remote is not at the passed version: find out which commits were pushed, then resume with
+>   `kaji run <workflow> [issue_id] --from review-code`
+> - The created PR is not at the passed version, or its version could not be read: also give the URL of the PR. Close that
+>   PR, then resume with `kaji run <workflow> [issue_id] --from review-code`
 
 > **Important**: Always include `Closes [issue_ref]` in the PR body. This creates the official link in GitHub's Development sidebar. There is no public API to link an existing PR to an Issue manually; a closing keyword is the only way to automate the link.
 >
@@ -277,8 +357,9 @@ Report in the following format:
 | Issue | [issue_ref] |
 | PR | [pr_ref] |
 | URL | [pr_url] |
-| Commit tidy-up | git absorb run / skipped |
-| Issue body | PR line added / updated / unchanged, "not updated (as before)", or "state unknown" (Step 5) |
+| Version | [head] (the version that the review passed), or the pushed HEAD when `pr_requires_code_review` is `false` |
+| Commit tidy-up | git absorb run / skipped / not allowed (Step 1.6) |
+| Issue body | Result of Step 1.6; PR line added / updated / unchanged, "not updated (as before)", or "state unknown" (Step 5) |
 
 ### Next step
 
@@ -291,7 +372,6 @@ If Step 5 did not update the body or left its state unknown, add what the table 
 
 - Judging rules specific to dev / docs-only
 - Judging docs promotion or whether including docs is appropriate
-- Deciding on behalf of others whether final-check has been run
 - Running the merge (responsibility of `/kaji-issue-close`)
 
 ## Verdict output
@@ -313,5 +393,5 @@ suggestion: |
 | status | Condition |
 |--------|-----------|
 | PASS | PR created successfully, and Step 5 ended in one of its `PASS` rows |
-| RETRY | A failure that a retry can resolve |
-| ABORT | A failure that prevents continuing / provider mismatch in Step 0 / the state of the Issue body is unknown in Step 5 |
+| RETRY | A failure that a retry can resolve before the PR exists, such as `not_updated` in Step 1.6 |
+| ABORT | A failure that prevents continuing / provider mismatch in Step 0 / Step 1.6 stopped / the version of the remote or of the PR is not confirmed as the passed one / the state of the Issue body is unknown in Step 5 |

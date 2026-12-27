@@ -122,7 +122,7 @@ def test_development_workflow_points_to_existing_places(name: str) -> None:
     [("None, or two or more", "/kaji-issue-review-ready"), ("`type:docs`", "/kaji-i-doc-update")],
 )
 def test_undecided_type_aborts_before_the_review(label: str, destination: str) -> None:
-    """``RETRY`` を返すと、コードのレビューが行われないまま final-check まで進みうる。"""
+    """``RETRY`` を返すと、コードのレビューが行われないまま PR まで進みうる。"""
     actions = [row[1] for row in _rows(_step_2()) if row[0] == label]
     assert len(actions) == 1
     assert "Do not start the review" in actions[0]

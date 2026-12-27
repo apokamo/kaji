@@ -6,7 +6,7 @@ name: kaji-issue-design
 # Issue Design
 
 Creates the design document (Markdown) of an Issue, after `/kaji-issue-start` and before `/kaji-issue-review-design`.
-`kaji-i-dev-final-check` later archives it in the Issue body.
+It is merged with the change, and `kaji issue prepare-pr` writes its path in the Issue body.
 
 Write human-readable output (Issue comments, the design document, verdict reason / evidence / suggestion) in the
 output language: follow [_shared/output-language.md](../_shared/output-language.md).
@@ -93,7 +93,7 @@ existing design document, by the three categories of `_shared/critical-decision-
 
 ### Step 1.6: Detect a restart via BACK and branch
 
-A later step can send the work back here (`BACK` / `BACK_DESIGN`), before or after the implementation is committed. The
+`implement` and `review-code` can send the work back here (`BACK`), before or after the implementation is committed. The
 design document already exists then. Observe three things before writing:
 
 ```bash
@@ -143,10 +143,6 @@ A restart, or implementation commits that already exist, is not a reason to `ABO
 5. Return `PASS` and skip Step 2 and later; the workflow goes on to `review-design`. Return `ABORT` (with
    `--verdict-status ABORT`) only when the design cannot be corrected, for example when a primary source is gone or
    the premise of the requirements has collapsed
-
-When the issuer is `final-check` (`BACK_DESIGN`), also put the Disposition table of
-[_shared/rebuttal.md](../_shared/rebuttal.md) § 1 in the comment, with its Remaining items as input. `Rebuttal` rows do
-not change the design document; the next `kaji-i-dev-final-check` decides whether to accept them (§ 6).
 
 ### Step 2: Create the design document
 
@@ -236,6 +232,10 @@ reason along the 4 conditions of the repository's `test` conventions)
 | docs/reference/ | Yes/No | (When API specifications or conventions change) |
 | docs/cli-guides/ | Yes/No | (When the CLI specification changes) |
 | AGENTS.md | Yes/No | (When conventions change) |
+
+(Decide here whether the change needs a permanent document, and name the file; implement writes it. A technology choice
+or a policy decision about the architecture → `docs/adr/NNNN-title.md`. A general development rule → `docs/dev/xxx.md`.
+Anything else → none)
 
 ## References (Primary Sources)
 

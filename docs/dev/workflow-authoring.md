@@ -353,7 +353,7 @@ cycles:
 **Constraint**: `on.RETRY` of the last step in `loop` must point to the first step in `loop`.
 
 **Constraint**: a **self-RETRY step** whose `on.RETRY` points to itself (for example, the 1-step loops of `implement` /
-`final-check`) must belong to the `loop` of some cycle, and must be the last step in that `loop` (the only element for
+`pr`) must belong to the `loop` of some cycle, and must be the last step in that `loop` (the only element for
 a 1-step cycle). The runner enforces the RETRY limit only through cycles (the increment condition is
 "the step is `cycle.loop[-1]` and the verdict is `RETRY`"), so a self-RETRY step that belongs to no cycle does not get
 `max_iterations` applied and can loop forever. If it cannot be put into a cycle, confirm that the self-RETRY edge is
@@ -539,7 +539,7 @@ steps:
     skill: kaji-issue-review-code
     agent: codex
     on:
-      PASS: final-check
+      PASS: pr
       RETRY: fix-code
       BACK: design
       BACK_IMPLEMENT: implement
@@ -557,16 +557,8 @@ steps:
     agent: codex
     resume: review-code
     on:
-      PASS: final-check
-      RETRY: fix-code
-      ABORT: end
-
-  - id: final-check
-    skill: kaji-i-dev-final-check
-    agent: claude
-    on:
       PASS: pr
-      RETRY: final-check
+      RETRY: fix-code
       ABORT: end
 
   - id: pr

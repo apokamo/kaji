@@ -322,6 +322,44 @@ starts, selected from the verdict markers of the Issue comments. It is read-only
   | 5 | `fix-ready` only: the latest `review-ready` marker is invalid |
 
 - Unlike `kaji issue resolve-verdict`, it never reads `verdict.yaml` artifacts, and `KAJI_VERDICT_PATH` has no effect.
+- The dev workflow of kaji has no `final-check` step, so its skills do not use `--for implement`. The rule stays for
+  workflows of your own that have such a step.
+
+### 2.1.2 Sending out only the passed version: `kaji issue criteria` / `kaji issue prepare-pr`
+
+These commands connect the code review to the PR (Issue #800). `/kaji-issue-review-code` uses the first, and `/kaji-i-pr`
+the second.
+
+`kaji issue criteria <issue_id>` prints the completion criteria without the post-workflow checks, as one JSON line:
+`{"issue": "12", "digest": "<64 hex digits>", "text": "- [ ] ..."}`. The digest changes with any change of the text, but not
+with the state of a checkbox or the kind of line endings. It is read-only. When the criteria cannot be read, stdout is
+empty and the exit code is 3 (2 for an invalid argument).
+
+`kaji issue prepare-pr <issue_id> --worktree <path>` does the following in this order. `--commit` is accepted and does nothing.
+
+1. **Confirms, without writing anything**: the latest verdict of `review-code` / `verify-code` is a `PASS` with a recorded
+   version (`head`); that version is the HEAD of the worktree; there are no uncommitted changes; the criteria in the Issue
+   body have the digest that `review-code` recorded (`criteria`); the version contains the design document
+   `<design_dir>/issue-<id>-*.md`
+2. **Updates the Issue body**: checks the completion criteria except the post-workflow checks, and writes the line
+   `> **Design**: ...` with the paths of the design documents in the NOTE. Nothing else in the body changes
+3. **Pushes exactly that version** to the branch in the NOTE, without force, and confirms the remote with `git ls-remote`
+
+- **stdout**: one JSON line, `{"issue": "12", "result": "updated", "head": "<sha>", "branch": "feat/12"}`. `head` and `branch`
+  are `null` when `result` is `blocked`. The reason of a failure and what to do next go to stderr.
+
+  | `result` | Meaning | Exit code |
+  |---|---|---|
+  | `updated` | The body was updated, and the remote branch is at the passed version | 0 |
+  | `unchanged` | The body was already up to date, and the remote branch is at the passed version | 0 |
+  | `blocked` | A check of step 1 failed. Nothing was written or pushed. After a new commit or a change of the criteria, resume with `kaji run <workflow> <issue_id> --from review-code` | 3 |
+  | `not_updated` | The body is as before. Run the same command again | 3 |
+  | `unconfirmed` | An update was tried, but the body could not be confirmed. Check the Issue by hand | 3 |
+  | `not_pushed` | The body is up to date, but the push failed or the remote is at another version | 3 |
+
+- An invalid argument exits 2 without JSON. Running the command again is safe.
+- Do not use it for Issues that were not reviewed by `review-code` (docs-only, dev-small): it always reports `blocked`.
+  `/kaji-i-pr` decides this from the workflow (`pr_requires_code_review`).
 
 ## 3. Troubleshooting
 

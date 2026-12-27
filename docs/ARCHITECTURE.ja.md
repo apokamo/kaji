@@ -39,7 +39,7 @@
 
 ```
 design → review-design → (fix-design → verify-design) → baseline → implement
-       → review-code → (fix-code → verify-code) → final-check → pr
+       → review-code → (fix-code → verify-code) → pr
        → review-poll → (pr-fix → pr-verify) → close → end
 ```
 
@@ -60,7 +60,7 @@ PR 作成後は `review-poll` が codex auto-review を監視し、指摘があ�
 
 `.kaji/config.toml` の `paths.skill_dir` で設定されたカノニカルディレクトリ配下の `<name>/SKILL.md`。CLI が `cwd=workdir` で実行する際にネイティブにロードされる。他エージェント用ディレクトリ（例: `.agents/skills/`）はカノニカルディレクトリへのシンボリックリンクとして構成する。codex step では、workdir から Git repo root まで（両端を含む。Git repo 外では workdir 直下のみ）のいずれかの階層に `.agents/skills/<skill>/SKILL.md` があることを preflight が必須検証し、欠けていれば Codex を起動する前にエラーで止める（#408 / #489）。
 
-kaji 標準スキルセット（`.claude/skills/` 実体、計 23 種）はライフサイクル順に次の category に整理される。
+kaji 標準スキルセット（`.claude/skills/` 実体、計 22 種）はライフサイクル順に次の category に整理される。
 
 | Category | スキル |
 |----------|--------|
@@ -69,7 +69,7 @@ kaji 標準スキルセット（`.claude/skills/` 実体、計 23 種）はラ�
 | Design cycle | `kaji-issue-design`, `kaji-issue-review-design`, `kaji-issue-fix-design`, `kaji-issue-verify-design` |
 | Implement cycle | `kaji-issue-implement`, `kaji-issue-review-code`, `kaji-issue-fix-code`, `kaji-issue-verify-code` |
 | Docs cycle | `kaji-i-doc-update`, `kaji-i-doc-review`, `kaji-i-doc-fix`, `kaji-i-doc-verify` |
-| Final check | `kaji-i-dev-final-check`, `kaji-i-doc-final-check` |
+| Final check (docs-only) | `kaji-i-doc-final-check` |
 | PR | `kaji-i-pr` |
 | PR レビュー後サイクル | `kaji-pr-fix`, `kaji-pr-verify` |
 | その他 | `kaji-run-verify` |
@@ -97,7 +97,9 @@ kaji_harness/
     _builder.py   # allowlist の検証、plan_bundle / check_sources / write_bundle (保守者と setup.py 用)
     allowlist.toml  # 配る workflow / skill / agent / docs / プロファイルを決める唯一の一覧
   verdict.py      # Verdict パーサ (3段階フォールバック) と round-trip 保証付き直列化 (dump_verdict_yaml)
-  verdict_history.py  # `kaji issue read-verdicts` の規則。step が読む過去の判定を選ぶ（Issue #720）
+  verdict_history.py  # `kaji issue read-verdicts` の規則。step が読む過去の判定を選ぶ（Issue #720）。`kaji issue prepare-pr` が使う合格した版も選ぶ（Issue #800）
+  issue_markdown.py  # Issue 本文の行の分類と、完了条件の見出しの認識 — foundation（Issue #800）
+  completion_criteria.py  # 完了条件の抜き出し、digest、チェック欄の更新（Issue #800）
   verdict_publish.py  # agent step の verdict 公開契約と `kaji verdict publish` 本体 (#568)
   adapters.py     # CLI イベントアダプタ (Claude/Codex/Antigravity)
   cli.py          # CLI 引数構築 & サブプロセス実行
@@ -140,7 +142,7 @@ kaji_harness/
 依存は下位層から上位層へ向かってはならない。
 
 ```
-[foundation]  errors.py / fsio.py / design_dir.py / deadline.py ← kaji_harness 内部依存ゼロ
+[foundation]  errors.py / fsio.py / design_dir.py / deadline.py / issue_markdown.py ← kaji_harness 内部依存ゼロ
       ▲
 [provider]    providers/ / gh.py             ← foundation のみに依存
       ▲

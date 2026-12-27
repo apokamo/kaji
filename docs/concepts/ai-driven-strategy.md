@@ -27,7 +27,7 @@ approval, and direction changes.
 ### 3. Workflows preserve quality
 
 AI output quality depends on workflow design. Skill files work as instructions
-to AI, and quality gates (review cycles, `make check`, and final-check) preserve
+to AI, and quality gates (review cycles and `make check`) preserve
 quality.
 
 ## Workflow structure
