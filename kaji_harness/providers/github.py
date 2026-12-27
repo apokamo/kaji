@@ -32,7 +32,7 @@ from .context import (
     derive_slug_from_title,
     format_issue_ref,
 )
-from .models import Comment, Issue, IssueContext, Label, PRContext, PullRequest
+from .models import Comment, Issue, IssueContext, Label, PullRequest
 
 
 class GitHubProviderError(RuntimeError):
@@ -722,14 +722,21 @@ class GitHubProvider:
             git_remote=self.git_remote,
         )
 
-    def resolve_pr_context(self, branch_name: str) -> PRContext | None:
-        """branch から open PR を 1 件特定し ``PRContext`` を返す。
+    # -------- Pull request (Issue #721) ----------
 
-        ``gh pr list --repo <self.repo> --head <branch> --state open
-        --json number,headRefName`` で 1 件特定する。
-        0 件は ``None``、複数件は ``GitHubProviderError``。
-        ``--repo`` は ``_run_gh`` が自動注入しないため args に明示する
-        （既存 CRUD 経路と同じ規約）。
+    def has_open_pull_request(self, branch_name: str) -> bool:
+        """head が ``branch_name`` の、開いた PR があるか。
+
+        どの PR を扱うかは ``pull_request_target`` が決める。fork にある同名の branch の PR も数える。
+
+        Args:
+            branch_name: head の branch 名。
+
+        Returns:
+            1 件以上あれば真。
+
+        Raises:
+            GitHubProviderError: 取得に失敗した、または応答が期待と違う。
         """
         payload = self._gh_json(
             "pr",
@@ -745,23 +752,7 @@ class GitHubProvider:
         )
         if not isinstance(payload, list):
             raise GitHubProviderError("gh pr list returned non-array JSON")
-        numbers: list[str] = []
-        for entry in payload:
-            if not isinstance(entry, dict):
-                raise GitHubProviderError("gh pr list returned non-object element")
-            number = entry.get("number")
-            if number is None:
-                raise GitHubProviderError("gh pr list entry missing 'number' field")
-            numbers.append(str(number))
-        if not numbers:
-            return None
-        if len(numbers) > 1:
-            raise GitHubProviderError(
-                f"multiple open pull requests found for head branch {branch_name!r}: {numbers}"
-            )
-        return PRContext(pr_id=numbers[0], pr_ref=f"gh:{numbers[0]}")
-
-    # -------- Pull request (Issue #721) ----------
+        return bool(payload)
 
     def view_pull_request(self, number: int) -> PullRequest:
         """PR 1 件の現在の状態を番号で取得する。

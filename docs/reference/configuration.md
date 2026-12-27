@@ -498,7 +498,9 @@ Manually invoked skills that do not receive the harness-injected `provider_type`
 | `git_remote` | Optional | str | `"origin"` | Non-str is `ConfigLoadError` | `config.py` `KajiConfig._parse_provider` (`gh_git_remote_raw`) |
 
 - `repo` is passed to `gh --repo <owner>/<name>` / `gh api repos/<owner>/<name>/...`. Setting it keeps
-  the write target stable even when the worktree's git remote points at a fork.
+  the write target stable even when the worktree's git remote points at a fork. It also decides the repository of the PR that
+  the workflow steps use, and `review-poll` reads the reviews from it
+  ([which PR](../cli-guides/github-mode.md#213-which-pr-a-workflow-uses-kaji-issue-resolve-pr)).
 - `kaji config default-branch` prints the effective `default_branch` (overlay applied; `main` when unset).
   Manually invoked skills (such as `/kaji-i-pr`), which do not receive the harness-injected `[default_branch]`, use it.
 - `git_remote` is the git remote name targeted by `git push` / `git fetch` inside skills. Together with

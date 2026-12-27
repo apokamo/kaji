@@ -14,7 +14,7 @@ import shlex
 import subprocess
 import sys
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
@@ -55,6 +55,7 @@ from .providers import (
 )
 from .providers.context import WorktreeNote, read_worktree_note
 from .providers.github import GitHubProviderError
+from .pull_request_target import find_target, is_from_branch
 from .review_poll_evidence import (
     EVIDENCE_FILENAME,
     ReviewPollEvidenceV2,
@@ -280,7 +281,7 @@ def run_merge(
     def steps() -> None:
         _require_main_checkout(session, cwd)
         note = _read_note(session)
-        pull_request = _find_target(session, note)
+        pull_request = find_target(provider, note)
         session.pr = pull_request.number
         evidence = _approved_evidence(session, run)
         if evidence is not None:
@@ -292,45 +293,6 @@ def run_merge(
         _merge(session, pull_request.number, approved_sha, again=again, sleep=sleep)
 
     return session.run(steps)
-
-
-def choose_target(noted: PullRequest | None, on_branch: Sequence[PullRequest]) -> PullRequest:
-    """close の対象の PR を 1 つに決める。
-
-    branch 名は再利用されうるため、NOTE が指す PR を優先し、決められなければ止める。
-
-    Args:
-        noted: NOTE の PR の行が指す PR。行がなければ ``None``。
-        on_branch: head が NOTE の branch の、この repository のすべての PR。
-
-    Returns:
-        対象の PR。
-
-    Raises:
-        CloseStoppedError: 1 つに決められない。
-    """
-    opened = [pr for pr in on_branch if pr.state == "OPEN"]
-    merged = [pr for pr in on_branch if pr.state == "MERGED"]
-    if noted is not None and noted.state == "OPEN":
-        return noted
-    if noted is not None and noted.state == "MERGED":
-        if not opened:
-            return noted
-    elif len(opened) + len(merged) == 1:
-        return (opened + merged)[0]
-    found = ", ".join(f"#{pr.number} {pr.state}" for pr in on_branch) or "none"
-    raise CloseStoppedError(
-        f"cannot decide which pull request to close with (on the branch: {found}). If one of them "
-        "is the right one, name it with `kaji issue set-pr-note <issue_id> --pr <pr_number>`"
-    )
-
-
-def _find_target(session: CloseSession, note: WorktreeNote) -> PullRequest:
-    noted = None
-    if note.pr_number is not None:
-        noted = session.provider.view_pull_request(note.pr_number)
-        _require_head_branch(noted, note)
-    return choose_target(noted, session.provider.list_branch_pull_requests(note.branch))
 
 
 def _approved_evidence(
@@ -842,17 +804,13 @@ def _parse_note(body: str, issue_id: str) -> WorktreeNote:
         raise CloseStoppedError(str(exc)) from exc
 
 
-def _require_head_branch(pull_request: PullRequest, note: WorktreeNote) -> None:
-    if pull_request.head_branch != note.branch or pull_request.is_cross_repository:
-        raise CloseStoppedError(
-            f"PR #{pull_request.number} is not from branch {note.branch} of this repository "
-            f"(head: {pull_request.head_branch})"
-        )
-
-
 def _require_merged(session: CloseSession, note: WorktreeNote, pr_number: int) -> None:
     pull_request = session.provider.view_pull_request(pr_number)
-    _require_head_branch(pull_request, note)
+    if not is_from_branch(pull_request, note.branch):
+        raise CloseStoppedError(
+            f"PR #{pr_number} is not from branch {note.branch} of this repository "
+            f"(head: {pull_request.head_branch})"
+        )
     if pull_request.state != "MERGED":
         raise CloseStoppedError(
             f"PR #{pr_number} is not merged (state: {pull_request.state})",

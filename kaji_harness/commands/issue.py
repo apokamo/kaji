@@ -27,6 +27,7 @@ from ..errors import (
     ConfigNotFoundError,
     IssueTmpDirError,
     MainCheckoutSelectionError,
+    PullRequestTargetError,
     VerdictArtifactNotFoundError,
     VerdictArtifactUnusableError,
     VerdictMarkerMalformedError,
@@ -38,6 +39,7 @@ from ..providers import IssueProvider, get_provider, normalize_id
 from ..providers.context import build_worktree_note_body, parse_pr_number, set_pr_note_line
 from ..providers.github import GitHubProviderError
 from ..providers.markers import resolve_verdict_marker
+from ..pull_request_target import resolve_open_pull_request
 from ..verdict_history import READ_RULES, read_verdicts, resolve_latest_verdict
 from .config import _load_config_for_dispatch
 from .exit_codes import EXIT_INVALID_INPUT, EXIT_OK, EXIT_RUNTIME_ERROR
@@ -92,6 +94,8 @@ def _handle_issue(raw_args: list[str]) -> int:
     # ``set-pr-note`` も ``gh issue`` に存在しない（Issue #713）。
     if args and args[0] == "set-pr-note":
         return _handle_issue_set_pr_note(provider, args[1:])
+    if args and args[0] == "resolve-pr":
+        return _handle_issue_resolve_pr(provider, args[1:])
     # ``start`` も ``gh issue`` に存在しない。workflow の exec_script と同じ entry に
     # 合流させ、手動 ``/kaji-issue-start`` と workflow で同一の処理を使う（Issue #569）。
     if args and args[0] == "start":
@@ -510,6 +514,37 @@ def _set_pr_note(provider: IssueProvider, issue_id: str, pr_number: str) -> tupl
         return update.result, None
     state, error = update_issue_body(provider, issue_id, before=before, after=update.body)
     return (update.result if state == "updated" else state), error
+
+
+def _handle_issue_resolve_pr(provider: IssueProvider, rest: list[str]) -> int:
+    """``kaji issue resolve-pr <id>``: print the open PR that the review steps use (Issue #816).
+
+    Reads only. ``pr_id`` and ``pr_ref`` have the same names and form as the context variables
+    that the harness passes to a step.
+
+    Args:
+        provider: Active provider implementation.
+        rest: Arguments after ``kaji issue resolve-pr``.
+
+    Returns:
+        Zero with one JSON line on stdout; otherwise a non-zero code and an empty stdout.
+    """
+    parser = argparse.ArgumentParser(prog="kaji issue resolve-pr", add_help=True)
+    parser.add_argument("issue_id", type=str)
+    namespace = parser.parse_args(rest)
+    try:
+        issue_id = normalize_id(namespace.issue_id)
+    except ValueError as exc:
+        sys.stderr.write(f"Error: {exc}\n")
+        return EXIT_INVALID_INPUT
+    try:
+        found = resolve_open_pull_request(provider, issue_id)
+    except (PullRequestTargetError, GitHubProviderError) as exc:
+        sys.stderr.write(f"Error: {exc}\n")
+        return EXIT_RUNTIME_ERROR
+    number = found.number
+    payload = {"issue": issue_id, "pr_id": str(number), "pr_ref": f"gh:{number}", "url": found.url}
+    return _emit_json(payload, jq_expr=None)
 
 
 def _handle_issue_context(provider: IssueProvider, rest: list[str]) -> int:

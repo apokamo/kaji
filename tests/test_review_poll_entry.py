@@ -1,19 +1,100 @@
-"""Tests for review_poll_entry shim (Issue #204 MF-3)."""
+"""Tests for review_poll_entry shim (Issue #204 MF-3).
+
+PR は ``pull_request_target`` で決め、PR もレビューも設定の repo から読む（Issue #816）。git remote は、
+どのテストでも別の repository（``someone/fork``）を指す。
+"""
 
 from __future__ import annotations
 
+import json
 import subprocess
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
-from unittest.mock import patch
 
 import pytest
 
 from kaji_harness.errors import ConfigNotFoundError
-from kaji_harness.gh import GhTimeoutError
+from kaji_harness.providers.github import GitHubProviderError
 from kaji_harness.scripts import review_poll_entry
+from kaji_harness.verdict import parse_verdict_block
 from tests.gh_helpers import HangingGh
 from tests.runstate_helpers import write_config
+
+HEAD = "4c212ed7f6b886c110d116be714e134e99f79cf0"
+COMMITTED_AT = "2026-05-28T01:58:57Z"
+STATUSES = {"PASS", "RETRY", "BACK_FALLBACK", "ABORT"}
+
+
+def _pr(number: int, branch: str = "feat/204", **changes: Any) -> dict[str, Any]:
+    return {
+        "number": number,
+        "url": f"https://github.com/owner/name/pull/{number}",
+        "state": "OPEN",
+        "headRefName": branch,
+        "headRefOid": HEAD,
+        "isCrossRepository": False,
+        **changes,
+    }
+
+
+def _note(pr: int | None = None) -> str:
+    pr_line = "" if pr is None else f"> **PR**: gh:{pr}\n"
+    return (
+        f"> [!NOTE]\n> **Worktree**: `../kaji-feat-204`\n> **Branch**: `feat/204`\n{pr_line}\n本文"
+    )
+
+
+@dataclass
+class GitHub:
+    """設定の repo（``owner/name``）の状態と、記録した呼び出し。"""
+
+    prs: list[dict[str, Any]] = field(default_factory=lambda: [_pr(42)])
+    body: str = field(default_factory=_note)
+    committed_at: str = COMMITTED_AT
+    hang: dict[str, int] = field(default_factory=dict)
+    gh: HangingGh = field(init=False)
+    #: polling に渡った引数
+    polled: list[list[str]] = field(default_factory=list)
+
+    def install(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """``gh`` / ``git`` と polling の代役を入れる。"""
+        self.gh = HangingGh(self._respond, self.hang)
+
+        def run(
+            args: list[str], *, timeout: float | None = None, **_: object
+        ) -> subprocess.CompletedProcess[str]:
+            if args[0] == "git":
+                url = "git@github.com:someone/fork.git\n"
+                return subprocess.CompletedProcess(args, 0, stdout=url, stderr="")
+            return self.gh(args, timeout=timeout)
+
+        def poll(argv: list[str]) -> int:
+            self.polled.append(argv)
+            return 0
+
+        monkeypatch.setattr("shutil.which", lambda name: f"/usr/bin/{name}")
+        monkeypatch.setattr("subprocess.run", run)
+        monkeypatch.setattr(review_poll_entry.codex_review_poll, "main", poll)
+
+    def _respond(self, args: list[str]) -> str:
+        if args[:2] == ["issue", "view"]:
+            issue = {"number": 204, "title": "t", "body": self.body, "state": "OPEN"}
+            return json.dumps({**issue, "labels": [], "comments": []})
+        if args[:2] == ["pr", "list"] and "--search" in args:
+            return json.dumps(self.prs[0]) if self.prs else ""
+        if args[:2] == ["pr", "list"]:
+            branch = args[args.index("--head") + 1]
+            return json.dumps([pr for pr in self.prs if pr["headRefName"] == branch])
+        assert args[:2] == ["pr", "view"], args
+        (found,) = [pr for pr in self.prs if str(pr["number"]) == args[2]]
+        if "--jq" not in args:
+            return json.dumps(found)
+        jq = args[args.index("--jq") + 1]
+        return {
+            ".headRefOid": f"{found['headRefOid']}\n",
+            ".commits[-1].committedDate": f"{self.committed_at}\n",
+        }[jq]
 
 
 @pytest.fixture
@@ -23,11 +104,34 @@ def base_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     # Issue #218: review_poll_entry が worktree dir 存在検査を追加したため、
     # base_env では実在する tmp_path を使う。
     monkeypatch.setenv("KAJI_WORKTREE_DIR", str(tmp_path))
-    # Issue #783: PR は、remote（owner/repo）ではなく設定の repo（owner/name）で調べる。
     write_config(tmp_path)
-    monkeypatch.setenv("KAJI_GIT_REMOTE", "origin")
-    monkeypatch.delenv("KAJI_PR_ID", raising=False)
-    monkeypatch.delenv("KAJI_VERDICT_PATH", raising=False)
+    for name in ("KAJI_GIT_REMOTE", "KAJI_PR_ID", "KAJI_VERDICT_PATH"):
+        monkeypatch.delenv(name, raising=False)
+
+
+@pytest.fixture
+def github(base_env: None, monkeypatch: pytest.MonkeyPatch) -> GitHub:
+    state = GitHub()
+    state.install(monkeypatch)
+    return state
+
+
+def _expected(number: int) -> list[str]:
+    """polling に渡る引数（``KAJI_VERDICT_PATH`` がないとき）。"""
+    return [
+        *("--pr", str(number)),
+        *("--owner", "owner"),
+        *("--repo", "name"),
+        *("--head-sha", HEAD),
+        *("--head-committed-at", COMMITTED_AT),
+    ]
+
+
+def _aborted(capsys: pytest.CaptureFixture[str]) -> tuple[str, str, str]:
+    """``ABORT`` の verdict の reason / evidence / suggestion を返す。"""
+    verdict = parse_verdict_block(capsys.readouterr().out, STATUSES)
+    assert verdict is not None and verdict.status == "ABORT"
+    return verdict.reason, verdict.evidence, verdict.suggestion
 
 
 @pytest.mark.small
@@ -36,321 +140,88 @@ class TestProviderGuard:
         self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
     ) -> None:
         monkeypatch.setenv("KAJI_PROVIDER_TYPE", "local")
-        rc = review_poll_entry.main()
-        out = capsys.readouterr().out
-        assert rc == 0
-        assert "status: ABORT" in out
-        assert "provider" in out.lower()
+        assert review_poll_entry.main() == 0
+        assert "provider" in _aborted(capsys)[0]
 
 
 @pytest.mark.small
-class TestRemoteUrlParse:
-    @pytest.mark.parametrize(
-        "url, expected",
-        [
-            ("git@github.com:owner/repo.git", ("owner", "repo")),
-            ("git@github.com:owner/repo", ("owner", "repo")),
-            ("https://github.com/owner/repo.git", ("owner", "repo")),
-            ("https://github.com/owner/repo", ("owner", "repo")),
-            ("https://github.com/owner/repo/", ("owner", "repo")),
-        ],
-    )
-    def test_valid_urls(self, url: str, expected: tuple[str, str]) -> None:
-        assert review_poll_entry.parse_remote_url(url) == expected
+class TestTarget:
+    """Issue #816: どのリポジトリのどの PR を見張るか。"""
 
-    @pytest.mark.parametrize("url", ["", "not a url", "ftp://x.y/a/b", "git@host"])
-    def test_invalid_urls(self, url: str) -> None:
-        with pytest.raises(ValueError):
-            review_poll_entry.parse_remote_url(url)
+    def test_a_pr_of_another_branch_that_mentions_the_issue_is_not_chosen(
+        self, github: GitHub
+    ) -> None:
+        """再現テスト 1: 番号の文字列検索には、別の branch の PR 901 が先頭で当たる。"""
+        github.prs = [_pr(901, "feat/900"), _pr(42)]
+        assert review_poll_entry.main() == 0
+        assert [argv[1] for argv in github.polled] == ["42"]
 
+    def test_reviews_are_read_from_the_configured_repo(self, github: GitHub) -> None:
+        """再現テスト 2: git remote が fork を指していても、レビューは設定の repo から読む。"""
+        assert review_poll_entry.main() == 0
+        assert [argv[2:6] for argv in github.polled] == [["--owner", "owner", "--repo", "name"]]
 
-def _fake_subprocess_run_factory(
-    *,
-    remote_url: str | None = "git@github.com:owner/repo.git",
-    pr_list_stdout: str | None = '{"number": 42, "headRefName": "feat/x"}',
-    head_ref_oid_stdout: str = "4c212ed7f6b886c110d116be714e134e99f79cf0\n",
-    committed_date_stdout: str = "2026-05-28T01:58:57Z\n",
-) -> Any:
-    """subprocess.run の fake。
+    def test_every_query_goes_to_the_configured_repo(self, github: GitHub) -> None:
+        github.body = _note(42)
+        assert review_poll_entry.main() == 0
+        assert [args[args.index("--repo") + 1] for args in github.gh.calls] == ["owner/name"] * 4
+        assert github.gh.count("--search") == 0
+        assert github.polled == [_expected(42)]
 
-    `_gh_json` / `_gh_raw` の継ぎ目（生 CLI stdout → Python 値変換）を実際に
-    通すため、CLI 呼び出しごとに **生 stdout 文字列** を返す。``pr view --jq``
-    のスカラー抽出は gh/kaji が返すクォートなし生文字列をそのまま流す。
-    """
+    def test_the_pr_number_of_the_environment_is_not_read(
+        self, github: GitHub, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("KAJI_PR_ID", "901")
+        assert review_poll_entry.main() == 0
+        assert github.polled == [_expected(42)]
 
-    def _fake(args: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
-        if args[:2] == ["git", "remote"]:
-            if remote_url is None:
-                raise subprocess.CalledProcessError(1, args, output="", stderr="no such remote")
-            return subprocess.CompletedProcess(args, 0, stdout=remote_url + "\n", stderr="")
-        if args[:3] == ["gh", "pr", "list"]:
-            if pr_list_stdout is None:
-                return subprocess.CompletedProcess(args, 0, stdout="", stderr="")
-            return subprocess.CompletedProcess(args, 0, stdout=pr_list_stdout, stderr="")
-        if args[:3] == ["gh", "pr", "view"]:
-            jq = args[args.index("--jq") + 1]
-            if jq == ".headRefOid":
-                return subprocess.CompletedProcess(args, 0, stdout=head_ref_oid_stdout, stderr="")
-            if jq == ".commits[-1].committedDate":
-                return subprocess.CompletedProcess(args, 0, stdout=committed_date_stdout, stderr="")
-        raise AssertionError(f"unexpected subprocess.run call: {args}")
+    def test_undecided_pr_aborts_with_the_candidates_and_how_to_name_one(
+        self, github: GitHub, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        github.prs = [_pr(42), _pr(43)]
+        assert review_poll_entry.main() == 0
+        reason, evidence, suggestion = _aborted(capsys)
+        assert "PR not resolved" in reason
+        assert "#42 OPEN, #43 OPEN" in evidence
+        assert "kaji issue set-pr-note" in evidence
+        assert "kaji run <workflow> 204 --from review-poll" in suggestion
+        assert github.polled == []
 
-    return _fake
+    @pytest.mark.parametrize("repo", ["name-only", "github.com/owner/name", "owner/"])
+    def test_repo_that_is_not_owner_and_name_aborts(
+        self, github: GitHub, tmp_path: Path, capsys: pytest.CaptureFixture[str], repo: str
+    ) -> None:
+        config = tmp_path / ".kaji" / "config.toml"
+        config.write_text(config.read_text().replace("owner/name", repo))
+        assert review_poll_entry.main() == 0
+        assert repr(repo) in _aborted(capsys)[1]
+        assert github.polled == []
+
+    def test_missing_commit_date_aborts(
+        self, github: GitHub, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        github.committed_at = ""
+        assert review_poll_entry.main() == 0
+        assert "head committed_at unavailable" in _aborted(capsys)[0]
 
 
 @pytest.mark.small
-class TestPrResolution:
-    def test_pr_list_empty_returns_abort(
-        self, base_env: None, capsys: pytest.CaptureFixture[str]
-    ) -> None:
-        with patch(
-            "kaji_harness.scripts.review_poll_entry.subprocess.run",
-            side_effect=_fake_subprocess_run_factory(pr_list_stdout=None),
-        ):
-            rc = review_poll_entry.main()
-        out = capsys.readouterr().out
-        assert rc == 0
-        assert "status: ABORT" in out
-        assert "PR not resolved" in out
-
-    def test_head_sha_empty_returns_abort(
-        self, base_env: None, capsys: pytest.CaptureFixture[str]
-    ) -> None:
-        # pr list に headRefOid を含めず、pr view --jq .headRefOid を空文字で返す。
-        with patch(
-            "kaji_harness.scripts.review_poll_entry.subprocess.run",
-            side_effect=_fake_subprocess_run_factory(
-                pr_list_stdout='{"number": 99, "headRefName": "feat/x"}',
-                head_ref_oid_stdout="\n",
-            ),
-        ):
-            rc = review_poll_entry.main()
-        out = capsys.readouterr().out
-        assert rc == 0
-        assert "head_sha unavailable" in out
-
-    def test_committed_at_empty_returns_abort(
-        self, base_env: None, capsys: pytest.CaptureFixture[str]
-    ) -> None:
-        with patch(
-            "kaji_harness.scripts.review_poll_entry.subprocess.run",
-            side_effect=_fake_subprocess_run_factory(
-                pr_list_stdout='{"number": 99, "headRefOid": "abc123"}',
-                committed_date_stdout="\n",
-            ),
-        ):
-            rc = review_poll_entry.main()
-        out = capsys.readouterr().out
-        assert rc == 0
-        assert "head committed_at unavailable" in out
-
-    def test_git_remote_failure_returns_abort(
-        self, base_env: None, capsys: pytest.CaptureFixture[str]
-    ) -> None:
-        with patch(
-            "kaji_harness.scripts.review_poll_entry.subprocess.run",
-            side_effect=_fake_subprocess_run_factory(remote_url=None),
-        ):
-            rc = review_poll_entry.main()
-        out = capsys.readouterr().out
-        assert rc == 0
-        assert "remote url parse failure" in out
-
-
-@pytest.mark.small
-class TestScalarRawResolution:
-    """`--jq` スカラー抽出は生文字列（クォートなし）で解決する契約をピン留めする。
-
-    Issue #209 回帰防止: `_gh_json` が生 SHA / 生日付を json.loads して
-    `JSONDecodeError` でクラッシュしていたバグの再現テスト。
-    """
-
-    def test_raw_sha_and_date_delegate_without_json_parse(self, base_env: None) -> None:
-        # pr list に headRefOid を含めない → line 150 分岐に入り pr view --jq
-        # .headRefOid（生 SHA）が必ず呼ばれる。committedDate も別経路で常に呼ばれる。
-        with (
-            patch(
-                "kaji_harness.scripts.review_poll_entry.subprocess.run",
-                side_effect=_fake_subprocess_run_factory(
-                    pr_list_stdout='{"number": 42, "headRefName": "feat/x"}',
-                    head_ref_oid_stdout="4c212ed7f6b886c110d116be714e134e99f79cf0\n",
-                    committed_date_stdout="2026-05-28T01:58:57Z\n",
-                ),
-            ),
-            patch(
-                "kaji_harness.scripts.review_poll_entry.codex_review_poll.main",
-                return_value=0,
-            ) as mock_main,
-        ):
-            rc = review_poll_entry.main()
-        assert rc == 0
-        call_argv = mock_main.call_args[0][0]
-        assert call_argv == [
-            "--pr",
-            "42",
-            "--owner",
-            "owner",
-            "--repo",
-            "repo",
-            "--head-sha",
-            "4c212ed7f6b886c110d116be714e134e99f79cf0",
-            "--head-committed-at",
-            "2026-05-28T01:58:57Z",
-        ]
-
-    def test_head_sha_from_pr_list_skips_pr_view(self, base_env: None) -> None:
-        # pr list の JSON object から headRefOid を解決 → pr view --jq .headRefOid
-        # はスキップされる従来分岐。.[0] object 抽出が JSON parse されデグレ無し。
-        def _fake(args: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
-            if args[:2] == ["git", "remote"]:
-                return subprocess.CompletedProcess(
-                    args, 0, stdout="git@github.com:owner/repo.git\n", stderr=""
-                )
-            if args[:3] == ["gh", "pr", "list"]:
-                return subprocess.CompletedProcess(
-                    args,
-                    0,
-                    stdout='{"number": 7, "headRefName": "feat/x", "headRefOid": "cafef00d"}',
-                    stderr="",
-                )
-            if args[:3] == ["gh", "pr", "view"]:
-                jq = args[args.index("--jq") + 1]
-                if jq == ".headRefOid":
-                    raise AssertionError("pr view --jq .headRefOid must be skipped")
-                return subprocess.CompletedProcess(
-                    args, 0, stdout="2026-05-28T00:00:00Z\n", stderr=""
-                )
-            raise AssertionError(f"unexpected subprocess.run call: {args}")
-
-        with (
-            patch(
-                "kaji_harness.scripts.review_poll_entry.subprocess.run",
-                side_effect=_fake,
-            ),
-            patch(
-                "kaji_harness.scripts.review_poll_entry.codex_review_poll.main",
-                return_value=0,
-            ) as mock_main,
-        ):
-            rc = review_poll_entry.main()
-        assert rc == 0
-        call_argv = mock_main.call_args[0][0]
-        assert call_argv[:8] == [
-            "--pr",
-            "7",
-            "--owner",
-            "owner",
-            "--repo",
-            "repo",
-            "--head-sha",
-            "cafef00d",
-        ]
-
-
-@pytest.mark.small
-class TestArgvDelegation:
-    def test_full_flow_delegates_argv_to_codex_review_poll(self, base_env: None) -> None:
-        with (
-            patch(
-                "kaji_harness.scripts.review_poll_entry.subprocess.run",
-                side_effect=_fake_subprocess_run_factory(
-                    pr_list_stdout='{"number": 42, "headRefOid": "deadbeef"}',
-                    committed_date_stdout="2026-05-28T00:00:00Z\n",
-                ),
-            ),
-            patch(
-                "kaji_harness.scripts.review_poll_entry.codex_review_poll.main",
-                return_value=0,
-            ) as mock_main,
-        ):
-            rc = review_poll_entry.main()
-        assert rc == 0
-        call_argv = mock_main.call_args[0][0]
-        assert call_argv == [
-            "--pr",
-            "42",
-            "--owner",
-            "owner",
-            "--repo",
-            "repo",
-            "--head-sha",
-            "deadbeef",
-            "--head-committed-at",
-            "2026-05-28T00:00:00Z",
-        ]
-
+class TestEvidencePath:
     def test_verdict_path_adds_evidence_path_at_end(
-        self, base_env: None, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+        self, github: GitHub, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
         attempt_dir = tmp_path / "steps" / "review-poll" / "attempt-001"
         monkeypatch.setenv("KAJI_VERDICT_PATH", str(attempt_dir / "verdict.yaml"))
-        with (
-            patch(
-                "kaji_harness.scripts.review_poll_entry.subprocess.run",
-                side_effect=_fake_subprocess_run_factory(
-                    pr_list_stdout='{"number": 42, "headRefOid": "deadbeef"}',
-                    committed_date_stdout="2026-05-28T00:00:00Z\n",
-                ),
-            ),
-            patch(
-                "kaji_harness.scripts.review_poll_entry.codex_review_poll.main",
-                return_value=0,
-            ) as mock_main,
-        ):
-            rc = review_poll_entry.main()
-        assert rc == 0
-        call_argv = mock_main.call_args[0][0]
-        assert call_argv[-2:] == [
-            "--evidence-path",
-            str(attempt_dir / "review-poll-evidence.json"),
-        ]
-        # 既存の argv は先頭側でそのまま維持される
-        assert call_argv[:-2] == [
-            "--pr",
-            "42",
-            "--owner",
-            "owner",
-            "--repo",
-            "repo",
-            "--head-sha",
-            "deadbeef",
-            "--head-committed-at",
-            "2026-05-28T00:00:00Z",
-        ]
+        assert review_poll_entry.main() == 0
+        evidence = ["--evidence-path", str(attempt_dir / "review-poll-evidence.json")]
+        assert github.polled == [[*_expected(42), *evidence]]
 
     def test_blank_verdict_path_keeps_argv_unchanged(
-        self, base_env: None, monkeypatch: pytest.MonkeyPatch
+        self, github: GitHub, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         monkeypatch.setenv("KAJI_VERDICT_PATH", "  ")
-        with (
-            patch(
-                "kaji_harness.scripts.review_poll_entry.subprocess.run",
-                side_effect=_fake_subprocess_run_factory(
-                    pr_list_stdout='{"number": 42, "headRefOid": "deadbeef"}',
-                ),
-            ),
-            patch(
-                "kaji_harness.scripts.review_poll_entry.codex_review_poll.main",
-                return_value=0,
-            ) as mock_main,
-        ):
-            review_poll_entry.main()
-        assert "--evidence-path" not in mock_main.call_args[0][0]
-
-    def test_gh_called_process_error_propagates(self, base_env: None) -> None:
-        def _fake(args: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
-            if args[:2] == ["git", "remote"]:
-                return subprocess.CompletedProcess(
-                    args, 0, stdout="git@github.com:owner/repo.git\n", stderr=""
-                )
-            raise subprocess.CalledProcessError(1, args, stderr="gh not found")
-
-        with patch(
-            "kaji_harness.scripts.review_poll_entry.subprocess.run",
-            side_effect=_fake,
-        ):
-            with pytest.raises(subprocess.CalledProcessError):
-                review_poll_entry.main()
+        assert review_poll_entry.main() == 0
+        assert github.polled == [_expected(42)]
 
 
 @pytest.mark.small
@@ -359,122 +230,61 @@ class TestWorktreeDirExistence:
 
     def test_nonexistent_worktree_returns_abort(
         self,
+        github: GitHub,
         monkeypatch: pytest.MonkeyPatch,
         tmp_path: Path,
         capsys: pytest.CaptureFixture[str],
     ) -> None:
-        monkeypatch.setenv("KAJI_PROVIDER_TYPE", "github")
-        monkeypatch.setenv("KAJI_ISSUE_ID", "218")
         bogus = tmp_path / "kaji-feat-218-missing"
         monkeypatch.setenv("KAJI_WORKTREE_DIR", str(bogus))
-        monkeypatch.setenv("KAJI_GIT_REMOTE", "origin")
-        rc = review_poll_entry.main()
-        out = capsys.readouterr().out
-        assert rc == 0
-        assert "status: ABORT" in out
-        assert "worktree directory does not exist" in out
-        assert str(bogus) in out
+        assert review_poll_entry.main() == 0
+        reason, evidence, _ = _aborted(capsys)
+        assert "worktree directory does not exist" in reason
+        assert str(bogus) in evidence
 
     def test_empty_worktree_skips_check(
-        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+        self, github: GitHub, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
-        """空文字 KAJI_WORKTREE_DIR は existence check を skip して既存経路へ進む。"""
-        monkeypatch.setenv("KAJI_PROVIDER_TYPE", "github")
-        monkeypatch.setenv("KAJI_ISSUE_ID", "218")
+        """空文字 KAJI_WORKTREE_DIR は existence check を skip し、設定を今のディレクトリから探す。"""
         monkeypatch.setenv("KAJI_WORKTREE_DIR", "")
-        # 設定は、今のディレクトリから探す
-        write_config(tmp_path)
         monkeypatch.chdir(tmp_path)
-        monkeypatch.setenv("KAJI_GIT_REMOTE", "origin")
-        # subprocess を mock し、git remote まで到達することを確認
-        with (
-            patch(
-                "kaji_harness.scripts.review_poll_entry.subprocess.run",
-                side_effect=_fake_subprocess_run_factory(),
-            ),
-            patch(
-                "kaji_harness.scripts.review_poll_entry.codex_review_poll.main",
-                return_value=0,
-            ),
-        ):
-            rc = review_poll_entry.main()
-        assert rc == 0
+        assert review_poll_entry.main() == 0
+        assert github.polled == [_expected(42)]
 
 
 @pytest.mark.small
-class TestPullRequestLookup:
-    """Issue #783: 入口の PR の取得（対象の repo と、``gh`` が返らないとき）。"""
+class TestFailedLookup:
+    """取得の失敗は verdict にせず、例外で step を失敗させる（Issue #783）。"""
 
-    @staticmethod
-    def _main(
-        monkeypatch: pytest.MonkeyPatch, hang: dict[str, int]
-    ) -> tuple[HangingGh, list[list[str]]]:
-        """``gh`` と polling の代役を入れる。戻り値の 2 つ目は polling に渡った引数。"""
-
-        def respond(args: list[str]) -> str:
-            if args[:2] == ["pr", "list"]:
-                return '{"number": 42, "headRefName": "feat/x"}'
-            return "deadbeef\n" if "headRefOid" in args else "2026-05-28T00:00:00Z\n"
-
-        gh = HangingGh(respond, hang)
-        git = _fake_subprocess_run_factory()
-
-        def run(
-            args: list[str], *, timeout: float | None = None, **_: object
-        ) -> subprocess.CompletedProcess[str]:
-            return git(args) if args[0] == "git" else gh(args, timeout=timeout)
-
-        polled: list[list[str]] = []
-
-        def poll(argv: list[str]) -> int:
-            polled.append(argv)
-            return 0
-
-        monkeypatch.setattr("subprocess.run", run)
-        monkeypatch.setattr(review_poll_entry.codex_review_poll, "main", poll)
-        return gh, polled
-
-    def test_every_query_goes_to_the_configured_repo(
-        self, base_env: None, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        gh, polled = self._main(monkeypatch, {})
-        assert review_poll_entry.main() == 0
-        assert [args[:2] for args in gh.calls] == [["pr", "list"], ["pr", "view"], ["pr", "view"]]
-        assert [args[args.index("--repo") + 1] for args in gh.calls] == ["owner/name"] * 3
-        # レビューの取得は、今までどおり remote の owner/repo を使う
-        assert polled[0][2:6] == ["--owner", "owner", "--repo", "repo"]
-
-    @pytest.mark.parametrize("command", ["pr list", "headRefOid --jq", "commits --jq"])
+    @pytest.mark.parametrize("command", ["issue view", "pr list", "pr view 42", "commits --jq"])
     def test_one_hang_is_tried_again(
         self, base_env: None, monkeypatch: pytest.MonkeyPatch, command: str
     ) -> None:
-        gh, polled = self._main(monkeypatch, {command: 1})
+        github = GitHub(body=_note(42), hang={command: 1})
+        github.install(monkeypatch)
         assert review_poll_entry.main() == 0
-        assert len(gh.calls) == 4
-        assert len(polled) == 1
+        assert len(github.gh.calls) == 5
+        assert github.polled == [_expected(42)]
 
     def test_two_hangs_fail_the_step(self, base_env: None, monkeypatch: pytest.MonkeyPatch) -> None:
-        gh, polled = self._main(monkeypatch, {"pr list": 9})
-        with pytest.raises(GhTimeoutError, match="gh pr list"):
+        github = GitHub(hang={"pr list": 9})
+        github.install(monkeypatch)
+        with pytest.raises(GitHubProviderError, match="gh pr list"):
             review_poll_entry.main()
-        assert len(gh.calls) == 2
-        assert polled == []
+        assert github.gh.count("pr list") == 2
+        assert github.polled == []
 
     def test_missing_config_fails_the_step(
-        self, base_env: None, monkeypatch: pytest.MonkeyPatch, outside_project_tmp_path: Path
+        self, github: GitHub, monkeypatch: pytest.MonkeyPatch, outside_project_tmp_path: Path
     ) -> None:
-        gh, _ = self._main(monkeypatch, {})
         monkeypatch.setenv("KAJI_WORKTREE_DIR", str(outside_project_tmp_path))
         with pytest.raises(ConfigNotFoundError):
             review_poll_entry.main()
-        assert gh.calls == []
+        assert github.gh.calls == []
 
-    def test_empty_repo_fails_the_step(
-        self, base_env: None, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-    ) -> None:
-        gh, _ = self._main(monkeypatch, {})
+    def test_empty_repo_fails_the_step(self, github: GitHub, tmp_path: Path) -> None:
         config = tmp_path / ".kaji" / "config.toml"
         config.write_text(config.read_text().replace("owner/name", ""))
         with pytest.raises(ValueError, match="provider.github.repo"):
             review_poll_entry.main()
-        assert gh.calls == []
+        assert github.gh.calls == []

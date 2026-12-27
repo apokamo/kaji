@@ -226,6 +226,7 @@ compatibility contract.
   - Invalid arguments or configuration exit 2 without JSON and without an update. Any other ending without
     JSON does not tell whether the body was updated.
   - An edit by someone else between the read and the update can be overwritten.
+- `kaji issue resolve-pr <id>` prints the open PR that the steps after the PR creation use (see section 2.1.3).
 
 ### 2.2 Sequential Issue series
 
@@ -361,6 +362,38 @@ empty and the exit code is 3 (2 for an invalid argument).
 - Do not use it for Issues that were not reviewed by `review-code` (docs-only, dev-small): it always reports `blocked`.
   `/kaji-i-pr` decides this from the workflow (`pr_requires_code_review`).
 
+### 2.1.3 Which PR a workflow uses: `kaji issue resolve-pr`
+
+Every step after the PR creation uses the same PR (Issue #816): the `pr_id` / `pr_ref` that the harness passes to a step,
+`review-poll`, `/kaji-review`, `/kaji-pr-fix`, `/kaji-pr-verify`, and `kaji close merge`.
+
+- **Repository**: `[provider.github] repo`. The PR and its reviews are read from there, even when the git remote points at a
+  fork.
+- **Number**: decided from the NOTE at the top of the Issue body and the PRs of the branch in the NOTE.
+
+  | PR line in the NOTE | PRs of the branch | Result |
+  |---|---|---|
+  | An open PR | Any | The PR in the NOTE |
+  | A merged PR | No open PR | The PR in the NOTE (merged) |
+  | None, or a PR that was closed without a merge | One open PR and no merged one | That open PR |
+  | None, or a PR that was closed without a merge | One merged PR and no open one | That merged PR |
+  | A PR of another branch or of a fork, or a number that cannot be read | Any | Stops |
+  | Anything else | | Stops |
+
+- PRs from forks are not PRs of the branch. A PR that only mentions the Issue number is never chosen.
+- Only `kaji close merge` accepts a merged PR. The other steps need an open PR and stop with `ABORT` without one.
+- Steps before the PR is created run without `pr_id` / `pr_ref`. When the branch has an open PR but the harness cannot decide
+  or read it, it prints a warning and does not pass them; the step then decides again with the same rule.
+
+`kaji issue resolve-pr <issue_id>` shows the result of this rule for the steps that need an open PR. It is read-only. The
+skills run it when `pr_id` was not passed.
+
+- **stdout**: one JSON line,
+  `{"issue": "12", "pr_id": "42", "pr_ref": "gh:42", "url": "https://github.com/owner/name/pull/42"}`. Empty when it stops.
+- **Exit codes**: 0 = decided; 2 = invalid argument or configuration; 3 = not decided, or reading from GitHub failed. The
+  reason goes to stderr.
+- **When it stops**: see [3.3](#33-cannot-decide-which-pull-request-to-use-).
+
 ## 3. Troubleshooting
 
 ### 3.1 `'gh' CLI not found in PATH`
@@ -373,11 +406,20 @@ package manager.
 
 Run `gh auth login`, or export `GH_TOKEN`. The env path is recommended in CI.
 
-### 3.3 `multiple open pull requests found for head branch ...`
+### 3.3 `cannot decide which pull request to use ...`
 
-`GitHubProvider.resolve_pr_context` assumes one open PR per branch. If
-`gh pr list --head <branch> --state open` returns multiple PRs, close the
-unneeded PRs or operate on the target one explicitly with `kaji pr`.
+The PR of the Issue is not clear, so kaji stopped instead of choosing one
+([the rule](#213-which-pr-a-workflow-uses-kaji-issue-resolve-pr)). The message lists the PRs of the branch and their states.
+
+- **One of them is the right one**: name it with `kaji issue set-pr-note <issue_id> --pr <pr_number>`, then resume the workflow
+  from the step that stopped, for example `kaji run <workflow> <issue_id> --from review-poll`. Closing the PRs that are not
+  needed also works when one open PR and no merged one remains.
+- **`PR #<n> in the NOTE is not from branch ...`** or **`cannot read PR #<n> in the NOTE`**: the number in the NOTE is wrong,
+  or GitHub could not be reached. Correct the number in the same way, or run the step again.
+- **`PR #<n> of branch ... is not open`**: the PR is already merged. Continue with `/kaji-issue-close`, or open a new PR and
+  name it.
+- **`the NOTE of the Issue body has ...`**: the Worktree, Branch or PR line of the NOTE is missing, repeated or unreadable.
+  Correct the NOTE in the Issue body.
 
 ### 3.4 Commit / PR description `Fix #<N>` auto-closes an unrelated GitHub issue
 

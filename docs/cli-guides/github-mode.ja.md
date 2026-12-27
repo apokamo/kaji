@@ -144,6 +144,7 @@ kaji は GitHub project 直下の `.github/labels.yml` を label の正本とし
 
   - 引数や設定の誤りは終了コード 2 で、JSON を出さず、本文も更新しない。それ以外で JSON がない終わり方からは、本文を更新したかどうかを判断できない
   - 取得と更新の間に別の人が本文を編集すると、その編集を上書きすることがある
+- `kaji issue resolve-pr <id>` は、PR を作った後の工程が扱う、開いた PR を出力する（下記 § 2.1.3）
 
 ### 2.2 複数 Issue の sequential series
 
@@ -252,6 +253,32 @@ Issue の状態を読み取りだけで参照する（Issue #612）。
 - 引数の誤りは JSON を出さずに 2 で終わる。同じコマンドを繰り返し実行しても問題ない。
 - `review-code` でレビューしていない Issue（docs-only、dev-small）には使わない。必ず `blocked` になる。使うかどうかは、`/kaji-i-pr` が workflow の定義（`pr_requires_code_review`）で決める。
 
+### 2.1.3 工程が扱う PR の決め方 `kaji issue resolve-pr`
+
+PR を作った後の工程は、どれも同じ PR を扱う（Issue #816）。harness が step に渡す `pr_id` / `pr_ref`、`review-poll`、`/kaji-review`、`/kaji-pr-fix`、`/kaji-pr-verify`、`kaji close merge` が、次の決め方を使う。
+
+- **リポジトリ**: `[provider.github] repo`。git remote が fork を指していても、PR とレビューはここから読む。
+- **番号**: Issue 本文の先頭の NOTE と、NOTE にある branch の PR から決める。
+
+  | NOTE の PR の行 | branch の PR | 結果 |
+  |---|---|---|
+  | 開いた PR | 問わない | NOTE の PR |
+  | merge 済みの PR | 開いた PR がない | NOTE の PR（merge 済み） |
+  | ない、または merge されずに閉じた PR | 開いた PR が 1 つで、merge 済みがない | その開いた PR |
+  | ない、または merge されずに閉じた PR | merge 済みの PR が 1 つで、開いた PR がない | その merge 済みの PR |
+  | 別の branch か fork の PR、または読めない番号 | 問わない | 止まる |
+  | 上のどれでもない | | 止まる |
+
+- fork からの PR は、branch の PR に数えない。Issue の番号に触れているだけの PR は選ばない。
+- merge 済みの PR を受け付けるのは `kaji close merge` だけである。ほかの工程には開いた PR が必要で、なければ `ABORT` で止まる。
+- PR を作る前の工程は、`pr_id` / `pr_ref` なしで進む。branch に開いた PR があるのに harness が決められないか読めないときは、警告を出して渡さない。その場合は、step が同じ決め方で決め直す。
+
+`kaji issue resolve-pr <issue_id>` は、開いた PR が必要な工程について、この決め方の結果を示す。読み取り専用。`pr_id` が渡されなかったときに skill が使う。
+
+- **stdout**: JSON 1 行。`{"issue": "12", "pr_id": "42", "pr_ref": "gh:42", "url": "https://github.com/owner/name/pull/42"}`。止まったときは空。
+- **終了コード**: 0 = 決まった。2 = 引数か設定の誤り。3 = 決まらない、または GitHub から読めない。理由は stderr に出す。
+- **止まったとき**: [3.3](#33-cannot-decide-which-pull-request-to-use-) を参照。
+
 ## 3. トラブルシューティング
 
 ### 3.1 `'gh' CLI not found in PATH`
@@ -262,9 +289,14 @@ Issue の状態を読み取りだけで参照する（Issue #612）。
 
 `gh auth login` を実行、または `GH_TOKEN` env を export する。CI では env 経路を推奨。
 
-### 3.3 `multiple open pull requests found for head branch ...`
+### 3.3 `cannot decide which pull request to use ...`
 
-`GitHubProvider.resolve_pr_context` は 1 branch あたり open PR 1 件を前提とする。`gh pr list --head <branch> --state open` で複数件返る場合は、不要な PR を close するか個別に `kaji pr` で操作する。
+Issue の PR がはっきりしないので、選ばずに止まった（[決め方](#213-工程が扱う-pr-の決め方-kaji-issue-resolve-pr)）。メッセージには、branch の PR の番号と状態が並ぶ。
+
+- **その中に正しい PR がある**: `kaji issue set-pr-note <issue_id> --pr <pr_number>` で指定し、止まった step から再開する（例: `kaji run <workflow> <issue_id> --from review-poll`）。不要な PR を閉じて、開いた PR が 1 つだけ残り、merge 済みの PR がない状態にしてもよい。
+- **`PR #<n> in the NOTE is not from branch ...`** / **`cannot read PR #<n> in the NOTE`**: NOTE の番号が誤っているか、GitHub に接続できない。同じ方法で番号を直すか、step をやり直す。
+- **`PR #<n> of branch ... is not open`**: PR はすでに merge されている。`/kaji-issue-close` に進むか、新しい PR を作って指定する。
+- **`the NOTE of the Issue body has ...`**: NOTE の Worktree・Branch・PR の行がないか、重複しているか、読めない。Issue 本文の NOTE を直す。
 
 ### 3.4 commit / PR description の `Fix #<N>` が無関係 GitHub issue を auto close
 

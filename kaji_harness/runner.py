@@ -28,6 +28,7 @@ from .errors import (
     IssueContextResolutionError,
     LaunchRecordError,
     MissingResumeSessionError,
+    PullRequestTargetError,
     ScriptExecutionError,
     SessionAgentMismatchError,
     StepTimeoutError,
@@ -52,6 +53,7 @@ from .profiles import (
 from .prompt import build_prompt, language_rules_path
 from .providers import IssueContext, IssueProvider, PRContext, get_provider, normalize_id
 from .providers.github import GitHubProviderError
+from .pull_request_target import resolve_open_pull_request
 from .recovery.models import (
     RECOVERY_CHAIN_FILE,
     RecoveryChainError,
@@ -411,7 +413,7 @@ class _StepExecutor:
     state: SessionState
     project_root: Path
     verbose: bool
-    resolve_pr_context: Callable[[IssueProvider, str], PRContext | None]
+    resolve_pr_context: Callable[[IssueProvider, IssueContext], PRContext | None]
     profile_name: str | None = None
 
     def execute(
@@ -423,7 +425,7 @@ class _StepExecutor:
     ) -> _StepOutcome:
         """Dispatch one attempt and persist its verdict and result artifacts."""
         settings = self._resolve_settings(step, metadata)
-        pr_context = self.resolve_pr_context(self.provider, issue_context.branch_name)
+        pr_context = self.resolve_pr_context(self.provider, issue_context)
         session_id = self.state.get_session_id(step.resume) if step.resume else None
         if step.resume and session_id is None:
             raise MissingResumeSessionError(step.id, step.resume)
@@ -953,25 +955,31 @@ class WorkflowRunner:
         )
 
     def _resolve_pr_context_safe(
-        self, provider: IssueProvider, branch_name: str
+        self, provider: IssueProvider, issue_context: IssueContext
     ) -> PRContext | None:
-        """provider から `PRContext` を解決。known provider error のみ WARN + None。
+        """step に渡す `PRContext` を決める。取得の失敗と、決まらない場合は WARN + None。
 
-        catch する範囲は ``GitHubProviderError`` のみ。
+        先に開いた PR の有無だけを見る。PR を作る前の工程では、NOTE を読まず、警告も出さない。
+
+        catch する範囲は ``GitHubProviderError`` と ``PullRequestTargetError`` のみ。
         それ以外（``AttributeError`` / ``TypeError`` 等の実装バグ、
         ``KeyboardInterrupt`` 等の signal 系）は raise を継承する。
         ``docs/reference/python/error-handling.md`` § 基本原則 1「握り潰し禁止」
         「広すぎる catch を避ける」遵守。
         """
+        branch_name = issue_context.branch_name
         try:
-            return provider.resolve_pr_context(branch_name)
-        except GitHubProviderError as exc:
+            if not provider.has_open_pull_request(branch_name):
+                return None
+            number = resolve_open_pull_request(provider, issue_context.issue_id).number
+        except (GitHubProviderError, PullRequestTargetError) as exc:
             sys.stderr.write(
                 f"WARNING: resolve_pr_context for branch {branch_name!r} failed: {exc}\n"
                 f"  pr_id / pr_ref will not be auto-injected; "
                 f"skill must resolve manually.\n"
             )
             return None
+        return PRContext(pr_id=str(number), pr_ref=f"gh:{number}")
 
     def _warn_legacy_artifacts(self, raw_id: str, canonical_id: str) -> None:
         """raw-id 側の artifacts directory が残っていれば 1 度 WARN を出す。

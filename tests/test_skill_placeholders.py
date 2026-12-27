@@ -73,9 +73,10 @@ def test_new_placeholders_used_somewhere() -> None:
     underscore 形式が現存することを確認する。
     """
     # 旧 hyphen 形式から実置換された placeholder のみ存在確認する。
+    # `[branch_name]` は、PR を探す bash を skill からなくした Issue #816 で使う場所がなくなった。
     # `[design_path]` / `[issue_input]` は元の Skill 群に出現していなかったため
     # 検証対象外（forbidden list には残し、新規混入時は別パターンで catch する）。
-    expected = [r"\[worktree_dir\]", r"\[branch_name\]"]
+    expected = [r"\[worktree_dir\]"]
     for pattern in expected:
         found = False
         for path in _all_skill_md():

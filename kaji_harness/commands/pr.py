@@ -835,8 +835,8 @@ def _handle_pr(raw_args: list[str]) -> int:
     ):
         return _github_pr_review(args[1:], repo_override=repo_override)
     # review-poll は workflow 専用 step（#234 で exec step 化）。repo は
-    # review_poll_entry が自分で解決する（レビューの取得は KAJI_GIT_REMOTE の
-    # remote、PR の検索は config の repo）ため、CLI `-R` / config `repo_override` のいずれも受理しない。
+    # review_poll_entry が config の repo を自分で読む（PR もレビューも同じ repo から取得する）
+    # ため、CLI `-R` / config `repo_override` のいずれも受理しない。
     # 他 builtin と違い repo_override を渡さないのはこのため（gh-api 直叩き
     # builtin ではないので _PR_BUILTIN_SUBCOMMANDS からも除外している）。
     # bare-provider ガードと repo 必須検証は上で通過済みなので挙動は不変。

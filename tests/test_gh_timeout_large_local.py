@@ -62,18 +62,18 @@ for part, count in data["hang"].items():
 if args == ["--version"]:
     print("gh version 2.80.0 (2025-09-01)")
 elif args[:2] == ["issue", "view"]:
-    print(json.dumps({"number": 1, "title": "t", "body": "", "state": "OPEN", "stateReason": "",
+    note = "> [!NOTE]\n> **Worktree**: `../kaji-fix-1`\n> **Branch**: `fix/1`\n"
+    print(json.dumps({"number": 1, "title": "t", "body": note, "state": "OPEN", "stateReason": "",
                       "labels": [{"name": "type:bug"}], "comments": []}))
-elif args[:2] == ["pr", "list"] and "--head" in args:
-    print(json.dumps([{"number": 163, "headRefName": "fix/1"}] if data["linked_pr"] else []))
-elif args[:2] in (["pr", "list"], ["pr", "view"]):
-    head = data["heads"][args[args.index("--repo") + 1]]
-    jq = args[args.index("--jq") + 1]
-    print({
-        ".[0]": json.dumps({"number": 163, "headRefName": "fix/1", "headRefOid": head}),
-        ".headRefOid": head,
-        ".commits[-1].committedDate": data["pr_view"]["committedDate"],
-    }[jq])
+elif args[:2] == ["pr", "list"]:
+    repo = args[args.index("--repo") + 1]
+    found = {"number": 163, "url": "https://github.com/%s/pull/163" % repo, "state": "OPEN",
+             "headRefName": "fix/1", "headRefOid": data["heads"][repo], "isCrossRepository": False}
+    hidden = args[args.index("--state") + 1] == "open" and not data["linked_pr"]
+    print(json.dumps([] if hidden else [found]))
+elif args[:2] == ["pr", "view"]:
+    assert args[args.index("--jq") + 1] == ".commits[-1].committedDate", args
+    print(data["pr_view"]["committedDate"])
 elif args[:2] == ["pr", "comment"]:
     sys.stdout.write("received: " + sys.stdin.read())
     sys.stderr.write("from gh\n")
@@ -127,7 +127,11 @@ class World:
         return self.root / "main"
 
     def gh(self, hang: dict[str, int], **data: object) -> None:
-        """``gh`` の応答と、返らない呼び出し（引数の一部 → 回数）を決める。"""
+        """``gh`` の応答と、返らない呼び出し（引数の一部 → 回数）を決める。
+
+        ``linked_pr`` が偽なら、harness の最初の確認では開いた PR が見えない。harness は番号を
+        渡さず、PR を決める問い合わせは ``review-poll`` だけが行う。
+        """
         payload = {**_data(), "heads": {"owner/repo": HEAD}, "linked_pr": True, "hang": hang}
         (self.root / "gh-data.json").write_text(json.dumps({**payload, **data}), encoding="utf-8")
 
@@ -212,8 +216,8 @@ class TestReviewPoll:
         ("hang", "linked_pr"),
         [
             pytest.param("issues/163/comments", True, id="during-polling"),
-            pytest.param("pr list --search", False, id="entry-search"),
-            pytest.param("headRefOid --jq .headRefOid", True, id="entry-head"),
+            pytest.param("--state all", False, id="entry-candidates"),
+            pytest.param("commits --jq", True, id="entry-commit-date"),
         ],
     )
     def test_one_hang_still_reaches_the_decision(
@@ -228,6 +232,16 @@ class TestReviewPoll:
         assert world.cut_short
         assert ("api_retry:1/3" in proc.stdout) is hang.endswith("/comments")
 
+    def test_two_hangs_at_the_entry_fail_the_step(self, world: World) -> None:
+        world.gh({"--state all": 9}, linked_pr=False)
+        proc = world.run()
+        assert proc.returncode != 0
+        assert "'gh pr list' did not finish within 1 seconds" in proc.stdout + proc.stderr
+        assert not (world.attempt / "verdict.yaml").exists()
+        assert not (world.attempt / EVIDENCE_FILENAME).exists()
+        assert world.launches("--state all") == 2
+        assert world.cut_short
+
     def test_three_hangs_abort_without_evidence(self, world: World) -> None:
         world.gh({"issues/163/comments": 9})
         proc = world.run()
@@ -240,18 +254,20 @@ class TestReviewPoll:
         assert world.launches("issues/163/comments") == 3
         assert world.cut_short
 
-    def test_same_number_in_the_fork_is_not_approved(self, world: World) -> None:
-        """remote が fork を指すとき、設定の repo の PR と head が違えば、レビューを採用しない。"""
+    def test_same_number_in_the_fork_is_not_read(self, world: World) -> None:
+        """remote が fork を指していても、PR もレビューも設定の repo から読む（Issue #816）。"""
         subprocess.run(
             ["git", "-C", str(world.repo), "remote", "set-url", "origin"]
             + ["https://github.com/fork/repo.git"],
             check=True,
         )
-        world.gh({}, heads={"owner/repo": "1" * 40, "fork/repo": HEAD})
-        world.run()
-        assert world.verdict["status"] == "ABORT"
-        assert f"expected {'1' * 40}, got {HEAD}" in world.verdict["evidence"]
-        assert not (world.attempt / EVIDENCE_FILENAME).exists()
+        world.gh({}, heads={"owner/repo": HEAD, "fork/repo": "1" * 40})
+        proc = world.run()
+        assert proc.returncode == 0, proc.stdout + proc.stderr
+        assert world.verdict["status"] == "PASS"
+        repository = load_evidence(world.attempt / EVIDENCE_FILENAME).repository
+        assert (repository.owner, repository.name) == ("owner", "repo")
+        assert world.launches("fork") == 0
 
 
 class TestBeforeSteps:

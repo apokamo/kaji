@@ -183,7 +183,7 @@ class TestRunnerSkillDirIntegration:
         from kaji_harness.providers.github import GitHubProvider
         from kaji_harness.runner import WorkflowRunner
 
-        monkeypatch.setattr(GitHubProvider, "resolve_pr_context", lambda self, branch: None)
+        monkeypatch.setattr(GitHubProvider, "has_open_pull_request", lambda self, branch: False)
 
         runner = WorkflowRunner(
             workflow=workflow,

@@ -98,6 +98,8 @@ def emit(payload):
     expr = opt("-q", "--jq")
     if expr is None:
         print(json.dumps(result))
+    elif expr == ".commits[-1].committedDate":
+        print(result["commits"][-1]["committedDate"])
     else:
         value = result[expr[1:]]
         print(value if isinstance(value, str) else json.dumps(value))
@@ -165,7 +167,9 @@ elif name == "pr view":
         fail("no pull requests found")
     emit(found[0])
 elif name == "pr list":
-    emit([p for p in state["prs"] if p["headRefName"] == opt("--head")])
+    wanted = opt("--state").upper()
+    emit([p for p in state["prs"]
+          if p["headRefName"] == opt("--head") and wanted in ("ALL", p["state"])])
 elif name == "pr merge":
     pr = [p for p in state["prs"] if str(p["number"]) == argv[2]][0]
     mode = state["merge"]
@@ -368,6 +372,7 @@ class World:
             "headRefName": BRANCH,
             "headRefOid": self.head(),
             "isCrossRepository": False,
+            "commits": [{"committedDate": "2026-12-25T00:00:00Z"}],
         }
         prs[number] = {**base, **changes}
         self.update(prs=list(prs.values()))

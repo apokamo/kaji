@@ -1,6 +1,7 @@
 """Large (local) tests: `review_poll_entry` を実 subprocess として端から端まで検証する (Issue #429).
 
-stub の `gh` / `git` 実行ファイルを `PATH` の先頭に置き、fixture JSON を返させる。
+stub の `gh` / `git` 実行ファイルを `PATH` の先頭に置き、`gh` に fixture JSON を返させる。`git` は、
+呼ばれたら失敗する（扱う repository は設定から決め、git remote を読まない。Issue #816）。
 env の解釈 → argv の受け渡し → 取得 / 判定 → 証跡の保存 → stdout の verdict という経路を
 実プロセスで通す。実 GitHub API（bot の非同期応答）に依存する確認は、ワークフロー完了後の
 確認項目として実 PR で行う（CI で再現できないため恒久テストにしない）。
@@ -37,11 +38,21 @@ import json, os, sys
 
 data = json.load(open(os.environ["STUB_DATA"]))
 args = sys.argv[1:]
+if args[:1] in (["issue"], ["pr"]) and args[args.index("--repo") + 1] != "owner/repo":
+    sys.exit("the PR must be looked up in the configured repo: %r" % (args,))
+if args[:3] == ["issue", "view", "162"]:
+    note = "> [!NOTE]\\n> **Worktree**: `../kaji-fix-162`\\n> **Branch**: `fix/162`\\n"
+    print(json.dumps({"number": 162, "title": "t", "body": note, "state": "OPEN", "labels": []}))
+    sys.exit(0)
+if args[:2] == ["pr", "list"]:
+    assert args[args.index("--head") + 1] == "fix/162", args
+    print(json.dumps([{"number": 163, "url": data["pulls"]["html_url"], "state": "OPEN",
+                       "headRefName": "fix/162", "headRefOid": data["pr_view"]["headRefOid"],
+                       "isCrossRepository": False}]))
+    sys.exit(0)
 if args[:3] == ["pr", "view", "163"]:
-    if args[args.index("--repo") + 1] != "owner/name":
-        sys.exit("the PR must be looked up in the configured repo: %r" % (args,))
-    jq = args[args.index("--jq") + 1]
-    print(data["pr_view"][{".headRefOid": "headRefOid", ".commits[-1].committedDate": "committedDate"}[jq]])
+    assert args[args.index("--jq") + 1] == ".commits[-1].committedDate", args
+    print(data["pr_view"]["committedDate"])
     sys.exit(0)
 if args[:1] != ["api"]:
     sys.exit("unexpected gh invocation: %r" % (args,))
@@ -67,9 +78,6 @@ else:
 _GIT_STUB = """
 import sys
 
-if sys.argv[1:3] == ["remote", "get-url"]:
-    print("git@github.com:owner/repo.git")
-    sys.exit(0)
 sys.exit("unexpected git invocation: %r" % (sys.argv[1:],))
 """
 
@@ -165,7 +173,8 @@ def _run_entry(
     attempt_dir.mkdir(parents=True)
     worktree = tmp_path / "worktree"
     worktree.mkdir()
-    write_config(worktree)
+    config = write_config(worktree)
+    config.write_text(config.read_text().replace("owner/name", "owner/repo"), encoding="utf-8")
 
     env = {
         **os.environ,
@@ -173,9 +182,7 @@ def _run_entry(
         "PYTHONPATH": str(REPO_ROOT),
         "STUB_DATA": str(data_path),
         "KAJI_PROVIDER_TYPE": "github",
-        "KAJI_ISSUE_ID": "163",
-        "KAJI_PR_ID": "163",
-        "KAJI_GIT_REMOTE": "origin",
+        "KAJI_ISSUE_ID": "162",
         "KAJI_WORKTREE_DIR": str(worktree),
     }
     env.pop("KAJI_VERDICT_PATH", None)

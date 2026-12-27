@@ -9,10 +9,11 @@ from typing import Any
 import pytest
 
 from kaji_harness.commands.parser import create_parser
-from kaji_harness.errors import CloseInputError, CloseStoppedError, ConfigLoadError
-from kaji_harness.issue_close import CloseReport, choose_target, resolve_start
+from kaji_harness.errors import CloseInputError, ConfigLoadError, PullRequestTargetError
+from kaji_harness.issue_close import CloseReport, resolve_start
 from kaji_harness.providers import PullRequest
 from kaji_harness.providers.context import WorktreeNote, read_worktree_note
+from kaji_harness.pull_request_target import choose_target
 from kaji_harness.scripts.watch_labels import watch_declared
 
 pytestmark = pytest.mark.small
@@ -65,7 +66,7 @@ def test_choose_target(
     noted_pr = None if noted is None else _pr(1, noted)
     prs = [_pr(number, state) for number, state in on_branch]
     if expected is None:
-        with pytest.raises(CloseStoppedError, match="cannot decide which pull request"):
+        with pytest.raises(PullRequestTargetError, match="cannot decide which pull request"):
             choose_target(noted_pr, prs)
     else:
         assert choose_target(noted_pr, prs).number == expected

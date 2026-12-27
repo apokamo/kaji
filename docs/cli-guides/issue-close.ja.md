@@ -156,10 +156,9 @@ harness から始めた close は、同じ `<next_kaji>` と `--manual` を使�
 
 ## 対象の PR
 
-NOTE の PR が open なら、それを使う。merge 済みでも、その branch に open の PR がなければ、それを使う。NOTE に PR が
-ない場合と、merge されずに close された場合は、branch の PR が「open が 1 つで、merge 済みがない」か「merge 済みが
-1 つで、open がない」のどちらかでなければならない。fork からの PR は数えない。それ以外では `merge` は止まる。
-正しい PR を `kaji issue set-pr-note <issue_id> --pr <n>` で指定する。
+`merge` は、レビューの工程と同じ決め方を使う。[工程が扱う PR の決め方](github-mode.ja.md#213-工程が扱う-pr-の決め方-kaji-issue-resolve-pr)
+を参照。違いは、merge 済みの PR も受け付けることだけである（merge の後で止まった close を続けられるようにするため）。
+止まったら、正しい PR を `kaji issue set-pr-note <issue_id> --pr <n>` で指定する。
 
 ## default branch の checkout
 

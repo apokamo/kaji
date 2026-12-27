@@ -102,8 +102,8 @@ class FakeProvider:
 
         return _Ctx(worktree_dir=self.worktree_dirs.get(int(issue_id), ""))
 
-    def resolve_pr_context(self, branch_name: str) -> Any:
-        return object() if branch_name in self.pr_branches else None
+    def has_open_pull_request(self, branch_name: str) -> bool:
+        return branch_name in self.pr_branches
 
 
 class FakeHerdr:
@@ -985,6 +985,66 @@ def test_cli_rejects_invalid_issue_list(outside_project_tmp_path: Path) -> None:
     write_config(outside_project_tmp_path)
     code = run_watched.main(["--workdir", str(outside_project_tmp_path), "plan", "--issues", "1,1"])
     assert code == 2
+
+
+def _plan_with_open_prs(
+    root: Path, monkeypatch: pytest.MonkeyPatch, prs: dict[str, list[int]] | None
+) -> int:
+    """実際の provider で Issue 101 と 102 の ``plan`` を動かす。``prs`` が ``None`` なら取得に失敗する。"""
+    from tests.runstate_helpers import write_config
+
+    write_config(root)
+    workflow = root / ".kaji" / "wf" / "official" / "dev.yaml"
+    workflow.parent.mkdir(parents=True)
+    workflow.write_text("name: dev\n", encoding="utf-8")
+    _git(root, "init", "-b", "main")
+    real_run = subprocess.run
+
+    def run(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        if argv[0] != "gh":
+            return real_run(argv, **kwargs)
+        if argv[1:3] == ["issue", "view"]:
+            labels = [{"name": "type:feature"}]
+            issue = {"number": int(argv[3]), "title": "t", "body": "", "state": "OPEN"}
+            payload: object = {**issue, "labels": labels, "comments": []}
+        elif prs is None:
+            return subprocess.CompletedProcess(argv, 1, "", "API down")
+        else:
+            branch = argv[argv.index("--head") + 1]
+            payload = [{"number": n, "headRefName": branch} for n in prs.get(branch, [])]
+        return subprocess.CompletedProcess(argv, 0, json.dumps(payload), "")
+
+    monkeypatch.setattr("shutil.which", lambda name: f"/usr/bin/{name}")
+    monkeypatch.setattr("subprocess.run", run)
+    return run_watched.main(
+        ["--workdir", str(root), "plan", "--issues", "101,102", "--workflow", "dev"]
+    )
+
+
+def test_cli_plan_excludes_only_the_issue_with_two_open_prs(
+    outside_project_tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """開いた PR が 2 つあることは「ある」であり、ほかの Issue の計画を止めない（Issue #816）。"""
+    code = _plan_with_open_prs(outside_project_tmp_path, monkeypatch, {"feat/101": [1, 2]})
+    captured = capsys.readouterr()
+    assert code == 0, captured.err
+    document = json.loads(captured.out)
+    assert document["excluded"] == [{"issue": 101, "reason": "worktree_or_pr"}]
+    assert [member["issue"] for member in document["members"]] == [102]
+
+
+def test_cli_plan_stops_when_the_open_prs_cannot_be_read(
+    outside_project_tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    code = _plan_with_open_prs(outside_project_tmp_path, monkeypatch, None)
+    captured = capsys.readouterr()
+    assert code == 3
+    assert captured.out == ""
+    assert "API down" in captured.err
 
 
 def test_plan_twice_in_same_second_does_not_overwrite_draft(env: Env) -> None:

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Protocol, runtime_checkable
 
-from .models import Comment, Issue, IssueContext, Label, PRContext
+from .models import Comment, Issue, IssueContext, Label, PullRequest
 
 
 @runtime_checkable
@@ -96,18 +96,17 @@ class IssueProvider(Protocol):
         """
         ...
 
-    def resolve_pr_context(self, branch_name: str) -> PRContext | None:
-        """branch 名から PR を逆引きし `PRContext` を返す。
+    # --- Pull request ---
+    def has_open_pull_request(self, branch_name: str) -> bool:
+        """head が ``branch_name`` の、開いた PR があるか。どの PR を扱うかは決めない。"""
+        ...
 
-        GitHubProvider が本実装。
+    def view_pull_request(self, number: int) -> PullRequest:
+        """PR 1 件の現在の状態を番号で取得する。"""
+        ...
 
-        Returns:
-            PRContext: branch に対応する open な PR が一意に存在する場合。
-            None: PR が存在しない場合（branch 未 push / PR 未作成 等）。
-
-        Raises:
-            Provider 固有のエラー: 複数該当 / CLI / API 失敗時。
-        """
+    def list_branch_pull_requests(self, branch_name: str) -> list[PullRequest]:
+        """head が ``branch_name`` の、この repository の PR を、状態を問わず返す。"""
         ...
 
 

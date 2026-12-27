@@ -124,6 +124,7 @@ kaji_harness/
   state.py        # Session state persistence (based on artifacts_dir)
   artifacts.py    # artifacts_dir resolution
   worktree_discovery.py  # worktree / branch discovery
+  pull_request_target.py  # The one rule for which PR a workflow uses: harness, review-poll, `kaji issue resolve-pr`, `kaji close merge` (#816)
   logger.py       # JSONL structured logging
   runner.py       # WorkflowRunner (automatic transitions, cycle management)
   scripts/baseline_precheck.py  # agentless baseline measure / evaluate / compare entrypoint
@@ -699,6 +700,8 @@ instead of dropping it.
 When `review-poll` (`exec: [kaji, pr, review-poll]` → `review_poll_entry` → `codex_review_poll`) returns `PASS`,
 it saves the approved PR, the full head SHA, and the approval signals as schema-versioned JSON in
 `steps/review-poll/attempt-NNN/review-poll-evidence.json` (next to `verdict.yaml`).
+Both the PR and its reviews come from `[provider.github] repo`, and so do `repository` and `pull_request.url` in the evidence. The git
+remote is not read ([which PR](cli-guides/github-mode.md#213-which-pr-a-workflow-uses-kaji-issue-resolve-pr), Issue #816).
 The implementation is `kaji_harness/review_poll_evidence.py` (`ReviewPollEvidenceV3` / `ReviewPollEvidenceV2`, `extra="forbid"` +
 validation of invariants). The producer writes only `schema_version: 3`. `load_evidence()` and the consumer accept `2` and `3`
 (`2` is to close evidence of attempts created before Issue #557. v2 does not accept the null path of security_review).

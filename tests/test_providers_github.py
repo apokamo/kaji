@@ -398,7 +398,7 @@ class TestGhVersionPreflight:
                 provider.view_issue("372")
 
 
-class TestResolvePrContext:
+class TestHasOpenPullRequest:
     """Issue gl:34: `gh pr list --head <branch> --state open --json number,headRefName`."""
 
     def _patch(self, stdout: str = "[]", returncode: int = 0) -> object:
@@ -412,31 +412,23 @@ class TestResolvePrContext:
     def _gh_present(self) -> object:
         return patch("kaji_harness.providers.github.shutil.which", return_value="/usr/bin/gh")
 
-    def test_none_when_no_pr(self, provider: GitHubProvider) -> None:
-        with self._gh_present(), self._patch(stdout="[]"):
-            assert provider.resolve_pr_context("feat/153") is None
-
-    def test_single_pr_returns_context(self, provider: GitHubProvider) -> None:
-        payload = [{"number": 42, "headRefName": "feat/153"}]
+    @pytest.mark.parametrize(("numbers", "expected"), [([], False), ([42], True), ([42, 43], True)])
+    def test_tells_whether_there_is_one(
+        self, provider: GitHubProvider, numbers: list[int], expected: bool
+    ) -> None:
+        payload = [{"number": number, "headRefName": "feat/153"} for number in numbers]
         with self._gh_present(), self._patch(stdout=json.dumps(payload)):
-            ctx = provider.resolve_pr_context("feat/153")
-        assert ctx is not None
-        assert ctx.pr_id == "42"
-        assert ctx.pr_ref == "gh:42"
+            assert provider.has_open_pull_request("feat/153") is expected
 
-    def test_multiple_prs_raise(self, provider: GitHubProvider) -> None:
-        payload = [
-            {"number": 42, "headRefName": "feat/153"},
-            {"number": 43, "headRefName": "feat/153"},
-        ]
-        with self._gh_present(), self._patch(stdout=json.dumps(payload)):
-            with pytest.raises(GitHubProviderError, match="multiple open pull requests"):
-                provider.resolve_pr_context("feat/153")
+    def test_failed_lookup_raises(self, provider: GitHubProvider) -> None:
+        with self._gh_present(), self._patch(returncode=1):
+            with pytest.raises(GitHubProviderError):
+                provider.has_open_pull_request("feat/153")
 
     def test_non_array_json_raises(self, provider: GitHubProvider) -> None:
         with self._gh_present(), self._patch(stdout='{"oops": true}'):
             with pytest.raises(GitHubProviderError, match="non-array JSON"):
-                provider.resolve_pr_context("feat/153")
+                provider.has_open_pull_request("feat/153")
 
     def test_passes_repo_head_state_json_flags(self, provider: GitHubProvider) -> None:
         captured: list[list[str]] = []
@@ -449,7 +441,7 @@ class TestResolvePrContext:
             self._gh_present(),
             patch("kaji_harness.providers.github.subprocess.run", side_effect=fake_run),
         ):
-            provider.resolve_pr_context("feat/153")
+            provider.has_open_pull_request("feat/153")
         cmd = captured[0]
         assert cmd[:4] == ["gh", "pr", "list", "--repo"]
         assert "owner/name" in cmd

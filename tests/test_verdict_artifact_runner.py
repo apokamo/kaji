@@ -38,7 +38,7 @@ pytestmark = pytest.mark.usefixtures("stub_github_issue")
 @pytest.fixture(autouse=True)
 def _no_pr_context(monkeypatch: pytest.MonkeyPatch) -> None:
     """``gh pr list`` を呼ばせず PR 未作成扱いにする。"""
-    monkeypatch.setattr(GitHubProvider, "resolve_pr_context", lambda self, branch: None)
+    monkeypatch.setattr(GitHubProvider, "has_open_pull_request", lambda self, branch: False)
 
 
 # ============================================================
@@ -500,8 +500,8 @@ class _CommentProvider:
     """real GitHubProvider に委譲しつつ ``view_issue`` のみ制御 comment を返す。
 
     comment fallback の wiring を runner レベルで検証するための注入用 provider。
-    ``resolve_issue_context`` は実 provider に委譲し、``resolve_pr_context`` は
-    no-op（None）。
+    ``resolve_issue_context`` は実 provider に委譲し、``has_open_pull_request`` は
+    常に偽を返す。
     """
 
     def __init__(self, real: GitHubProvider, comments: list[Comment]) -> None:
@@ -511,8 +511,8 @@ class _CommentProvider:
     def resolve_issue_context(self, rid: str) -> object:
         return self._real.resolve_issue_context(rid)
 
-    def resolve_pr_context(self, branch_name: str) -> None:
-        return None
+    def has_open_pull_request(self, branch_name: str) -> bool:
+        return False
 
     def view_issue(self, issue_id: str) -> object:
         return SimpleNamespace(comments=list(self._comments))

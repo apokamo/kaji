@@ -45,6 +45,7 @@ $ARGUMENTS = <issue_id>
 | `issue_id` | str | Normalized Issue ID (GitHub number) |
 | `issue_ref` | str | Human-readable Issue reference |
 | `provider_type` | str | `github` (currently the only provider). Used for the Step 0 guard |
+| `pr_id` / `pr_ref` | str | The PR to verify (`42` / `gh:42`). Not there in a manual run, or when kaji could not decide the PR. See Step 1 |
 
 ### Resolution rules
 
@@ -52,8 +53,6 @@ If the context variable `issue_id` exists, use it.
 Otherwise use the first argument of `$ARGUMENTS` as `issue_id`.
 
 Via the harness, `issue_ref` is injected into the prompt automatically (formatted per provider in `prompt.py`). In a manual run, derive `#<issue_id>` from `issue_id`.
-
-Via the harness, `pr_id` / `pr_ref` are injected into the prompt automatically (`_resolve_pr_context_safe` in `runner.py` looks up the PR from the branch through `GitHubProvider.resolve_pr_context()` and expands them). In a manual run, and when auto-resolve fails (branch not pushed / PR not created), get them in Step 1 from `kaji pr list --head` as a fallback. Build `pr_ref` in the form `gh:<pr_id>` (following `PRContext` in `kaji_harness.providers.models`).
 
 ## Load prerequisite knowledge
 
@@ -117,14 +116,9 @@ if it is not `github`, **do not proceed to the following steps; output an ABORT 
 
 ### Step 1: Get the context
 
-1. **Identify the PR**:
-   When injected by the harness, `pr_id` / `pr_ref` are already expanded in the prompt (`{{pr_id}}` / `{{pr_ref}}`). Only in a manual run, or when auto-resolve failed, get the branch name from the `> **Branch**:` line of the Issue body as a fallback, then:
-
-   ```bash
-   PR_JSON=$(kaji pr list --head "[branch_name]" --json number,title --jq '.[0]')
-   pr_id=$(echo "$PR_JSON" | jq -r '.number')
-   pr_ref="gh:${pr_id}"
-   ```
+1. **Identify the PR**: use `[pr_id]` and `[pr_ref]` from the context variables. If they are not there, run
+   `kaji issue resolve-pr [issue_id]` and take both from its JSON. If the command fails, return `ABORT` with its stderr in
+   `evidence`. Do not look for a PR in any other way.
 
 2. **Resolve the worktree path**:
    Follow the procedure in [_shared/worktree-resolve.md](../_shared/worktree-resolve.md) to get the absolute worktree path.

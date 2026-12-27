@@ -127,7 +127,7 @@ class TestCanonicalIssueId:
         """``run()`` 完了後、state / progress.md は canonical id directory に書かれる。"""
         from kaji_harness.providers.github import GitHubProvider
 
-        monkeypatch.setattr(GitHubProvider, "resolve_pr_context", lambda self, branch: None)
+        monkeypatch.setattr(GitHubProvider, "has_open_pull_request", lambda self, branch: False)
         repo = _write_repo(tmp_path, provider_section=_GITHUB_PROVIDER_SECTION)
         runner = _make_runner(repo, "gh:1")  # raw 入力
         # CLI 実行を mock：1 step 走らせて即 PASS で終了。Issue #220 以降 runner は

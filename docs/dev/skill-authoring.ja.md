@@ -216,8 +216,8 @@ exec_script: kaji_harness.scripts.review_poll_entry
 | `KAJI_PROVIDER_TYPE` | `github` |
 | `KAJI_GIT_REMOTE` | git remote 名（既定 `origin`） |
 | `KAJI_DEFAULT_BRANCH` | default branch 名 |
-| `KAJI_PR_ID` | PR 解決済みなら数値文字列、未解決なら未注入 |
-| `KAJI_PR_REF` | `#<n>` 形式の PR 参照 |
+| `KAJI_PR_ID` | 開いた PR の番号（数値文字列）。決まったときだけ注入する（[PR の決め方](../cli-guides/github-mode.ja.md#213-工程が扱う-pr-の決め方-kaji-issue-resolve-pr)） |
+| `KAJI_PR_REF` | `gh:<n>` 形式の PR 参照。`KAJI_PR_ID` と一緒に注入する |
 | `KAJI_TMP_DIR` | attempt 固有の一時作業ディレクトリ（正規化済み絶対パス。Issue #407）。設定されていると、`kaji issue` / `kaji pr` は工程の中の呼び出しとみなし、60 秒で終わらない `gh` を打ち切る（[詳細](../cli-guides/github-mode.ja.md#36-gh--did-not-finish-within-60-seconds-and-was-stopped)） |
 | `TMPDIR` / `TMP` / `TEMP` | `KAJI_TMP_DIR` と同値。標準的な一時ファイル API を同ディレクトリへ誘導する |
 

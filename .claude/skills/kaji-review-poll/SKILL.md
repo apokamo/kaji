@@ -11,8 +11,8 @@ outputs a verdict. It avoids running twice alongside the `kaji-review` skill, an
 `kaji-review` skill (codex agent) via `BACK_FALLBACK` only when auto-review credits run out.
 
 This skill is a deterministic skill that does not start an LLM agent; it runs the
-`kaji_harness.scripts.review_poll_entry` module directly as a subprocess. The entry module resolves the PR
-information from env and delegates to the polling body `kaji_harness.scripts.codex_review_poll`.
+`kaji_harness.scripts.review_poll_entry` module directly as a subprocess. The entry module decides the PR with the
+same rule as the other steps ([Which PR a workflow uses](../../../docs/cli-guides/github-mode.md#213-which-pr-a-workflow-uses-kaji-issue-resolve-pr)) and delegates to the polling body `kaji_harness.scripts.codex_review_poll`.
 
 There are two start paths, and both join at the same entry module:
 
@@ -41,11 +41,9 @@ On either path, the source of truth for the input (env) / verdict specification 
 
 | env variable | Required | Description |
 |---------|------|------|
-| `KAJI_ISSUE_ID` | ✅ | Search key for resolving the PR |
+| `KAJI_ISSUE_ID` | ✅ | The Issue whose PR is watched. The NOTE of its body must be readable |
 | `KAJI_PROVIDER_TYPE` | ✅ | ABORT if not `github` |
-| `KAJI_GIT_REMOTE` | ✅ | Resolves owner/repo (`git remote get-url`) |
-| `KAJI_WORKTREE_DIR` | ✅ | cwd for running `git remote get-url`. The PR and its head are looked up in the `[provider.github] repo` of the config found from here |
-| `KAJI_PR_ID` | Optional | Only when already resolved on the harness side. If unset, the entry module looks it up on GitHub |
+| `KAJI_WORKTREE_DIR` | ✅ | The PR and its reviews are read from the `[provider.github] repo` of the config found from here |
 | `KAJI_VERDICT_PATH` | Required for PASS | Absolute path of `verdict.yaml` injected by the runner. Used to derive the approval evidence location `<dirname>/review-poll-evidence.json`. If the PASS conditions are met while it is unset, the result is `ABORT` (`evidence unavailable`) |
 
 The entry module (`review_poll_entry`) interprets these env variables as the source of truth. The `exec` step of
@@ -186,7 +184,7 @@ The entry module / polling body outputs a `---VERDICT---` block to stdout:
 | PASS | Observed a bot `+1` added after the completion (`completed`, no findings) of the current head shown by `codex-review-state:v1` in the summary comment, and completed the final confirmation and evidence save |
 | RETRY | `codex-review-state:v1` shows `code_review` / `security_review` of the current head as `completed` with findings |
 | BACK_FALLBACK | None observed until the timeout; `codex-review-state` exists but cannot be parsed (immediate); or `codex-review-state:v1` shows `code_review` / `security_review` of the current head (full SHA match) as `failed` (immediate, after the RETRY decision) → fall back to the `review` step |
-| ABORT | provider mismatch / PR not resolved / head information missing / remote url parse failure / consecutive GitHub API failures / IN_PROGRESS_TIMEOUT exceeded / `head changed` / `evidence unavailable` |
+| ABORT | provider mismatch / PR not resolved (`evidence` shows the candidates and how to name one) / `[provider.github] repo` is not `owner/name` / commit time of the head missing / consecutive GitHub API failures / IN_PROGRESS_TIMEOUT exceeded / `head changed` / `evidence unavailable` |
 
 The `evidence` of PASS includes, as a human-readable aid, `pr=<owner>/<repo>#<n>` / `head_sha=<40 characters>` / `reaction_id=<id>` /
 `summary_comment=<url>` / `evidence_path=<absolute path>`. The source of truth for machine matching is the JSON evidence.
