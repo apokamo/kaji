@@ -231,6 +231,12 @@ class TestReadOverlayProviderType:
         overlay.write_text("not valid toml [[[\n")
         assert read_overlay_provider_type(overlay) is None
 
+    def test_invalid_utf8_returns_none(self, tmp_path: Path) -> None:
+        """UTF-8 として読めない overlay も判定不能として扱う（Issue #753）。"""
+        overlay = tmp_path / "config.local.toml"
+        overlay.write_bytes(b'# \xff\n[provider]\ntype = "gitlab"\n')
+        assert read_overlay_provider_type(overlay) is None
+
 
 # ============================================================
 # Medium tests — 再現テスト（実 git worktree, Issue gl:28 OB 再現）
@@ -412,6 +418,24 @@ class TestProviderOverlayDivergenceCliWiring:
         assert _DIVERGENCE_MARKER in captured.err
         assert "'github'" in captured.err
         assert "'gitlab'" in captured.err
+
+    def test_invalid_utf8_main_overlay_does_not_stop_commands(
+        self,
+        hybrid_worktrees: tuple[Path, Path],
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """main overlay が UTF-8 として読めなくても、``kaji issue`` / ``kaji pr`` の
+        dispatch と ``kaji run`` は例外を出さず WARN 無しで続行する（Issue #753）。"""
+        main_wt, feat_wt = hybrid_worktrees
+        (main_wt / ".kaji" / "config.local.toml").write_bytes(b"# \xff\n")
+        monkeypatch.chdir(feat_wt)
+        config = _load_config_for_dispatch()
+        assert config.provider is not None
+        assert config.provider.type == "github"
+        rc = cli_main(["run", str(feat_wt / "missing-workflow.yaml"), "1"])
+        assert rc == 2  # overlay の判定を通過し、workflow 不在で終わる
+        assert _DIVERGENCE_MARKER not in capsys.readouterr().err
 
     def test_cmd_config_provider_type_path_emits_warning(
         self,

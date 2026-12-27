@@ -558,6 +558,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **A `.kaji/config.local.toml` of the main worktree that is not UTF-8 no longer stops
+  kaji in a feature worktree** (#753). `kaji run`, `kaji issue`, and `kaji pr` ended with
+  a traceback while they compared the provider of the two worktrees. They now skip the
+  comparison and continue, as they already did for a file with broken TOML.
 - **`kaji watch` ends the suppression of a `handoff` when `recovered` is recorded, even
   if the clock went back** (#821). It compared the times of the two records, so after a
   clock step back (seen on WSL2) a recovered Issue could stay suppressed, and a new
