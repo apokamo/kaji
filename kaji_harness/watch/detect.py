@@ -96,17 +96,14 @@ class Ledger:
         return found[-1] if found else None
 
     def handoff_progress(self, issue: int) -> Progress | None:
-        """Issue の最新の record が ``handoff`` なら、その event の進み具合を返す。"""
-        found = [r for r in self.records if r.issue == issue and r.outcome != "recovered"]
-        recovered = [r for r in self.records if r.issue == issue and r.outcome == "recovered"]
-        if not found:
-            return None
-        last = found[-1]
-        if last.outcome != "handoff":
-            return None
-        if recovered and recovered[-1].recorded_at >= last.recorded_at:
-            return None
-        return last.progress
+        """Issue の最新の record が ``handoff`` なら、その event の進み具合を返す。
+
+        最新かどうかは記録の順番で決める。時計は戻ることがあるので、``recorded_at`` は比べない。
+        """
+        for record in reversed(self.records):
+            if record.issue == issue:
+                return record.progress if record.outcome == "handoff" else None
+        return None
 
 
 @dataclass(frozen=True)

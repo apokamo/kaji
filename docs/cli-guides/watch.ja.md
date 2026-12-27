@@ -202,6 +202,9 @@ python -m kaji_harness.scripts.run_watched execute --draft <draft-id>
 
 `watch-triage-<issue>` タブが開いている間は triage を新たに起動せず、`pane_idle` / `log_stall` も出さない。
 ただし新しい run の失敗は `aborted` の event として記録・報告し、そのタブが閉じた後に triage を起動する。
+Issue の最新の記録が `handoff` で、進み具合がその時から変わらない間も、triage を起動しない。`recovered` などの記録を
+後から書けば、この抑止は終わる。最新の記録は `records.jsonl` でその Issue の最後の行とし、時計が戻ることがあるので
+時刻は比べない（Issue #821）。
 
 event は、別の triage タブが開いている間、`wait` の予定時刻の前、起動に失敗した後に、起動を待つことがある。
 `kaji watch` は起動の直前に、停止がすでに解決済みかを確かめる（Issue #737）。次のどれかなら起動せず、event を終端の状態

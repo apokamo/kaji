@@ -506,6 +506,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **`kaji watch` ends the suppression of a `handoff` when `recovered` is recorded, even
+  if the clock went back** (#821). It compared the times of the two records, so after a
+  clock step back (seen on WSL2) a recovered Issue could stay suppressed, and a new
+  `handoff` after `recovered` could fail to suppress. It now uses the order of the
+  records in `records.jsonl`. The format of the file is unchanged.
 - **Every step after the PR creation works on the same PR** (#816). When the harness
   passed no PR number, `review-poll` and `/kaji-review` took the first PR that a text
   search for the Issue number found, even one of another branch, and `/kaji-pr-fix` and
