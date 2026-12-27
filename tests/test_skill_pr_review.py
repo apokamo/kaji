@@ -210,7 +210,9 @@ def test_the_issue_body_is_the_contract_without_a_design_document() -> None:
     flat = _flat(_step(5))
     assert re.search(r"Otherwise[^.]*Decisions and Completion criteria of the Issue body", flat)
     assert re.search(r"not depend on the workflow or on a verdict marker", flat)
-    assert re.search(r"missing design document alone is n[^.]*reason to send the PR back", flat)
+    # 否定まで照合する。否定がなければ、設計書がないだけで差し戻す指示になる
+    denied = r"(?:not|never|neither\b[^.]*\bnor) a reason to send the PR back"
+    assert re.search(rf"missing design document alone is {denied}", flat)
     assert "resolve-verdict" not in _skill()
 
 
@@ -256,7 +258,7 @@ def test_the_review_looks_at_five_topics() -> None:
 
 def test_the_diff_decides_which_documents_need_an_update() -> None:
     documents = _look_at("Documents")
-    assert re.search(r"search the documents of the repository for what the diff changes", documents)
+    assert re.search(r"search[^.]*\bdocuments\b[^.]*\bdiff\b", documents)
     # 一覧にない文書の漏れも見る。「影響なし」の文書は、変更のために要るときだけ対象にする
     assert re.search(r"does not list can need an update", documents)
     assert re.search(r"not affected needs none unless the change requires it", documents)
@@ -352,15 +354,35 @@ def test_an_abort_keeps_the_findings_in_an_ordinary_comment() -> None:
     assert re.search(r"`ABORT` decided here[^.]*go on to Step 5", _flat(_step(4)))
 
 
+def _omitted_for_approve(guide: str, post: str) -> set[str]:
+    """``guide`` が Approve のときに省くよう指示している、雛形 ``post`` の見出しを返す。"""
+    omissions = [
+        sentence.lower()
+        for sentence in re.split(r"(?<=\.)\s+", guide)
+        if re.search(r"\b(?:leave out|omit|drop|skip|remove)\b", sentence, re.IGNORECASE)
+    ]
+    for sentence in omissions:
+        assert not re.search(r"\b(?:not|never)\b|changes requested", sentence), sentence
+    assert any("approve" in sentence for sentence in omissions)
+    # 見出しは、括弧の補足を付けずに書かれることもある
+    return {
+        heading
+        for heading in re.findall(r"^### (.+)$", post, re.MULTILINE)
+        if any(heading.split(" (")[0].lower() in sentence for sentence in omissions)
+    }
+
+
 def test_the_formal_reviews_share_one_template() -> None:
     posts = [b for b in extract_shell_blocks(_skill()) if "kaji pr review [pr_id]" in b]
     assert posts == [_posts()[_REVIEW_POST]]
     [post] = posts
     assert post.startswith("kaji pr review [pr_id] <OPTION> --body-file -")
-    guide = _flat(_section(_step(6), f"#### For {_REVIEW_POST}", "\n```"))
-    assert "`<OPTION>` with `--approve` or `--request-changes`" in guide
+    heading = f"#### For {_REVIEW_POST}\n"
+    guide = _flat(_section(_step(6), heading, "\n```").removeprefix(heading))
+    for option in ("`<OPTION>`", "`--approve`", "`--request-changes`"):
+        assert option in guide, option
     # 合格のときに省くのは、この 2 つだけである。任意の改善は書く
-    assert 'For Approve, leave out "Findings (Must Fix)" and "Remaining items".' in guide
+    assert _omitted_for_approve(guide, post) == {"Findings (Must Fix)", "Remaining items"}
     # 自分の PR では state が画面に出ないので、判定を本文に書く
     assert "- Decision: (Approve / Changes Requested)" in post
     remaining = _section(post, "### Remaining items", "\n### ")
@@ -377,6 +399,7 @@ def test_the_auto_close_rule_applies_to_the_body_of_a_review() -> None:
     assert "docs/dev/shared_skill_rules.md" in rule
     assert re.search(r"auto.close", rule, re.IGNORECASE)
     assert "body" in rule and "`Finding N`" in rule
+    assert re.search(r"\b(?:never|not) write\b", rule)
 
 
 def test_the_closing_keywords_are_listed_only_in_the_shared_rule() -> None:
