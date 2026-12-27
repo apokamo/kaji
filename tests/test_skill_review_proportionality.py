@@ -286,7 +286,6 @@ def test_rule_verify_side(rule: str) -> None:
     # 回帰は設計でもコードでも判定に含める（rebuttal.md § 5）
     assert "[rebuttal.md](rebuttal.md) § 5" in section
     assert "`RETRY`" in section
-    assert "kaji-i-dev-final-check" not in section
     assert "line count" in section
     # 条件 4 の反論の独立照合
     assert "evidence, the alternative, and the remaining risk" in section

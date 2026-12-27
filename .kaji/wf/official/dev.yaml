@@ -29,11 +29,6 @@ cycles:
     loop: [implement]
     max_iterations: 3
     on_exhaust: ABORT
-  final-check:
-    entry: final-check
-    loop: [final-check]
-    max_iterations: 3
-    on_exhaust: ABORT
   pr-create:
     entry: pr
     loop: [pr]
@@ -119,7 +114,7 @@ steps:
     skill: kaji-issue-review-code
     tier: check-strong
     on:
-      PASS: final-check
+      PASS: pr
       RETRY: fix-code
       BACK: design
       BACK_IMPLEMENT: implement
@@ -137,18 +132,8 @@ steps:
     skill: kaji-issue-verify-code
     tier: check-strong
     on:
-      PASS: final-check
-      RETRY: fix-code
-      ABORT: end
-
-  - id: final-check
-    skill: kaji-i-dev-final-check
-    tier: check-standard
-    on:
       PASS: pr
-      RETRY: final-check
-      BACK_DESIGN: design
-      BACK_IMPLEMENT: implement
+      RETRY: fix-code
       ABORT: end
 
   - id: pr

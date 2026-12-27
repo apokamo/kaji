@@ -34,7 +34,7 @@ vendored skill であり、SKILL.md を書き換えない。リポジトリの�
 
 | 条件 | 使用する workflow | 主なスキル |
 |------|------------------|------------|
-| コード変更を含む | dev workflow | `/kaji-issue-create` → `/kaji-issue-review-ready` → `/kaji-issue-start` → `/kaji-issue-design` → `/kaji-issue-review-design` → `/kaji-issue-implement` → `/kaji-issue-review-code` → `/kaji-i-dev-final-check` → `/kaji-i-pr` → `/kaji-issue-close` |
+| コード変更を含む | dev workflow | `/kaji-issue-create` → `/kaji-issue-review-ready` → `/kaji-issue-start` → `/kaji-issue-design` → `/kaji-issue-review-design` → `/kaji-issue-implement` → `/kaji-issue-review-code` → `/kaji-i-pr` → `/kaji-issue-close` |
 | docs のみ変更する | docs-only workflow | `/kaji-issue-create` → `/kaji-issue-review-ready` → `/kaji-issue-start` → `/kaji-i-doc-update` → `/kaji-i-doc-review` → `/kaji-i-doc-final-check` → `/kaji-i-pr` → `/kaji-issue-close` |
 | コード変更を含むが、期待動作と修正範囲が Issue で確定し大きな設計判断が残らない小修正（起動者が明示選択） | dev-small（custom・試験導入） | `/kaji-issue-create` → `/kaji-issue-review-ready` → `/kaji-issue-start` → `kaji-worktree-prepare` → `kaji-issue-small-change-execute` → `kaji-issue-small-change-review` → `/kaji-i-pr` → `/kaji-issue-close` |
 
@@ -62,7 +62,7 @@ dev workflow は単一のフロー図で表現されるが、Issue の `type:` �
 
 - 詳細ルールは skill 本文ではなく `docs/dev/` を正本とする
 - 各スキルは必要な docs だけを読む
-- workflow 内完了条件は各フェーズで段階的に確認し、final-check が事後確認を除く全体を確定する
+- workflow 内完了条件は各フェーズで段階的に確認し、dev は `review-code`、docs-only は final-check が事後確認を除く全体を確定する
 - `.claude/skills/` を実体とし、`.agents/skills/` は symlink で追随する（codex step で使う skill では必須。preflight が検証する）
 
 ## 共有スキル

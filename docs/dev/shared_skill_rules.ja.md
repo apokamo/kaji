@@ -15,10 +15,10 @@ workflow 横断で使うスキルの責務境界を定義する。
 
 - workflow 固有の完了条件判定
 - dev / docs-only の個別ルール判定
-- docs 昇格や docs 同梱の妥当性判定
-- final-check 実行済みかの代行判断
+- docs の新設や docs 同梱の妥当性判定
+- レビューのやり直しの代行判断。dev workflow では `kaji issue prepare-pr` を実行し、合格した版と条件が変わっていないことを確かめるだけとする
 
-workflow 固有の最終判定は `kaji-i-dev-final-check` または `kaji-i-doc-final-check`（custom `dev-small` では `kaji-issue-small-change-review`）が持つ。
+workflow 固有の最終判定は `kaji-issue-review-code`（修正後は `kaji-issue-verify-code`）または `kaji-i-doc-final-check`（custom `dev-small` では `kaji-issue-small-change-review`）が持つ。
 
 ## レビューサイクルの責務境界
 
@@ -33,7 +33,7 @@ workflow 固有の最終判定は `kaji-i-dev-final-check` または `kaji-i-doc
 修正側は処置表（`同意` / `反論`）で答え、確認側は処置表の行ごとに共通の結果区分で採否を決める。
 確認側の新規指摘は修正による退行に限り、必ず判定に含める（`rebuttal.md` § 5）。前回の指摘とも修正とも関係のない発見は判定に含めず報告だけにする。
 ただし `rebuttal.md` § 5 に挙げた検査は範囲を狭めない。`verify-change` の全体レビュー・HEAD 時点の検査、`kaji-issue-verify-code` が実行するテストと gate（失敗したら `PASS` にしない）、fix-ready の後の `kaji-issue-review-ready` の再レビューである。
-最終確認（`kaji-i-dev-final-check` / `kaji-i-doc-final-check`）の 2 回目以降の `BACK` 系は、理由を `rebuttal.md` § 6 の 3 つに限る。
+docs workflow の最終確認（`kaji-i-doc-final-check`）の 2 回目以降の `BACK` は、理由を `rebuttal.md` § 6 の 3 つに限る。
 設計・コードの 6 skill（設計・コードの `kaji-issue-review-*` / `kaji-issue-fix-*` / `kaji-issue-verify-*`）は加えて [`_shared/review-proportionality.md`](../../.claude/skills/_shared/review-proportionality.md) に従う。この 6 skill の `Must Fix` の定義は、その § 2 だけに置く。違反、対応している使い方で起こる実害、元に戻せない損失か安全上の問題のどれかに当たるものを指す。review は、当たらない指摘をすべて `Should Fix` として報告に残し、差し戻しの理由にしない。Must Fix には、必要な結果と理由を書く。fix は同意した修正の範囲を指摘に見合うよう保ち、定義のどれにも当たらない指摘には `Not a Must Fix` として反論できる。verify はその反論を同じ定義で判定し、結果を満たす別解を受け入れる。他の skill はこのファイルを使わず、そのレビューで反論できるのは `rebuttal.md` § 2 の 4 条件だけである。
 
 ## 共通参照ドキュメント
@@ -43,9 +43,8 @@ workflow 固有の最終判定は `kaji-i-dev-final-check` または `kaji-i-doc
 | すべての工程に共通する大方針 | `.claude/skills/_shared/principles.md` | すべての agent step が prompt を通して読む。workflow の外で方針を決める skill（`kaji-issue-create` / `kaji-grill-me` / `kaji-issue-policy-check`）も読む。詳細なルールは書かない |
 | worktree パス解決 | `.claude/skills/_shared/worktree-resolve.md` | Issue 本文 NOTE ブロックから worktree パスを取得 |
 | 無関係な問題の報告 | `.claude/skills/_shared/report-unrelated-issues.md` | 作業中に発見した無関係な問題の報告手順 |
-| レビュー指摘への反論 | `.claude/skills/_shared/rebuttal.md` | 処置表・反論してよい条件・結果区分・修正による退行・最終確認の差し戻しの決まり |
+| レビュー指摘への反論 | `.claude/skills/_shared/rebuttal.md` | 処置表・反論してよい条件・結果区分・修正による退行・docs workflow の最終確認の差し戻しの決まり |
 | `Must Fix` の定義、必要な結果、見合った修正 | `.claude/skills/_shared/review-proportionality.md` | 設計・コードの review / fix / verify の 6 skill だけが使う。Must Fix の定義、必要な結果と理由、同意した修正の範囲、反論条件 4 の 3 項目の比較、`Not a Must Fix` の反論、別解・同じ原因の別経路・追加した責務の検証 |
-| 設計書の昇格 | `.claude/skills/_shared/promote-design.md` | draft 設計書から恒久ドキュメントへの昇格手順 |
 | 重要判断と provenance | `.claude/skills/_shared/critical-decision-checklist.md` | 人間決定・AI 仮定・one-way door の分類と停止条件 |
 
 ## 重要判断の伝播（共通）
@@ -98,7 +97,7 @@ cross-skill 契約（BACK 再入検出など）は SKILL.md の散文ではな�
   埋め込む。`<STATUS>` は当該 skill が `---VERDICT---` で返す status と一致させる。
   「BACK のときだけ付ける」条件付き出力は**禁止**（付け忘れが silent に契約を壊すため。
   本マーカー導入の契機となったバグの発生機序そのもの）。
-  - 現行 producer: `kaji-issue-review-code` / `kaji-i-dev-final-check` / `kaji-issue-implement` /
+  - 現行 producer: `kaji-issue-review-code` / `kaji-issue-implement` /
     `kaji-issue-review-design` / `kaji-issue-design` / `kaji-update-starter` /
     `kaji-review-starter-update` / `kaji-release-starter` / `kaji-issue-small-change-execute` /
     `kaji-issue-small-change-review` / `kaji-issue-review-ready` / `kaji-issue-fix-ready` /
@@ -112,7 +111,9 @@ cross-skill 契約（BACK 再入検出など）は SKILL.md の散文ではな�
     （Issue #569。metadata は付けない。ABORT 時はコメントを投稿しない）
   - `kaji-update-starter` / `kaji-review-starter-update` は `--verdict-meta key=value` を繰り返し指定し、
     target / base / candidate を marker へ埋め込む。`kaji-release-starter` は resolver の consumer であり、
-    自身の verdict marker へ meta を付けない。key は `^[a-z][a-z0-9_]*$`、value は
+    自身の verdict marker へ meta を付けない。`kaji-issue-review-code` は `head`（レビューした 40 文字の SHA）と
+    `criteria`（`kaji issue criteria` の `digest`）、`kaji-issue-verify-code` は `head` を、status によらず付ける。
+    読むのは `kaji issue prepare-pr`。key は `^[a-z][a-z0-9_]*$`、value は
     `^[A-Za-z0-9][A-Za-z0-9._/-]*$`。meta 無し marker は従来どおり有効
 - **read-verdicts consumer（始めるときに過去の判定を読む step）**: `kaji issue read-verdicts <issue_id>
   --for <step_id>` が、step `<step_id>` の読む過去の判定を選ぶ（Issue #720）。skill に書くのは呼び出しと
@@ -123,9 +124,9 @@ cross-skill 契約（BACK 再入検出など）は SKILL.md の散文ではな�
   |---|---|---|
   | `review-ready` | `kaji-issue-review-ready` | 再レビューかどうか。最新の `review-ready` の `RETRY` の後に `fix-ready` の `PASS` があり、`review-ready` の marker がない（`state`: `rereview` / `normal`） |
   | `design` | `kaji-issue-design` | 未処理の差し戻し。全 step の `BACK` / `BACK_DESIGN`。後の `design` の `PASS` で処理済みになるのは `final-check` の `BACK_DESIGN` だけ。それ以外は、最新の 1 件が最後の `design` の `PASS` より後かどうかを `latest_open_after_pass` で見分ける |
-  | `implement` | `kaji-issue-implement` | 未処理の差し戻し。後に `implement` の `PASS` がない `final-check` の `BACK_IMPLEMENT` |
+  | `implement` | -（独自の workflow 用） | 未処理の差し戻し。後に `implement` の `PASS` がない `final-check` の `BACK_IMPLEMENT`。kaji の dev workflow に `final-check` はないため、kaji の skill は使わない |
   | `doc-update` | `kaji-i-doc-update` | 未処理の差し戻し。後に `doc-update` の `PASS` がない `final-check` の `BACK` |
-  | `final-check` | `kaji-i-dev-final-check` / `kaji-i-doc-final-check` | 自分が返した `BACK` / `BACK_DESIGN` / `BACK_IMPLEMENT` の通算。過去の run の分も処理済みの分も含む |
+  | `final-check` | `kaji-i-doc-final-check` | 自分が返した `BACK` / `BACK_DESIGN` / `BACK_IMPLEMENT` の通算。過去の run の分も処理済みの分も含む |
   | `fix-ready` | `kaji-issue-fix-ready` | 最新の `review-ready` のコメント。`RETRY` でなければならない。最新の marker が不正なら exit 5 で止まり、古い `RETRY` には遡らない |
   | `fix-design` | `kaji-issue-fix-design` | `review-design` / `verify-design` の最新の `RETRY` |
   | `fix-code` | `kaji-issue-fix-code` | `review-code` / `verify-code` の最新の `RETRY` |
@@ -281,7 +282,7 @@ GitHub 仕様の対象では **ない** が、kaji workflow では起点で抑�
 `/kaji-issue-design`, `/kaji-issue-implement`（Step 8.5
 pre-handoff review 出力）, `/kaji-issue-review-design`, `/kaji-issue-review-code`,
 `/kaji-issue-fix-design`, `/kaji-issue-fix-code`, `/kaji-i-doc-review`, `/kaji-i-doc-fix`, `/kaji-pr-fix`,
-`/kaji-pr-verify`, `/kaji-i-pr`, `/kaji-i-dev-final-check`, `/kaji-i-doc-final-check`,
+`/kaji-pr-verify`, `/kaji-i-pr`, `/kaji-i-doc-final-check`,
 `kaji-issue-small-change-execute`, `kaji-issue-small-change-review`（dev-small）
 
 ### push / push 後の検証

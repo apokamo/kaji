@@ -6,23 +6,24 @@
 
 ## フェーズ別の確認項目
 
-| 項目 | review-ready | design | review-design | implement | review-code | kaji-i-dev-final-check | kaji-i-doc-final-check |
+| 項目 | review-ready | design | review-design | implement | review-code | kaji-i-pr（`prepare-pr`） | kaji-i-doc-final-check |
 |------|-------------|--------|---------------|-----------|-------------|-------------------|-------------------|
 | Issue 本文の記述品質 | ✅ | - | - | - | - | - | - |
-| テスト分類・実行面の記載 | - | ✅ | ✅ | - | - | ✅ | - |
-| docs 影響評価 | - | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| 実装・差分反映 | - | - | - | ✅ | ✅ | ✅ | - |
-| 最終品質ゲート（`make check`） | - | - | - | 参考実施可 | 参考確認可 | ✅ | - |
+| テスト分類・実行面の記載 | - | ✅ | ✅ | - | - | - | - |
+| docs 影響評価 | - | ✅ | ✅ | ✅ | ✅（確定） | - | ✅ |
+| 実装・差分反映 | - | - | - | ✅ | ✅ | - | - |
+| 品質ゲート（`make check`） | - | - | - | ✅ | ✅ | - | - |
 | docs-only 最終整合確認（`make verify-docs`） | - | - | - | - | - | - | ✅ |
-| workflow 内完了条件の段階確認 | - | ✅ | ✅ | ✅ | ✅ | ✅（集約） | ✅（集約） |
+| workflow 内完了条件の段階確認 | - | ✅ | ✅ | ✅ | ✅（すべて） | - | ✅（集約） |
+| 版と条件がレビューの後に変わっていないこと | - | - | - | - | - | ✅ | - |
 | Issue 本文更新 | - | - | - | - | - | ✅ | ✅ |
-| PR へ進める最終判定 | - | - | - | - | - | ✅ | ✅ |
+| PR へ進める最終判定 | - | - | - | - | ✅（修正後は verify-code） | - | ✅ |
 
 ## 判定原則
 
-- 前段で確認できる項目を final-check に先送りしない
-- final-check は前段の証跡を集約し、未充足なら `RETRY` または `BACK` を返す
-- `RETRY` は final-check 文脈で閉じる軽微修正に限定する（自己ループ）
+- 前の工程で確認できる項目を後の工程に先送りしない
+- dev: `review-code` が workflow 内のすべての完了条件を証跡と照合する。未達は Must Fix とする。後に条件を照合し直す工程はないため、`verify-code` も未達に気付いたら `RETRY` を返す
+- docs-only: `kaji-i-doc-final-check` が前段の証跡を集約し、未充足なら `RETRY` または `BACK` を返す。`RETRY` は自分の文脈で閉じる軽微修正に限定する（自己ループ）
 - `BACK` は原因に応じて design / implement / docs の前段に戻す
   - 戻し先で skill が即 `ABORT` を返してはならない。`design` に戻された場合の skill 側挙動は [`.claude/skills/kaji-issue-design/SKILL.md`](../../.claude/skills/kaji-issue-design/SKILL.md) Step 1.6 / 1.7（BACK 経由再起動の検出と分岐 / 設計再確認フロー）で `PASS` 復帰させる規約に従う
 
@@ -54,7 +55,7 @@
 - **追加要求**: 共通の工程に加えて依頼者が明示的に求めた確認は、案件固有の要求である。完了条件に残し、記載のとおり確認する
 - **着手前の確認と修正**: 何が満たされれば完了か分からない場合は、成果の具体化を求める。共通の工程や検証項目の記載が
   ないことだけを理由に、差し戻したり項目を補ったりしない
-- **最終確認**: Issue に書かれた成果と、Workflow が必要とする共通の検証を、それぞれ確認する。Issue にチェック欄が
+- **PR に進めるかを決める工程**: Issue に書かれた成果と、Workflow が必要とする共通の検証を、それぞれ確認する。Issue にチェック欄が
   なくても共通の検証は省略しない
 
 ### docs workflow のレビュー承認
@@ -88,10 +89,10 @@
 
 > workflow を RETRY して同じ入力から再実行したとき、環境に依存せず同じ結果を得られるか。
 
-- **Yes**: workflow 内で再現可能な完了条件として扱い、final-check の PASS 判定と
+- **Yes**: workflow 内で再現可能な完了条件として扱い、PR の前の PASS 判定と
   チェックボックス更新の対象にする
 - **No**: `## 完了条件` の末尾に置く
-  `### ワークフロー完了後の確認項目` へ分離し、final-check の PASS 判定と
+  `### ワークフロー完了後の確認項目` へ分離し、PR の前の PASS 判定と
   チェックボックス更新の対象外にする
 
 後者には、PR merge 後の状態、実機 host への適用やサービス再起動後の状態、
@@ -129,7 +130,7 @@ production / staging 固有環境、外部サービスの非同期応答、admin
 1. `kaji-issue-create` が type 別 template に分離欄を用意する
 2. `kaji-issue-review-ready` が通常完了条件の workflow 内判定可能性と分離欄の配置を確認する
 3. `kaji-issue-fix-ready` / `kaji-issue-design` が誤分類を見つけた場合は項目を適切な側へ移す
-4. `kaji-i-dev-final-check` / `kaji-i-doc-final-check` は通常完了条件だけを照合・更新する
+4. `kaji-issue-review-code` と `kaji issue prepare-pr`（dev）、`kaji-i-doc-final-check`（docs-only）は通常完了条件だけを照合・更新する
 5. `kaji-issue-close` が未チェックの事後確認を follow-up Issue へ移管してから親 Issue を close する
 
 既存 open Issue の一括移行は行わない。新規作成時または各 workflow で当該 Issue を扱う際に
@@ -188,22 +189,22 @@ production / staging 固有環境、外部サービスの非同期応答、admin
 | `kaji-issue-design` | 設計書で対応可能な条件（テスト方針、docs 影響評価、技術制約、重要判断 provenance） | 設計書の各セクションが条件に対応し、人間決定と AI 仮定が分離されている | 設計書コミット + Issue コメント（設計完了報告） |
 | `kaji-issue-review-design` | 設計書が完了条件を充足できる構造か | 設計書の S/M/L 網羅性、一次情報・重要判断 provenance の整合、source of truth の保持、影響評価 | Issue コメント（レビュー結果 + Approve/CR/ABORT 判定） |
 | `kaji-issue-implement` | 実装・テストで対応可能な条件（実装完了、テスト通過、品質ゲート、docs 更新） | baseline artifact、pytest / `--compare` 出力、`make check` または等価分離 gate | Issue コメント（実装完了報告 + テスト結果 + 品質チェック結果）+ Step 8.5 Pre-Handoff Review（設計書の項目と実装・テストの照合）の専用 Issue コメント |
-| `kaji-issue-review-code` | 実装が設計と整合し、テスト・docs が揃っているか | 独立テスト実行、差分レビュー、Pre-Handoff Review が残した不足の理由 | Issue コメント（レビュー結果 + Approve/CR 判定） |
-| `kaji-i-dev-final-check` | **workflow 内の全条件**（事後確認を除く前段証跡の集約 + 未確認条件の最終確認） | 前段コメント、baseline artifact + `--compare`、最終品質ゲート | Issue コメント（最終チェック結果）+ **Issue 本文更新** |
+| `kaji-issue-review-code` | 事後確認を除く **workflow 内の全条件**。実装が設計と整合し、テスト・docs が揃っているか | `kaji issue criteria` の条件、独立したテストと gate の実行、差分レビュー、前段コメント、Pre-Handoff Review が残した不足の理由 | Issue コメント（レビュー結果 + 判定）。marker にレビューした版（`head`）と条件の digest（`criteria`）を記録 |
+| `kaji-issue-verify-code` | 修正の確認中に気付いた未達の条件 | 独立したテストと gate の実行、修正差分 | Issue コメント（結果 + 判定）。marker に確認した版（`head`）を記録 |
+| `kaji-i-pr` | なし。`kaji issue prepare-pr` が、版と条件が合格したものと同じことを確かめる | review-code / verify-code の marker、HEAD と worktree の状態、今の Issue 本文 | **Issue 本文更新** + 合格した版の push |
 | `kaji-i-doc-final-check` | **docs-only workflow 内の全条件**（事後確認を除く docs 整合 + Issue 状態） | docs 差分 + リンクチェック + 対象の変更に対するレビュー承認 | Issue コメント + **Issue 本文更新** |
 | `kaji-issue-small-change-execute`（dev-small） | 実装・テスト・docs で対応可能な条件（方針、実装完了、テスト通過、品質ゲート、docs 更新） | baseline `--evaluate`、`make check` または等価分離 gate（`--compare`） | Issue コメント（方針または指摘対応表 + 対象 commit + 検証結果） |
 | `kaji-issue-small-change-review`（dev-small） | **dev-small workflow 内の全条件**（事後確認を除く。実 diff と受け入れ条件の照合 + 自身の品質検証 + PR 前提） | 実 diff、自身で実行した baseline `--evaluate` と `make check` または等価分離 gate | Issue コメント（レビュー結果）+ PASS 時の **Issue 本文更新** |
 
 ### type 別に追加で確認する項目
 
-Issue の `type:` ラベルに応じて、前段スキルが確認する完了条件の追加項目が変わる。final-check はこれらの type 別項目も集約して確認する。
+Issue の `type:` ラベルに応じて、各スキルが確認する完了条件の追加項目が変わる。
 
 | ステップ | feat 追加確認 | bug 追加確認 | refactor 追加確認 |
 |----------|---------------|--------------|-------------------|
 | `kaji-issue-design` | 使用例・エラー挙動が設計書に含まれている | OB / EB / 再現手順 / 根本原因が設計書に含まれている | ベースライン計測コマンド・改善指標が設計書に含まれている |
 | `kaji-issue-implement` | 設計書のユースケースが受け入れテストでカバーされている | 再現テストが Red → Green に遷移したログが Issue コメントに含まれている（実ログ代替時は後述の escape clause を参照） | ベースライン値 / 改修後値が Issue コメントに含まれ、改善指標を達成 |
 | `kaji-issue-review-code` | IF 契約（型・命名・戻り値・エラー）が設計書と一致 | 同根欠陥の波及修正が行われている / 再現テストの Red→Green 証跡が確認できる（実ログ代替時は後述の escape clause を参照） | Step 1.5 の判定でテストが合格（振る舞い非変更） / safety net テストの追加、または既存テストで足りる根拠が実装完了報告にある |
-| `kaji-i-dev-final-check` | 上記 3 段の type 別証跡を横断集約 | 同上 | 同上 |
 
 **bug の Red→Green 証跡の escape clause（実ログによる実装前 Red 代替）**: bug Issue 本文またはリンク先に OB を直接示す実世界障害ログ（失敗コマンド・エラー文言・exit code・API 応答・関連 Issue/PR の実行ログ等）が存在し、恒久回帰テストがその OB に対応する EB を検証している場合、その実ログを **実装前 Red 証跡の代替**として扱ってよい。この場合、`kaji-issue-review-ready` は ABORT せず admissible とし、`kaji-issue-review-code` は合成再現の実装前 FAIL ログが無いことのみを理由に差し戻してはならない。ただしこの例外は実装前 Red ログの代替に限る。修正後の回帰テスト Green・影響範囲の品質ゲート・同根欠陥確認は免除しない。実ログが OB と対応しない場合、単なる省力化・実行時間短縮・後付け都合を理由とする場合は代替不可。
 
@@ -215,19 +216,19 @@ Issue の `type:` ラベルに応じて、前段スキルが確認する完了�
 
 ### docs-only / metadata-only / packaging-only の追加確認
 
-`docs/dev/testing-convention.md` の 4 条件に基づき、恒久テストの追加が不要と判断できるケース（docs-only / metadata-only / packaging-only）では、final-check は以下を追加で確認する:
+`docs/dev/testing-convention.md` の 4 条件に基づき、恒久テストの追加が不要と判断できるケース（docs-only / metadata-only / packaging-only）では、review-code は以下を追加で確認する:
 
 - 4 条件の充足が設計書または Issue コメントで明示されている
 - 代替検証（`make verify-docs` / `make verify-packaging` / grep 検証等）の実行ログが残っている
 
 ### 前段証跡の確認方法
 
-`kaji-i-dev-final-check` は以下の手順で前段の証跡を集約する。
+`kaji-issue-review-code` と `kaji-i-doc-final-check` は、以下の手順で完了条件を前段の証跡と照合する。
 
 1. `gh issue view [number] --comments` で Issue コメントを取得
 2. 各ステップの完了報告コメントが存在するか確認
 3. 各コメントの判定結果（Approve / CR）を確認
-4. Issue 本文の完了条件リストから `### ワークフロー完了後の確認項目` を除外して照合し、充足 / 未充足を判定
+4. Issue 本文の完了条件リストから `### ワークフロー完了後の確認項目` を除外して照合し、充足 / 未充足を判定。dev では `kaji issue criteria [number]` がこのリストと digest を出力する
 
 ## Issue 本文更新プロトコル
 
@@ -238,21 +239,25 @@ Issue の `type:` ラベルに応じて、前段スキルが確認する完了�
 | 各ステップの詳細報告 | Issue **コメント** | テスト結果、レビュー指摘、品質チェック出力など。ステップごとに投稿 |
 | workflow 内完了条件の充足状態 | Issue **本文** | 事後確認を除くチェックボックスの更新で「どの条件が確認済みか」を表現 |
 | workflow 完了後の確認項目 | follow-up Issue | 親 Issue close 前に未完了項目を移管し、人間が証跡を記録し、保守者が証跡を確かめて close（承認の後の `/kaji-maintainer-sweep` の close を含む） |
-| 設計書アーカイブ | Issue **本文** | NOTE ブロック直下に `<details>` で添付（`/kaji-i-dev-final-check` Step 7.5） |
+| 設計書の path | Issue **本文** | NOTE ブロックの Design の行（`kaji issue prepare-pr`）。設計書そのものは変更と一緒に merge する |
 
 ### 本文更新のタイミングと実行者
 
 | タイミング | 実行者 | 更新内容 |
 |-----------|--------|---------|
 | `/kaji-issue-start` 時 | `kaji-issue-start` | 本文先頭の NOTE ブロックに Worktree / Branch を追記 |
-| final-check PASS 時 | `kaji-i-dev-final-check` / `kaji-i-doc-final-check` | 事後確認を除く完了条件のチェックボックスを `[x]` に更新、設計書を NOTE 直下に添付（dev のみ） |
+| dev: PR 作成の前 | `kaji issue prepare-pr`（`kaji-i-pr` が呼ぶ） | 事後確認を除く完了条件のチェックボックスを `[x]` に更新し、NOTE に Design の行を書く |
+| docs-only: final-check PASS 時 | `kaji-i-doc-final-check` | 事後確認を除く完了条件のチェックボックスを `[x]` に更新 |
 | dev-small の review-change / verify-change PASS 時 | `kaji-issue-small-change-review` | 事後確認を除く確認済み完了条件のチェックボックスを `[x]` に更新（設計書添付なし） |
 | Issue close 前 | `kaji-issue-close` | 未完了の事後確認を follow-up Issue へ移管し、親本文へ冪等マーカーを追記 |
-| final-check BACK 時 | `kaji-i-dev-final-check` / `kaji-i-doc-final-check` | 本文更新なし（コメントで未充足条件と戻し先を明示） |
-| final-check RETRY 時 | `kaji-i-dev-final-check` / `kaji-i-doc-final-check` | 本文更新なし（軽微修正後に再実行するため） |
+| review-code / verify-code の RETRY・BACK 時、docs の final-check の BACK 時 | - | 本文更新なし（コメントで未充足条件と戻し先を明示） |
+| docs の final-check の RETRY 時 | - | 本文更新なし（軽微修正後に再実行するため） |
 | PR 作成時 | `kaji-i-pr` | NOTE ブロックに `PR: #NNN` を追記 |
 
 ### チェックボックス更新の方法
+
+dev workflow では `kaji issue prepare-pr` が行う（[github-mode.ja.md](../cli-guides/github-mode.ja.md) § 2.1.2）。レビューの後に
+条件が変わるとこのコマンドは止まるので、手で本文を編集しない。本節の残りは、このコマンドを使わない workflow のための手順である。
 
 Issue 本文に `## 完了条件` セクションがあり、チェックボックス形式（`- [ ]`）で条件が列挙されている場合、
 `### ワークフロー完了後の確認項目` より前にある確認済み条件だけを更新する。同サブセクション内の
@@ -275,9 +280,10 @@ gh issue edit [number] --body-file "$BODY_FILE"
 rm -f -- "$BODY_FILE"
 ```
 
-### 設計書の NOTE 直下添付
+### NOTE の Design の行
 
-`/kaji-i-dev-final-check` の PASS 時に、設計書（`draft/design/issue-XXX-*.md`）を Issue 本文の NOTE ブロック直下に `<details>` タグで添付する。worktree 削除後も Issue から設計書を辿れるようにするため。
+`kaji issue prepare-pr` が、設計書（`draft/design/issue-XXX-*.md`）の repository 内の path を NOTE ブロックに書く。設計書は変更と
+一緒に merge するので、worktree の削除後も Issue から辿れる。設計書が複数あれば、同じ行に名前の順で並べる。
 
 PR の行は、後で `/kaji-i-pr` が `kaji issue set-pr-note` で書く。本文のほかの部分は変えない。
 
@@ -285,21 +291,15 @@ PR の行は、後で `/kaji-i-pr` が `kaji issue set-pr-note` で書く。本�
 > [!NOTE]
 > **Worktree**: `../kaji-feat-123`
 > **Branch**: `feat/123`
+> **Design**: `draft/design/issue-123-xxx.md`
 > **PR**: gh:456
-
-<details>
-<summary>設計書: issue-123-xxx.md</summary>
-
-(設計書本文)
-
-</details>
 
 (元の Issue 本文)
 ```
 
 ### 本文にチェックボックスがない場合
 
-完了条件が自由記述の場合は、final-check コメントに充足状態を一覧し、本文末尾に注記を追加する。
+完了条件が自由記述の場合は、判定する工程（`review-code`、docs-only では final-check）のコメントに充足状態を一覧する。docs-only の final-check は、本文末尾に注記も追加する。
 
 ```markdown
 > **Final Check**: YYYY-MM-DD に workflow 内完了条件の充足を確認。事後確認は判定対象外。詳細は最終チェックコメント参照。
@@ -310,7 +310,7 @@ PR の行は、後で `/kaji-i-pr` が `kaji issue set-pr-note` で書く。本�
 未充足条件がある場合、Issue 本文のチェックボックスは `[ ]` のまま残し、コメントで未充足理由と戻し先を明示する。
 
 ```markdown
-## final-check 結果: BACK
+## 結果: BACK
 
 ### 未充足条件
 

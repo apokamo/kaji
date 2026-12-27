@@ -8,12 +8,24 @@ GitHub には触れない。再利用・起票・ラベル・印付けの順序�
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import PurePosixPath
-from typing import Literal
 
 from kaji_harness.errors import HarnessError
+from kaji_harness.issue_markdown import (
+    BLANKS,
+    CHECKBOX_RE,
+    CHECKS_TITLES,
+    CRITERIA_TITLES,
+    TIMING_TITLES,
+    CriteriaSections,
+    LineKind,
+    classify,
+    indent_of,
+    is_unchecked,
+    split_body,
+)
 from kaji_harness.scripts.maintainer_sweep.checklist import parse_checklist
 from kaji_harness.scripts.maintainer_sweep.collect import find_followup_parent
 from kaji_harness.scripts.maintainer_sweep.sections import (
@@ -24,25 +36,11 @@ from kaji_harness.scripts.maintainer_sweep.sections import (
 )
 from kaji_harness.scripts.maintainer_sweep.timing import is_standard_line
 
-# output-language.md § 5 の英語と日本語の見出し
-_CRITERIA_HEADINGS = ("Completion criteria", "完了条件")
-_CHECKS_HEADINGS = ("Post-workflow checks", "ワークフロー完了後の確認項目")
-_TIMING_HEADINGS = ("When it can be checked", "確認できる時期")
-
 _FOLLOW_UP_MARKER_RE = re.compile(r"<!-- kaji-follow-up-issue: ([0-9]+) -->")
-_HEADING_RE = re.compile(r" {0,3}(#{1,6})[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*")
-_FENCE_RE = re.compile(r"(`{3,}(?!.*`)|~{3,})(.*)")  # 後ろに ` がある ``` は inline code
-_THEMATIC_RE = re.compile(r"([-*_])(?:[ \t]*\1){2,}[ \t]*")
-_UNDERLINE_RE = re.compile(r"-+|=+")
-_LIST_RE = re.compile(r"(?:[-*+]|([0-9]{1,9})[.)])(?: +|$)")
-_CHECKBOX_RE = re.compile(r"\s*[-*+][ \t]+\[([ xX])\](?:\s(.*))?")
 # 段落の続き（折り返し）にならず、前の項目を終わらせる行
 _NOT_LAZY_RE = re.compile(
     r"[-*+](?:[ \t]|$)|[0-9]{1,9}[.)][ \t]|>|<!--|([-*_])(?:[ \t]*\1){2,}[ \t]*$"
 )
-_LINE_END_RE = re.compile(r"\r\n?|\n")
-# Markdown の空白。引数のない strip() は全角空白なども除くので、行の区別には使わない
-_BLANKS = " \t"
 _DOC_RE = re.compile(r"(?<![\w./-])docs/[\w./-]*\.md(?![\w-])", re.ASCII)
 
 _DEFAULT_DOC = "docs/dev/workflow_completion_criteria.md"
@@ -126,14 +124,15 @@ class _Item:
 
     def add(self, line: str) -> None:
         """続きの行を、項目を動かした分だけ字下げを詰めて加える。"""
-        self.lines.append(line[min(self.indent - self.depth, _indent(line)) :].rstrip())
+        self.lines.append(line[min(self.indent - self.depth, indent_of(line)) :].rstrip())
 
 
 def read_checks(body: str) -> Checks:
     """親の本文から、引き継ぐ項目と時期を読む。
 
     「## 完了条件」の小見出しの下に残る ``- [ ]`` は、小見出しの名前によらず引き継ぐ。
-    ``final-check`` が通常の完了条件をすべて ``[x]`` にした後に残るものだからである。
+    PR を作る前に、``kaji issue prepare-pr``（docs の workflow では ``final-check``）が通常の完了条件を
+    すべて ``[x]`` にした後に残るものだからである。
 
     Args:
         body: 親 Issue の本文。
@@ -145,127 +144,16 @@ def read_checks(body: str) -> Checks:
         FollowUpError: 項目か時期かを決められない、または見出しを認識できないのに項目が残っている。
     """
     reader = _Reader()
-    for line, kind in _classify(_LINE_END_RE.split(body)):
+    for line, kind in classify([text for text, _ in split_body(body)]):
         reader.read(line, kind)
     return reader.finish()
-
-
-# block は、開きフェンスと、リスト項目の中の見出し。code は、コード（字下げを含む）と HTML コメントの中。
-# doubtful は、コードかどうかが疑わしい項目
-_LineKind = Literal["block", "code", "doubtful", "heading", "text"]
-
-
-def _indent(line: str) -> int:
-    return len(line) - len(line.lstrip(" "))
-
-
-def _expand(line: str) -> str:
-    """行頭のタブを空白にそろえる。"""
-    text = line.lstrip(_BLANKS)
-    return line[: len(line) - len(text)].expandtabs(4) + text
-
-
-def _closes(line: str, fence: str) -> bool:
-    text = line.strip(_BLANKS)
-    return text.startswith(fence) and not text.strip(fence[0])
-
-
-def _classify(lines: Sequence[str]) -> Iterator[tuple[str, _LineKind]]:
-    """各行に、見出し・コード・本文などの区別を付ける。
-
-    節の境界になる見出しと、コードの終わりを取り違えると、後の項目を落とす。このため、リスト項目の範囲を
-    CommonMark の規則で追う。リスト項目の中のフェンスは、閉じていなくても、項目が終われば終わる。
-    """
-    items: list[int] = []  # 開いているリスト項目の、中身が始まる列
-    fence = ""
-    doubtful = False  # 項目の外にずれた閉じフェンスが、新しいコードの始まりになっている
-    in_comment = False
-    in_paragraph = False
-    in_quote = False  # 段落が引用の中にある
-    empty_item = False  # 直前の行が、中身のないリスト項目
-    for raw in lines:
-        line = _expand(raw)
-        text = raw.expandtabs(4)
-        indent = _indent(text)
-        blank = not text.strip(_BLANKS)
-        inside = blank or indent >= (items[-1] if items else 0)
-        if fence and inside:
-            unchecked = _is_unchecked(line)
-            yield line, "doubtful" if doubtful and unchecked else "code"
-            if indent - (items[-1] if items else 0) < 4 and _closes(text, fence):
-                fence = ""
-            continue
-        if in_comment and inside:
-            in_comment = "-->" not in text
-            yield line, "code"
-            continue
-        ended, fence, in_comment = fence, "", False
-        if blank:
-            if empty_item:
-                items.pop()
-            in_paragraph = empty_item = False
-            yield line, "text"
-            continue
-
-        kept = [column for column in items if column <= indent]
-        if indent - (kept[-1] if kept else 0) >= 4:  # 段落の続きか、字下げのコード
-            items = items if in_paragraph else kept
-            empty_item = False
-            yield line, "text" if in_paragraph else "code"
-            continue
-        # 段落に割り込めるのは、中身があり、番号なら 1 から始まるリスト項目だけ
-        interrupting = in_paragraph and not in_quote and len(kept) == len(items)
-        underline = interrupting and _UNDERLINE_RE.fullmatch(text.strip(_BLANKS)) is not None
-        rest, column, opened = text[indent:].rstrip(_BLANKS), indent, list(kept)
-        while (marker := _LIST_RE.match(rest)) and not _THEMATIC_RE.fullmatch(rest):
-            if interrupting and (marker.end() == len(rest) or marker.group(1) not in (None, "1")):
-                break
-            interrupting = False
-            width = marker.end()
-            bullet = len(marker.group().rstrip())
-            if width == len(rest) or width - bullet > 4:  # 中身がないか、字下げのコードで始まる
-                width = bullet + 1
-            column += width
-            opened.append(column)
-            rest = rest[width:]
-        empty_item = not rest
-        opening = _FENCE_RE.fullmatch(rest)
-        lazy = in_paragraph and opened == kept
-        in_paragraph = False
-        kind: _LineKind = "text"
-        if opening:
-            fence, kind = opening.group(1), "block"
-            doubtful = bool(ended) and _closes(rest, ended)
-        elif _HEADING_RE.fullmatch(rest):
-            kind = "block" if opened else "heading"
-        elif rest.startswith("<!--"):
-            in_comment = "-->" not in rest
-        elif rest.startswith(">"):
-            in_paragraph = in_quote = True
-        elif rest[:1].strip(_BLANKS) and not underline and not _THEMATIC_RE.fullmatch(rest):
-            in_paragraph = True
-            in_quote = in_quote and lazy
-            if lazy:
-                opened = items
-        items = opened
-        yield line, kind
-
-
-def _is_unchecked(line: str) -> bool:
-    box = _CHECKBOX_RE.fullmatch(line)
-    return box is not None and box.group(1) == " "
 
 
 class _Reader:
     """本文を 1 行ずつ読み、完了条件の小見出しの下の項目と時期を集める。"""
 
     def __init__(self) -> None:
-        self.found_criteria = False
-        self.in_criteria = False
-        self.in_timing = False
-        self.section: str | None = None  # 項目を集めている小見出し
-        self.checks_headings = 0
-        self.timing_headings = 0
+        self.sections = CriteriaSections()
         self.unchecked_anywhere: list[str] = []
         self.unchecked_in_timing: list[str] = []
         self.doubtful: list[str] = []
@@ -277,54 +165,33 @@ class _Reader:
         self.open: list[_Item] = []
         self.in_paragraph = False
 
-    def read(self, line: str, kind: _LineKind) -> None:
+    def read(self, line: str, kind: LineKind) -> None:
         """1 行を読む。"""
         if kind == "heading":
-            self._heading(line)
+            self.open.clear()
+            self.sections.enter(line)
             return
         if kind == "doubtful":
             self.doubtful.append(line.strip())
-        if self.in_criteria:
+        if self.sections.in_criteria:
             self.doc_refs.extend(_DOC_RE.findall(line))
-        box = _CHECKBOX_RE.fullmatch(line) if kind == "text" else None
-        unchecked = box is not None and _is_unchecked(line)
+        box = CHECKBOX_RE.fullmatch(line) if kind == "text" else None
+        unchecked = box is not None and is_unchecked(line)
         if unchecked:
             self.unchecked_anywhere.append(line.strip())
-        if self.in_timing:
+        if self.sections.in_timing:
             if unchecked:
                 self.unchecked_in_timing.append(line.strip())
             elif kind == "text" and line.startswith("- "):
                 self.timing.append(line.rstrip())
-        elif self.section is not None:
+        elif self.sections.subheading is not None:
             if box is not None:
                 self._item(line, unchecked=unchecked, text=(box.group(2) or "").strip())
             else:
                 self._continuation(line, kind)
 
-    def _heading(self, line: str) -> None:
-        match = _HEADING_RE.fullmatch(line)
-        assert match is not None
-        level, title = len(match.group(1)), match.group(2)
-        self.open.clear()
-        self.in_timing = False
-        if level <= 2:
-            self.in_criteria = level == 2 and title in _CRITERIA_HEADINGS
-            self.found_criteria = self.found_criteria or self.in_criteria
-            self.section = None
-            return
-        if not self.in_criteria:
-            return
-        if title in _TIMING_HEADINGS:
-            self.timing_headings += 1
-            self.in_timing = True
-            return
-        if title in _CHECKS_HEADINGS:
-            self.checks_headings += 1
-        if level == 3 or self.section is None or title in _CHECKS_HEADINGS:
-            self.section = title
-
     def _item(self, line: str, *, unchecked: bool, text: str) -> None:
-        indent = _indent(line)
+        indent = indent_of(line)
         self._close_items(indent)
         parent = self.open[-1] if self.open else None
         outer = next((item for item in reversed(self.open) if item.unchecked), None)
@@ -345,16 +212,17 @@ class _Reader:
             item.lines = outer.lines
         item.lines.append(f"{' ' * depth}- [ ] {text}".rstrip())
         self.texts.append(text)
-        assert self.section is not None
-        if self.section not in (*_CHECKS_HEADINGS, *self.other_headings):
-            self.other_headings.append(self.section)
+        subheading = self.sections.subheading
+        assert subheading is not None
+        if subheading not in (*CHECKS_TITLES, *self.other_headings):
+            self.other_headings.append(subheading)
 
-    def _continuation(self, line: str, kind: _LineKind) -> None:
-        text = line.strip(_BLANKS)
+    def _continuation(self, line: str, kind: LineKind) -> None:
+        text = line.strip(BLANKS)
         if kind not in ("code", "doubtful") and text:
             lazy = kind == "text" and self.in_paragraph and not _NOT_LAZY_RE.match(text)
             if not lazy:
-                self._close_items(_indent(line))
+                self._close_items(indent_of(line))
         self.in_paragraph = kind == "text" and bool(text)
         if self.open:
             self.open[-1].add(line)
@@ -374,21 +242,21 @@ class _Reader:
                     "text of its list item"
                 ),
             )
-        if not self.found_criteria:
+        if not self.sections.found:
             if self.unchecked_anywhere:
                 raise FollowUpError(
-                    f"the parent Issue body has no {_names(_CRITERIA_HEADINGS, '## ')} heading, but "
+                    f"the parent Issue body has no {_names(CRITERIA_TITLES, '## ')} heading, but "
                     f"unchecked items are left: {'; '.join(self.unchecked_anywhere)}",
                     fix=(
                         f"Rename the heading of the completion criteria to one of these names, and "
-                        f"put the checks to transfer below {_names(_CHECKS_HEADINGS, '### ')} in it "
+                        f"put the checks to transfer below {_names(CHECKS_TITLES, '### ')} in it "
                         "(or check the items that are done)"
                     ),
                 )
             return Checks()
         for names, count in (
-            (_CHECKS_HEADINGS, self.checks_headings),
-            (_TIMING_HEADINGS, self.timing_headings),
+            (CHECKS_TITLES, self.sections.checks_headings),
+            (TIMING_TITLES, self.sections.timing_headings),
         ):
             if count > 1:
                 raise FollowUpError(
@@ -398,7 +266,7 @@ class _Reader:
                 )
         if self.unchecked_in_timing:
             raise FollowUpError(
-                f"unchecked items are left below the heading {_names(_TIMING_HEADINGS)}: "
+                f"unchecked items are left below the heading {_names(TIMING_TITLES)}: "
                 + "; ".join(self.unchecked_in_timing),
                 fix=(
                     "In the parent Issue body, move the checks above that heading, and write the "

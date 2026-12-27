@@ -67,7 +67,6 @@ GATE_SKILLS = (
     "kaji-issue-fix-code",
     "kaji-issue-verify-code",
     "kaji-issue-review-code",
-    "kaji-i-dev-final-check",
     "kaji-issue-small-change-execute",
     "kaji-issue-small-change-review",
     "kaji-pr-fix",
@@ -342,9 +341,9 @@ def test_before_every_commit_section_requires_an_explicit_exemption() -> None:
     assert "stop before committing" in section
 
 
-@pytest.mark.parametrize("skill", ("kaji-issue-review-code", "kaji-i-dev-final-check"))
+@pytest.mark.parametrize("skill", ("kaji-issue-review-code",))
 def test_test_evidence_is_not_tied_to_pytest(skill: str) -> None:
-    """Finding 3: a repository whose tests are `pnpm test` can pass review and final check."""
+    """Finding 3: a repository whose tests are `pnpm test` can pass the review."""
     text = (SKILLS_DIR / skill / "SKILL.md").read_text(encoding="utf-8")
     assert "pytest" not in text
     assert "`test` procedure that the `commit` gate does not already run" in text
@@ -380,7 +379,8 @@ def test_change_type_checks_come_from_the_repository() -> None:
         "kaji-i-doc-review",
         "kaji-i-doc-fix",
         "kaji-i-doc-verify",
-        "kaji-i-dev-final-check",
+        "kaji-issue-review-code",
+        "kaji-issue-verify-code",
         "kaji-issue-small-change-execute",
         "kaji-issue-small-change-review",
     ):

@@ -414,9 +414,9 @@ kaji run .kaji/wf/official/dev.yaml 247 --agent-runner headless
 ## dev（official）
 
 コード変更を伴う Issue のワークフロー。設計 → 設計レビュー → deterministic baseline → 実装 → コードレビュー →
-最終チェック → PR → review-poll → close。丁寧に進めるときは `thorough` プロファイルで回す
+PR → review-poll → close。`review-code` がすべての完了条件を照合し、その PASS（修正後は `verify-code` の PASS）で PR に進む。丁寧に進めるときは `thorough` プロファイルで回す
 （§ プロファイル。以前の custom `dev-thorough.yaml`）。
-最終チェック（`kaji-i-dev-final-check` / `kaji-i-doc-final-check`）が前段へ戻す `BACK` 系は、2 回目以降は理由を
+docs workflow の最終チェック（`kaji-i-doc-final-check`）が前段へ戻す `BACK` は、2 回目以降は理由を
 [`_shared/rebuttal.md`](../../.claude/skills/_shared/rebuttal.md) § 6 の 3 つ（未充足の完了条件・閉じていない前回の指摘・直前の修正による退行）に限る。final-check 自身の `RETRY` は回数に数えない。
 各 step の割り当ては [§ モデル割り当てルール](#モデル割り当てルール) を参照。
 
@@ -447,7 +447,7 @@ review-ready → start → prepare → baseline（script step）→ change → r
 | `change` / `fix-change` | `kaji-issue-small-change-execute` | 短い方針 → baseline scope 評価 → 実装・テスト・docs → 差分確認 → commit 前の必須検証 → commit → 報告 |
 | `review-change` / `verify-change` | `kaji-issue-small-change-review` | 実装 session と別 context で実 diff と受け入れ条件を確認、自身で品質検証、完了条件の `[x]` 更新、PR 前提確認、判定 |
 
-- 設計書・設計レビュー・Pre-Handoff Review・final-check の独立工程を持たない。要件の正本は Issue 本文と
+- 設計書・設計レビュー・Pre-Handoff Review の独立工程を持たない。要件の正本は Issue 本文と
   人間の決定事項で、設計書は要求しない。方針は変更前に報告へ記録するが、承認待ち工程にはしない。
 - readiness・worktree・baseline・独立レビュー・PR review・close は維持する。通常成功経路の agent 起動は
   7 回（`official/dev.yaml` は 9 回）。起動回数の差を token 削減率とはみなさない。
@@ -476,7 +476,7 @@ review-ready → start → prepare → baseline（script step）→ change → r
 - `### ワークフロー完了後の確認項目` を除く完了条件に、dev-small で満たせない項目がない
 
 「dev-small で満たせない項目」は、充足の証拠または充足範囲の定義が、dev-small にない工程の成果物
-（設計書・設計レビュー結果・Pre-Handoff Review 報告・final-check 報告）を前提とする完了条件を指す。
+（設計書・設計レビュー結果・Pre-Handoff Review 報告）を前提とする完了条件を指す。
 以前の kaji-issue-create テンプレート（`issue-feat.md`）由来の「設計書作成」「テスト作成（設計書のテスト戦略に従い S/M/L を網羅）」や、
 「影響ドキュメントの更新（設計書『影響ドキュメント』セクション参照）」のように範囲を設計書で定める項目が該当する。
 「`make check` 通過」「〜のテストを追加」「特定 docs の同期」など、実 diff・dev-small 自身の検証で照合できる項目は該当しない。
@@ -588,7 +588,6 @@ agent を持たない exec_script の step。
 | review-code | `check-strong` | codex / gpt-6.3-astra / medium | codex / gpt-6.3-astra / high |
 | fix-code | `create-strong` | claude / opus / high（3600s） | claude / opus / xhigh（3600s） |
 | verify-code | `check-strong` | codex / gpt-6.3-astra / medium | codex / gpt-6.3-astra / high |
-| final-check | `check-standard` | codex / gpt-6.1-sol / medium | codex / gpt-6.3-astra / medium |
 | pr / close | `routine` | codex / gpt-6.1-terra / medium | codex / gpt-6.1-terra / medium |
 | review | `check-strong` | codex / gpt-6.3-astra / medium | codex / gpt-6.3-astra / high |
 | pr-fix | `create-strong` | claude / opus / high | claude / opus / xhigh |

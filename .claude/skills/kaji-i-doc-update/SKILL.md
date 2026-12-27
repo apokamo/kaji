@@ -16,7 +16,7 @@ Write human-readable output in the output language: follow [_shared/output-langu
 | Timing | Use this skill |
 |--------|----------------|
 | Main work of a docs-only Issue | ✅ Required |
-| Issue that includes code changes | ❌ Use `kaji-issue-implement` / `kaji-i-dev-final-check` |
+| Issue that includes code changes | ❌ Use the dev workflow, from `/kaji-issue-design` |
 
 **Position in the workflow**: review-ready → start → **update-doc** → review-doc → (fix-doc → verify-doc) → kaji-i-doc-final-check → kaji-i-pr → close
 

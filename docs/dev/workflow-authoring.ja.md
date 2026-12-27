@@ -354,7 +354,7 @@ cycles:
 **制約**: `loop` 末尾ステップの `on.RETRY` は `loop` 先頭ステップを指すこと。
 
 **制約**: `on.RETRY` が自ステップ自身を指す **self-RETRY step**（例: `implement` /
-`final-check` の 1-step ループ）は、必ずいずれかの cycle の `loop` に所属し、かつ
+`pr` の 1-step ループ）は、必ずいずれかの cycle の `loop` に所属し、かつ
 その step が `loop` 末尾（1-step cycle なら唯一の要素）でなければならない。runner は
 cycle 経由でのみ RETRY 上限を enforce する（increment 条件は
 「step が `cycle.loop[-1]` かつ verdict が `RETRY`」）ため、cycle 未所属の self-RETRY
@@ -540,7 +540,7 @@ steps:
     skill: kaji-issue-review-code
     agent: codex
     on:
-      PASS: final-check
+      PASS: pr
       RETRY: fix-code
       BACK: design
       BACK_IMPLEMENT: implement
@@ -558,16 +558,8 @@ steps:
     agent: codex
     resume: review-code
     on:
-      PASS: final-check
-      RETRY: fix-code
-      ABORT: end
-
-  - id: final-check
-    skill: kaji-i-dev-final-check
-    agent: claude
-    on:
       PASS: pr
-      RETRY: final-check
+      RETRY: fix-code
       ABORT: end
 
   - id: pr

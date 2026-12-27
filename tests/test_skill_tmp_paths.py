@@ -32,7 +32,6 @@ _BLOCK_RE = re.compile(r"```(?:bash|sh)\n(# kaji-skill-tmp-resolve\n.*?)\n```", 
 # `$BASE/tmp/...`、`<main checkout>/tmp/...`、`${TMPDIR:-/tmp}/...` は対象外。
 _ABSOLUTE_TMP_RE = re.compile(r"(?<![^\s\"'`(=])/tmp/[^\s\"'`)]*")
 _TMP_USERS = [
-    "kaji-i-dev-final-check/SKILL.md",
     "kaji-i-doc-final-check/SKILL.md",
     "kaji-issue-design/SKILL.md",
     "_shared/implement-by-type/refactor.md",
@@ -251,9 +250,7 @@ def _issue_body_block(rel: str) -> str:
 
 @pytest.mark.large
 @pytest.mark.large_local
-@pytest.mark.parametrize(
-    "rel", ["kaji-i-dev-final-check/SKILL.md", "kaji-i-doc-final-check/SKILL.md"]
-)
+@pytest.mark.parametrize("rel", ["kaji-i-doc-final-check/SKILL.md"])
 def test_issue_body_commands_use_resolved_dir_with_spaces(spaced_repo: Checkouts, rel: str) -> None:
     """空白を含む checkout で、解決した値を埋め込んだ本文の取得・編集が意図したファイルを使う。"""
     tmp_dir = Path(_resolve(spaced_repo).stdout.strip())

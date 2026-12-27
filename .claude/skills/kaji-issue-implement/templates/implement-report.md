@@ -56,22 +56,11 @@ Implemented with TDD based on the design.
 - Gaps left: XX
 - Comment: (link)
 
-### Disposition table (only when re-entering from a final-check send-back)
-
-(When SKILL.md Step 2.8 is `open`. Format: `_shared/rebuttal.md` § 1.1. If it does not apply, delete this section)
-
-- Input: <URL of the final-check BACK_IMPLEMENT comment>
-- Versions: pre-fix <SHA> → post-fix <SHA>
-
-| Finding | Disposition | Reason | Evidence |
-|---------|-------------|--------|----------|
-| Finding 1: (summary) | Agree / Rebuttal | (reason) | (where it changed and the version / evidence, alternative, remaining risk) |
-
 ### Staged check of the Completion criteria
 
 - [ ] (condition 1): ✅ handled by the implementation / ❌ not met
 - [ ] (condition 2): ✅ confirmed by tests / ❌ not met
-- (unconfirmed condition): to be checked in final-check
+- (unconfirmed condition): (why it is not confirmed here; `/kaji-issue-review-code` checks every condition)
 
 ### Next step
 

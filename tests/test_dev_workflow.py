@@ -1,13 +1,8 @@
 """Tests for .kaji/wf/official/dev.yaml workflow structure.
 
 Verifies:
-- final-check splits BACK into BACK_DESIGN / BACK_IMPLEMENT for root-cause
-  routing. Issue: #158
-
-The legacy feature-development workflows were consolidated into the 5-file
-operation (dev / docs / dev-local / docs-local) in Issue #247.
-The structural guarantee that remains meaningful — the #158 final-check
-BACK_DESIGN / BACK_IMPLEMENT split — is asserted here against dev.yaml.
+- a PASS of review-code or verify-code goes straight to the PR (Issue #800)
+- the docs workflow keeps its own final check
 
 The historical "stop at PR creation, no close step" assertions (#93) are
 dropped: dev.yaml now runs through review-poll to close, and stopping before
@@ -45,28 +40,29 @@ class TestDevWorkflowStructure:
             validate_workflow(load_repo_workflow(DEV_WORKFLOW_PATH, profile))
 
     @pytest.mark.medium
-    def test_final_check_back_design_maps_to_design(self) -> None:
-        """final-check BACK_DESIGN routes directly to design (root-cause split)."""
+    def test_passed_review_goes_straight_to_the_pr(self) -> None:
+        """合格の後に、版を変えうる工程を挟まない。"""
         wf = load_workflow(DEV_WORKFLOW_PATH)
-        fc = wf.find_step("final-check")
-        assert fc is not None
-        assert fc.on["BACK_DESIGN"] == "design"
+        for step_id in ("review-code", "verify-code"):
+            step = wf.find_step(step_id)
+            assert step is not None
+            assert step.on["PASS"] == "pr"
+            assert step.on["RETRY"] == "fix-code"
+        assert wf.find_step("final-check") is None
+        assert "final-check" not in [cycle.name for cycle in wf.cycles]
 
     @pytest.mark.medium
-    def test_final_check_back_implement_maps_to_implement(self) -> None:
-        """final-check BACK_IMPLEMENT routes directly to implement (root-cause split)."""
-        wf = load_workflow(DEV_WORKFLOW_PATH)
-        fc = wf.find_step("final-check")
-        assert fc is not None
-        assert fc.on["BACK_IMPLEMENT"] == "implement"
-
-    @pytest.mark.medium
-    def test_final_check_has_no_plain_back(self) -> None:
-        """final-check must not carry the legacy plain `BACK` key."""
-        wf = load_workflow(DEV_WORKFLOW_PATH)
-        fc = wf.find_step("final-check")
-        assert fc is not None
-        assert "BACK" not in fc.on
+    def test_docs_workflow_keeps_its_final_check(self) -> None:
+        wf = load_workflow(DEV_WORKFLOW_PATH.with_name("docs.yaml"))
+        step = wf.find_step("final-check")
+        assert step is not None
+        assert step.skill == "kaji-i-doc-final-check"
+        assert step.on == {
+            "PASS": "pr",
+            "RETRY": "final-check",
+            "BACK": "doc-update",
+            "ABORT": "end",
+        }
 
 
 # ============================================================

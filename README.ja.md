@@ -31,9 +31,9 @@ closeまで進めます。多くのstepはskillを使ってClaude Code、Codex�
 **runの後に手元に残るもの:**
 
 - PRとそのcommit。最後の `close` stepがPRをmergeし、作業branchとworktreeを削除する
-- Issue上: Issue本文に追記されるPR番号と設計書（`draft/design/` の版、または `docs/`
-  へ昇格した版）、およびレディネスレビュー・設計レビュー・コードレビュー・最終チェック
-  などのstepが投稿する報告コメント（末尾にそのstepのverdict）
+- 設計書。変更と一緒にmergeされる（既定では `draft/design/` の下）
+- Issue上: Issue本文に追記されるPR番号と設計書のpath、およびレディネスレビュー・
+  設計レビュー・コードレビューなどのstepが投稿する報告コメント（末尾にそのstepのverdict）
 - step の attempt ごとのディレクトリ
   `.kaji-artifacts/<issue>/runs/<run_id>/steps/<step>/attempt-NNN/`。`verdict.yaml`、
   `result.json`、stepの出力（`stdout.log` / `console.log`、interactive runnerでは
@@ -275,18 +275,13 @@ flowchart TB
   Implement -- "PASS" --> CodeReview{"Code review"}
   Implement -- "RETRY" --> Implement
   Implement -- "BACK" --> Design
-  CodeReview -- "PASS" --> FinalCheck["Final check"]
+  CodeReview -- "PASS" --> PR["Pull request"]
   CodeReview -- "RETRY" --> FixCode["Fix code"]
   CodeReview -- "BACK" --> Design
   CodeReview -- "BACK_IMPLEMENT" --> Implement
   FixCode --> VerifyCode["Verify code"]
-  VerifyCode -- "PASS" --> FinalCheck
+  VerifyCode -- "PASS" --> PR
   VerifyCode -- "RETRY" --> FixCode
-
-  FinalCheck -- "PASS" --> PR["Pull request"]
-  FinalCheck -- "RETRY" --> FinalCheck
-  FinalCheck -- "BACK_DESIGN" --> Design
-  FinalCheck -- "BACK_IMPLEMENT" --> Implement
 
   PR -- "PASS" --> ReviewPoll{"PR review poll"}
   PR -- "RETRY" --> PR

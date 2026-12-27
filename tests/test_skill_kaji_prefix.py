@@ -390,7 +390,6 @@ class TestRenameConsistency:
             "_shared",
             "grill-me",
             "herdr-kaji-launch",
-            "i-dev-final-check",
             "i-doc-final-check",
             "i-doc-fix",
             "i-doc-review",

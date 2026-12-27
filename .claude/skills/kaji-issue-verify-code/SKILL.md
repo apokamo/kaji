@@ -1,5 +1,5 @@
 ---
-description: Confirms that the code fixes were made properly. New findings are limited to regressions caused by the fix and failures of the tests or the gate, both included in the verdict (so that the review converges).
+description: Confirms that the code fixes were made properly. New findings are limited to regressions caused by the fix, failures of the tests or the gate, and Completion criteria found unmet, all included in the verdict (so that the review converges).
 name: kaji-issue-verify-code
 ---
 
@@ -8,6 +8,7 @@ name: kaji-issue-verify-code
 For a manual run, a different session from the one that did the implementation or the fix is recommended.
 
 Checks whether the findings of the code review were resolved, and whether the fix broke anything.
+The version it passes goes into the PR without another review.
 
 Write human-readable output in the output language: follow [_shared/output-language.md](../_shared/output-language.md).
 
@@ -54,8 +55,13 @@ Before starting work, resolve the `develop` and `test` procedures of the reposit
    [_shared/project-procedures.md § Baseline artifact](../_shared/project-procedures.md#baseline-artifact).
    A missing artifact means a workflow without a baseline step only when you can confirm that.
    Do not search Issue comments as the source of truth.
+   This is the last full run before the PR. Also run every `test` command that the gate does not run, and the checks for
+   each kind of change in the branch diff
+   ([_shared/project-procedures.md § Checks for a kind of change](../_shared/project-procedures.md#checks-for-a-kind-of-change)).
+   Record `git rev-parse HEAD` before the runs.
 
-   **Pass condition**: every command to run exits 0. When the comparison procedure replaces the plain test run
+   **Pass condition**: every command to run exits 0, and after the runs HEAD is still the recorded one and
+   `git status --porcelain` prints nothing. When the comparison procedure replaces the plain test run
    (`known_failures`), it must also return `verdict: ok` and `regressions: []`; the known failures that remain do not fail
    it. Read the `verdict` too: a missing or stale baseline also gives exit code 0 and `regressions: []`.
 
@@ -88,6 +94,10 @@ Follow [_shared/rebuttal.md](../_shared/rebuttal.md) § 5. Only these are includ
 
 - A `Must Fix`-level regression caused by the fix (`Regression N`): `RETRY`
 - A failure of the tests or the gate: sort it by 2.3
+- A Completion criterion that you find unmet while checking the fixes, even when it relates neither to the findings nor
+  to the fix: a new row `Finding N` (the next number not used in this cycle) with the Origin `Initial`, and `RETRY`. No
+  later step checks the criteria. Do not check every criterion again for this, do not reopen closed findings, and leave
+  out the post-workflow checks
 
 The following are not a reason for a send-back:
 
@@ -114,10 +124,12 @@ In the row, write the failed command and its result in the Basis, and the requir
 ### Step 3: Comment the confirmation result
 
 **Always** add `--verdict-step verify-code --verdict-status <STATUS>` to the decision comment, whatever the decision. Replace `<STATUS>` with the status this skill returns in "Verdict output" (`PASS` / `RETRY` / `ABORT`). Fix the decision before posting.
+For `PASS`, `head` (the full SHA recorded in Step 1) is required: `kaji issue prepare-pr` puts exactly that version into the PR.
 
 ```bash
 kaji issue comment [issue_id] --commit \
   --verdict-step verify-code --verdict-status <STATUS> \
+  --verdict-meta head=<SHA> \
   --body-file - <<'EOF'
 # Code fix confirmation result
 
@@ -132,7 +144,7 @@ kaji issue comment [issue_id] --commit \
 | Finding 2 | `Rebuttal accepted / finding withdrawn` | (judgment on logic, technology, trade-off) |
 | Finding 3 | `Unresolved / remains` | (concrete reason the fix is insufficient) |
 | Regression 1 | (included in the verdict) | (which Disposition table row's fix brought it in) |
-| Finding 4 | (included in the verdict) | (failure of the tests or the gate whose cause cannot be confirmed, 2.3) |
+| Finding 4 | (included in the verdict) | (failure of the tests or the gate whose cause cannot be confirmed, 2.3, or a Completion criterion found unmet, 2.2) |
 
 ## Remaining items (for Changes Requested)
 
@@ -140,12 +152,12 @@ kaji issue comment [issue_id] --commit \
 |----|---------|-------|--------|
 | Finding 3 | (minimal fix requested, written as the outcome not met yet) | (path and version) | `Unresolved / remains` |
 | Regression 1 | (required outcome and the reason) | (Disposition table row, path and version) | `Regression` |
-| Finding 4 | (required outcome and the reason) | (failed command and its result, version) | `Initial` |
+| Finding 4 | (required outcome and the reason) | (failed command and its result, or the unmet criterion; version) | `Initial` |
 
 ## Observations outside the verdict (for reference)
 
 > **Note**: the following does not affect this decision. Regressions caused by the fix are included in the decision above, and so are failures of the
-> tests or the gate, so they are not listed here. It records optional suggestions on a fix that meets the required outcome (`Suggestion on the fix`;
+> tests or the gate and Completion criteria found unmet, so they are not listed here. It records optional suggestions on a fix that meets the required outcome (`Suggestion on the fix`;
 > not a reason for a send-back) and discoveries that relate neither to the previous findings nor to the fixes (`Unrelated discovery`).
 
 | ID / discovery | Kind | Basis | Recommended action |
@@ -155,13 +167,13 @@ kaji issue comment [issue_id] --commit \
 
 ## Decision
 
-[ ] Approve (go to kaji-i-dev-final-check)
+[ ] Approve (go to kaji-i-pr)
 [ ] Changes Requested (fixes needed again)
 
 ## Next step
 
 (For Approve)
-Run the final check with `/kaji-i-dev-final-check [issue_id]`.
+Create the PR with `/kaji-i-pr [issue_id]`.
 
 (For Changes Requested)
 Fix again with `/kaji-issue-fix-code [issue_id]`.
@@ -189,6 +201,6 @@ suggestion: |
 
 | status | Condition |
 |--------|-----------|
-| PASS | Approve (every row is `Fixed` or `Rebuttal accepted / finding withdrawn`, there is no regression caused by the fix, and the tests and the gate meet the pass condition of Step 1) |
-| RETRY | One or more rows in the Remaining items: `Unresolved / remains` / `Rebuttal rejected / remains` / the rest of `Partially accepted`, a `Regression N`, or a new `Finding N` of 2.3 |
+| PASS | Approve (every row is `Fixed` or `Rebuttal accepted / finding withdrawn`, there is no regression caused by the fix, no Completion criterion was found unmet, and the tests and the gate meet the pass condition of Step 1) |
+| RETRY | One or more rows in the Remaining items: `Unresolved / remains` / `Rebuttal rejected / remains` / the rest of `Partially accepted`, a `Regression N`, or a new `Finding N` of 2.2 or 2.3 |
 | ABORT | The required comparison is impossible, a failure that changing this branch does not fix (2.3), a missing required procedure, a finding that needs a human decision (including an undecided one-way door), or another serious problem |

@@ -253,7 +253,7 @@ kaji workflow の agent / exec step は `TMPDIR` / `TMP` / `TEMP` を attempt �
 |-----------|-------------|------|
 | 実装中（Red/Green サイクル） | `pytest`（対象テストまたは全体） | 開発中の動作確認 |
 | コミット前 | `ruff check` + `ruff format --check` + `mypy` + `pytest` | 品質ゲート（`make check` 相当。非破壊。整形は `make fmt`） |
-| PR 前（`/kaji-i-dev-final-check`） | `make check` | 最終品質確認 |
+| PR 前（`/kaji-issue-review-code`、修正後は `/kaji-issue-verify-code`） | `make check` | 最終品質確認 |
 | docs-only PR 前（`/kaji-i-doc-final-check`） | `make verify-docs` | リンク整合性確認 |
 | CI | `make check` + `make verify-docs` | 自動品質検証 |
 

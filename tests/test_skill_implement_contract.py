@@ -19,7 +19,7 @@ _IMPLEMENT = _SKILLS / "kaji-issue-implement" / "SKILL.md"
 _DESIGN = _SKILLS / "kaji-issue-design" / "SKILL.md"
 
 #: docs、``_shared/``、ほかの skill が番号で参照する。
-_STEP_NUMBERS = "1 1.5 2 2.5 2.6 2.7 2.8 3 4 5 6 7 7.5 8 8.5 9 10".split()
+_STEP_NUMBERS = "1 1.5 2 2.5 2.6 2.7 3 4 5 6 7 7.5 8 8.5 9 10".split()
 _RESERVE_RE = re.compile(r"min\(max\([^()]*\)[^()]*\)")
 
 pytestmark = pytest.mark.medium

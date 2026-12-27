@@ -22,6 +22,7 @@ from kaji_harness.prompt import build_prompt, language_rules_path, skill_invocat
 from kaji_harness.providers import PRContext
 from kaji_harness.state import SessionState
 from kaji_harness.verdict import STRICT_PATTERN
+from kaji_harness.workflow import load_workflow
 
 from .conftest import make_issue_context
 
@@ -909,3 +910,32 @@ class TestSkillSource:
 
         assert "## Skill source" not in prompt
         assert "principles.md" not in prompt
+
+
+@pytest.mark.medium
+@pytest.mark.parametrize("step_id", ["pr", None])
+@pytest.mark.parametrize(
+    ("path", "expected"),
+    [
+        ("official/dev.yaml", "true"),
+        ("official/docs.yaml", "false"),
+        ("custom/dev/dev-small.yaml", "false"),
+    ],
+)
+def test_pr_requires_code_review_follows_the_workflow(
+    path: str, expected: str, step_id: str | None
+) -> None:
+    """値は workflow の定義だけで決まり、始めた工程には左右されない（Issue #800）。"""
+    root = Path(__file__).resolve().parent.parent
+    workflow = load_workflow(root / ".kaji/wf" / path)
+    step = next(
+        step for step in workflow.steps if step.skill and (step_id is None or step.id == step_id)
+    )
+    prompt = build_prompt(
+        step,
+        issue="42",
+        state=_make_state(),
+        workflow=workflow,
+        issue_context=make_issue_context(issue_id="42"),
+    )
+    assert f"\n- pr_requires_code_review: {expected}\n" in prompt

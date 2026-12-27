@@ -8,6 +8,8 @@ name: kaji-issue-review-code
 For a manual run, a different session from the one that did the implementation is recommended.
 
 Runs a strict code review of the implementation code based on the design document.
+No later step reviews the change again before the PR: this skill decides whether every Completion criterion is met and
+whether the documents are right, and the version it passes is the one that goes into the PR.
 
 Write human-readable output in the output language: follow [_shared/output-language.md](../_shared/output-language.md).
 
@@ -96,6 +98,7 @@ PHR_ROUTE_COUNT=$(kaji issue view [issue_id] --comments 2>/dev/null | grep -cE '
 
 The reviewer runs the tests in an independent environment and checks the results.
 The purpose is to verify the test results independently, without relying only on the implementer's report.
+This is the last full run before the PR. Before it, record `git rev-parse HEAD`: this is the version under review.
 
 1. **Check the baseline artifact**:
    Following [docs/dev/baseline-check.md](../../../docs/dev/baseline-check.md),
@@ -110,6 +113,8 @@ The purpose is to verify the test results independently, without relying only on
    - Run every gate command of the `commit` procedure.
    - Also run every command of the `test` procedure that the `commit` gate does not already run (for example a
      separate end-to-end command). The independent run covers all the tests the repository defines, not only the gate.
+   - Also run the checks for each kind of change in the diff (docs, packaging, workflow definitions, ...), as
+     [_shared/project-procedures.md § Checks for a kind of change](../_shared/project-procedures.md#checks-for-a-kind-of-change) describes.
    When the artifact is `clean` or `not_applicable`, run every resolved command as is
    (`not_applicable` gives no known-failure allowance).
 
@@ -122,7 +127,9 @@ The purpose is to verify the test results independently, without relying only on
 4. **Pass/fail decision**:
    - Resolved gate commands (other than the test run replaced by the comparison): exit 0 required
    - Comparison (`known_failures` only): 0 regressions required
+   - Version: after the runs, HEAD is still the recorded one and `git status --porcelain` prints nothing
    - A failing gate command, a regression, or a stale / missing baseline: **Changes Requested**
+   - A changed HEAD, or an uncommitted or untracked file: **Changes Requested**. What was reviewed is not what goes into the PR
 
 5. Record each command that was run, its exit code, and the test totals as the repository's test runner reports them (include them in the comment of Step 3). No particular test runner is required.
 
@@ -149,7 +156,7 @@ the workflow could go on without a code review.
 
 #### Type-specific additional aspects
 
-In addition to the common aspects (1–4, below), check the aspects that apply to the type.
+In addition to the common aspects (1–5, below), check the aspects that apply to the type.
 
 | Aspect | Applies to |
 |--------|------------|
@@ -194,19 +201,52 @@ Must / Should by [_shared/review-proportionality.md](../_shared/review-proportio
    - Does the reason for not adding permanent tests not contradict the test conventions of the resolved `test` procedure?
    - Do the Issue comments include the implementer's output of the resolved `test` / `commit` commands (and, only when the baseline artifact is `known_failures`, the comparison result)? The output of whatever test runner the repository uses counts. If there is no such output: **Changes Requested**
 
-### Step 2.5: Staged check of the Completion criteria
+5. **Documents**:
+   - Compare "Affected documents" of the design document with the actual diff. That table is a forecast: also search the
+     repository's documents for what the diff changes
+     ([documentation_update_criteria.md](../../../docs/dev/documentation_update_criteria.md))
+   - Is a document that needs an update left unchanged? Does any statement contradict the change?
+   - Do the permanent documents that the design decided on (an ADR, a development guide) exist, and do they stand on
+     their own without the history of the Issue?
+   - Do not fix documents here. A finding goes to the fix step, so that the fix is verified too
 
-If the Issue body has a `## Completion criteria` section, check the conditions that can be confirmed at the code review stage.
+### Step 2.5: Check every Completion criterion
 
-Include the results in the Issue comment of Step 3 as evidence for later steps.
+No later step decides this. "To be confirmed in a later step" is not a result.
+
+1. Get the criteria, and keep `digest` for Step 3:
+
+   ```bash
+   kaji issue criteria [issue_id]
+   ```
+
+   `text` is the Completion criteria without the post-workflow checks (the whole body when the Issue has no such
+   section). If the exit code is not 0, return `ABORT` with the reason and the fix from stderr.
+2. Check every condition in `text` against the diff, the documents, and the results of Step 1.5, including conditions
+   that are not written as checkboxes. The boxes themselves do not matter: `kaji issue prepare-pr` checks them before the PR.
+   - When a condition names a kind of test or a means, another kind or means does not satisfy it
+   - **Not met**: a `Must Fix`, one row of the Remaining items per condition. When a finding already covers the same
+     problem, name the condition in that row instead. When the design causes it, return `BACK`
+     (see "Choosing the status")
+   - **Can be confirmed only after the merge**: return `ABORT`, and name in the `suggestion` each condition to move to
+     `### Post-workflow checks`. Do not edit the Issue body
+3. Write the result of every condition in the comment of Step 3
 
 ### Step 3: Post the review result comment
 
 **Always** add `--verdict-step review-code --verdict-status <STATUS>` to the decision comment, whatever the decision. Replace `<STATUS>` with the status this skill returns per "Verdict output § Choosing the status" (`PASS` / `RETRY` / `BACK` / `BACK_IMPLEMENT` / `ABORT`). Fix the decision before posting.
 
+`kaji issue prepare-pr` reads the metadata before the PR and stops without it:
+
+| Metadata | Value | When |
+|----------|-------|------|
+| `head` | The full SHA of the version under review (Step 1.5) | Required for `PASS` |
+| `criteria` | The `digest` of Step 2.5 | Required for `PASS` and `RETRY`. Leave it out when the review ended before every condition was checked (Step 1.4, an `ABORT`) |
+
 ```bash
 kaji issue comment [issue_id] --commit \
   --verdict-step review-code --verdict-status <STATUS> \
+  --verdict-meta head=<SHA> --verdict-meta criteria=<digest> \
   --body "$(cat <<'EOF'
 # Code review result
 
@@ -220,6 +260,8 @@ kaji issue comment [issue_id] --commit \
 |------|--------|
 | `commit` gate (resolved commands) | PASS / FAIL |
 | `test` commands not covered by the gate (resolved commands) | PASS / FAIL / none |
+| Checks for a kind of change (docs, packaging, ...) | PASS / FAIL / none |
+| HEAD unchanged and clean working tree | PASS (<SHA>) / FAIL |
 | Test totals (as the test runner reports them) | XX passed / XX failed / ... |
 | Matching baseline failures (`known_failures` only) | YY (Issue: ___ ) / N/A |
 | New failures (regression; `known_failures` only) | 0 / N/A |
@@ -255,12 +297,16 @@ Target type: `type:___`
 
 - (write any notably good implementation)
 
-## Staged check of the Completion criteria
+## Documents
 
-Whether the Completion criteria are met at the code review stage:
+(What common aspect 5 compared, and the result)
 
-- [ ] (condition 1): ✅ confirmed by implementation and tests / ❌ insufficient (reason)
-- [ ] (condition 2): ✅ / ❌
+## Check of the Completion criteria
+
+(Every condition except the post-workflow checks)
+
+- (condition 1): ✅ (basis: path:line, test name, or command result)
+- (condition 2): ❌ (Finding N)
 
 ## Decision
 
@@ -277,9 +323,9 @@ After finishing, output the verdict in the following format:
 ---VERDICT---
 status: PASS
 reason: |
-  Meets the code quality criteria
+  No Must Fix, and every Completion criterion is met
 evidence: |
-  Design consistency, test coverage, and quality checks all pass
+  Design consistency, documents, test coverage, and quality checks all pass at <SHA>
 suggestion: |
 ---END_VERDICT---
 
@@ -289,10 +335,10 @@ suggestion: |
 
 | status | Condition |
 |--------|-----------|
-| PASS | Approve |
+| PASS | Approve: no `Must Fix`, and every Completion criterion except the post-workflow checks is met |
 | RETRY | Changes Requested |
 | BACK | The code review found a `Must Fix` in the design (→ design). **Can be issued only when the workflow's `review-code.on` has a `BACK` key** |
 | BACK_IMPLEMENT | The Step 1.4 hard gate fired (Pre-Handoff Review evidence missing). implement Step 8.5 was not run (→ implement) |
-| ABORT | Serious problem (no type label, several type labels, `type:docs`, etc.) |
+| ABORT | Serious problem (no type label, several type labels, `type:docs`, criteria that cannot be read, a criterion that can be confirmed only after the merge, etc.) |
 
 > **Authority of valid_statuses**: the single source of the statuses that can be issued is `valid_statuses` injected into the prompt (= the workflow's `step.on.keys()`). Do not return a status that is not in the YAML's `on:` (see: [`docs/dev/workflow-authoring.md`](../../../docs/dev/workflow-authoring.md) § `BACK_*` prefix extension). `BACK` and `BACK_IMPLEMENT` send back to different destinations (design / implement), so a missing-evidence case in Step 1.4 must always use `BACK_IMPLEMENT`, never a bare `BACK`.

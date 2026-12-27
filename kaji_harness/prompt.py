@@ -116,6 +116,15 @@ def skill_invocation_line(step: Step) -> str:
     return f"Run the skill `{step.skill}`."
 
 
+def _requires_code_review(workflow: Workflow) -> bool:
+    """PR が、``kaji-issue-review-code`` の合格を要する経路か（Issue #800）。
+
+    ``kaji-i-pr`` は複数の workflow が共有する。Issue の履歴には別の経路の合格も残るので、
+    どの経路かは workflow の定義だけで決める。
+    """
+    return any(step.skill == "kaji-issue-review-code" for step in workflow.steps)
+
+
 def build_prompt(
     step: Step,
     issue: str,
@@ -180,6 +189,7 @@ def build_prompt(
         "default_branch": issue_context.default_branch,
         "git_remote": issue_context.git_remote,
         "output_language": output_language,
+        "pr_requires_code_review": str(_requires_code_review(workflow)).lower(),
     }
 
     if pr_context is not None:

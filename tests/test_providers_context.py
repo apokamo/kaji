@@ -21,7 +21,10 @@ from kaji_harness.providers.context import (
     build_worktree_note_body,
     derive_slug_from_title,
     parse_pr_number,
+    read_worktree_note,
+    set_design_note_line,
     set_pr_note_line,
+    strip_leading_note,
     validate_slug,
 )
 
@@ -298,3 +301,55 @@ class TestSetPrNoteLine:
         first = set_pr_note_line(body, "715")
         second = set_pr_note_line(first.body, "715")
         assert (second.result, second.body) == ("unchanged", first.body)
+
+
+_DESIGN_LINE = "> **Design**: `draft/design/issue-713-a.md`"
+_DESIGNS = ["draft/design/issue-713-a.md"]
+
+
+@pytest.mark.small
+class TestSetDesignNoteLine:
+    """``set_design_note_line`` は設計書の行だけを変える（Issue #800）。"""
+
+    @pytest.mark.parametrize("newline", ["\n", "\r\n"])
+    def test_added_below_the_branch_line(self, newline: str) -> None:
+        body = (_NOTE + _PR_LINE + "\n\n## 概要\n").replace("\n", newline)
+        expected = (_NOTE + _DESIGN_LINE + "\n" + _PR_LINE + "\n\n## 概要\n").replace("\n", newline)
+        assert set_design_note_line(body, _DESIGNS) == expected
+        assert set_design_note_line(expected, _DESIGNS) == expected
+
+    def test_replaced(self) -> None:
+        body = _NOTE + "> **Design**: `old.md`\r\n" + _PR_LINE + "\n\nbody"
+        expected = _NOTE + _DESIGN_LINE + "\r\n" + _PR_LINE + "\n\nbody"
+        assert set_design_note_line(body, _DESIGNS) == expected
+
+    def test_several_documents_are_on_one_line(self) -> None:
+        body = set_design_note_line(_NOTE, ["d/issue-713-a.md", "d/issue-713-b.md"])
+        assert body == _NOTE + "> **Design**: `d/issue-713-a.md`, `d/issue-713-b.md`\n"
+
+    def test_several_design_lines_are_rejected(self) -> None:
+        with pytest.raises(ValueError, match="2 Design lines"):
+            set_design_note_line(_NOTE + f"{_DESIGN_LINE}\n{_DESIGN_LINE}\n", _DESIGNS)
+
+    def test_other_note_lines_are_read_and_set_as_before(self) -> None:
+        body = set_design_note_line(_NOTE + "\nbody", _DESIGNS)
+        with_pr = set_pr_note_line(body, "715")
+        assert with_pr.result == "added"
+        assert with_pr.body == _NOTE + f"{_PR_LINE}\n{_DESIGN_LINE}\n\nbody"
+        note = read_worktree_note(with_pr.body, "713")
+        assert (note.worktree, note.branch, note.pr_number) == ("kaji-fix-713", "fix/713", 715)
+
+
+@pytest.mark.small
+@pytest.mark.parametrize(
+    ("body", "rest"),
+    [
+        (_NOTE + "\nbody\n", "\nbody\n"),
+        ("\n" + _NOTE + "body", "body"),
+        (_NOTE.rstrip("\n"), ""),
+        ("body\n" + _NOTE, "body\n" + _NOTE),
+        ("", ""),
+    ],
+)
+def test_strip_leading_note(body: str, rest: str) -> None:
+    assert strip_leading_note(body) == rest

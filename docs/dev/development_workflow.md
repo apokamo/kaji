@@ -9,13 +9,13 @@ For the entry points and shared principles, see [workflow_overview.md](./workflo
 
 - Issues that include code changes
 - Issues that need added tests or a quality gate run
-- Issues that need design document promotion or updates to existing docs
+- Issues that need new permanent docs or updates to existing docs
 
 For docs-only Issues, use [docs_maintenance_workflow.md](./docs_maintenance_workflow.md).
 
-The rules in this document (design phase, Pre-Handoff Review, handling of design documents, final-check) apply to standard dev (`official/dev.yaml`,
+The rules in this document (design phase, Pre-Handoff Review, handling of design documents) apply to standard dev (`official/dev.yaml`,
 with any profile such as `thorough`). The custom
-`dev-small` (on trial) for small fixes whose design decisions are already made has no separate design document, Pre-Handoff Review, or final-check steps,
+`dev-small` (on trial) for small fixes whose design decisions are already made has no separate design document or Pre-Handoff Review steps,
 and follows [workflow_guide.md § dev-small](./workflow_guide.md).
 
 ## Flow
@@ -43,12 +43,10 @@ flowchart TB
     d6a -->|No| d7["/kaji-issue-fix-code"]
     d7 --> d8["/kaji-issue-verify-code"]
     d8 -->|unresolved| d7
-    d8 -->|resolved| d6a
-    d6a -->|Yes| d9["/kaji-i-dev-final-check"]
-    d9 -->|PASS| pr["/kaji-i-pr"]
-    d9 -->|RETRY| d9
-    d9 -->|BACK_IMPLEMENT| d5
-    d9 -->|BACK_DESIGN| d1
+    d8 -->|resolved| pr
+    d6 -->|BACK_IMPLEMENT| d5
+    d6 -->|BACK| d1
+    d6a -->|Yes| pr["/kaji-i-pr"]
     pr --> close["/kaji-issue-close"]
     close --> done([end])
 ```
@@ -64,9 +62,8 @@ flowchart TB
 | Design review | `/kaji-issue-review-design` | Check primary sources, design consistency, and impact assessment |
 | Baseline | `kaji-baseline-precheck` | Without starting an agent, structure the pre-change pytest run and judge clean / known_failures / not_applicable / blocked / invalid |
 | Implementation | `/kaji-issue-implement` | Implement, update docs, run the quality gate (`make check`), **pre-handoff review** before hand-off (compare the design document with the implementation and tests, item by item) |
-| Code review | `/kaji-issue-review-code` | Check design consistency, test evidence, and missed docs updates |
-| Final check | `/kaji-i-dev-final-check` | Final quality gate before the PR (`make check`), docs consistency, attaching the design document right under the NOTE, updating the Issue body |
-| PR creation | `/kaji-i-pr` | Resolve branch/worktree, push, `kaji pr create` (assumes `--no-ff` merge) |
+| Code review | `/kaji-issue-review-code` | Run the tests and the quality gate (`make check`), and check design consistency, every completion criterion, and the documents. Record the passed version and the criteria |
+| PR creation | `/kaji-i-pr` | `kaji issue prepare-pr` (confirm the passed version, update the Issue body, push that version), `kaji pr create` (assumes `--no-ff` merge) |
 | Completion | `/kaji-issue-close` | PR merge, worktree cleanup, Issue close, completion report comment (*run by hand) |
 
 ## Differences by type
@@ -106,10 +103,21 @@ The dev workflow flow itself does not depend on type, but the processing inside 
 ## How completion criteria work
 
 - Each phase checks, near its end, the in-workflow completion criteria that can be checked at that stage, and leaves evidence in an Issue comment
-- `kaji-i-dev-final-check` checks the evidence of the earlier stages across the board and makes the final judgment on whether to proceed to the PR
-- Whether docs need updating is checked at each of design / implement / review-code / final-check
-- On PASS, `kaji-i-dev-final-check` updates the completion criteria checkboxes except the post-workflow checks, and attaches the design document right under the NOTE
+- `kaji-issue-review-code` compares every completion criterion except the post-workflow checks with its evidence. Its PASS, or the PASS of `kaji-issue-verify-code` after a fix, leads to the PR
+- Whether docs need updating is checked at each of design / implement / review-code
+- In `kaji-i-pr`, `kaji issue prepare-pr` confirms that the version and the criteria are the ones that passed, checks the completion criteria checkboxes except the post-workflow checks, and writes the path of the design document in the NOTE
 - `kaji-issue-close` transfers the unfinished `### Post-workflow checks` to a follow-up Issue before closing the parent Issue
+
+### Steps that protect the work
+
+Each protection belongs to these steps. When you change the steps, keep a place for each row.
+
+| What is protected | Steps |
+|---------|------------------|
+| Limits on destructive operations | `start` (separates the work into a worktree), `pr` (sends out only the passed version), `close` (`kaji close` checks before it merges and deletes) |
+| Human approval | `review-ready`, `design`, `review-design` (stop on an undecided choice that is hard to change later), `fix-code`, `verify-code` (stop on a finding that needs a human decision) |
+| Comparison of the completion criteria | `review-code` (all of them), `verify-code` (a criterion known to be unmet), `kaji issue prepare-pr` in `pr` (detects a change after the comparison and updates the body), `close` (hands over the post-workflow checks) |
+| Independent review | `review-design` and `verify-design`, `review-code` and `verify-code`, and `review-poll`, `review`, and `pr-verify` for the PR |
 
 ## Pre-Handoff Review
 
@@ -127,7 +135,7 @@ The implement side does not check anything else at this point. Each check is don
 |---------|------------------|
 | Design document items against the implementation and tests | `/kaji-issue-implement` Step 8.5. The reasons for gaps left open: `/kaji-issue-review-code` Step 2 |
 | Scope mixing | `/kaji-issue-review-code` Step 2, aspect F |
-| Test evidence and quality checks | `/kaji-issue-implement` Step 7 (the gate before the commit), `/kaji-issue-review-code` Step 1.5 and common aspect 4, `/kaji-i-dev-final-check` |
+| Test evidence and quality checks | `/kaji-issue-implement` Step 7 (the gate before the commit), `/kaji-issue-review-code` Step 1.5 and common aspect 4, `/kaji-issue-verify-code` after a fix |
 | Auto-close keywords | The rule and the pre-push check in [shared_skill_rules.md § Auto-close keyword avoidance](./shared_skill_rules.md#auto-close-keyword-avoidance). Each skill follows the rule when it writes a comment or a commit |
 
 Each Step of `/kaji-issue-implement` points to the source-of-truth conventions it uses. For the Baseline Check, [baseline-check.md](./baseline-check.md) and the structured artifact are the source of truth; for the detailed Pre-Handoff Review procedure and the implementation completion report template, the files under the skill are the source of truth.
@@ -238,16 +246,15 @@ PR titles also follow Conventional Commits. Because `--no-ff` merge leaves a mer
 ## Handling design documents
 
 - The in-progress design document is `draft/design/issue-XXX-*.md` (inside the worktree, committed)
-- On PASS of `/kaji-i-dev-final-check`, it is attached with `<details>` right under the NOTE block of the Issue body (reachable from the Issue even after the worktree is removed)
-- Architecture decisions are persisted as ADRs in `docs/adr/` (as before)
-- When existing docs need updating, see `_shared/promote-design.md`
-- dev-small neither creates nor requires a design document (the source of truth for requirements is the Issue body and the human decisions). It does not attach or promote a design document either
+- It is merged with the change. `kaji issue prepare-pr` writes its path in the NOTE of the Issue body, so it can be reached from the Issue even after the worktree is removed
+- The design decides whether the change needs a permanent document (an ADR in `docs/adr/`, a development rule in `docs/dev/`), and implement writes it as an independent document
+- dev-small neither creates nor requires a design document (the source of truth for requirements is the Issue body and the human decisions)
 
 ```mermaid
 flowchart LR
-    A["draft/design/<br/>issue-XXX-*.md"] -->|in progress| B["exists in the worktree"]
-    B -->|kaji-i-dev-final-check PASS| C["attached with &lt;details&gt;<br/>right under the NOTE in the Issue body"]
-    B -->|worktree removed| D["(disappears naturally)"]
+    A["draft/design/<br/>issue-XXX-*.md"] -->|committed| B["exists in the worktree"]
+    B -->|kaji issue prepare-pr| C["its path is in the NOTE<br/>of the Issue body"]
+    B -->|merge| D["exists on the default branch"]
 ```
 
 ## Structure of the Issue body
@@ -262,16 +269,17 @@ After `/kaji-issue-start` runs, a NOTE block is added at the top of the Issue bo
 (original Issue body)
 ```
 
-After the PR is created (`/kaji-i-pr` adds the PR number):
+After the PR is created (`/kaji-i-pr` adds the path of the design document before it creates the PR, and the PR number after it):
 
 ```markdown
 > [!NOTE]
 > **Worktree**: `../kaji-feat-123`
 > **Branch**: `feat/123`
+> **Design**: `draft/design/issue-123-xxx.md`
 > **PR**: gh:456
 ```
 
-On PASS of `/kaji-i-dev-final-check`, the design document is attached right under the NOTE (for details, see "Issue body update protocol" in [workflow_completion_criteria.md](./workflow_completion_criteria.md)).
+For details, see "Issue body update protocol" in [workflow_completion_criteria.md](./workflow_completion_criteria.md).
 
 ## Command list
 
@@ -283,8 +291,7 @@ On PASS of `/kaji-i-dev-final-check`, the design document is attached right unde
 | `/kaji-issue-review-ready` | Readiness review of the Issue body (gate shared by all workflows) |
 | `/kaji-issue-fix-ready` | Respond to readiness RETRY findings |
 | `/kaji-issue-start` | Build the worktree + add Worktree/Branch to the NOTE block in the Issue body |
-| `/kaji-i-dev-final-check` | Gather evidence + quality checks + attach the design document right under the NOTE + update the Issue body |
-| `/kaji-i-pr` | Tidy commits + push + create the PR |
+| `/kaji-i-pr` | Confirm the passed version + update the Issue body + push + create the PR |
 | `/kaji-issue-close` | PR merge + remove the worktree + safely delete branches + close the Issue + delete the Issue's temporary work directory (`tmp/kaji/<issue_id>/`) (*run by hand) |
 
 ### Design phase

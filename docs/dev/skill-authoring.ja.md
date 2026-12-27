@@ -354,6 +354,7 @@ suggestion: |
 | `previous_verdict` | str | 前ステップの verdict 要約（resume ステップ等） |
 | `cycle_count` | int | 現在のサイクルイテレーション（サイクル内ステップのみ） |
 | `max_iterations` | int | サイクルの上限回数（サイクル内ステップのみ） |
+| `pr_requires_code_review` | str | 実行中の workflow に skill `kaji-issue-review-code` の step があれば `true`、なければ `false`。定義だけで決まるので、`--from` で始めても変わらない。`kaji-i-pr` が `kaji issue prepare-pr` を実行するかの判断に使う（Issue #800） |
 | `output_language` | str | 出力言語。`[output] language` の実効値（既定 `en`）。成果物はこの言語で書く（Issue #582。agent step のみ。§ スキルの言語と出力言語） |
 
 スキルは設計書の置き場所を固定 path として直書きせず、注入された `[design_path]` を参照する（`kaji config design-dir` で directory のみ取得することもできる）。

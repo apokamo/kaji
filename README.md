@@ -33,10 +33,10 @@ loops stop at a set number of iterations.
 
 - the pull request and its commits. The final `close` step merges the PR, then
   deletes the work branch and its worktree.
-- on the issue: the PR number and the design document, added to the issue body
-  (the draft from `draft/design/`, or the version promoted into `docs/`), and
-  the report comments that steps such as the readiness review, design review,
-  code review, and final check post, each ending with its verdict
+- the design document, merged with the change (under `draft/design/` by default)
+- on the issue: the PR number and the path of the design document, added to the
+  issue body, and the report comments that steps such as the readiness review,
+  design review, and code review post, each ending with its verdict
 - for each step attempt, a directory
   `.kaji-artifacts/<issue>/runs/<run_id>/steps/<step>/attempt-NNN/` with
   `verdict.yaml`, `result.json`, and the step's output (`stdout.log` /
@@ -299,18 +299,13 @@ flowchart TB
   Implement -- "PASS" --> CodeReview{"Code review"}
   Implement -- "RETRY" --> Implement
   Implement -- "BACK" --> Design
-  CodeReview -- "PASS" --> FinalCheck["Final check"]
+  CodeReview -- "PASS" --> PR["Pull request"]
   CodeReview -- "RETRY" --> FixCode["Fix code"]
   CodeReview -- "BACK" --> Design
   CodeReview -- "BACK_IMPLEMENT" --> Implement
   FixCode --> VerifyCode["Verify code"]
-  VerifyCode -- "PASS" --> FinalCheck
+  VerifyCode -- "PASS" --> PR
   VerifyCode -- "RETRY" --> FixCode
-
-  FinalCheck -- "PASS" --> PR["Pull request"]
-  FinalCheck -- "RETRY" --> FinalCheck
-  FinalCheck -- "BACK_DESIGN" --> Design
-  FinalCheck -- "BACK_IMPLEMENT" --> Implement
 
   PR -- "PASS" --> ReviewPoll{"PR review poll"}
   PR -- "RETRY" --> PR

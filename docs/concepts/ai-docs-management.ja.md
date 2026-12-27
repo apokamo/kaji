@@ -12,7 +12,7 @@ kaji における Docs-as-Code 運用ルール。ドキュメントはコード�
 
 - `docs/` 配下で Markdown 管理
 - コード変更に伴うドキュメント更新は同一 PR に含める
-- 各フェーズでドキュメント影響を確認し、`/kaji-i-dev-final-check` で最終確定
+- 各フェーズでドキュメント影響を確認し、`/kaji-issue-review-code` で最終確定
 
 ### 2. 段階的開示
 
@@ -41,8 +41,8 @@ kaji における Docs-as-Code 運用ルール。ドキュメントはコード�
 ドキュメント整合性は 3 段階の防衛線で担保する:
 
 1. **設計書のテーブル**: 設計書に「影響ドキュメント」テーブルを記載し、想定スコープを明示する
-2. **各サイクル内の影響確認**: 設計・実装・レビュー各サイクルで影響範囲の差分を確認する
-3. **`/kaji-i-dev-final-check`**: PR 作成前に網羅性をゲートし、漏れがあれば差し戻す
+2. **実装時の影響確認**: 実際の差分に照らして確かめ直し、設計で必要と決めた文書を書く
+3. **`/kaji-issue-review-code`**: 文書をテーブルと変更内容に照合し、漏れや変更との食い違いがあれば差し戻す
 
 ### docs
 
@@ -55,5 +55,5 @@ kaji における Docs-as-Code 運用ルール。ドキュメントはコード�
 | フェーズ | 場所 | 説明 |
 |---------|------|------|
 | 作業中 | `<design_dir>/issue-XXX-*.md`（既定 `draft/design`。`[paths].design_dir` で設定） | worktree 内、コミット対象 |
-| final-check 時 | Issue 本文にアーカイブ | `<details>` タグで折りたたんで NOTE ブロック直下に挿入（`/kaji-i-dev-final-check` skill の責務） |
-| 恒久化 | `docs/adr/` または `docs/dev/` | ADR / 汎用ガイドとして昇格（該当する場合のみ。手順は `.claude/skills/_shared/promote-design.md`） |
+| merge 後 | 既定 branch の同じ path | PR の作成前に `kaji issue prepare-pr` が Issue 本文の NOTE ブロックに path を書く |
+| 長く残す文書 | `docs/adr/` または `docs/dev/` | 設計で必要と決めた場合だけ、実装時に独立した文書（ADR / 汎用ガイド）として書く |

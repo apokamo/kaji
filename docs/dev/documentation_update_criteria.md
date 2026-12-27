@@ -11,8 +11,8 @@ Criteria for deciding in each phase whether docs need to be updated.
 | design | List the candidate affected documents in the design document |
 | review-design | Check that the impact assessment is neither excessive nor missing anything |
 | implement | Re-check whether docs need updating against the implementation diff |
-| review-code | Check that no docs updates are missing for the diff |
-| final-check | Finalize that the docs to include in the PR are all present |
+| review-code | Finalize that the docs to include in the PR are all present, and that they do not contradict the change |
+| final-check (docs-only) | Finalize that the docs to include in the PR are all present |
 
 ## Cases that often require an update
 
@@ -20,7 +20,7 @@ Criteria for deciding in each phase whether docs need to be updated.
 - The source of truth for a quality gate or a command (`make check` / `make verify-docs`, etc.) changes
 - The responsibilities or transitions of a skill change
 - How docs-only / dev workflows are used changes
-- The design document promotion rules or the responsibilities of permanent docs change
+- The rules for design documents or the responsibilities of permanent docs change
 - CLI arguments or output (`kaji run` / `kaji validate`, etc.) change
 - The architecture, module structure, or dependencies change
 - Conventions (coding conventions, commit conventions, etc.) change
@@ -51,7 +51,7 @@ Criteria for deciding in each phase whether docs need to be updated.
 
 ## Relation to the "Affected documents" table in the design document
 
-The "Affected documents" table in the design document is a prediction made at design time. `/kaji-i-dev-final-check` finalizes it based on the actual changes after implementation.
+The "Affected documents" table in the design document is a prediction made at design time. `/kaji-issue-review-code` finalizes it based on the actual changes after implementation.
 
 ## Syncing quickrefs with the source of truth
 

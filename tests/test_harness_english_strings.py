@@ -27,8 +27,9 @@ _ALLOWLIST: frozenset[tuple[str, str]] = frozenset(
         ("kaji_harness/issue_start.py", "ディレクトリ"),
         # kaji close finish が親 Issue の本文を読む照合と、follow-up に書く見出し・定型文
         # （output-language.md § 4・§ 5。Issue #767）
-        ("kaji_harness/close_follow_up.py", "完了条件"),
-        ("kaji_harness/close_follow_up.py", "ワークフロー完了後の確認項目"),
+        ("kaji_harness/issue_markdown.py", "完了条件"),
+        ("kaji_harness/issue_markdown.py", "ワークフロー完了後の確認項目"),
+        ("kaji_harness/issue_markdown.py", "確認できる時期"),
         ("kaji_harness/close_follow_up.py", "確認できる時期"),
         ("kaji_harness/close_follow_up.py", "親 Issue"),
         ("kaji_harness/close_follow_up.py", "未完了の確認項目"),

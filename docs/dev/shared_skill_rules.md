@@ -15,10 +15,10 @@ Defines the responsibility boundaries of skills used across workflows.
 
 - Judging workflow-specific completion criteria
 - Judging the individual dev / docs-only rules
-- Judging whether docs promotion or bundled docs are appropriate
-- Judging on another skill's behalf whether final-check has been run
+- Judging whether new permanent docs or bundled docs are appropriate
+- Judging the review again on another skill's behalf. For the dev workflow it only runs `kaji issue prepare-pr`, which confirms that the passed version and criteria are unchanged
 
-The workflow-specific final judgment belongs to `kaji-i-dev-final-check` or `kaji-i-doc-final-check` (`kaji-issue-small-change-review` in custom `dev-small`).
+The workflow-specific final judgment belongs to `kaji-issue-review-code` (after a fix, `kaji-issue-verify-code`) or `kaji-i-doc-final-check` (`kaji-issue-small-change-review` in custom `dev-small`).
 
 ## Responsibility boundaries of the review cycle
 
@@ -33,7 +33,7 @@ aligns its handling of rebuttals with [`_shared/rebuttal.md`](../../.claude/skil
 The fixing side answers with a disposition table (`同意` (agree) / `反論` (rebut)), and the verifying side decides acceptance per row of the disposition table using the shared result categories.
 New findings on the verifying side are limited to regressions caused by the fix, and they always count toward the verdict (`rebuttal.md` § 5). Discoveries unrelated to both the previous findings and the fix do not count toward the verdict and are only reported.
 However, the checks listed in `rebuttal.md` § 5 do not narrow their scope: the full review and the HEAD-time checks of `verify-change`, the tests and the gate that `kaji-issue-verify-code` runs (when they fail, the verdict is never `PASS`), and the re-review by `kaji-issue-review-ready` after fix-ready.
-For the final checks (`kaji-i-dev-final-check` / `kaji-i-doc-final-check`), a `BACK`-family verdict from the second run on must have one of the 3 reasons in `rebuttal.md` § 6.
+For the final check of the docs workflow (`kaji-i-doc-final-check`), a `BACK` verdict from the second run on must have one of the 3 reasons in `rebuttal.md` § 6.
 The six design and code skills (`kaji-issue-review-*` / `kaji-issue-fix-*` / `kaji-issue-verify-*` for design and code) also follow [`_shared/review-proportionality.md`](../../.claude/skills/_shared/review-proportionality.md). Its § 2 is the only definition of `Must Fix` for these skills: a violation, real harm on a path that occurs in supported use, or an irreversible loss or safety problem. The review reports every other finding as `Should Fix`, which is not a reason for a send-back, and writes the required outcome and its reason for each Must Fix item. The fix keeps an agreed fix proportionate, and can rebut a finding that meets none of the definition as `Not a Must Fix`. The verify judges that rebuttal by the same definition, and accepts an alternative fix that meets the outcome. Other skills do not use this file; in their reviews only the four conditions of `rebuttal.md` § 2 allow a rebuttal.
 
 ## Shared reference documents
@@ -43,9 +43,8 @@ The six design and code skills (`kaji-issue-review-*` / `kaji-issue-fix-*` / `ka
 | Principles shared by every step | `.claude/skills/_shared/principles.md` | Read in every agent step, through the step prompt, and by the skills that decide a policy outside a workflow (`kaji-issue-create` / `kaji-grill-me` / `kaji-issue-policy-check`). Detailed rules do not go here |
 | Worktree path resolution | `.claude/skills/_shared/worktree-resolve.md` | Get the worktree path from the NOTE block in the Issue body |
 | Reporting unrelated problems | `.claude/skills/_shared/report-unrelated-issues.md` | Procedure for reporting unrelated problems found during work |
-| Rebutting review findings | `.claude/skills/_shared/rebuttal.md` | Rules for the disposition table, when a rebuttal is allowed, result categories, regressions caused by the fix, and send-backs from the final check |
+| Rebutting review findings | `.claude/skills/_shared/rebuttal.md` | Rules for the disposition table, when a rebuttal is allowed, result categories, regressions caused by the fix, and send-backs from the final check of the docs workflow |
 | `Must Fix`, required outcomes, and proportionate fixes | `.claude/skills/_shared/review-proportionality.md` | Used only by the design and code review / fix / verify skills: the definition of `Must Fix`, the required outcome and reason of a Must Fix item, the scope of an agreed fix, the three-item comparison for rebuttal condition 4, the `Not a Must Fix` rebuttal, and verifying an alternative fix, another path with the same cause, and added responsibilities |
-| Design document promotion | `.claude/skills/_shared/promote-design.md` | Procedure for promoting a draft design document to permanent documentation |
 | Critical decisions and provenance | `.claude/skills/_shared/critical-decision-checklist.md` | Classification of human decisions / AI assumptions / one-way doors and the stop conditions |
 
 ## Propagating critical decisions (shared)
@@ -98,7 +97,7 @@ agreed point for judgment comments. **The source of truth for the contract is th
   `<STATUS>` must match the status the skill returns in `---VERDICT---`.
   Conditional output such as "add it only on BACK" is **forbidden** (forgetting it silently breaks the contract;
   this is exactly how the bug that led to this marker happened).
-  - Current producers: `kaji-issue-review-code` / `kaji-i-dev-final-check` / `kaji-issue-implement` /
+  - Current producers: `kaji-issue-review-code` / `kaji-issue-implement` /
     `kaji-issue-review-design` / `kaji-issue-design` / `kaji-update-starter` /
     `kaji-review-starter-update` / `kaji-release-starter` / `kaji-issue-small-change-execute` /
     `kaji-issue-small-change-review` / `kaji-issue-review-ready` / `kaji-issue-fix-ready` /
@@ -112,7 +111,9 @@ agreed point for judgment comments. **The source of truth for the contract is th
     (Issue #569. No metadata is added. On ABORT no comment is posted)
   - `kaji-update-starter` / `kaji-review-starter-update` repeat `--verdict-meta key=value` to
     embed target / base / candidate in the marker. `kaji-release-starter` is a consumer of the resolver and
-    does not add meta to its own verdict marker. Keys are `^[a-z][a-z0-9_]*$`, values are
+    does not add meta to its own verdict marker. `kaji-issue-review-code` adds `head` (the reviewed 40-character SHA) and
+    `criteria` (the `digest` of `kaji issue criteria`), and `kaji-issue-verify-code` adds `head`, whatever the status.
+    `kaji issue prepare-pr` reads them. Keys are `^[a-z][a-z0-9_]*$`, values are
     `^[A-Za-z0-9][A-Za-z0-9._/-]*$`. Markers without meta remain valid as before
 - **read-verdicts consumer (a step that reads past judgments when it starts)**: `kaji issue read-verdicts <issue_id>
   --for <step_id>` selects the past verdicts that the step `<step_id>` reads (Issue #720). A skill contains only the
@@ -123,9 +124,9 @@ agreed point for judgment comments. **The source of truth for the contract is th
   |---|---|---|
   | `review-ready` | `kaji-issue-review-ready` | Whether this is the re-review: the latest `review-ready` `RETRY` is followed by a `fix-ready` `PASS` and by no `review-ready` marker (`state`: `rereview` / `normal`) |
   | `design` | `kaji-issue-design` | Open send-backs: `BACK` / `BACK_DESIGN` of any step. Only a `final-check` `BACK_DESIGN` is consumed by a later `design` `PASS`; for the others, `latest_open_after_pass` tells whether the latest one came after the last `design` `PASS` |
-  | `implement` | `kaji-issue-implement` | Open send-backs: `final-check` `BACK_IMPLEMENT` without a later `implement` `PASS` |
+  | `implement` | - (for a workflow of your own) | Open send-backs: `final-check` `BACK_IMPLEMENT` without a later `implement` `PASS`. No kaji skill uses it: the dev workflow of kaji has no `final-check` |
   | `doc-update` | `kaji-i-doc-update` | Open send-backs: `final-check` `BACK` without a later `doc-update` `PASS` |
-  | `final-check` | `kaji-i-dev-final-check` / `kaji-i-doc-final-check` | The total number of its own `BACK` / `BACK_DESIGN` / `BACK_IMPLEMENT`, including past runs and consumed ones |
+  | `final-check` | `kaji-i-doc-final-check` | The total number of its own `BACK` / `BACK_DESIGN` / `BACK_IMPLEMENT`, including past runs and consumed ones |
   | `fix-ready` | `kaji-issue-fix-ready` | The latest `review-ready` comment, which must be a `RETRY`. An invalid latest marker stops with exit 5; it never goes back to an older `RETRY` |
   | `fix-design` | `kaji-issue-fix-design` | The latest `RETRY` of `review-design` / `verify-design` |
   | `fix-code` | `kaji-issue-fix-code` | The latest `RETRY` of `review-code` / `verify-code` |
@@ -274,7 +275,7 @@ Extra rules that are **not** covered by the GitHub specification, but that the k
 `/kaji-issue-design`, `/kaji-issue-implement` (Step 8.5
 pre-handoff review output), `/kaji-issue-review-design`, `/kaji-issue-review-code`,
 `/kaji-issue-fix-design`, `/kaji-issue-fix-code`, `/kaji-i-doc-review`, `/kaji-i-doc-fix`, `/kaji-pr-fix`,
-`/kaji-pr-verify`, `/kaji-i-pr`, `/kaji-i-dev-final-check`, `/kaji-i-doc-final-check`,
+`/kaji-pr-verify`, `/kaji-i-pr`, `/kaji-i-doc-final-check`,
 `kaji-issue-small-change-execute`, `kaji-issue-small-change-review` (dev-small)
 
 ### Push / post-push verification

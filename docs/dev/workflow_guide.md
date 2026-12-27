@@ -436,9 +436,10 @@ For details, see the [Interactive Terminal Runner guide](../cli-guides/interacti
 ## dev (official)
 
 The workflow for Issues that involve code changes. Design → design review → deterministic baseline → implementation → code review →
-final check → PR → review-poll → close. To proceed carefully, run it with the `thorough` profile
+PR → review-poll → close. `review-code` compares every completion criterion, and its PASS (or the PASS of `verify-code`
+after a fix) leads to the PR. To proceed carefully, run it with the `thorough` profile
 (§ Profiles; formerly the custom `dev-thorough.yaml`).
-For the `BACK` family that the final check (`kaji-i-dev-final-check` / `kaji-i-doc-final-check`) uses to send back to an earlier
+For the `BACK` that the final check of the docs workflow (`kaji-i-doc-final-check`) uses to send back to an earlier
 phase, from the 2nd time on the reason is limited to the 3 in [`_shared/rebuttal.md`](../../.claude/skills/_shared/rebuttal.md) § 6 (unmet completion criteria, findings from the previous round that are not closed, regressions caused by the latest fix). The final-check's own `RETRY` is not counted.
 For the assignment of each step, see [§ Model assignment rules](#model-assignment-rules).
 
@@ -470,7 +471,7 @@ review-ready → start → prepare → baseline (script step) → change → rev
 | `change` / `fix-change` | `kaji-issue-small-change-execute` | Short policy → baseline scope evaluation → implementation, tests, docs → diff check → required verification before commit → commit → report |
 | `review-change` / `verify-change` | `kaji-issue-small-change-review` | In a context separate from the implementation session, checks the actual diff against the acceptance conditions, runs quality verification itself, updates completion criteria to `[x]`, checks PR prerequisites, and decides |
 
-- It has no separate phases for a design document, design review, Pre-Handoff Review, or final-check. The source of
+- It has no separate phases for a design document, design review, or Pre-Handoff Review. The source of
   truth for requirements is the Issue body and the decisions made by humans; no design document is required. The policy
   is recorded in the report before the change, but this is not a phase that waits for approval.
 - Readiness, worktree, baseline, independent review, PR review, and close are kept. On the normal success path, agents
@@ -502,7 +503,7 @@ The choice is made not by the number of lines or files in the diff but by the si
 
 An "item that dev-small cannot satisfy" means a completion criterion whose evidence of fulfillment, or whose definition
 of the fulfilled scope, presupposes artifacts of a phase that dev-small does not have
-(design document, design review result, Pre-Handoff Review report, final-check report).
+(design document, design review result, Pre-Handoff Review report).
 This covers items from earlier versions of the kaji-issue-create template (`issue-feat.md`) such as "create the design document" and "write tests (cover S/M/L following the design document's test strategy)",
 and items whose scope is defined by the design document, such as "update affected documents (see the design document's 'affected documents' section)".
 Items that can be checked against the actual diff or by dev-small's own verification, such as "`make check` passes", "add tests for ...", or "sync specific docs", do not count.
@@ -621,7 +622,6 @@ Each agent step declares a tier; the values below are what the `default` profile
 | review-code | `check-strong` | codex / gpt-6.3-astra / medium | codex / gpt-6.3-astra / high |
 | fix-code | `create-strong` | claude / opus / high (3600s) | claude / opus / xhigh (3600s) |
 | verify-code | `check-strong` | codex / gpt-6.3-astra / medium | codex / gpt-6.3-astra / high |
-| final-check | `check-standard` | codex / gpt-6.1-sol / medium | codex / gpt-6.3-astra / medium |
 | pr / close | `routine` | codex / gpt-6.1-terra / medium | codex / gpt-6.1-terra / medium |
 | review | `check-strong` | codex / gpt-6.3-astra / medium | codex / gpt-6.3-astra / high |
 | pr-fix | `create-strong` | claude / opus / high | claude / opus / xhigh |

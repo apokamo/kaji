@@ -8,6 +8,35 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### BREAKING CHANGE
 
+- **The standard dev workflow has no `final-check` step** (#800). It repeated the
+  checks of the code review, and it could change the version after the review had
+  passed it. `/kaji-issue-review-code` now compares every completion criterion and
+  the documents, and `/kaji-i-pr` sends out only the version that passed.
+  - What breaks: the skill `kaji-i-dev-final-check` and the file
+    `_shared/promote-design.md` are gone, and `official/dev.yaml` goes from
+    `review-code` / `verify-code` to `pr`. In a workflow with a
+    `kaji-issue-review-code` step, `/kaji-i-pr` stops when the review did not
+    record the version, when there are commits or uncommitted changes after it, or
+    when the completion criteria changed. The Issue body gets the path of the
+    design document instead of a copy. `official/docs.yaml` keeps its final check.
+  - How to tell if you are affected: run
+    `rg -n 'kaji-i-dev-final-check|promote-design' .kaji .claude .agents`. You are
+    also affected when a workflow of your own changes or commits files between
+    `kaji-issue-review-code` and `kaji-i-pr`.
+  - How to adapt: run `kaji update` if you did not edit these files. In a workflow of
+    your own, delete the `final-check` step and send the `PASS` of `review-code` and
+    `verify-code` to `pr`; a step of your own between them may check, but must not
+    commit. If you edited the skill, move your checks into
+    `/kaji-issue-review-code`. If you edited `kaji-issue-review-code` or
+    `kaji-issue-verify-code`, add the `--verdict-meta` options of the new version
+    (`head`, and `criteria` in the first), and update the CLI and these skills
+    together. For an Issue in progress, resume with
+    `kaji run <workflow> <issue> --from review-code`: `--from final-check` no longer
+    exists, and `--from pr` stops because the old review did not record the version.
+    When you run `/kaji-i-pr` by hand for an Issue of the `dev-small` workflow, add
+    the argument: `/kaji-i-pr <issue> dev-small`.
+  - See `docs/cli-guides/github-mode.md` § 2.1.2.
+
 - **`kaji issue` / `kaji pr` commands inside a workflow step stop after 60
   seconds** (#783). They passed the output of `gh` through without a time limit,
   so a `gh` that never returned held the step until its deadline.
@@ -125,6 +154,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
     next start. If two workspaces share the label, rename one of them.
 
 ### Added
+
+- **`kaji issue criteria` and `kaji issue prepare-pr`** (#800). The first prints the
+  completion criteria of an Issue and their digest. The second confirms that the
+  version and the criteria are the ones that the code review passed, checks the
+  criteria in the Issue body, writes the path of the design document, and pushes
+  exactly that version. Skills also get the context variable
+  `pr_requires_code_review`.
 
 - **Every agent step follows the same principles, `_shared/principles.md`**
   (#781). The step prompt gives its absolute path, and `/kaji-issue-create`,

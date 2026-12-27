@@ -34,7 +34,7 @@ On a self-PR, GitHub does not accept an approving review of your own PR, so an e
 are normal and do not mean the PR is unapproved. Do not fetch them, and use them neither as grounds for the merge nor as a
 reason to ABORT.
 
-**Position in the workflow**: implement → review-code → kaji-i-dev-final-check → kaji-i-pr → **close**
+**Position in the workflow**: implement → review-code → kaji-i-pr → **close**
 
 ## Input
 

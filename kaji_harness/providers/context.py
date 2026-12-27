@@ -10,6 +10,7 @@ provider 共通の純粋関数群。Phase 3 では `branch_name` / `worktree_dir
 from __future__ import annotations
 
 import re
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
@@ -25,10 +26,10 @@ _SLUG_RE = re.compile(r"[a-z0-9][a-z0-9-]{0,39}")
 # 既知 prefix 値（_mappings.LABEL_TO_PREFIX の values）に限定する。
 _ALLOWED_BRANCH_PREFIXES: frozenset[str] = frozenset(LABEL_TO_PREFIX.values())
 
-# Issue #713: accepted PR notations and the metadata lines of the kaji NOTE.
+# Accepted PR notations (Issue #713) and the metadata lines of the kaji NOTE.
 _PR_NUMBER_RE = re.compile(r"(?:gh:|#|https://github\.com/[^/\s]+/[^/\s]+/pull/)?([1-9][0-9]*)")
 _NOTE_HEADER = "> [!NOTE]"
-_NOTE_FIELD_RE = re.compile(r">[ \t]*\*\*(Worktree|Branch|PR)\*\*:")
+_NOTE_FIELD_RE = re.compile(r">[ \t]*\*\*(Worktree|Branch|Design|PR)\*\*:")
 
 
 def validate_slug(slug: str) -> None:
@@ -161,8 +162,8 @@ def build_worktree_note_body(current_body: str, *, worktree: str, branch: str) -
 
 
 @dataclass(frozen=True)
-class PrNoteUpdate:
-    """Issue body with the PR line, and what changed.
+class NoteUpdate:
+    """Issue body with one NOTE line set, and what changed.
 
     Attributes:
         body: The new Issue body.
@@ -194,7 +195,7 @@ def parse_pr_number(raw: str) -> str:
     return match.group(1)
 
 
-def set_pr_note_line(current_body: str, pr_number: str) -> PrNoteUpdate:
+def set_pr_note_line(current_body: str, pr_number: str) -> NoteUpdate:
     """Set the PR line of the kaji NOTE at the top of an Issue body.
 
     Only the PR line changes; every other character stays, including blank lines and line
@@ -213,41 +214,89 @@ def set_pr_note_line(current_body: str, pr_number: str) -> PrNoteUpdate:
     Raises:
         ValueError: The NOTE has more than one PR line, so the right one is unknown.
     """
-    pr_line = f"> **PR**: gh:{pr_number}"
+    return _set_note_line(
+        current_body,
+        "PR",
+        f"> **PR**: gh:{pr_number}",
+        is_current=lambda line: _pr_number_of_note_line(line) == pr_number,
+    )
+
+
+def set_design_note_line(current_body: str, paths: Sequence[str]) -> str:
+    """Set the design document line of the kaji NOTE at the top of an Issue body (Issue #800).
+
+    Like :func:`set_pr_note_line`, only this line changes.
+
+    Args:
+        current_body: The current Issue body.
+        paths: Repository-relative paths of the design documents, in the order to write.
+
+    Returns:
+        The new body, equal to ``current_body`` when the line is already the same.
+
+    Raises:
+        ValueError: The NOTE has more than one Design line.
+    """
+    design_line = "> **Design**: " + ", ".join(f"`{path}`" for path in paths)
+    return _set_note_line(
+        current_body,
+        "Design",
+        design_line,
+        is_current=lambda line: line.removesuffix("\r") == design_line,
+    ).body
+
+
+def strip_leading_note(body: str) -> str:
+    """Return the body without the NOTE at its top (unchanged without a NOTE)."""
+    lines = body.split("\n")
+    start, end = _leading_note_range(lines)
+    return "\n".join(lines[end:]) if end > start else body
+
+
+def _set_note_line(
+    current_body: str, name: str, new_line: str, *, is_current: Callable[[str], bool]
+) -> NoteUpdate:
+    """Set one metadata line of the kaji NOTE, below the Branch line when it is new."""
     lines = current_body.split("\n")
     start, end = _leading_note_range(lines)
-    fields: dict[str, list[int]] = {"Worktree": [], "Branch": [], "PR": []}
-    for index in range(start, end):
-        match = _NOTE_FIELD_RE.match(lines[index])
-        if match is not None:
-            fields[match.group(1)].append(index)
+    fields = _note_fields(lines, start, end)
 
     if not any(fields.values()):
         first_line, separator, _ = current_body.partition("\n")
         newline = "\r\n" if separator and first_line.endswith("\r") else "\n"
-        note = f"{_NOTE_HEADER}{newline}{pr_line}{newline}"
+        note = f"{_NOTE_HEADER}{newline}{new_line}{newline}"
         body = f"{note}{newline}{current_body}" if current_body else note
-        return PrNoteUpdate(body, "added")
+        return NoteUpdate(body, "added")
 
-    if len(fields["PR"]) > 1:
-        raise ValueError(f"the NOTE of the Issue body has {len(fields['PR'])} PR lines")
+    if len(fields[name]) > 1:
+        raise ValueError(f"the NOTE of the Issue body has {len(fields[name])} {name} lines")
 
-    if fields["PR"]:
-        index = fields["PR"][0]
-        if _pr_number_of_note_line(lines[index]) == pr_number:
-            return PrNoteUpdate(current_body, "unchanged")
-        lines[index] = pr_line + ("\r" if lines[index].endswith("\r") else "")
-        return PrNoteUpdate("\n".join(lines), "updated")
+    if fields[name]:
+        index = fields[name][0]
+        if is_current(lines[index]):
+            return NoteUpdate(current_body, "unchanged")
+        lines[index] = new_line + ("\r" if lines[index].endswith("\r") else "")
+        return NoteUpdate("\n".join(lines), "updated")
 
     previous = fields["Branch"][0] if fields["Branch"] else end - 1
     if previous < len(lines) - 1:
-        lines.insert(previous + 1, pr_line + ("\r" if lines[previous].endswith("\r") else ""))
+        lines.insert(previous + 1, new_line + ("\r" if lines[previous].endswith("\r") else ""))
     else:
         # The body ends without a line break: end the last line like the one before it.
         if lines[previous - 1].endswith("\r"):
             lines[previous] += "\r"
-        lines.append(pr_line)
-    return PrNoteUpdate("\n".join(lines), "added")
+        lines.append(new_line)
+    return NoteUpdate("\n".join(lines), "added")
+
+
+def _note_fields(lines: list[str], start: int, end: int) -> dict[str, list[int]]:
+    """Return the line numbers of each metadata line in the NOTE range."""
+    fields: dict[str, list[int]] = {"Worktree": [], "Branch": [], "Design": [], "PR": []}
+    for index in range(start, end):
+        match = _NOTE_FIELD_RE.match(lines[index])
+        if match is not None:
+            fields[match.group(1)].append(index)
+    return fields
 
 
 @dataclass(frozen=True)
@@ -282,12 +331,8 @@ def read_worktree_note(body: str, issue_id: str) -> WorktreeNote:
         ValueError: A line is missing, repeated, unreadable, or not in the standard form.
     """
     lines = body.split("\n")
-    start, end = _leading_note_range(lines)
-    found: dict[str, list[str]] = {"Worktree": [], "Branch": [], "PR": []}
-    for line in lines[start:end]:
-        match = _NOTE_FIELD_RE.match(line)
-        if match is not None:
-            found[match.group(1)].append(line)
+    fields = _note_fields(lines, *_leading_note_range(lines))
+    found = {name: [lines[index] for index in indexes] for name, indexes in fields.items()}
     for name in ("Worktree", "Branch"):
         if len(found[name]) != 1:
             raise ValueError(
