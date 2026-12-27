@@ -207,6 +207,24 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- **`/kaji-pr-verify` approves only a version that passes the tests and the gate and is
+  the head of the PR** (#810). Its `PASS` leads straight to the merge.
+  - A failure of the tests or the gate is never a `PASS`. It returns `RETRY` when
+    changing the branch fixes the failure, and `ABORT` when it does not. It used to say
+    nothing about a failure that the fix did not cause.
+  - It returns `ABORT` when the tested version differs from the head of the PR: the fix
+    was not pushed, or the PR got another commit. The verdict has both versions and
+    how to resume.
+  - It also runs the `test` commands that the gate does not run and the checks for each
+    kind of change, and compares with the baseline when tests already failed at the
+    start of the work, like `/kaji-issue-verify-code`. Both skills read these rules
+    from the new file `_shared/verify-gate.md`.
+  - The table of the status lists every reason for `ABORT`. An `ABORT` after the tests
+    is posted as an ordinary comment on the PR.
+  - The result has the tested version, the head of the PR, and the exit code of each
+    command.
+  - Unchanged: the problems that do not send the PR back, how threads are resolved, the
+    verdict values, and `/kaji-issue-verify-code`.
 - **`/kaji-pr-fix` reads the review that sent the PR back, and no longer repeats the
   shared rules** (#807).
   - It accepts the automatic Codex review that `review-poll` sends back. That review

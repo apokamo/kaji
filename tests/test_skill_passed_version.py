@@ -59,17 +59,21 @@ def test_review_records_the_passed_version(name: str, step: str, keys: list[str]
 
 
 @pytest.mark.parametrize(
-    ("name", "heading"),
+    ("path", "heading", "condition"),
     [
-        ("kaji-issue-review-code", "### Step 1.5: "),
-        ("kaji-issue-verify-code", "### Step 1: "),
+        ("kaji-issue-review-code/SKILL.md", "### Step 1.5: ", "**Pass"),
+        # kaji-issue-verify-code と kaji-pr-verify が使う
+        ("_shared/verify-gate.md", "", "## 2. Pass condition"),
     ],
 )
-def test_the_worktree_is_clean_before_and_after_the_runs(name: str, heading: str) -> None:
+def test_the_worktree_is_clean_before_and_after_the_runs(
+    path: str, heading: str, condition: str
+) -> None:
     """検査中に消えた変更は、終了後の確認だけでは見えない。"""
-    section = _flat(_section(_skill(name), heading))
+    text = (_SKILLS / path).read_text(encoding="utf-8")
+    section = _flat(_section(text, heading) if heading else text)
     command = "git status --porcelain --untracked-files=normal"
-    assert section.index(command) < section.index("**Pass")
+    assert section.index(command) < section.index(condition)
     assert f"both before and after the runs, `{command}` prints nothing" in section
 
 

@@ -27,6 +27,7 @@ Before starting work, resolve the `develop` and `test` procedures of the reposit
 ## Common rules
 
 - [_shared/rebuttal.md](../_shared/rebuttal.md) — Disposition table, judging rebuttals, result categories, handling of regressions caused by the fix (source of truth)
+- [_shared/verify-gate.md](../_shared/verify-gate.md) — running the tests and the gate, the pass condition, sorting the failures
 - [_shared/report-unrelated-issues.md](../_shared/report-unrelated-issues.md) — rules for reporting unrelated issues found during the work (§ Use on the verifying side)
 - [_shared/review-proportionality.md](../_shared/review-proportionality.md) — judging an alternative fix, another path with the same cause, added responsibilities, the kinds of observations outside the verdict, and the conditional cumulative comparison (§ 5)
 
@@ -46,29 +47,8 @@ Before starting work, resolve the `develop` and `test` procedures of the reposit
    ([_shared/rebuttal.md](../_shared/rebuttal.md) § 1.2). If the Disposition table or the versions are missing, mark the
    affected rows `Unresolved / remains` following § 1.4.
 
-3. **Check the baseline artifact**:
-   Check the artifact at the fixed path following [docs/dev/baseline-check.md](../../../docs/dev/baseline-check.md).
-   To judge the tests and the gate, resolve the `test` and `commit` procedures with
-   [_shared/project-procedures.md](../_shared/project-procedures.md) and run them from `[worktree_dir]`.
-   If a required procedure (`test` / `commit`) is missing, stop before running the tests or committing and return `ABORT` with the missing-procedure report of [_shared/project-procedures.md](../_shared/project-procedures.md).
-   Which commands to run depends on the artifact:
-   [_shared/project-procedures.md § Baseline artifact](../_shared/project-procedures.md#baseline-artifact).
-   A missing artifact means a workflow without a baseline step only when you can confirm that.
-   Do not search Issue comments as the source of truth.
-   This is the last full run before the PR. Also run every `test` command that the gate does not run, and the checks for
-   each kind of change in the branch diff
-   ([_shared/project-procedures.md § Checks for a kind of change](../_shared/project-procedures.md#checks-for-a-kind-of-change)).
-   Before the runs, record `git rev-parse HEAD` and the output of `git status --porcelain --untracked-files=normal`: a
-   change that disappears during the runs cannot be seen afterwards.
-
-   **Pass condition**: every command to run exits 0, after the runs HEAD is still the recorded one, and both before and
-   after the runs, `git status --porcelain --untracked-files=normal` prints nothing. When the comparison procedure
-   replaces the plain test run (`known_failures`), it must also return `verdict: ok` and `regressions: []`; the known
-   failures that remain do not fail it. Read the `verdict` too: a missing or stale baseline also gives exit code 0 and
-   `regressions: []`.
-
-   When the condition is not met, sort the failure by 2.3. When the artifact is missing otherwise, unreadable, or stale,
-   the required comparison is impossible (2.3).
+3. **Run the tests and the gate** following [_shared/verify-gate.md](../_shared/verify-gate.md) § 1.
+   This is the last full run before the PR. § 2 there is the pass condition; when it is not met, sort the failure by 2.3.
 
 4. **Check the fix diff** from the versions line of the Disposition table ([_shared/rebuttal.md](../_shared/rebuttal.md) § 1.3).
    ```bash
@@ -110,18 +90,9 @@ The following are not a reason for a send-back:
 
 #### 2.3 Failures of the tests or the gate
 
-When the pass condition of Step 1 is not met, never return `PASS`, whatever the cause. Sort each failure by its cause:
-
-| Cause | Handling |
-|-------|----------|
-| It comes from an input finding | Use the failure as evidence for that row. Choose the result category by [_shared/rebuttal.md](../_shared/rebuttal.md) § 4 and keep the original ID (including a child ID). Do not add a row |
-| The fix diff brought it in | `Regression N` (2.2) |
-| It cannot be confirmed as either of the above, but changing this branch fixes it | A new row `Finding N` (the next number not used in this cycle) with the Origin `Initial` |
-| Changing this branch does not fix it (a broken environment, an external service that is down) | No row. `ABORT` |
-| The required comparison is impossible | No row. `ABORT`: the baseline cannot be measured again after the implementation |
-
-In the row, write the failed command and its result in the Basis, and the required outcome and the reason in the Summary
-([_shared/review-proportionality.md](../_shared/review-proportionality.md) § 2).
+When the pass condition ([_shared/verify-gate.md](../_shared/verify-gate.md) § 2) is not met, follow
+[_shared/verify-gate.md](../_shared/verify-gate.md) § 3. Write the required outcome and the reason in the Summary as
+[_shared/review-proportionality.md](../_shared/review-proportionality.md) § 2 says.
 
 ### Step 3: Comment the confirmation result
 

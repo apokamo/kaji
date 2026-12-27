@@ -209,6 +209,14 @@ def _distributed_docs() -> list[Path]:
     return docs
 
 
+def _skill_with_verify_gate(skill: str) -> str:
+    """The skill, with ``_shared/verify-gate.md`` when the skill points to it (Issue #810)."""
+    text = (SKILLS_DIR / skill / "SKILL.md").read_text(encoding="utf-8")
+    if "(../_shared/verify-gate.md)" in text:
+        text += (SKILLS_DIR / "_shared" / "verify-gate.md").read_text(encoding="utf-8")
+    return text
+
+
 def test_shared_procedure_document_exists() -> None:
     text = SHARED_PROCEDURES.read_text(encoding="utf-8")
     for needle in ("AGENTS.md", "CLAUDE.md", "no_entry", "empty_section", "broken_link"):
@@ -232,7 +240,7 @@ def test_distributed_skills_do_not_hardcode_kaji_procedures() -> None:
 
 @pytest.mark.parametrize("skill", GATE_SKILLS)
 def test_gate_skills_resolve_procedures_and_abort_when_missing(skill: str) -> None:
-    text = (SKILLS_DIR / skill / "SKILL.md").read_text(encoding="utf-8")
+    text = _skill_with_verify_gate(skill)
     assert "_shared/project-procedures.md" in text
     assert "missing-procedure report" in text
     assert "before running the tests or committing" in text
@@ -383,6 +391,7 @@ def test_change_type_checks_come_from_the_repository() -> None:
         "kaji-issue-verify-code",
         "kaji-issue-small-change-execute",
         "kaji-issue-small-change-review",
+        "kaji-pr-verify",
     ):
-        text = (SKILLS_DIR / skill / "SKILL.md").read_text(encoding="utf-8")
+        text = _skill_with_verify_gate(skill)
         assert "project-procedures.md#checks-for-a-kind-of-change" in text, skill

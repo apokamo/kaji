@@ -15,6 +15,7 @@ _ROOT = Path(__file__).resolve().parent.parent
 _SKILLS = _ROOT / ".claude" / "skills"
 _REBUTTAL = _SKILLS / "_shared" / "rebuttal.md"
 _REF = "_shared/rebuttal.md"
+_VERIFY_GATE = _SKILLS / "_shared" / "verify-gate.md"
 
 FIX_SKILLS = (
     "kaji-issue-fix-ready",
@@ -170,7 +171,7 @@ def test_rebuttal_has_one_regression_rule_for_every_verifying_side(rebuttal: str
 
 
 @pytest.mark.medium
-def test_rebuttal_exempts_verify_code_test_and_gate_failures(rebuttal: str) -> None:
+def test_rebuttal_exempts_test_and_gate_failures(rebuttal: str) -> None:
     """合格の条件を満たさないことは「発見」ではなく、判定外に書いて済ませられない。"""
     section = _section(rebuttal, "## 5. Regressions from the fix and new findings", "\n## ")
     listed = section[section.index("The following checks") :]
@@ -178,6 +179,8 @@ def test_rebuttal_exempts_verify_code_test_and_gate_failures(rebuttal: str) -> N
     verify_code = [item for item in items if "`kaji-issue-verify-code`" in item]
     assert len(verify_code) == 2
     assert "tests" in verify_code[0] and "gate" in verify_code[0]
+    # merge の前の最後の確認も同じ扱いにする（Issue #810）
+    assert "`kaji-pr-verify`" in verify_code[0] and "verify-gate.md" in verify_code[0]
     # 完了条件を後で照合する工程はない（Issue #800）
     assert "Completion criterion" in verify_code[1] and "`RETRY`" in verify_code[1]
     assert "`Finding N`" in verify_code[1] and "post-workflow checks" in verify_code[1]
@@ -473,7 +476,8 @@ def _status_rows(text: str) -> dict[str, str]:
 
 
 def _failure_rows() -> list[list[str]]:
-    section = _section(_skill("kaji-issue-verify-code"), "#### 2.3 ", "\n### ")
+    """失敗の振り分けの表。``kaji-issue-verify-code`` と ``kaji-pr-verify`` が使う。"""
+    section = _section(_VERIFY_GATE.read_text(encoding="utf-8"), "\n## 3. ", "\n## ")
     lines = [line for line in section.splitlines() if line.startswith("| ")]
     return [[cell.strip() for cell in line.strip().strip("|").split(" | ")] for line in lines[1:]]
 
@@ -511,16 +515,18 @@ def test_verify_code_status_covers_regressions_failures_and_comparison() -> None
 
 
 @pytest.mark.medium
-def test_verify_code_pass_condition_reads_the_comparison_verdict() -> None:
+def test_pass_condition_reads_the_comparison_verdict() -> None:
     """比較は記録がない・古い場合も exit 0 で空の regressions を返すので、verdict まで見る。"""
-    step1 = _flat(_section(_skill("kaji-issue-verify-code"), "### Step 1:", "\n### Step 2:"))
-    assert "`known_failures`" in step1
-    assert "`verdict: ok`" in step1 and "`regressions: []`" in step1
-    assert "known failures that remain do not fail" in step1
+    section = _flat(_section(_VERIFY_GATE.read_text(encoding="utf-8"), "\n## 2. ", "\n## "))
+    assert "`known_failures`" in section
+    assert "`verdict: ok`" in section and "`regressions: []`" in section
+    assert "known failures that remain do not fail" in section
 
 
 @pytest.mark.medium
-def test_verify_code_sorts_failures_by_cause() -> None:
+def test_failures_are_sorted_by_cause() -> None:
+    section = _flat(_section(_VERIFY_GATE.read_text(encoding="utf-8"), "\n## 3. ", "\n## "))
+    assert "never return `PASS`, whatever the cause" in section
     rows = _failure_rows()
     by_finding = next(row for row in rows if "input finding" in row[0])
     # 1 つの結果区分に固定せず、§ 4 と元の ID に従う
