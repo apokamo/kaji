@@ -109,25 +109,45 @@ stdout は JSON 1 行。失敗の理由（`Error:`）と次にすること（`Ne
 | `blocked` | 合格した版や完了条件が記録と違う、または読めない。何も書いていない | なし | 3 | `ABORT` | 今の `prepare-pr` と同じ（原因ごと） |
 | `issue_not_updated` | PR の作成前に、Issue 本文が更新されなかった | なし | 3 | `RETRY` | 同じコマンドを実行し直す |
 | `issue_unconfirmed` | PR の作成前に、Issue 本文の状態が分からない | なし | 3 | `ABORT` | Issue 本文を人が確かめる |
-| `not_pushed` | push の失敗、または push の後の remote が合格した版と違う・読めない。PR は作っていない | `push` は成功したときだけ | 3 | `ABORT` | 下の表 |
-| `create_failed` | `gh pr create` の失敗、時間切れ、または出力の最後の行が PR の URL でない | `push` まで | 3 | `ABORT` | 認証と、`kaji pr list --head <branch> --state all` で PR の有無を確かめる。`gh` の出力も `Error:` に出す |
+| `not_pushed` | push か upstream の設定の失敗、または push の後の remote が合格した版と違う・読めない。PR は作っていない | `push` は成功したときだけ | 3 | `ABORT` | 下の表 |
+| `create_failed` | `gh pr create` の失敗、時間切れ、または出力の最後の行が PR の URL でない | `push` まで | 3 | `ABORT` | 認証と、`kaji pr list --head <branch> --state open` で PR の有無を確かめる（下の「PR ができたか分からないとき」）。`gh` の出力も `Error:` に出す |
 | `created_version_unconfirmed` | 作った PR の版が、合格した版と違う・読めない | `pr` まで | 3 | `ABORT` | URL を示し、その PR を閉じてから `--from review-code` で再開する。両方の SHA も出す |
 | `created_issue_not_updated` | PR はできたが、Issue 本文は元のまま | `pr` まで | 3 | `PASS` | 後で実行する `kaji issue set-pr-note <id> --pr gh:<n>` |
 | `created_issue_unconfirmed` | PR はできたが、Issue 本文の状態が分からない | `pr` まで | 3 | `ABORT` | `kaji issue view` と編集履歴で確かめ、`--from review-poll` で再開する |
 
 - 引数か設定の誤りは、JSON なしの終了コード 2。何も書いていない。
-- JSON がない、またはほかの終わり方では、どこまで進んだか分からない。skill は `ABORT` にする。今の Step 1.6 と Step 5 の扱いと同じである。
-- `create_failed` は「PR がない」とは言わない。時間切れなどでは、PR ができていることがある。
+- それ以外の終わり方（JSON がない・読めない、`result` と終了コードが合わない）では、どこまで進んだか分からない。プロセスが途中で止められた場合も含む。以下「結果を読めない」と書く。skill は `ABORT` にし、下の「PR ができたか分からないとき」に従う。
+- `create_failed` は「PR がない」とは言わない。時間切れなどでは、PR ができていることがある。これも「PR ができたか分からないとき」に従う。
 
 `not_pushed` の `Next:` は、今の 2 か所の案内を、原因ごとに残す。
 
 | 原因 | `Next:` |
 |---|---|
-| `git push` の失敗 | remote の branch と合格した版を比べる。ほかの commit があれば取り込んで `--from review-code`、なければ `--from pr` |
+| `git push` の失敗（`done` に `push` なし） | remote の branch と合格した版を比べる。ほかの commit があれば取り込んで `--from review-code`、なければ `--from pr` |
+| push の後の、upstream の設定（`git config`）の失敗 | 原因を直して `--from pr` |
 | remote を読めない | 原因を直して `--from pr` |
 | remote が合格した版と違う | どの commit が push されたかを調べて `--from review-code` |
 
 その他の経路で push が失敗したときは、原因を直して `--from pr` で再開する。
+
+#### PR ができたか分からないとき
+
+結果を読めないときと `create_failed` のとき、skill は次の読み取りだけを行い、その結果を evidence に、当てはまる行の案内を suggestion に書いて `ABORT` にする。コマンドの実行し直しや、PR と本文の変更はしない。
+
+```bash
+kaji pr list --head [branch] --state open --json number,url,baseRefName,headRefOid,isCrossRepository
+```
+
+fork の PR（`isCrossRepository` が `true`）は数えない。レビュー経路では、`headRefOid` を、`kaji issue read-verdicts [issue_id] --for review` が返す合格した版（`head`）と比べる。
+
+| 分かったこと | suggestion に書く案内 |
+|---|---|
+| 開いた PR がない | `kaji issue view` で Issue 本文が壊れていないことを確かめ、stderr の原因を直して `--from pr` で再開する |
+| PR が 1 つあり、合格した版と同じ（その他の経路では、版は比べない） | PR の URL と作成先。前からあった PR のこともあるので、作成先・題名・本文が正しいかを確かめ、違えば閉じて `--from pr` で再開する。正しければ、Issue 本文を `kaji issue view` と GitHub の編集履歴で確かめる。PR の行がなければ `kaji issue set-pr-note <id> --pr gh:<n>` で書く。その後 `--from review-poll` で再開する |
+| PR が 1 つあり、合格した版と違う、または合格した版を読めない | PR の URL と両方の SHA。その PR を閉じて `--from review-code` で再開する（`created_version_unconfirmed` と同じ） |
+| 一覧を読めない、または PR が 2 つ以上ある | 読めた PR の URL と、上のコマンド。人がどの行に当たるかを確かめてから再開する |
+
+2 行目は、今の Step 5 の「本文の状態が分からない」ときの案内と同じである。今は PR の番号が分かった後なので要らない「PR の有無と版の確認」だけが、統合によって加わる。見つかった PR を使って自動で先へ進むことはしない（Issue の対象外）。
 
 ### 使用例
 
@@ -217,7 +237,7 @@ created
 この 2 つは skill に残し、正本の節を示して、時点だけを書く。
 
 - **push の前**: commit の本文を正本の `grep` で確かめる。後で比べるため、開いている Issue の一覧もここで控える。
-- **push の後**: `done` に `push` があれば、`result` が何でも、意図しない close がないかを確かめる。PR の作成が失敗したときも省かない。
+- **push の後**: 意図しない close がないかを確かめる。省いてよいのは、push を試す前に止まったと分かる場合だけとする。`invalid_pr_body`、`blocked`、`issue_not_updated`、`issue_unconfirmed` と、JSON なしの終了コード 2 である。それ以外は、PR の作成の失敗、push の失敗、結果を読めない場合も、すべて確かめる。push の前に控えた一覧と比べるので、push したかどうかが分からなくても確かめられる。
 
 合格した版の commit に該当する行が見つかったときの、2 つの決まりの食い違いは、Issue の方針のとおり変えない。コマンドは commit の本文を判定に使わない。
 正本のとおりに commit を書き換えると、HEAD が合格した版と変わるので、今と同じく `blocked` になり、`--from review-code` で再開することになる。
@@ -231,7 +251,7 @@ created
 | Background reading | `commit` の手順（commit の題名の決まり）だけ。正本の節は、使う Step から直接示す（③） |
 | Step 0、1、1.5 | 変えない。Step 1.5 の行き先だけ直す |
 | Step 2、3（`false` のときだけ） | 変えない（未 commit の変更の確認、`git absorb`） |
-| Step 4 | push の前の確認 → 題名と本文を書いてコマンドを実行 → 結果の表 → push の後の確認 |
+| Step 4 | push の前の確認 → 題名と本文を書いてコマンドを実行 → 結果の表 → PR ができたか分からないときの表 → push の後の確認 |
 | Verdict output | evidence に、コマンドの JSON、commit の整理の結果、push の後の確認の結果を書く（⑥） |
 
 Step 1.6 の「合格の後に commit・`git absorb`・`git push`・本文の編集で停止を回避しない」という決まりは、Step 4 に残す。
@@ -277,6 +297,7 @@ Step 1.6 の「合格の後に commit・`git absorb`・`git push`・本文の編
 | `prepare-pr` を残すか | なくす | 設計に任されている（Issue「方針」）。AI の仮定。根拠: 未リリースで、単独の用途がなく、残すと同じ確認の入り口が 2 つになる。review-design と review-code が確かめる | `criteria` と確認の処理は残す |
 | `set-pr-note` | 残して処理を共用する | Issue「方針」、方針の確認の往復 1 | 共用する関数を `issue_body.py` に移す |
 | 結果の名前と `done` | 段階を名前で区別する | 方針の確認の「設計への申し送り」。名前は AI の仮定（リリース前なら変えられる）。review-design が確かめる | 「出力」の 2 つの表 |
+| 結果を読めないときの扱い | `ABORT` にし、PR の有無を調べて、今と同じ復旧の案内を出す。push の後の確認は省かない | Issue の完了条件（push の後の確認、作成後の復旧の案内）と、今の Step 5。調べ方は AI の仮定。verify-design と review-code が確かめる | 「PR ができたか分からないとき」。書き込みと自動の再利用は加えない |
 | PR の本文の検査をコマンドで行うこと | 決まりは変えず、行う主体だけ変える | Issue の完了条件「直すまで PR を作らない」と正本。コマンドに置くことは AI の仮定。根拠: 文字列だけで決まる。review-code が確かめる | 3 つの参照の形を対象にした |
 | commit の本文の扱い | 判定を増やさない | Issue「方針」 | 確認は skill に残し、コマンドは判定しない |
 | 経路の決め方 | `pr_requires_code_review` で決め、コマンドは切り替えない | Issue「方針」、#800 | 確認するほうを既定にした |
@@ -318,11 +339,19 @@ Step 1.6 の「合格の後に commit・`git absorb`・`git push`・本文の編
 - 途中で失敗した後に同じコマンドを実行すると、最後まで進む（`create_failed` の後、`issue_not_updated` の後）
 - PR の行、完了条件のチェック、Design の行のほかは、Issue 本文が 1 文字も変わらない
 - `invalid_pr_body` では、Issue 本文、remote、PR のどれも変わらない
-- skill の取り決め（文章の照合は最小限にする）: コマンドが返す `result` の全部に、skill の表で動きが決まっている。`PASS` になるのは `created` と `created_issue_not_updated` だけで、`RETRY` は `issue_not_updated` だけである。`done` の `push` を条件に、push の後の確認をする。雛形に `Closes [issue_ref]` が 1 行だけあり、確認済みの項目がない
+- skill が push の後の確認を省く `result` の一覧が、上のすべての場合を実行して `git push` を試さなかった `result` と、過不足なく一致する
+- skill の取り決め（文章の照合は最小限にする）: コマンドが返す `result` の全部に、skill の表で動きが決まっている。`PASS` になるのは `created` と `created_issue_not_updated` だけで、`RETRY` は `issue_not_updated` だけである。結果を読めないときは `ABORT` で、案内に `kaji issue view`、編集履歴、`--from review-poll` がある（今の `test_step5_aborts_when_the_outcome_is_unknown` を引き継ぐ）。雛形に `Closes [issue_ref]` が 1 行だけあり、確認済みの項目がない
 
 ### Large テスト
 
 - `large_local`: 今の `test_issue_prepare_pr_large_local.py` を広げ、`criteria` → 判定コメント → `create-pr` を、別プロセスの `kaji` と代わりの `gh` で通す。その他の経路と、`--base` を省いた場合、設定が誤っている場合も、ここで確かめる
+- `large_local`（結果を読めない場合）: 代わりの `gh` が、親の `kaji` を強制終了する。どの場合も stdout に JSON がなく、remote は合格した版になっている（push の後の確認が要る状態）ことを確かめたうえで、skill に書いたコマンドをそのまま実行する
+
+  | 強制終了する時点 | 確かめること |
+  |---|---|
+  | PR を作る前（`gh pr create` の開始時） | 一覧が空になる。`create-pr` を実行し直すと `created` になる |
+  | PR を作った直後 | 一覧に PR の URL と版が出て、`read-verdicts --for review` の `head` と一致する。`set-pr-note` で PR の行だけが加わる |
+  | NOTE の更新中（本文を書いた後） | 一覧に PR が出る。`set-pr-note` は `unchanged` で、本文は壊れていない |
 - `large_forge`（実際の GitHub API）は加えない。PR を作るテストには使い捨てのリポジトリが要り、このプロジェクトにはない。`kaji` の本物のリポジトリでは、消せない PR が残る。使う `gh` の操作（`pr create`、`pr view`、`issue view`、`issue edit`）は今と同じで、変わるのは本文を標準入力で渡すことだけである（`gh pr create --help` で確かめた）。実際の PR は、Issue の「ワークフロー完了後の確認項目」で確かめる
 
 ### 変更に固有の検証
@@ -343,7 +372,7 @@ Step 1.6 の「合格の後に commit・`git absorb`・`git push`・本文の編
 | docs/dev/development_workflow.md、docs/dev/workflow_completion_criteria.md、docs/dev/skill-authoring.md、docs/dev/docs_maintenance_workflow.md | あり | `prepare-pr` と、PR を作るコマンドへの言及 |
 | docs/concepts/ai-docs-management.md | あり | `prepare-pr` への言及 |
 | docs/reference/configuration.md | あり | 手で実行した `/kaji-i-pr` が、`kaji config default-branch` を使うという記述 |
-| docs/cli-guides/github-mode.md | あり | § 2.1.2 を `create-pr` の使い方と結果の一覧（正本）に書き換える。`set-pr-note` の「使う場面」も直す |
+| docs/cli-guides/github-mode.md | あり | § 2.1.2 を `create-pr` の使い方と結果の一覧（正本）に書き換える。結果を読めないときの確かめ方と再開のしかたも書く。`set-pr-note` の「使う場面」も直す |
 | docs/guides/git-commit-flow.md | あり | PR を作るコマンドの例 |
 | AGENTS.md | なし | skill の名前と入り口は変わらない |
 | CHANGELOG.md | あり | #800 の未リリースの項目を、`create-pr` に合わせて直し、この変更を書く |
