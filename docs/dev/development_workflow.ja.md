@@ -63,7 +63,7 @@ flowchart TB
 | Baseline | `kaji-baseline-precheck` | agent を起動せず変更前 pytest を構造化し、clean / known_failures / not_applicable / blocked / invalid を判定 |
 | 実装 | `/kaji-issue-implement` | 実装、docs 更新、品質ゲート（`make check`）実行、ハンドオフ前 **pre-handoff review**（設計書の項目と実装・テストの照合） |
 | コードレビュー | `/kaji-issue-review-code` | テストと品質ゲート（`make check`）の実行、設計整合・すべての完了条件・文書の照合。合格した版と条件の記録 |
-| PR 作成 | `/kaji-i-pr` | `kaji issue prepare-pr`（合格した版の確認、Issue 本文の更新、その版の push）、`kaji pr create`（`--no-ff` merge 前提） |
+| PR 作成 | `/kaji-i-pr` | `kaji issue create-pr`（合格した版の確認、Issue 本文の更新、その版の push、PR の作成。`--no-ff` merge 前提） |
 | 完了 | `/kaji-issue-close` | PR merge、worktree cleanup、Issue close、完了報告コメント（※手動実行） |
 
 ## type 別の差分
@@ -105,7 +105,7 @@ dev workflow のフローそのものは type に依存しないが、各スキ�
 - 各フェーズは、その段階で確認可能な workflow 内完了条件を終盤で確認し、Issue コメントに証跡を残す
 - `kaji-issue-review-code` が、事後確認を除くすべての完了条件を証跡と照合する。その PASS、または修正後の `kaji-issue-verify-code` の PASS で PR に進む
 - docs 更新判断は design / implement / review-code の各段で確認する
-- `kaji-i-pr` の `kaji issue prepare-pr` が、版と条件が合格したものと同じことを確かめ、事後確認を除く完了条件のチェック欄を更新し、設計書の path を NOTE に書く
+- `kaji-i-pr` の `kaji issue create-pr` が、版と条件が合格したものと同じことを確かめ、事後確認を除く完了条件のチェック欄を更新し、設計書の path を NOTE に書く
 - `kaji-issue-close` は未完了の `### ワークフロー完了後の確認項目` を follow-up Issue へ移管してから親 Issue を close する
 
 ### 守る工程
@@ -116,7 +116,7 @@ dev workflow のフローそのものは type に依存しないが、各スキ�
 |---------|------------------|
 | 破壊的操作の制限 | `start`（作業を worktree に分ける）、`pr`（合格した版だけを出す）、`close`（`kaji close` が確認してから merge と削除を行う） |
 | 人の承認 | `review-ready`・`design`・`review-design`（未決の、後から変えにくい判断があれば止まる）、`fix-code`・`verify-code`（人の判断が要る指摘で止まる） |
-| 完了条件の照合 | `review-code`（すべて）、`verify-code`（分かった未達）、`pr` の `kaji issue prepare-pr`（照合した後の変更の検出と本文の更新）、`close`（完了後の項目の引き継ぎ） |
+| 完了条件の照合 | `review-code`（すべて）、`verify-code`（分かった未達）、`pr` の `kaji issue create-pr`（照合した後の変更の検出と本文の更新）、`close`（完了後の項目の引き継ぎ） |
 | 独立したレビュー | `review-design`・`verify-design`、`review-code`・`verify-code`、PR の `review-poll`・`review`・`pr-verify` |
 
 ## Pre-Handoff Review
@@ -247,14 +247,14 @@ PR title も Conventional Commits に揃える。`--no-ff` merge により merge
 ## 設計書の扱い
 
 - 作業中の設計書は `draft/design/issue-XXX-*.md`（worktree 内、コミット対象）
-- 変更と一緒に merge する。`kaji issue prepare-pr` が Issue 本文の NOTE に path を書くので、worktree の削除後も Issue から辿れる
+- 変更と一緒に merge する。`kaji issue create-pr` が Issue 本文の NOTE に path を書くので、worktree の削除後も Issue から辿れる
 - 長く残す文書（`docs/adr/` の ADR、`docs/dev/` の開発の決まり）が要るかは設計で決め、implement が独立した文書として書く
 - dev-small は設計書を作成・要求しない（要件の正本は Issue 本文と人間の決定事項）
 
 ```mermaid
 flowchart LR
     A["draft/design/<br/>issue-XXX-*.md"] -->|commit| B["worktree 内に存在"]
-    B -->|kaji issue prepare-pr| C["Issue 本文の NOTE に<br/>path を書く"]
+    B -->|kaji issue create-pr| C["Issue 本文の NOTE に<br/>path を書く"]
     B -->|merge| D["既定 branch に存在"]
 ```
 

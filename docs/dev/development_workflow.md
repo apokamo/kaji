@@ -63,7 +63,7 @@ flowchart TB
 | Baseline | `kaji-baseline-precheck` | Without starting an agent, structure the pre-change pytest run and judge clean / known_failures / not_applicable / blocked / invalid |
 | Implementation | `/kaji-issue-implement` | Implement, update docs, run the quality gate (`make check`), **pre-handoff review** before hand-off (compare the design document with the implementation and tests, item by item) |
 | Code review | `/kaji-issue-review-code` | Run the tests and the quality gate (`make check`), and check design consistency, every completion criterion, and the documents. Record the passed version and the criteria |
-| PR creation | `/kaji-i-pr` | `kaji issue prepare-pr` (confirm the passed version, update the Issue body, push that version), `kaji pr create` (assumes `--no-ff` merge) |
+| PR creation | `/kaji-i-pr` | `kaji issue create-pr` (confirm the passed version, update the Issue body, push that version, create the PR; assumes `--no-ff` merge) |
 | Completion | `/kaji-issue-close` | PR merge, worktree cleanup, Issue close, completion report comment (*run by hand) |
 
 ## Differences by type
@@ -105,7 +105,7 @@ The dev workflow flow itself does not depend on type, but the processing inside 
 - Each phase checks, near its end, the in-workflow completion criteria that can be checked at that stage, and leaves evidence in an Issue comment
 - `kaji-issue-review-code` compares every completion criterion except the post-workflow checks with its evidence. Its PASS, or the PASS of `kaji-issue-verify-code` after a fix, leads to the PR
 - Whether docs need updating is checked at each of design / implement / review-code
-- In `kaji-i-pr`, `kaji issue prepare-pr` confirms that the version and the criteria are the ones that passed, checks the completion criteria checkboxes except the post-workflow checks, and writes the path of the design document in the NOTE
+- In `kaji-i-pr`, `kaji issue create-pr` confirms that the version and the criteria are the ones that passed, checks the completion criteria checkboxes except the post-workflow checks, and writes the path of the design document in the NOTE
 - `kaji-issue-close` transfers the unfinished `### Post-workflow checks` to a follow-up Issue before closing the parent Issue
 
 ### Steps that protect the work
@@ -116,7 +116,7 @@ Each protection belongs to these steps. When you change the steps, keep a place 
 |---------|------------------|
 | Limits on destructive operations | `start` (separates the work into a worktree), `pr` (sends out only the passed version), `close` (`kaji close` checks before it merges and deletes) |
 | Human approval | `review-ready`, `design`, `review-design` (stop on an undecided choice that is hard to change later), `fix-code`, `verify-code` (stop on a finding that needs a human decision) |
-| Comparison of the completion criteria | `review-code` (all of them), `verify-code` (a criterion known to be unmet), `kaji issue prepare-pr` in `pr` (detects a change after the comparison and updates the body), `close` (hands over the post-workflow checks) |
+| Comparison of the completion criteria | `review-code` (all of them), `verify-code` (a criterion known to be unmet), `kaji issue create-pr` in `pr` (detects a change after the comparison and updates the body), `close` (hands over the post-workflow checks) |
 | Independent review | `review-design` and `verify-design`, `review-code` and `verify-code`, and `review-poll`, `review`, and `pr-verify` for the PR |
 
 ## Pre-Handoff Review
@@ -246,14 +246,14 @@ PR titles also follow Conventional Commits. Because `--no-ff` merge leaves a mer
 ## Handling design documents
 
 - The in-progress design document is `draft/design/issue-XXX-*.md` (inside the worktree, committed)
-- It is merged with the change. `kaji issue prepare-pr` writes its path in the NOTE of the Issue body, so it can be reached from the Issue even after the worktree is removed
+- It is merged with the change. `kaji issue create-pr` writes its path in the NOTE of the Issue body, so it can be reached from the Issue even after the worktree is removed
 - The design decides whether the change needs a permanent document (an ADR in `docs/adr/`, a development rule in `docs/dev/`), and implement writes it as an independent document
 - dev-small neither creates nor requires a design document (the source of truth for requirements is the Issue body and the human decisions)
 
 ```mermaid
 flowchart LR
     A["draft/design/<br/>issue-XXX-*.md"] -->|committed| B["exists in the worktree"]
-    B -->|kaji issue prepare-pr| C["its path is in the NOTE<br/>of the Issue body"]
+    B -->|kaji issue create-pr| C["its path is in the NOTE<br/>of the Issue body"]
     B -->|merge| D["exists on the default branch"]
 ```
 

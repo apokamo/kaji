@@ -85,8 +85,8 @@ gh pr create --title "feat: 新機能" --body "..."
 kaji では PR を作成し、GitHub 上で merge commit を用いてマージする:
 
 ```bash
-# PR 作成（/kaji-i-pr スキルで自動化）
-gh pr create --title "feat: 新機能" --body "..."
+# push と PR 作成（/kaji-i-pr スキルで自動化）
+kaji issue create-pr <issue_id> --worktree <path> --title "feat: 新機能" --body-file <file>
 
 # マージ（/kaji-issue-close スキルで自動化）
 gh pr merge --merge --delete-branch

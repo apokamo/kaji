@@ -6,7 +6,7 @@ name: kaji-issue-design
 # Issue Design
 
 Creates the design document (Markdown) of an Issue, after `/kaji-issue-start` and before `/kaji-issue-review-design`.
-It is merged with the change, and `kaji issue prepare-pr` writes its path in the Issue body.
+It is merged with the change, and `kaji issue create-pr` writes its path in the Issue body.
 
 Write human-readable output (Issue comments, the design document, verdict reason / evidence / suggestion) in the
 output language: follow [_shared/output-language.md](../_shared/output-language.md).

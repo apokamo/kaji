@@ -131,7 +131,7 @@ def read_checks(body: str) -> Checks:
     """親の本文から、引き継ぐ項目と時期を読む。
 
     「## 完了条件」の小見出しの下に残る ``- [ ]`` は、小見出しの名前によらず引き継ぐ。
-    PR を作る前に、``kaji issue prepare-pr``（docs の workflow では ``final-check``）が通常の完了条件を
+    PR を作る前に、``kaji issue create-pr``（docs の workflow では ``final-check``）が通常の完了条件を
     すべて ``[x]`` にした後に残るものだからである。
 
     Args:

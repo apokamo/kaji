@@ -62,5 +62,5 @@ Documentation consistency is protected by three lines of defense:
 | Phase | Location | Description |
 |-------|----------|-------------|
 | In progress | `<design_dir>/issue-XXX-*.md` (default `draft/design`; set via `[paths].design_dir`) | In the worktree; committed |
-| After the merge | The same path on the default branch | `kaji issue prepare-pr` writes the path in the NOTE block of the issue body before the PR is created |
+| After the merge | The same path on the default branch | `kaji issue create-pr` writes the path in the NOTE block of the issue body before the PR is created |
 | Permanent documents | `docs/adr/` or `docs/dev/` | Written during implementation as independent documents (ADR / general guide), only when the design decided that one is needed |

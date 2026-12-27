@@ -9,8 +9,8 @@ import sys
 from collections.abc import Callable
 from pathlib import Path
 
-from kaji_harness.commands.issue_body import update_issue_body
-from kaji_harness.commands.issue_prepare_pr import handle_issue_criteria, handle_issue_prepare_pr
+from kaji_harness.commands.issue_body import set_pr_note
+from kaji_harness.commands.issue_create_pr import handle_issue_create_pr, handle_issue_criteria
 
 from ..artifact_verdict import (
     RunContext,
@@ -36,7 +36,7 @@ from ..errors import (
 )
 from ..issue_tmp import resolve_issue_tmp_dir
 from ..providers import IssueProvider, get_provider, normalize_id
-from ..providers.context import build_worktree_note_body, parse_pr_number, set_pr_note_line
+from ..providers.context import build_worktree_note_body, parse_pr_number
 from ..providers.github import GitHubProviderError
 from ..providers.markers import resolve_verdict_marker
 from ..pull_request_target import resolve_open_pull_request
@@ -112,8 +112,8 @@ def _handle_issue(raw_args: list[str]) -> int:
         return _handle_issue_read_verdicts(provider, args[1:])
     if args and args[0] == "criteria":
         return handle_issue_criteria(provider, args[1:])
-    if args and args[0] == "prepare-pr":
-        return handle_issue_prepare_pr(config, provider, args[1:])
+    if args and args[0] == "create-pr":
+        return handle_issue_create_pr(config, provider, args[1:])
 
     # verdict marker 付与要求（`--verdict-step` / `--verdict-status`）は gh へ
     # passthrough せず構造化経路へ振り分ける。gh issue comment は verdict
@@ -492,28 +492,11 @@ def _handle_issue_set_pr_note(provider: IssueProvider, rest: list[str]) -> int:
         sys.stderr.write(f"Error: {exc}\n")
         return EXIT_INVALID_INPUT
 
-    result, error = _set_pr_note(provider, issue_id, pr_number)
+    result, error = set_pr_note(provider, issue_id, pr_number)
     if error is not None:
         sys.stderr.write(f"Error: {error}\n")
     _emit_json({"issue": issue_id, "pr": f"gh:{pr_number}", "result": result}, jq_expr=None)
     return EXIT_OK if error is None else EXIT_RUNTIME_ERROR
-
-
-def _set_pr_note(provider: IssueProvider, issue_id: str, pr_number: str) -> tuple[str, str | None]:
-    """Update the PR line.
-
-    Returns:
-        The ``result`` value and the error message (``None`` on success).
-    """
-    try:
-        before = provider.view_issue(issue_id).body
-        update = set_pr_note_line(before, pr_number)
-    except (GitHubProviderError, ValueError) as exc:
-        return "not_updated", str(exc)
-    if update.result == "unchanged":
-        return update.result, None
-    state, error = update_issue_body(provider, issue_id, before=before, after=update.body)
-    return (update.result if state == "updated" else state), error
 
 
 def _handle_issue_resolve_pr(provider: IssueProvider, rest: list[str]) -> int:

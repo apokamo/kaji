@@ -81,6 +81,7 @@ _PULL_REQUEST_PAGE: Final[TypeAdapter[list[_PullRequestPayload]]] = TypeAdapter(
 )
 # 同じ branch 名の PR がこの件数に達したら、取りこぼしを疑って失敗にする。
 _PULL_REQUEST_LIMIT: Final = 200
+_PULL_REQUEST_URL: Final = re.compile(r"https://github\.com/[^/]+/[^/]+/pull/[1-9][0-9]*")
 
 
 def _reject_json_constant(name: str) -> NoReturn:
@@ -238,7 +239,12 @@ class GitHubProvider:
             )
 
     def _run_gh(
-        self, *args: str, call: GhCall, capture: bool = True, stdin_text: str | None = None
+        self,
+        *args: str,
+        call: GhCall,
+        capture: bool = True,
+        stdin_text: str | None = None,
+        cwd: Path | None = None,
     ) -> subprocess.CompletedProcess[str]:
         """``gh`` を subprocess で起動。
 
@@ -249,6 +255,7 @@ class GitHubProvider:
             call: 呼び出しの用途（読み取りは ``self._read``、書き込みは ``GhCall.WRITE``）。
             capture: stdout / stderr を取得するか。
             stdin_text: 標準入力に渡す文字列。``None`` なら渡さない。
+            cwd: ``gh`` を動かす場所。``None`` なら今の場所。
 
         Raises:
             GitHubProviderError: ``gh`` がない、起動できない、または時間内に終わらなかった。
@@ -266,6 +273,7 @@ class GitHubProvider:
                 capture_output=capture,
                 text=True,
                 input=stdin_text,
+                cwd=cwd,
             )
         except OSError as exc:
             raise GitHubProviderError(f"failed to invoke 'gh': {exc}") from exc
@@ -753,6 +761,41 @@ class GitHubProvider:
         if not isinstance(payload, list):
             raise GitHubProviderError("gh pr list returned non-array JSON")
         return bool(payload)
+
+    def create_pull_request(
+        self, *, worktree: Path, title: str, body: str, base: str, head: str | None
+    ) -> str:
+        """PR を作り、その URL を返す（Issue #815）。
+
+        Args:
+            worktree: PR にする branch の worktree。``gh`` をここで動かす。
+            title: PR の題名。
+            body: PR の本文。
+            base: 作成先の branch。
+            head: PR にする branch。渡すと、``gh`` は手元の branch を push しない。
+                ``None`` なら ``worktree`` の branch を ``gh`` が選ぶ。
+
+        Returns:
+            作った PR の URL。
+
+        Raises:
+            GitHubProviderError: ``gh`` が失敗した、時間切れになった、または出力の最後の行が PR の
+                URL でない。PR ができていないとは限らない。
+        """
+        args = ["pr", "create", "--repo", self.repo, "--base", base]
+        if head is not None:
+            args.extend(["--head", head])
+        args.extend(["--title", title, "--body-file", "-"])
+        proc = self._run_gh(*args, call=GhCall.WRITE, stdin_text=body, cwd=worktree)
+        output = "\n".join(text for text in (proc.stderr.strip(), proc.stdout.strip()) if text)
+        if proc.returncode != 0:
+            raise GitHubProviderError(f"gh pr create failed (exit {proc.returncode}): {output}")
+        url = proc.stdout.rstrip("\n").rpartition("\n")[2]
+        if _PULL_REQUEST_URL.fullmatch(url) is None:
+            raise GitHubProviderError(
+                f"the last line of gh pr create is not the URL of a pull request: {output}"
+            )
+        return url
 
     def view_pull_request(self, number: int) -> PullRequest:
         """PR 1 件の現在の状態を番号で取得する。

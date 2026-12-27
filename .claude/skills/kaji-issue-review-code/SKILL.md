@@ -226,7 +226,7 @@ No later step decides this. "To be confirmed in a later step" is not a result.
    `text` is the Completion criteria without the post-workflow checks (the whole body when the Issue has no such
    section). If the exit code is not 0, return `ABORT` with the reason and the fix from stderr.
 2. Check every condition in `text` against the diff, the documents, and the results of Step 1.5, including conditions
-   that are not written as checkboxes. The boxes themselves do not matter: `kaji issue prepare-pr` checks them before the PR.
+   that are not written as checkboxes. The boxes themselves do not matter: `kaji issue create-pr` checks them before the PR.
    - When a condition names a kind of test or a means, another kind or means does not satisfy it
    - **Not met**: a `Must Fix`, one row of the Remaining items per condition. When a finding already covers the same
      problem, name the condition in that row instead. When the design causes it, return `BACK`
@@ -239,7 +239,7 @@ No later step decides this. "To be confirmed in a later step" is not a result.
 
 **Always** add `--verdict-step review-code --verdict-status <STATUS>` to the decision comment, whatever the decision. Replace `<STATUS>` with the status this skill returns per "Verdict output § Choosing the status" (`PASS` / `RETRY` / `BACK` / `BACK_IMPLEMENT` / `ABORT`). Fix the decision before posting.
 
-`kaji issue prepare-pr` reads the metadata before the PR and stops without it:
+`kaji issue create-pr` reads the metadata before the PR and stops without it:
 
 | Metadata | Value | When |
 |----------|-------|------|

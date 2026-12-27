@@ -8,15 +8,15 @@ workflow 横断で使うスキルの責務境界を定義する。
 
 - worktree / branch 解決
 - 未コミット変更の確認
-- push
-- `kaji pr create`（Phase 2 以降は `gh pr create` 直接呼び出しを禁止し、`kaji` ラッパーを経由する。Skill markdown 内 placeholder は `[issue_id]` / `[issue_ref]` を使用）
+- PR の題名と本文を書くこと
+- `kaji issue create-pr`: push と PR の作成（`gh pr create` の直接呼び出しは禁止。Skill markdown 内 placeholder は `[issue_id]` / `[issue_ref]` を使用）
 
 ## `/kaji-i-pr` が持たない責務
 
 - workflow 固有の完了条件判定
 - dev / docs-only の個別ルール判定
 - docs の新設や docs 同梱の妥当性判定
-- レビューのやり直しの代行判断。dev workflow では `kaji issue prepare-pr` を実行し、合格した版と条件が変わっていないことを確かめるだけとする
+- レビューのやり直しの代行判断。dev workflow では、`kaji issue create-pr` が、合格した版と条件が変わっていないことを確かめるだけとする
 
 workflow 固有の最終判定は `kaji-issue-review-code`（修正後は `kaji-issue-verify-code`）または `kaji-i-doc-final-check`（custom `dev-small` では `kaji-issue-small-change-review`）が持つ。
 
@@ -115,7 +115,7 @@ cross-skill 契約（BACK 再入検出など）は SKILL.md の散文ではな�
     target / base / candidate を marker へ埋め込む。`kaji-release-starter` は resolver の consumer であり、
     自身の verdict marker へ meta を付けない。`kaji-issue-review-code` は `head`（レビューした 40 文字の SHA）と
     `criteria`（`kaji issue criteria` の `digest`）、`kaji-issue-verify-code` は `head` を、status によらず付ける。
-    読むのは `kaji issue prepare-pr` と `kaji issue read-verdicts --for review`。key は `^[a-z][a-z0-9_]*$`、value は
+    読むのは `kaji issue create-pr` と `kaji issue read-verdicts --for review`。key は `^[a-z][a-z0-9_]*$`、value は
     `^[A-Za-z0-9][A-Za-z0-9._/-]*$`。meta 無し marker は従来どおり有効
 - **read-verdicts consumer（始めるときに過去の判定を読む step）**: `kaji issue read-verdicts <issue_id>
   --for <step_id>` が、step `<step_id>` の読む過去の判定を選ぶ（Issue #720）。skill に書くのは呼び出しと
@@ -136,7 +136,7 @@ cross-skill 契約（BACK 再入検出など）は SKILL.md の散文ではな�
   | `fix-change` | `kaji-issue-small-change-execute` | `review-change` / `verify-change` の最新の `RETRY` |
   | `review-change` | `kaji-issue-small-change-review` | 最新の `change` の `PASS` |
   | `verify-change` | `kaji-issue-small-change-review` | 最新の `fix-change` の `PASS` と、`review-change` / `verify-change` の最新の `RETRY` |
-  | `review` | `kaji-review` | コードレビューが合格にした版。`review-code` / `verify-code` を通じて最新の判定が、`head` を持つ有効な `PASS` のとき。選び方は `kaji issue prepare-pr` と同じ。ないこと（docs、dev-small、後の `RETRY`）も正常な結果で、理由が付く |
+  | `review` | `kaji-review` | コードレビューが合格にした版。`review-code` / `verify-code` を通じて最新の判定が、`head` を持つ有効な `PASS` のとき。選び方は `kaji issue create-pr` と同じ。ないこと（docs、dev-small、後の `RETRY`）も正常な結果で、理由が付く |
 
   - 出力と終了コードは [github-mode.ja.md](../cli-guides/github-mode.ja.md) § 2.1.1。0 以外で終わったら、skill は
     `ABORT` を返す。「差し戻し 0 件」と「初回」は、終了コード 0 の結果としてだけ現れる
@@ -297,10 +297,11 @@ pre-handoff review 出力）, `/kaji-issue-review-design`, `/kaji-issue-review-c
     grep -iE '\b(clos(e[sd]?|ing)|fix(e[sd]|ing)?|resolv(e[sd]?|ing)|implement(s|ing|ed)?)\s*:?\s*#[0-9]'
   ```
   1 件でも match したら commit を amend して placeholder 化してから push する。
-  PR description も `kaji pr create` / `gh pr edit` で渡す本文を同様に grep し、
-  match が **`/kaji-i-pr` テンプレートの `Closes <issue_ref>` 行 1 件のみ**であること
-  を確認する（それ以外の match は placeholder 化する）。
-- **push 後**: 意図しない close が発生していないか確認する:
+  PR description では、match が **`/kaji-i-pr` テンプレートの `Closes <issue_ref>` 行 1 件のみ**で
+  なければならない（それ以外の match は placeholder 化する）。`kaji issue create-pr` が、何も書き込まないうちに、
+  `owner/repo#N` と Issue の URL の形も含めて検査し、直すまで PR を作らない。`gh pr edit` で渡す本文は、
+  自分で grep する。
+- **push 後**（PR を作れなかったときも）: 意図しない close が発生していないか確認する:
   ```bash
   # 開いている issue を一覧（push 前との差分で消えた N を特定）
   gh issue list --repo <owner>/<repo> --state open

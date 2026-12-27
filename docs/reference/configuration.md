@@ -502,7 +502,7 @@ Manually invoked skills that do not receive the harness-injected `provider_type`
   the workflow steps use, and `review-poll` reads the reviews from it
   ([which PR](../cli-guides/github-mode.md#213-which-pr-a-workflow-uses-kaji-issue-resolve-pr)).
 - `kaji config default-branch` prints the effective `default_branch` (overlay applied; `main` when unset).
-  Manually invoked skills (such as `/kaji-i-pr`), which do not receive the harness-injected `[default_branch]`, use it.
+  Use it in a skill of your own that is run by hand and so does not receive the harness-injected `[default_branch]`.
 - `git_remote` is the git remote name targeted by `git push` / `git fetch` inside skills. Together with
   `default_branch`, `<git_remote>/<default_branch>` (after `git fetch`) is the base of `kaji-issue-start` worktrees
   and of feature-branch diff ranges in review skills and the baseline check. `default_branch` is also the

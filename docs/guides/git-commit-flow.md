@@ -85,8 +85,8 @@ gh pr create --title "feat: new feature" --body "..."
 kaji creates a PR and merges it on GitHub using a merge commit:
 
 ```bash
-# Create the PR (automated by the /kaji-i-pr skill)
-gh pr create --title "feat: new feature" --body "..."
+# Push and create the PR (automated by the /kaji-i-pr skill)
+kaji issue create-pr <issue_id> --worktree <path> --title "feat: new feature" --body-file <file>
 
 # Merge (automated by the /kaji-issue-close skill)
 gh pr merge --merge --delete-branch
