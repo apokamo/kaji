@@ -419,7 +419,6 @@ def test_pr_fix_lists_every_reason_for_abort() -> None:
     rows = _rows(text[text.index("### Status selection criteria") :])
     aborts = [condition for status, condition in rows if status == "ABORT"]
     for reason in (
-        "provider",
         "input cannot be identified",
         "human decision",
         "not of this fix",
@@ -427,5 +426,5 @@ def test_pr_fix_lists_every_reason_for_abort() -> None:
         "Cannot fix",
     ):
         assert sum(reason in condition for condition in aborts) == 1, reason
-    assert len(aborts) == 6
+    assert len(aborts) == 5
     assert "critical-decision-checklist.md" in text[text.index("### Status selection criteria") :]

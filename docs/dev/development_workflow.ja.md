@@ -190,8 +190,11 @@ provenance が不足しているだけなら `RETRY` で補完する。
   （[workflow_guide.md](workflow_guide.md) § provider × workflow の対応表）
 - `requires_provider: any` の workflow は provider を問わず通る（`design-only.yaml`）
 
-Skill 層（`kaji-pr-fix` / `kaji-pr-verify` / `kaji-i-pr` の Step 0 の provider 解決確認）と組み合わせて、
-forge 機能の誤起動を止める。
+`[provider]` がないときや不正なときは、`kaji run` が workflow を読む前に exit 2 で止まる。
+
+skill を手で実行したときは、`kaji issue` と `kaji pr` が同じ検証を行う。GitHub に触れずに exit 2 で止まり、
+直し方を stderr に出す。PR の工程の 4 つの skill（`kaji-i-pr` / `kaji-review` / `kaji-pr-fix` / `kaji-pr-verify`）は、
+最初の書き込みや push の前にこれらのコマンドで読み取り、失敗したら `ABORT` にする。skill の中では provider を確かめない。
 
 ## GitHub CLI の最低 version 管理（Issue #372）
 

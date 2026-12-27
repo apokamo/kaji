@@ -24,3 +24,18 @@ def test_the_pr_comes_from_the_context_or_the_command(name: str) -> None:
     assert "`kaji issue resolve-pr [issue_id]`" in flat
     assert "`ABORT`" in flat
     assert not re.search(r"\b(kaji|gh) pr list\b", text)
+
+
+@pytest.mark.parametrize(
+    ("name", "placeholder"),
+    [
+        ("kaji-pr-fix", "[pr_id]"),
+        ("kaji-pr-verify", "[pr_id]"),
+        ("kaji-pr-verify", "[pr_ref]"),
+        # kaji-i-pr は、作った PR の番号と URL を ``kaji issue create-pr`` の JSON から
+        # そのまま報告するため、placeholder を使わない（Issue #815）。
+    ],
+)
+def test_the_skill_uses_the_underscore_placeholder(name: str, placeholder: str) -> None:
+    text = (_SKILLS / name / "SKILL.md").read_text(encoding="utf-8")
+    assert placeholder in text, f"{name}: missing placeholder {placeholder!r}"

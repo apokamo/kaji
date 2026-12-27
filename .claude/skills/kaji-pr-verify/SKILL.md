@@ -30,44 +30,6 @@ linked sections (coding conventions such as type hints, docstrings, and error ha
 
 ## Steps
 
-### Step 0: provider check
-
-This skill is for forge providers only. First resolve `provider_type`;
-if it is not `github`, **do not proceed to the following steps; output an ABORT verdict and end**.
-
-**Procedure**:
-
-1. **Resolve `provider_type`** (priority: harness injection → manual fallback):
-
-   ```bash
-   PROVIDER_TYPE="${provider_type:-$(kaji config provider-type 2>/dev/null || true)}"
-   ```
-
-   `|| true` keeps the whole shell from failing when `kaji config provider-type` returns
-   exit 2 because `[provider]` is missing in a manual run. It degrades to an empty string.
-
-2. **Decide and output the verdict**:
-
-   - `PROVIDER_TYPE` is `github` → proceed to Step 1
-   - `PROVIDER_TYPE` is anything else (empty string / unknown value) → output the following ABORT verdict
-     and end:
-
-     ```text
-     ---VERDICT---
-     status: ABORT
-     reason: |
-       kaji-pr-verify could not resolve provider_type.
-     evidence: |
-       provider_type was not injected and `kaji config provider-type` failed
-       (likely missing `[provider]` section in .kaji/config.toml).
-     suggestion: |
-       Add `[provider]` to .kaji/config.toml. See docs/cli-guides/github-mode.md.
-     ---END_VERDICT---
-     ```
-
-> **Important**: The agent itself must **output the ABORT verdict to stdout, not rely on the shell's
-> `exit`**. The workflow runner reads that verdict and ends the workflow with `on: ABORT: end`.
-
 ### Step 1: Get the context
 
 1. **Identify the PR**: use `[pr_id]` and `[pr_ref]` from the context variables. If they are not there, run
@@ -302,7 +264,7 @@ suggestion: |
 |--------|------|
 | PASS | Approve (every row is `Fixed` or `Rebuttal accepted / finding withdrawn`, there is no regression from the fix, the tests and the gate meet the pass condition, and the tested HEAD is the head of the PR) |
 | RETRY | One or more rows in the Remaining items: `Unresolved / remains` / `Rebuttal rejected / remains` / the rest of `Partially accepted`, a `Regression N`, or a new `Finding N` of Step 3 |
-| ABORT | The tested HEAD differs from the head of the PR, a missing required procedure, the required comparison is impossible, a failure that changing this branch does not fix, a finding that needs a human decision (including an undecided one-way door), the PR or the worktree is not found, fetching the reviews or the head of the PR failed, provider mismatch in Step 0, or another serious problem |
+| ABORT | The tested HEAD differs from the head of the PR, a missing required procedure, the required comparison is impossible, a failure that changing this branch does not fix, a finding that needs a human decision (including an undecided one-way door), the PR or the worktree is not found, fetching the reviews or the head of the PR failed, or another serious problem |
 
 When the tested HEAD (H) differs from the head of the PR (P), write both versions and the post-fix SHA in the `evidence`, and how
 to resume in the `suggestion`. Do not push or merge here.

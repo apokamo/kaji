@@ -336,8 +336,7 @@ provider 解決経路では `[provider]` は必須（未設定は exit 2。
 成功時は常に `github` を出力する（exit 0）。`kaji issue` / `kaji pr` / `kaji run` と同じ provider 検証（`get_provider`）を
 通すため、config 不在・不正、`[provider]` 未設定、`[provider.github] repo` が空、または `--workdir` が directory で
 ないときは、stderr に診断を出して exit 2。
-harness が注入する `provider_type` を持たない手動起動の skill（`kaji-pr-fix` / `kaji-pr-verify` / `kaji-review` / `kaji-i-pr`）は
-これを fallback に使い、`kaji-series-create` はこれが `github` を返さなければ止まる。
+`kaji-series-create` は、これが `github` を返さなければ止まる。
 
 ### `[provider.github]`
 

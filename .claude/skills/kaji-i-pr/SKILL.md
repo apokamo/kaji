@@ -21,7 +21,6 @@ Write human-readable output in the output language: follow [_shared/output-langu
 | `issue_id` | str | Normalized Issue ID (GitHub number) |
 | `issue_ref` | str | Human-readable Issue reference (`#<issue_id>` on GitHub) |
 | `step_id` | str | Current step ID |
-| `provider_type` | str | `github` (currently the only provider). Used for the guard in Step 0 |
 | `default_branch` | str | default branch name (resolved from the `provider.<type>.default_branch` config). The base branch of the PR in Step 4 |
 | `pr_requires_code_review` | str | `true` when the running workflow has a `kaji-issue-review-code` step. Decides the route in Step 1.5 |
 
@@ -55,49 +54,11 @@ The `commit` procedure resolved with [_shared/project-procedures.md](../_shared/
 
 ## Procedure
 
-### Step 0: provider check
-
-This skill is for forge providers only. First resolve `provider_type`, and
-if it is not `github`, **do not go on to the following steps; output an ABORT verdict and stop**.
-
-**Steps**:
-
-1. **Resolve `provider_type`** (priority: harness injection → manual fallback):
-
-   ```bash
-   PROVIDER_TYPE="${provider_type:-$(kaji config provider-type 2>/dev/null || true)}"
-   ```
-
-   `|| true` keeps the whole shell from failing when, in a manual run without `[provider]`,
-   `kaji config provider-type` returns exit 2. The value falls back to an empty string.
-
-2. **Decide and output the verdict**:
-
-   - `PROVIDER_TYPE` is `github` → go to Step 1
-   - `PROVIDER_TYPE` is anything else (empty string / unknown value) → output the following ABORT verdict
-     and stop:
-
-     ```text
-     ---VERDICT---
-     status: ABORT
-     reason: |
-       kaji-i-pr could not resolve provider_type.
-     evidence: |
-       provider_type was not injected and `kaji config provider-type` failed
-       (likely missing `[provider]` section in .kaji/config.toml).
-     suggestion: |
-       Add `[provider]` to .kaji/config.toml. See docs/cli-guides/github-mode.md.
-     ---END_VERDICT---
-     ```
-
-> **Important**: **Do not leave the ABORT verdict to the shell's `exit`; the agent itself must
-> print it to stdout**. The workflow runner reads that verdict and ends the workflow with
-> `on: ABORT: end`.
-
 ### Step 1: Get the worktree information
 
 Follow [_shared/worktree-resolve.md](../_shared/worktree-resolve.md) to get the absolute path of the worktree.
-Use this path in the following steps.
+Use this path in the following steps. If `kaji issue view` fails, return `ABORT` with its stderr in the evidence and how to
+fix it in the `suggestion`.
 
 Also extract `> **Branch**: \`[prefix]/[issue_id]\`` from the Issue body to get the prefix.
 
@@ -254,4 +215,4 @@ suggestion: |
 |--------|-----------|
 | PASS | The `PASS` rows of Step 4 |
 | RETRY | The `RETRY` row of Step 4: no PR exists yet, and running the step again can succeed |
-| ABORT | The `ABORT` rows of Step 4 / provider mismatch in Step 0 |
+| ABORT | The Issue body cannot be read (Step 1) / the `ABORT` rows of Step 4 |

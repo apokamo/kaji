@@ -209,6 +209,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- **The four skills of the PR phase no longer check the provider themselves** (#817).
+  `/kaji-i-pr`, `/kaji-review`, `/kaji-pr-fix` and `/kaji-pr-verify` started with a check
+  that `provider.type` is `github`, the only value that kaji accepts.
+  - When `[provider]` is missing or invalid, the first `kaji issue` command of the skill
+    stops with exit code 2 before anything is written or pushed. The skill still returns
+    `ABORT`, and the evidence now has the error of the command, which says what is wrong.
+  - Unchanged: everything in a repository with a valid config, and the variable
+    `provider_type` that the harness passes to the steps.
 - **`/kaji-i-pr` creates the PR with one command and is much shorter** (#815). It used
   to run about 90 lines of shell code between two commands and to combine three
   descriptions of what a failure means. Now `kaji issue create-pr` does the work, and

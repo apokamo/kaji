@@ -22,6 +22,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from kaji_harness.commands.issue import _handle_issue
+from kaji_harness.commands.main import main
 from kaji_harness.commands.pr import _user_specified_repo
 from kaji_harness.config import KajiConfig
 from kaji_harness.providers import (
@@ -264,6 +265,33 @@ class TestDispatcherFailFastOnConfig:
         assert rc == 2
         captured = capsys.readouterr()
         assert "repo" in captured.err.lower()
+
+    @pytest.mark.parametrize("argv", [["issue", "resolve-pr", "1"], ["pr", "view", "1"]])
+    @pytest.mark.parametrize(
+        ("provider_section", "fix"),
+        [
+            ("", 'type = "github"'),
+            ('\n[provider]\ntype = "other"\n', "must be 'github'"),
+        ],
+        ids=["missing", "unknown"],
+    )
+    def test_the_reads_of_the_pr_skills_stop_before_github(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+        argv: list[str],
+        provider_section: str,
+        fix: str,
+    ) -> None:
+        """PR の工程の skill は provider を確かめず、最初の読み取りの失敗で止まる。"""
+        repo = _write_repo(tmp_path, provider_section=provider_section)
+        monkeypatch.chdir(repo)
+        with patch("subprocess.run") as mock_run:
+            rc = main(argv)
+        assert rc == 2
+        mock_run.assert_not_called()
+        assert fix in capsys.readouterr().err
 
 
 @pytest.mark.medium
