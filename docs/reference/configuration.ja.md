@@ -350,10 +350,10 @@ harness が注入する `provider_type` を持たない手動起動の skill（`
 - `repo` は `gh --repo <owner>/<name>` / `gh api repos/<owner>/<name>/...` に渡される。設定すると
   worktree の git remote が fork を指していても書き先がズレない。
 - `default_branch` の実効値（overlay 込み、未設定なら `main`）は `kaji config default-branch` で取得できる。
-  harness が `[default_branch]` を注入しない手動起動の skill（`/kaji-pr-verify` 等）はこれを使う。
+  harness が `[default_branch]` を注入しない手動起動の skill（`/kaji-i-pr` 等）はこれを使う。
 - `git_remote` は skill 内の `git push` / `git fetch` が対象とする git remote 名。`default_branch` と組み合わせた
   fetch 後の `<git_remote>/<default_branch>` が、`kaji-issue-start` の worktree 基点と、review 系 skill・baseline check の
-  feature branch 差分範囲の基点になる。release 運用では
+  feature branch 差分範囲の基点になる。`default_branch` は、`/kaji-i-pr` が作る PR の作成先でもある。release 運用では
   `provider.github.git_remote` が GitHub を指す remote 名の整合確認に使われる
   （[Release Runbook](../operations/release/runbook.md) 参照）。
 
