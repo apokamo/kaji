@@ -5,50 +5,15 @@ name: kaji-review
 
 # Review
 
-A skill that performs the **initial code review** of a PR.
-It evaluates design document consistency / code quality / test evidence / docs updates, and posts a formal
-Approve / Changes Requested with `kaji pr review`. The version it approves is merged without another check.
+Performs the **first review** of a PR and posts a formal Approve / Changes Requested. The version it approves is merged without
+another check. Use it only for the first review: `/kaji-pr-verify` confirms the fixes that `/kaji-pr-fix` made.
 
 Write human-readable output in the output language: follow [_shared/output-language.md](../_shared/output-language.md).
 
-> **Important**: This skill is for **new reviews** only. To confirm fixes (convergence check after `/kaji-pr-fix`),
-> use `/kaji-pr-verify`. Mixing the two up keeps the review cycle from converging.
-
-## When to use
-
-| Timing | This skill |
-|--------|-----------|
-| Initial review right after PR creation (standalone / fallback after `BACK_FALLBACK` from `review-poll`) | ✅ Required |
-| Fix confirmation after `/kaji-pr-fix` | ❌ Use `/kaji-pr-verify` |
-| `provider.type='github'` in an environment where codex auto-review runs | ⚠️ From workflows, only as a fallback via `review-poll` |
-| `provider.type='github'` in an environment where codex auto-review does not run (out of credits, etc.) | ✅ `review-poll` → `BACK_FALLBACK` → this skill |
-
-**Position in the workflow**: kaji-i-pr → [PR creation] → **review** → (pr-fix → pr-verify) → close
-
 ## Input
 
-### Via the harness (context variables)
-
-| Variable | Type | Description |
-|------|-----|------|
-| `issue_id` | str | Normalized Issue ID |
-| `issue_ref` | str | Human-readable Issue reference |
-| `provider_type` | str | `github` (currently the only provider). Used for the Step 0 guard |
-| `step_id` | str | Current step ID |
-| `pr_id` / `pr_ref` | str | The PR under review (`42` / `gh:42`). Not there in a manual run, or when kaji could not decide the PR. See Step 1 |
-
-### Manual run (slash command)
-
-```
-$ARGUMENTS = <issue_id>
-```
-
-### Resolution rules
-
-If the context variable `issue_id` exists, use it. Otherwise use the first argument of `$ARGUMENTS` as
-`issue_id`.
-
-`[design_dir]` is the directory part of `design_path`; in a manual run, it is the output of `kaji config design-dir`.
+In a workflow, use the context variables; `[design_dir]` is the directory part of `design_path`. In a manual run, `issue_id` is the
+first argument of `$ARGUMENTS`, `[design_dir]` is the output of `kaji config design-dir`, and Step 1 gets the PR.
 
 ## Load prerequisite knowledge
 
@@ -61,22 +26,6 @@ Before starting work, resolve the `develop` and `test` procedures of the reposit
 - [_shared/report-unrelated-issues.md](../_shared/report-unrelated-issues.md) — rules for reporting unrelated problems found during the work
 - [_shared/rebuttal.md](../_shared/rebuttal.md) — format of the Remaining items included in a `RETRY` report (§ 1.2)
 - [_shared/verify-gate.md](../_shared/verify-gate.md) — running the tests and the gate, the pass condition, sorting the failures
-
-## Required sources
-
-Read all of these before the initial review decision (Approve / Changes Requested):
-
-| Step | Source |
-|------|--------|
-| Step 2 | `kaji pr view [pr_id] --json headRefOid,baseRefName,url` and the compare API of GitHub — the head of the PR and the start of its diff |
-| Step 3a | `kaji pr view [pr_id]` — PR title / description / state / linked Issue |
-| Step 3b | `git diff <M> <P>` — the diff under review itself |
-| Step 3c | `kaji pr review-comments [pr_id]` — existing inline findings |
-| Step 3d | `kaji pr reviews [pr_id]` — bodies of the past reviews |
-| Step 3e | `kaji pr view [pr_id] --json comments` — conversation outside the inline comments |
-| Step 4 | `kaji issue read-verdicts [issue_id] --for review`, and the tests and the gate unless that record covers the head of the PR |
-
-If one of these fetches fails, return `ABORT`; do not treat it as "none".
 
 ## Steps
 
@@ -133,46 +82,24 @@ Never write the base name itself into a command: a branch name can contain `$(..
 variable and `@uri` as above. In the result of Step 6 the name is safe, because the quoted `'EOF'` stops the shell from
 reading it.
 
-### Step 3: Collect the review input
+### Step 3: Read the PR, the diff, and the existing findings
 
-#### 3a. Get the PR overview (required)
+Do not decide before you have read all of these and the contract of Step 5. If one of these commands fails (the diff, for example, in
+a shallow clone without M), return `ABORT`; do not treat it as "none".
 
 ```bash
+# The purpose and the scope of the PR
 kaji pr view [pr_id]
-```
-
-Read the title / description / state / linked Issue and understand the purpose and scope of the PR.
-
-#### 3b. Get the diff itself (required)
-
-```bash
+# The whole diff under review
 cd [worktree_dir] && git diff <M> <P>
-```
-
-The whole code diff under review. The main input for the decision. If the diff is large, check the main files
-individually. If the command fails (for example, a shallow clone without M), return `ABORT`.
-
-#### 3c. Get existing inline findings (required)
-
-```bash
+# The existing findings: inline comments, reviews, conversation
 kaji pr review-comments [pr_id] --jq '.[] | {id, in_reply_to_id, path, line, body, user: .user.login}'
-```
-
-The root comment ID of a thread is `in_reply_to_id`, or `id` when that is null.
-
-#### 3d. Get the bodies of the past reviews (required)
-
-```bash
 kaji pr reviews [pr_id] --jq '.[] | {html_url, user: .user.login, state, submitted_at, body}'
-```
-
-#### 3e. Get the conversation (required)
-
-```bash
 kaji pr view [pr_id] --json comments --jq '.comments[] | {url, author: .author.login, createdAt, body}'
 ```
 
-Follow any policy already settled in the discussion. Step 5 sorts the findings of 3c to 3e.
+- The root comment ID of a thread is `in_reply_to_id`, or `id` when that is null.
+- Follow any policy already settled in the conversation.
 
 ### Step 4: Tests and gate
 
@@ -195,29 +122,34 @@ made by hand, a later `RETRY`); `reason` tells why.
   ordinary finding.
 - An `ABORT` decided here does not end the review: go on to Step 5, so that the findings stay in the comment of Step 6.
 
-### Step 5: Evaluate the review aspects and the existing findings
+### Step 5: Review the diff and sort the existing findings
 
 #### Contract to compare with
 
 Use the design document `[design_dir]/issue-[issue_id]-*.md` when the version under review has one. Otherwise use the
 Decisions and Completion criteria of the Issue body, without the Post-workflow checks. The choice does not depend on the workflow
-or on a verdict marker. A missing design document alone is neither ❌ nor a reason to send the PR back.
+or on a verdict marker. A missing design document alone is not a reason to send the PR back.
 
-#### Aspects
+#### What to look at
 
-Inherit the review aspects of `kaji-issue-review-code`. Read "design document" in aspects 1 / 3 / 4 / 5 as the contract above:
+1. **Contract**: does the diff do everything the contract asks for, as the contract says?
+2. **Code**: is it correct, including errors (nothing swallowed), boundary values, and null? Are the names, the separation of
+   responsibilities, and the duplication acceptable, and does it follow the conventions of the `develop` procedure?
+3. **Tests**: was the verification that the contract defines done, except what the design review approved leaving out? Do the tests
+   cover the behavior that the diff adds or changes? When no permanent test was added, does the reason agree with the conventions of
+   the `test` procedure?
+4. **Documents**: search the documents of the repository for what the diff changes. Is every document that needs an update updated?
+   The list in the contract is a forecast: a document that it does not list can need an update, and one that it marks as not affected
+   needs none unless the change requires it. Does any document contradict the change? Do the permanent documents that the contract
+   decided on exist, and do they stand on their own?
+5. **Scope**: is there a change that the contract does not cover?
 
-1. **Design document consistency**: does the diff match `[design_dir]/issue-[issue_id]-*.md`?
-2. **Code quality**: naming / separation of responsibilities / removal of duplication / error handling
-3. **Test evidence**: was the verification defined in the design document's "Test strategy" performed?
-4. **Docs updates**: were the items marked "yes" in the design document's "Affected documents" updated?
-5. **Scope mixing**: are there changes beyond the scope boundary of the design document?
-
-Judge each aspect as ✅ / ⚠️ / ❌, and list the items with ❌ or ⚠️ as Must Fix / Should Fix.
+Report every problem you find, as `Must Fix` (it has to be fixed before the merge: one row of the Remaining items) or `Should Fix`
+(it does not send the PR back). Do not grade the points above one by one.
 
 #### Existing findings
 
-Sort every finding of Step 3c to 3e, whoever wrote it, by whether it applies to P. `kaji pr review-comments` does not tell
+Sort every existing finding of Step 3, whoever wrote it, by whether it applies to P. `kaji pr review-comments` does not tell
 whether a thread is resolved: decide from the replies and the current code.
 
 | State | Handling |
@@ -250,71 +182,22 @@ gh api "repos/<owner>/<repo>/compare/$base...<P>" --jq .merge_base_commit.sha
 Then choose the status by "Status selection criteria", and post the result for that decision. In "Tests and gate", write only the
 form that applies.
 
-#### For Approve
+#### For Approve and Changes Requested
+
+Replace `<OPTION>` with `--approve` or `--request-changes`. For Approve, leave out "Findings (Must Fix)" and "Remaining items".
 
 ```bash
-kaji pr review [pr_id] --approve --body-file - <<'EOF'
+kaji pr review [pr_id] <OPTION> --body-file - <<'EOF'
 ## Initial code review result
 
+- Decision: (Approve / Changes Requested)
 - Reviewed diff: <full SHA of M>..<full SHA of P> (base: <base name>)
 - Contract: (path of the design document / Issue body)
 
-### Primary sources consulted
+### What was compared
 
-| Source | Result |
-|--------|----------|
-| `kaji pr view [pr_id]` | ✅ PR purpose / scope checked |
-| `git diff <M> <P>` | ✅ Full diff checked |
-| Existing findings (inline, reviews, conversation) | ✅ None that still applies and must be fixed |
-
-### Tests and gate
-
-<!-- When Step 4 used the record -->
-- Not run again: used the PASS of `<step>` (<created_at>, head <full SHA>)
-  - Recorded commands: `<command>` → exit code <N>, (result)
-
-<!-- When Step 4 ran them -->
-| Command | Exit code | Result |
-|---------|-----------|--------|
-| (each command that ran) | (exit code) | (summary of the output. For a comparison, its `verdict` and `regressions`) |
-
-### Aspect evaluation
-
-| Aspect | Result | Basis |
-|------|------|------|
-| Design document consistency | ✅ | (quote) |
-| Code quality | ✅ | (quote) |
-| Test evidence | ✅ | (quote) |
-| Docs updates | ✅ | (quote) |
-| Scope mixing | ✅ | (quote) |
-
-### Decision
-
-[x] Approve
-[ ] Changes Requested
-
-### Next step
-
-Merge the PR and clean up with `/kaji-issue-close [issue_id]`.
-EOF
-```
-
-#### For Changes Requested
-
-```bash
-kaji pr review [pr_id] --request-changes --body-file - <<'EOF'
-## Initial code review result
-
-- Reviewed diff: <full SHA of M>..<full SHA of P> (base: <base name>)
-- Contract: (path of the design document / Issue body)
-
-### Primary sources consulted
-
-| Source | Result |
-|--------|----------|
-| `kaji pr view [pr_id]` | ✅ |
-| `git diff <M> <P>` | ✅ |
-| Existing findings (inline, reviews, conversation) | ✅ / ❌ (IDs of the rows below) |
+- (what was compared with what, and the result: the parts of the contract, the code, the tests, the documents, your own
+  reproductions. Name the places and the commands, also when nothing was found)
 
 ### Tests and gate
 
@@ -327,16 +210,6 @@ kaji pr review [pr_id] --request-changes --body-file - <<'EOF'
 |---------|-----------|--------|
 | (each command that ran) | (exit code) | (summary of the output. For a comparison, its `verdict` and `regressions`. For a failure, the row it went to) |
 
-### Aspect evaluation
-
-| Aspect | Result | Basis |
-|------|------|------|
-| Design document consistency | ✅ / ⚠️ / ❌ | (quote) |
-| Code quality | ✅ / ⚠️ / ❌ | (quote) |
-| Test evidence | ✅ / ⚠️ / ❌ | (quote) |
-| Docs updates | ✅ / ⚠️ / ❌ | (quote) |
-| Scope mixing | ✅ / ⚠️ / ❌ | (quote) |
-
 ### Findings (Must Fix)
 
 - [ ] **Finding 1**: (the specific fix) — basis: (primary source)
@@ -347,20 +220,11 @@ kaji pr review [pr_id] --request-changes --body-file - <<'EOF'
 
 | ID | Summary | Basis | Origin |
 |----|------|------|------|
-| Finding 1 | (the fix requested) | (path:line and commit SHA; inline comment ID) | `Initial` |
+| Finding 1 | (the fix requested) | (path:line and commit SHA; root comment ID of an inline comment) | `Initial` |
 
 ### Suggestions (Should Fix)
 
 - (the specific fix)
-
-### Decision
-
-[ ] Approve
-[x] Changes Requested
-
-### Next step
-
-Please address the findings with `/kaji-pr-fix [issue_id]`.
 EOF
 ```
 
@@ -385,14 +249,7 @@ ABORT: neither approved nor sent back.
 
 ### Tests and gate
 
-<!-- When Step 4 used the record -->
-- Not run again: used the PASS of `<step>` (<created_at>, head <full SHA>)
-  - Recorded commands: `<command>` → exit code <N>, (result)
-
-<!-- When Step 4 ran them -->
-| Command | Exit code | Result |
-|---------|-----------|--------|
-| (each command that ran) | (exit code) | (summary of the output. For a comparison, its `verdict` and `regressions`. Write "not run" for a command that did not run) |
+(the form of the template above that applies. Write "not run" for a command that did not run)
 
 ### Findings so far
 
@@ -400,28 +257,9 @@ ABORT: neither approved nor sent back.
 EOF
 ```
 
-> **Rule compliance**: Do not write an auto-close hazard pattern (`Clos(e[sd]?|ing)` / `Fix(e[sd]|ing)?` /
-> `Resolv(e[sd]?|ing)` / `Implement(s|ing|ed)?` directly followed by `#[0-9]`) in the body.
-> Refer to findings uniformly as `Finding N` / `point N` / `Must Fix item N`
-> ([`docs/dev/shared_skill_rules.md`](../../../docs/dev/shared_skill_rules.md) § auto close keyword avoidance rule).
-
-### Step 7: Completion report
-
-```
-## Initial code review complete
-
-| Item | Value |
-|------|-----|
-| PR | [pr_ref] |
-| Issue | [issue_ref] |
-| Decision | Approve / Changes Requested / ABORT |
-
-### Next step
-
-- Approve: merge the PR and clean up with `/kaji-issue-close [issue_id]`
-- Changes Requested: address the findings with `/kaji-pr-fix [issue_id]`
-- ABORT: (how to resume)
-```
+In every body, refer to a finding as `Finding N`, and never write a closing keyword directly followed by `#N`: the convention of
+[docs/dev/shared_skill_rules.md](../../../docs/dev/shared_skill_rules.md#auto-close-keyword-avoidance) § Auto-close keyword
+avoidance also applies to the body of a review.
 
 ## Verdict output
 
@@ -433,8 +271,8 @@ status: PASS
 reason: |
   Posted the initial review of the PR as Approve
 evidence: |
-  All aspects ✅, no remaining item, the tests and the gate passed on <SHA>, the head of the PR (record of <step> / run here),
-  kaji pr review --approve posted
+  Compared the diff with the contract, no remaining item, the tests and the gate passed on <SHA>, the head of the PR
+  (record of <step> / run here), kaji pr review --approve posted
 suggestion: |
   Proceed to merge with /kaji-issue-close [issue_id]
 ---END_VERDICT---
