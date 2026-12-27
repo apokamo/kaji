@@ -188,6 +188,22 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- **`/kaji-issue-fix-ready` follows the shared rules and no longer repeats them** (#804).
+  - It edits the Issue body in a file and passes the file to kaji. It used to pass the
+    body as an argument in double quotes, where the shell expands backquotes and `$`.
+  - It corrects the `type:` label when it agrees with a finding about it, and records
+    the labels before and after the change. When the running workflow cannot handle the
+    label that fits, it returns `ABORT`.
+  - It says what to do when a finding asks for a human decision or its source: write
+    what is missing when it exists. Otherwise write an AI assumption when the decision
+    can be changed later, and return `ABORT` when it cannot.
+  - It returns `ABORT` when the latest `RETRY` comment has no rows in the Remaining
+    items, or when the place for temporary files cannot be resolved. All reasons for
+    `ABORT` are in one table.
+  - The completion report on stdout is gone. The Issue comment and the verdict carry
+    the same information.
+  - Unchanged: the condition for `PASS`, the other reasons for `ABORT`, the columns of
+    the Disposition table, the verdict values and the verdict marker.
 - **`/kaji-issue-review-ready` sends an Issue back only for a problem that causes
   trouble if the work starts as is** (#802). It used to return `RETRY` for any
   finding, including a missing section or the format of a check timing.

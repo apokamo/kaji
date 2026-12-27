@@ -430,24 +430,8 @@ consumer が別々に管理され、突き合わせる機構がないため sile
 ```markdown
 ## 入力
 
-### ハーネス経由（コンテキスト変数）
-
-| 変数 | 型 | 説明 |
-|------|-----|------|
-| `issue_id` | str | 正規化済み Issue ID（GitHub Issue 番号） |
-| `issue_ref` | str | 人間可読の Issue 参照（`#<issue_id>`） |
-| `step_id` | str | 現在のステップ ID |
-
-### 手動実行（スラッシュコマンド）
-
-$ARGUMENTS = <issue_id>
-
-### 解決ルール
-
-コンテキスト変数 `issue_id` が存在すればそちらを使用。
-なければ `$ARGUMENTS` の第1引数を `issue_id` として使用。
-
-`issue_ref` はハーネス経由ではプロンプトに自動注入される（`prompt.py` 側で provider 別に整形）。手動実行時は `issue_id` から `#<issue_id>` として導出する。
+ワークフローでは、コンテキスト変数の `issue_id` と `issue_ref` を使う。手動実行では、`issue_id` は `$ARGUMENTS` の
+第1引数、`issue_ref` は `#<issue_id>` とする。
 ```
 
 **優先順位**: コンテキスト変数 > `$ARGUMENTS`。ハーネスが変数を注入している場合はそちらを使い、手動実行時は従来通り `$ARGUMENTS` から取得する。
@@ -462,9 +446,12 @@ $ARGUMENTS = <issue_id>
 
 ### fix スキルのレビュー結果取得
 
-`kaji-issue-fix-code` と `kaji-issue-fix-design` は、ハーネス経由でも手動実行でも、入力にする判定を `kaji issue read-verdicts` で取得する。Issue コメントを自分で探さない。終了コードが 0 でなければ、skill は `ABORT` を返す。`previous_verdict` は補助情報で、workflow の step に `resume` があるときだけ渡される。
+`kaji-issue-fix-ready`、`kaji-issue-fix-design`、`kaji-issue-fix-code` は、ハーネス経由でも手動実行でも、入力にする判定を `kaji issue read-verdicts` で取得する。Issue コメントを自分で探さない。終了コードが 0 でなければ、skill は `ABORT` を返す。`previous_verdict` は補助情報で、workflow の step に `resume` があるときだけ渡される。
 
 ```bash
+# kaji-issue-fix-ready
+kaji issue read-verdicts [issue_id] --for fix-ready
+
 # kaji-issue-fix-code
 kaji issue read-verdicts [issue_id] --for fix-code
 

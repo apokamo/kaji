@@ -429,24 +429,8 @@ Use an `## Input` section instead of `## Arguments`, and describe both input sou
 ```markdown
 ## Input
 
-### Via the harness (context variables)
-
-| Variable | Type | Description |
-|------|-----|------|
-| `issue_id` | str | Normalized Issue ID (GitHub Issue number) |
-| `issue_ref` | str | Human-readable Issue reference (`#<issue_id>`) |
-| `step_id` | str | Current step ID |
-
-### Manual execution (slash command)
-
-$ARGUMENTS = <issue_id>
-
-### Resolution rule
-
-If the context variable `issue_id` exists, use it.
-Otherwise, use the first argument of `$ARGUMENTS` as `issue_id`.
-
-Via the harness, `issue_ref` is injected automatically into the prompt (formatted per provider in `prompt.py`). In manual execution, derive it from `issue_id` as `#<issue_id>`.
+In a workflow, use the context variables `issue_id` and `issue_ref`. In a manual run, `issue_id` is the first argument of
+`$ARGUMENTS`, and `issue_ref` is `#<issue_id>`.
 ```
 
 **Priority**: context variables > `$ARGUMENTS`. When the harness injects the variables, use them; in manual execution, get the values from `$ARGUMENTS` as before.
@@ -461,9 +445,12 @@ the `issue_id` from `$ARGUMENTS` to `kaji issue start` (Issue #569).
 
 ### Getting review results in fix skills
 
-`kaji-issue-fix-code` and `kaji-issue-fix-design` get the verdict they use as input with `kaji issue read-verdicts`, whether via the harness or run manually. They do not search the Issue comments themselves. On any exit code other than 0, the skill returns `ABORT`. `previous_verdict` is only supplementary information, and it is passed only to workflow steps with `resume`.
+`kaji-issue-fix-ready`, `kaji-issue-fix-design`, and `kaji-issue-fix-code` get the verdict they use as input with `kaji issue read-verdicts`, whether via the harness or run manually. They do not search the Issue comments themselves. On any exit code other than 0, the skill returns `ABORT`. `previous_verdict` is only supplementary information, and it is passed only to workflow steps with `resume`.
 
 ```bash
+# kaji-issue-fix-ready
+kaji issue read-verdicts [issue_id] --for fix-ready
+
 # kaji-issue-fix-code
 kaji issue read-verdicts [issue_id] --for fix-code
 
