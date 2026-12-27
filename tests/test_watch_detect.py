@@ -419,6 +419,29 @@ def test_decide_launch_ignores_handoff_followed_by_recovered() -> None:
     assert decide_launch(STALL, _issue(), ledger, RUNNING_PROGRESS).action == "launch"
 
 
+def test_recovered_ends_handoff_even_when_clock_went_back() -> None:
+    # 新旧は記録の順番で決める（#821）。時計が戻ると、後から書いた recovered の時刻が前になる
+    recovered = _record(IDLE, "recovered", NOW - timedelta(milliseconds=5), RUNNING_PROGRESS)
+    ledger = _handoff_on(IDLE, RUNNING_PROGRESS, recovered)
+    assert _detect(_issue(), ledger=ledger).suppressed == frozenset()
+    assert decide_launch(STALL, _issue(), ledger, RUNNING_PROGRESS).action == "launch"
+
+
+@pytest.mark.parametrize("offset_ms", [-5, 0])
+def test_handoff_after_recovered_suppresses_regardless_of_time(offset_ms: int) -> None:
+    # 復旧の後の handoff は、時刻が recovered より前でも同じでも有効（#821）
+    recovered_at = NOW + timedelta(milliseconds=10)
+    again_at = recovered_at + timedelta(milliseconds=offset_ms)
+    ledger = _handoff_on(
+        IDLE,
+        RUNNING_PROGRESS,
+        _record(IDLE, "recovered", recovered_at, RUNNING_PROGRESS),
+        _record(IDLE, "handoff", again_at, RUNNING_PROGRESS),
+    )
+    assert _detect(_issue(), ledger=ledger).suppressed == frozenset({101})
+    assert decide_launch(STALL, _issue(), ledger, RUNNING_PROGRESS).action == "skip"
+
+
 def test_decide_launch_ignores_unrelated_read_errors() -> None:
     issue = _issue()
     errors = [{"path": "101/session-state.json", "kind": "invalid", "message": "broken"}]

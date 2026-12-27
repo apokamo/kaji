@@ -141,8 +141,11 @@ Detection uses facts and the ledger, not label transitions, so a second failed r
 Issue that is already `state:aborted` is still detected. Each event is persisted before any
 label change and launched at most once (`detected` → `launching` → `launched`, or
 `launch_failed` after 3 attempts; then start `/kaji-watch-triage <event-file>` by hand).
-No triage tab is launched while a `watch-triage-<issue>` tab is open, or after a `handoff`
-record until the Issue's progress changes. While the tab is open, `pane_idle` and `log_stall`
+No triage tab is launched while a `watch-triage-<issue>` tab is open, or while the latest
+record of the Issue is a `handoff` and its progress has not changed since. A later record
+such as `recovered` therefore ends the suppression. The latest record is the last line for the
+Issue in `records.jsonl`; the recorded times are not compared, because the clock can go back
+(Issue #821). While the tab is open, `pane_idle` and `log_stall`
 are not raised, but a new failed run is still recorded as an `aborted` event and reported;
 its triage tab is launched after the open tab is closed. At most one triage tab is launched
 per Issue per poll. Tab panes are resolved by joining `herdr tab list` with `herdr pane list`
