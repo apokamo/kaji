@@ -138,7 +138,8 @@ if it is not `github`, **do not proceed to the following steps; output an ABORT 
    ```
 
    Check the **Disposition table** of the latest "Response to review findings" comment (the overall summary) and the input named in its
-   header (the latest Changes Requested on the PR, or the Remaining items of the latest pr-verify result) ([_shared/rebuttal.md](../_shared/rebuttal.md) § 1.2).
+   header (what `kaji-pr-fix` chose as its input: a review by Codex or a person, or the Remaining items of a `review` / `pr-verify`
+   result. Do not choose the latest review again) ([_shared/rebuttal.md](../_shared/rebuttal.md) § 1.2).
    If the Disposition table or the versions are missing, mark the affected rows `Unresolved / remains` following § 1.4. For inline findings,
    note `id` and `in_reply_to_id` (to map which finding belongs to which thread in Step 3.5).
 

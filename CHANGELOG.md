@@ -188,6 +188,26 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- **`/kaji-pr-fix` reads the review that sent the PR back, and no longer repeats the
+  shared rules** (#807).
+  - It accepts the automatic Codex review that `review-poll` sends back. That review
+    arrives as `COMMENTED`, and the skill told the agent to return `ABORT` unless a
+    review was `CHANGES_REQUESTED`.
+  - In a workflow it finds the step that sent the PR back in `run.log`, and uses only
+    the review or the Remaining items of that step. It returns `ABORT` when it cannot
+    identify them, instead of using an older review or the findings of another person.
+  - In a manual run it still uses the latest Changes Requested. When there is none, it
+    uses the Codex review of the current head, unless a later Approve closed it.
+  - It commits only the files of the fix. It used to commit every change in the
+    worktree. When a file that it must fix already has an unrelated change, it stops
+    with `ABORT`. Commit or move that change, then run the skill again.
+  - It compares with the baseline when tests already failed at the start of the work,
+    like `/kaji-issue-fix-code`. Both skills read these rules from the new file
+    `_shared/fix-commit.md`.
+  - The completion report on stdout is gone. The PR comment and the verdict carry the
+    same information.
+  - Unchanged: the condition for `PASS`, the other reasons for `ABORT`, the columns of
+    the Disposition table, and `/kaji-issue-fix-code`.
 - **`/kaji-issue-fix-ready` follows the shared rules and no longer repeats them** (#804).
   - It edits the Issue body in a file and passes the file to kaji. It used to pass the
     body as an argument in double quotes, where the shell expands backquotes and `$`.

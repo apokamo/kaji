@@ -44,6 +44,7 @@ The six design and code skills (`kaji-issue-review-*` / `kaji-issue-fix-*` / `ka
 | Worktree path resolution | `.claude/skills/_shared/worktree-resolve.md` | Get the worktree path from the NOTE block in the Issue body |
 | Reporting unrelated problems | `.claude/skills/_shared/report-unrelated-issues.md` | Procedure for reporting unrelated problems found during work |
 | Rebutting review findings | `.claude/skills/_shared/rebuttal.md` | Rules for the disposition table, when a rebuttal is allowed, result categories, regressions caused by the fix, and send-backs from the final check of the docs workflow |
+| Committing a fix | `.claude/skills/_shared/fix-commit.md` | Used by `kaji-issue-fix-code` and `kaji-pr-fix`: checking the changes that are already in the worktree, the pass condition of the gate, and committing only the files of the fix |
 | `Must Fix`, required outcomes, and proportionate fixes | `.claude/skills/_shared/review-proportionality.md` | Used only by the design and code review / fix / verify skills: the definition of `Must Fix`, the required outcome and reason of a Must Fix item, the scope of an agreed fix, the three-item comparison for rebuttal condition 4, the `Not a Must Fix` rebuttal, and verifying an alternative fix, another path with the same cause, and added responsibilities |
 | Critical decisions and provenance | `.claude/skills/_shared/critical-decision-checklist.md` | Classification of human decisions / AI assumptions / one-way doors and the stop conditions |
 

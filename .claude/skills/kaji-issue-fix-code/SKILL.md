@@ -69,19 +69,8 @@ Decide `Agree` or `Rebuttal` **one at a time** for each row of the Remaining ite
 
 ### Step 3: Make the fixes
 
-1. **Check the changes that are already there**, before you change any file:
-
-   ```bash
-   git -C [worktree_dir] status --porcelain --untracked-files=all
-   ```
-
-   | Listed file | Handling |
-   |-------------|----------|
-   | Changed for the `Agree` rows of this fix (for example, an interrupted earlier fix) | Continue from it, and include it in the commit |
-   | Any other change, or one you cannot tell, in a file you are not going to fix | Leave the file and its staged state as they are, and keep it out of the commit |
-   | Any other change, or one you cannot tell, in a file you are going to fix | Stop before changing that file: do not commit, and return `ABORT`. In the `suggestion`, name the file and say to commit or move the existing change, then run this skill again |
-
-   When it turns out during the fix that another file must change, check it against this list before changing it.
+1. **Check the changes that are already there**, before you change any file, following
+   [_shared/fix-commit.md § 1](../_shared/fix-commit.md#1-check-the-changes-that-are-already-there).
 
 2. **Fix the code**:
    Fix the code only for `Agree` rows. Do not fix `Rebuttal` rows.
@@ -89,30 +78,13 @@ Decide `Agree` or `Rebuttal` **one at a time** for each row of the Remaining ite
 3. **Quality check (required before committing)**:
 
    Run the `commit` procedure resolved with [_shared/project-procedures.md](../_shared/project-procedures.md)
-   in `[worktree_dir]`, and **do not commit until all criteria are met**. If something fails, fix the cause and run it again.
+   in `[worktree_dir]`. Do not commit until it meets [_shared/fix-commit.md § 2](../_shared/fix-commit.md#2-pass-condition-of-the-gate).
    If a required procedure (`test` / `commit`) is missing, stop before running the tests or committing and return `ABORT` with the missing-procedure report of [_shared/project-procedures.md](../_shared/project-procedures.md).
-
-   - If a non-destructive format check of the gate FAILs on formatting differences, format with the formatter
-     that the repository's procedures name, include the resulting diff in the commit, and check again.
-   - How the baseline artifact changes the gate and the tests:
-     [_shared/project-procedures.md § Baseline artifact](../_shared/project-procedures.md#baseline-artifact).
-     When a comparison is needed, it must report 0 regressions.
-   - A missing artifact means a workflow without a baseline step only when you can confirm that; otherwise the baseline
-     is missing. A missing or stale baseline is a failed gate, not a pass
-     (stale: [docs/dev/baseline-check.md](../../../docs/dev/baseline-check.md)).
 
 ### Step 4: Commit
 
-```bash
-cd [worktree_dir] && git --literal-pathspecs add -- <fix-files> && git --literal-pathspecs commit -m "fix: address review feedback for [issue_ref]" -- <fix-files>
-```
-
-`<fix-files>` are the files changed for the `Agree` rows, including formatted, added and deleted files, and both paths of a
-rename. Leave out the files that Step 3 keeps out of the commit, even if the formatter changed them. `git add` fails on a path
-that `git rm` or `git mv` already removed; leave such a path out of `git add` only.
-
-Quote each path for the shell, and keep `--literal-pathspecs`: otherwise a name such as `[id].tsx` also matches `i.tsx`, and
-the staged state of that file is lost.
+Commit following [_shared/fix-commit.md § 3](../_shared/fix-commit.md#3-commit-only-the-files-of-the-fix), with the message
+`fix: address review feedback for [issue_ref]`.
 
 If every row is `Rebuttal` and there is no diff, do not create a commit (write the same SHA as the pre-fix and post-fix versions of the Disposition table).
 

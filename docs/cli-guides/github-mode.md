@@ -181,8 +181,8 @@ compatibility contract.
     the self-PR fallback are written through the Issue Comments API
     (`/repos/<repo>/issues/<N>/comments`). They are visible through
     `kaji pr view <pr> --comments`, but not through `kaji pr reviews <pr>`
-    (`/pulls/<N>/reviews`). The downstream `kaji-pr-fix` skill primarily reads via
-    `kaji pr view --comments`, so this is fine on the observation path.
+    (`/pulls/<N>/reviews`). The downstream `kaji-pr-fix` skill reads them with
+    `kaji pr view --json comments`, so this is fine on the observation path.
 - `kaji issue comment <id> --verdict-step <step> --verdict-status <STATUS>` adds
   a verdict marker to judgment comments (see section 2.1).
 - `kaji issue start <id>` runs the deterministic `kaji-issue-start` entry
