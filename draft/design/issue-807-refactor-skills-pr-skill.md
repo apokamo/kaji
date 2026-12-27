@@ -134,12 +134,17 @@ jq -sc --arg step "[step_id]" '
 
 | 状況 | 差し戻し元 |
 |---|---|
-| 結果に `step` がある | その工程。`review-poll`・`review`・`pr-verify` のどれでもなければ（独自の workflow）、手で始めたときと同じに扱う |
-| `none`: この実行は `pr-fix` から始まった（途中からの再開） | 同じ Issue の 1 つ前の実行（`<runs>/` の名前の順で直前）の `run.log` に同じコマンドを使う。`none` なら、さらに前を見る。`step` があれば、それが差し戻し元である。ただし、その `ended` の後に `review` か `pr-verify` の結果が PR にあれば、手で始めたときと同じに扱う。`other`、または前の実行がなければ、手で始めたときと同じに扱う |
+| 結果に `step` がある | その工程 |
+| `none`: この実行は `pr-fix` から始まった（途中からの再開） | 同じ Issue の 1 つ前の実行（`<runs>/` の名前の順で直前）の `run.log` に同じコマンドを使う。`step` があれば、その工程。`none` なら、さらに前を見る。次のどれかなら、今回の差し戻しを特定できないので `ABORT`: `other`（前の実行が別の工程で終わっている）、前の実行がない、`run.log` を読めない、その `ended` の後に `review` か `pr-verify` の結果が PR にある |
 | `verdict_path` がない | 手で始めた |
 | `verdict_path` はあるが、`run.log` を読めない | 特定できないので `ABORT` |
 
-#296 は途中からの再開の例である。`260712003340` の結果は `none` で、直前の `260711151512` は `review-poll` の差し戻し（head `fbded2d`）を返す。
+手で始めたときの決め方を使うのは、`verdict_path` がないときだけである。kaji が起動した実行で差し戻し元が分からないときに、手で始めたときの決め方で代えると、前の版や別の人の指摘を選びうる。
+
+途中からの再開の例:
+
+- #296: `260712003340` の結果は `none` で、直前の `260711151512` は `review-poll` の差し戻し（head `fbded2d`）を返す。そのまま続けられる
+- #204: `2605280846` は `none` で、直前の `2605280213` は `review-poll` の開始で終わっているので `other`。どのレビューの差し戻しか分からないので `ABORT` にし、`review-poll` からの再実行を案内する
 
 ### 3. ① 入力の選び方
 
@@ -147,12 +152,14 @@ jq -sc --arg step "[step_id]" '
 |---|---|
 | `review-poll` | PR の今の head（`headRefOid`）に対する Codex のレビュー 1 件。`evidence` にある `on head <短い SHA>` が、今の head の先頭と一致しなければ `ABORT` |
 | `review`、`pr-verify` | その工程が `started` から `ended` の間に付けた結果 1 件の、残件表。結果は、`<!-- kaji-review: state=CHANGES_REQUESTED -->` で始まる PR のコメントか、状態が `CHANGES_REQUESTED` のレビュー |
+| それ以外の名前の工程（独自の workflow） | `evidence` が `codex-review-state:` で始まれば、`review-poll` と同じ。そうでなければ、`review` と同じく、その工程の `started` から `ended` の間に付いた Changes Requested 1 件。残件表がなければ、レビュー ID での対応付け |
 | 手で始めたとき | (1) 最新の Changes Requested（上の印のコメントか、状態が `CHANGES_REQUESTED` のレビュー）。`pr-verify` の結果もこれに含まれる。残件表があればその行、なければレビュー ID での対応付け。(2) 1 件もなければ、今の head に対する Codex のレビュー 1 件。ただし、その `submitted_at` より後に `review` か `pr-verify` の Approve の結果があれば、閉じているので `ABORT` |
 
 共通の決まり:
 
 - 選んだ 1 件だけを入力にする。前の版へのレビュー、別の人の指摘、人やほかの bot の `COMMENTED` で代えない。この skill のスレッド返信も `COMMENTED` のレビューとして並ぶが、投稿者が Codex ではないので選ばれない
-- 候補が 0 件、または 2 件以上あって決められないとき、取得に失敗したときは `ABORT`。取得の失敗を「0 件」とは扱わない
+- 手で始めたときの「最新」は、投稿の時刻（レビューは `submitted_at`、コメントは `createdAt`）が最も新しいもの。同じ時刻のレビューが複数あれば、`id` が最大のものにする（今の決まり）。コメントどうしも、URL の末尾の ID で同じように決める。コメントとレビューが同じ時刻なら、ID を比べられないので `ABORT`
+- 候補が 0 件、または上の決まりでも 1 件に決められないとき、取得に失敗したときは `ABORT`。取得の失敗を「0 件」とは扱わない
 - Codex のレビューは投稿者の id（`199175422`。`kaji-review-poll` と同じ）と `commit_id` で選び、状態では選ばない。同じ head に複数あれば、本文か根コメントに指摘があるものが 1 件のときだけ、それを使う
 - Approve の結果は、`state=APPROVED` の印のコメントか、状態が `APPROVED` のレビューのうち、本文が `kaji-review` か `kaji-pr-verify` の報告であるもの。人の Approve は、Codex の指摘を閉じたとは扱わない
 - `review`・`pr-verify` の結果に残件表がなければ `ABORT`。`rebuttal.md` § 1.2 は、これらの報告に必ず残件表があるとしている。残件表のない印のコメントはレビュー ID を持たず対応付けられないので、手で始めたときも `ABORT`
@@ -167,7 +174,7 @@ jq -sc --arg step "[step_id]" '
 
 ```bash
 kaji pr view [pr_id] --json headRefOid,comments --jq '{head: .headRefOid, results: [.comments[] | select(.body | startswith("<!-- kaji-review: state=")) | {url, createdAt, body}]}'
-kaji pr reviews [pr_id] --jq '[.[] | select((.user.id == 199175422 and .commit_id == "<head>") or .state == "CHANGES_REQUESTED" or .state == "APPROVED") | {id, html_url, user: .user.login, state, commit_id, submitted_at, body}]'
+kaji pr reviews [pr_id] --jq '[.[] | select((.user.id == 199175422 and .commit_id == "<head>") or .state == "CHANGES_REQUESTED" or .state == "APPROVED") | {id, html_url, user: .user.login, state, commit_id, submitted_at, body}] | sort_by(.submitted_at, .id)'
 kaji pr review-comments [pr_id] --jq '[.[] | select(.pull_request_review_id == <review id> and .in_reply_to_id == null) | {id, path, line, body}] | sort_by(.id)'
 ```
 
@@ -254,13 +261,13 @@ kaji pr review-comments [pr_id] --jq '[.[] | select(.pull_request_review_id == <
 | 判断 | 方針 | 出典または仮定 | 設計での詳細化 |
 |---|---|---|---|
 | PR のレビューの後の skill を整理する | `kaji-pr-fix` だけを扱う | 起票は人の決定（保守者の指示、2026-12-27。Issue 本文「重要判断」1）。`pr-verify` を分けることは #710 による | なし |
-| 入力の選び方 | Issue の「入力の選び方」の表 | AI の仮定（Issue「重要判断」2。後から変えられる）。方針確認の round 1〜3 で確認済み | 「方針」3 |
+| 入力の選び方 | Issue の「入力の選び方」の表。手で始めたときの同時刻の決め方は、今の決まりのまま | AI の仮定（Issue「重要判断」2。後から変えられる）。根拠: 担当が 9 件で行った扱いと同じで、方針確認の round 1〜3 で確かめた。review-code が、「変更固有の検証」の事例の当てはめと、Medium・Large の入力のテストで確かめる。merge の後は、実案件 3 件の照合（Issue「ワークフロー完了後の確認項目」） | 「方針」3 |
 | 差し戻し元を何で決めるか | `run.log` の直前の `step_end` | AI の仮定。根拠: `previous_verdict` は渡されず、`review-poll` は PR に書かない。`run.log` はプログラムが読む正本で、74 件の記録で確かめた。review-design で確かめる | 「方針」2 |
-| 途中からの再開 | 前の実行の `run.log` をたどる。だめなら手で始めたときと同じ | 方針確認の申し送り「手動の実行と途中からの再開も区別する」（`#issuecomment-8112516859`）。たどり方は AI の仮定。review-design で確かめる | 「方針」2 |
-| 独自の workflow で、工程の名前が 3 つと違うとき | 手で始めたときと同じ | AI の仮定。根拠: 必ず `ABORT` にすると、今動いている独自の workflow が止まる。review-design で確かめる | 「方針」2 |
-| head が変わった、または Codex のレビューが複数ある | 特定できなければ `ABORT` | 同じ申し送り。指摘があるものが 1 件ならそれを使うことは AI の仮定。verify-code で確かめる | 「方針」3 |
-| レビューを選ぶ script をなくす | 決まりと短い取得の例だけにする | AI の仮定（Issue「重要判断」3） | 「方針」3。`run.log` を読む jq は、レビューではなく差し戻し元を調べるもので、止める処理を含まない |
-| ②③ の文の置き場所 | `_shared/` の新しいファイル 1 つ | AI の仮定（Issue「重要判断」4 の第一案） | 「方針」4 |
+| 途中からの再開 | 前の実行の `run.log` をたどる。特定できなければ `ABORT` | 特定できないときの `ABORT` は、Issue「入力の選び方」。再開を区別することは、方針確認の申し送り（`#issuecomment-8112516859`）。たどり方は AI の仮定で、根拠は #296 と #204 の記録。verify-design と、review-code が事例の当てはめで確かめる | 「方針」2 |
+| 独自の workflow で、工程の名前が 3 つと違うとき | 名前ではなく、`evidence` の形と、その工程の時間内に付いた結果で決める。決まらなければ `ABORT` | AI の仮定。根拠: 名前だけで `ABORT` にすると、今動いている独自の workflow が止まる。手で始めたときの決め方で代えると、差し戻しと無関係なレビューを選びうる。verify-design と review-code で確かめる | 「方針」3 |
+| head が変わった、または Codex のレビューが複数ある | 特定できなければ `ABORT` | 同じ申し送り。指摘があるものが 1 件ならそれを使うことは AI の仮定。根拠: 指摘のないレビューからは処置表の行ができない。review-code が、`pr-fix` の文面で確かめる | 「方針」3 |
+| レビューを選ぶ script をなくす | 決まりと短い取得の例だけにする | AI の仮定（Issue「重要判断」3。後から変えられる）。根拠: 一度も当てはまっておらず、担当は script なしで 9 件とも正しく選んだ。review-code が、残す決まり（レビュー ID、根コメント、番号の順、統合、取得の失敗）を消した行と照合し、Large の取得の例のテストで確かめる。merge の後は、実案件 3 件で入力の取り違えを見る | 「方針」3。`run.log` を読む jq は、レビューではなく差し戻し元を調べるもので、止める処理を含まない |
+| ②③ の文の置き場所 | `_shared/` の新しいファイル 1 つ | AI の仮定（Issue「重要判断」4 の第一案。後から変えられる）。根拠: 2 つの skill だけが使う手順で、`project-procedures.md` はほかの多くの skill も読む。review-code が、移した文の 1 文ずつの照合と、照合先を移した `fix-code` の git のテストで確かめる | 「方針」4 |
 | 表にない食い違い | 直さず記録する | Issue 本文「対象スコープ」 | 「方針」8 |
 
 後から変えにくい判断で、未決のものはない。どれも手順書の文章で、記述の単位で戻せる。
@@ -295,7 +302,9 @@ runtime のコード変更（agent に渡す指示が変わる）と、文書の
 | 維持 | スレッドの返信先が入力の行の ID だけで、返信した ID を処置表に書く（`test_pr_fix_replies_only_to_input_inline_ids` から、`REPLY_IDS` など文面を固定した照合を外す） |
 | 整理 | `fix-code` と `pr-fix` の両方が `fix-commit.md` の実在する 3 つの節を指し、手順の文を持たない。`git status` の確認が修正の前にある |
 | 整理 | 始める前の変更の確認と commit のテスト（git を実行する 3 件）の照合先を `fix-commit.md` に移し、2 つの skill の commit の文で通す |
-| 整理 | 入力の表が、`review-poll`・`review`・`pr-verify`・手で始めたときの 4 つを分ける。Codex は今の head のものだけで、Approve の後は `ABORT`。取得の失敗と、特定できない場合は `ABORT`。`git add .` がない |
+| 整理 | 入力の表が、`review-poll`・`review`・`pr-verify`・手で始めたときと、それ以外の工程を分ける。Codex は今の head のものだけで、Approve の後は `ABORT`。取得の失敗と、特定できない場合は `ABORT`。`git add .` がない |
+| 整理 | 途中からの再開で、`other`・前の実行がない・`run.log` を読めない・後に別の結果がある、のどれも `ABORT` になり、手で始めたときの決め方に移らない。手で始めたときの決め方は、`verdict_path` がないときだけに使う |
+| 整理 | 手で始めたときの「最新」が、時刻、次に `id` の最大で決まる |
 | 整理 | `rebuttal.md` の行が、同じ差し戻し元と、取得の失敗での `ABORT` を挙げる（`test_rebuttal_pr_fix_row_…` を置き換える）。`pr-verify` は、最新のレビューを選び直さない |
 | 整理 | status の表の `ABORT` が、「方針」5 の 6 つを挙げる |
 
@@ -308,8 +317,8 @@ runtime のコード変更（agent に渡す指示が変わる）と、文書の
 
 `test_skill_rebuttal_markers.py`（`large_local`）は、なくす script を実行している。偽の `gh` の上で実際の `kaji` を動かす仕組みを残し、対象を、書かれている短い例に替える。
 
-- `run.log` を読むコマンド: `review-poll`・`review`・`pr-verify` の差し戻しと 2 回目の `pr-fix` で、直前の工程を返す。`--from pr-fix` の実行は `none`、別の工程が最後の実行は `other` を返す
-- レビューの例: 今の head に対する Codex の `COMMENTED` と人の `CHANGES_REQUESTED` を返し、前の版への Codex のレビュー、人の `COMMENTED`、この skill の返信は返さない。2 ページ目にあるものも返す
+- `run.log` を読むコマンド: `review-poll`・`review`・`pr-verify` の差し戻しと 2 回目の `pr-fix` で、直前の工程を返す。`--from pr-fix` の実行は `none`、#204 の形（別の工程の開始で終わった実行）は `other` を返す
+- レビューの例: 今の head に対する Codex の `COMMENTED` と人の `CHANGES_REQUESTED` を返し、前の版への Codex のレビュー、人の `COMMENTED`、この skill の返信は返さない。2 ページ目にあるものも返す。`submitted_at` が同じ 2 件の `CHANGES_REQUESTED` は、`id` が大きいほうが最後に並ぶ
 - 根コメントの例: 選んだレビューの根コメントだけを ID の順に返し、返信と、ほかのレビューのものは返さない
 - どちらかの取得が途中のページで失敗したら、非 0 で終わり、一部を出さない
 
@@ -336,6 +345,9 @@ agent が指示どおり選ぶかを見る恒久テストは足さない。結�
 | Codex のレビューの後に、この skill の返信が並ぶ（#745 の 6505766596） | どれでも | 投稿者が Codex でないので選ばれない |
 | 人の `CHANGES_REQUESTED` の後、手で始めた。同じ人の後の `COMMENTED` もある | 手で始めた | `CHANGES_REQUESTED` のレビューの ID に属する指摘だけ |
 | #296: 中断した修正が commit されずに残っている | 途中からの再開（前の実行の `review-poll`） | `fix-commit.md` § 1 の 1 行目。続きから進め、commit に含める |
+| #204 の形: 前の実行が `review-poll` の開始で終わり、`pr-fix` から再開した。前の版への Changes Requested も残っている | 特定できない | `ABORT`。古い Changes Requested を選ばない |
+| 前の実行で `pr-verify` が差し戻し、`pr-fix` が中断した。再開の前に、人が別の `CHANGES_REQUESTED` を付けた | 途中からの再開（前の実行の `pr-verify`） | `pr-verify` の残件表だけ |
+| 人の `CHANGES_REQUESTED` が同じ時刻に 2 件あり、手で始めた | 手で始めた | `id` が大きいほうのレビューに属する指摘だけ |
 | 指摘と関係のない変更が残っている | どれでも | 直さないファイルなら commit に入れない。直すファイルなら `ABORT` |
 | #540: 着手時から失敗しているテストがある | どれでも | `known_failures` の比較で判定し、新しい失敗が 0 件なら commit する |
 
