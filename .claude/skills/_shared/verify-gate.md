@@ -1,13 +1,20 @@
-# Running the tests and the gate to confirm a fix (shared procedure)
+# Running the tests and the gate (shared procedure)
 
-What a skill that confirms a fix runs, when the run passes, and how it sorts a failure.
-Used by `kaji-issue-verify-code` and `kaji-pr-verify`. The skills point to the sections here and do not copy them.
+What to run, when the run passes, and how to sort a failure.
+Used by `kaji-issue-verify-code` and `kaji-pr-verify` to confirm a fix, and by `kaji-review` for the first review of a PR.
+The skills point to the sections here and do not copy them.
 
 ## 1. What to run
 
 Check the baseline artifact at the fixed path following [docs/dev/baseline-check.md](../../../docs/dev/baseline-check.md).
 A missing artifact means a workflow without a baseline step only when you can confirm that. When the artifact is missing
-otherwise, unreadable, or stale, the required comparison is impossible (§ 3).
+otherwise, unreadable, or stale, the required comparison is impossible (§ 3). For a PR, it is confirmed only when one of
+these holds. Do not decide it from the workflow that runs now: `/kaji-review-cycle` uses `dev.yaml` also for a PR that `docs`
+created.
+
+- The Issue has the label `type:docs`
+- The definition of the workflow that created the PR has no step with the skill `kaji-baseline-precheck`
+
 Do not search Issue comments as the source of truth.
 
 Resolve the `test` and `commit` procedures with [project-procedures.md](project-procedures.md) and run them from
@@ -47,3 +54,5 @@ Then never return `PASS`, whatever the cause. Sort each failure by its cause:
 | The required comparison is impossible | No row. `ABORT`: the baseline cannot be measured again after the implementation |
 
 In the row, write the failed command and its result in the Basis, and the required outcome and the reason in the Summary.
+
+The first review of a PR has no input finding and no fix diff, so only the last three rows can apply to it.

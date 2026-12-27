@@ -45,7 +45,7 @@ The six design and code skills (`kaji-issue-review-*` / `kaji-issue-fix-*` / `ka
 | Reporting unrelated problems | `.claude/skills/_shared/report-unrelated-issues.md` | Procedure for reporting unrelated problems found during work |
 | Rebutting review findings | `.claude/skills/_shared/rebuttal.md` | Rules for the disposition table, when a rebuttal is allowed, result categories, regressions caused by the fix, and send-backs from the final check of the docs workflow |
 | Committing a fix | `.claude/skills/_shared/fix-commit.md` | Used by `kaji-issue-fix-code` and `kaji-pr-fix`: checking the changes that are already in the worktree, the pass condition of the gate, and committing only the files of the fix |
-| Tests and gate when confirming a fix | `.claude/skills/_shared/verify-gate.md` | Used by `kaji-issue-verify-code` and `kaji-pr-verify`: what to run, the pass condition, and sorting the failures |
+| Tests and gate when confirming a fix or reviewing a PR | `.claude/skills/_shared/verify-gate.md` | Used by `kaji-issue-verify-code`, `kaji-pr-verify`, and `kaji-review` (when the code review did not pass the head of the PR): what to run, the pass condition, and sorting the failures |
 | `Must Fix`, required outcomes, and proportionate fixes | `.claude/skills/_shared/review-proportionality.md` | Used only by the design and code review / fix / verify skills: the definition of `Must Fix`, the required outcome and reason of a Must Fix item, the scope of an agreed fix, the three-item comparison for rebuttal condition 4, the `Not a Must Fix` rebuttal, and verifying an alternative fix, another path with the same cause, and added responsibilities |
 | Critical decisions and provenance | `.claude/skills/_shared/critical-decision-checklist.md` | Classification of human decisions / AI assumptions / one-way doors and the stop conditions |
 
@@ -115,7 +115,7 @@ agreed point for judgment comments. **The source of truth for the contract is th
     embed target / base / candidate in the marker. `kaji-release-starter` is a consumer of the resolver and
     does not add meta to its own verdict marker. `kaji-issue-review-code` adds `head` (the reviewed 40-character SHA) and
     `criteria` (the `digest` of `kaji issue criteria`), and `kaji-issue-verify-code` adds `head`, whatever the status.
-    `kaji issue prepare-pr` reads them. Keys are `^[a-z][a-z0-9_]*$`, values are
+    `kaji issue prepare-pr` and `kaji issue read-verdicts --for review` read them. Keys are `^[a-z][a-z0-9_]*$`, values are
     `^[A-Za-z0-9][A-Za-z0-9._/-]*$`. Markers without meta remain valid as before
 - **read-verdicts consumer (a step that reads past judgments when it starts)**: `kaji issue read-verdicts <issue_id>
   --for <step_id>` selects the past verdicts that the step `<step_id>` reads (Issue #720). A skill contains only the
@@ -136,6 +136,7 @@ agreed point for judgment comments. **The source of truth for the contract is th
   | `fix-change` | `kaji-issue-small-change-execute` | The latest `RETRY` of `review-change` / `verify-change` |
   | `review-change` | `kaji-issue-small-change-review` | The latest `change` `PASS` |
   | `verify-change` | `kaji-issue-small-change-review` | The latest `fix-change` `PASS`, and the latest `RETRY` of `review-change` / `verify-change` |
+  | `review` | `kaji-review` | The version that the code review passed: the latest verdict of `review-code` / `verify-code` when it is a valid `PASS` with `head`. The same selection as `kaji issue prepare-pr`. None (docs, dev-small, a later `RETRY`) is a normal result with the reason |
 
   - Output and exit codes: [github-mode.md](../cli-guides/github-mode.md) § 2.1.1. On any exit code other than 0 the
     skill returns `ABORT`. "Zero send-backs" and "first run" appear only as results with exit code 0

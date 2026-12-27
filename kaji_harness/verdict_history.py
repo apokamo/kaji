@@ -1,8 +1,8 @@
 """Issue コメントから過去の判定を読む規則。
 
 ``kaji issue read-verdicts``（Issue #720）と、``kaji issue resolve-verdict`` / ``kaji close`` が
-使う最新の marker の解決（``resolve_latest_verdict``）、``kaji issue prepare-pr`` が使う合格した版の
-解決（``resolve_passed_review``、Issue #800）を持つ。
+使う最新の marker の解決（``resolve_latest_verdict``）、``kaji issue prepare-pr`` と
+``read-verdicts --for review`` が使う合格した版の解決（``resolve_passed_review``、Issue #800 / #812）を持つ。
 
 「ある step が始めるときに読む過去の判定」を Issue コメントの列から選ぶ。差し戻しの数え方の
 ような skill をまたぐ契約を、SKILL.md ではなくコードの 1 つの表に置く（ADR 008 決定 3）。
@@ -105,7 +105,14 @@ class LatestCandidateRule:
     status: str
 
 
-ReadRule = RereviewRule | SendBackRule | CountRule | InputRule | LatestCandidateRule
+@dataclass(frozen=True)
+class PassedReviewRule:
+    """コードレビューが合格にした版。ないことも正常な結果で、その理由を返す。"""
+
+
+ReadRule = (
+    RereviewRule | SendBackRule | CountRule | InputRule | LatestCandidateRule | PassedReviewRule
+)
 
 
 def _final_check(*statuses: str) -> _Selector:
@@ -147,6 +154,7 @@ READ_RULES: Mapping[str, ReadRule] = MappingProxyType(
         "fix-change": InputRule((_REVIEW_CHANGE_RETRY,)),
         "review-change": InputRule((_Selector(("change",), ("PASS",)),)),
         "verify-change": InputRule((_Selector(("fix-change",), ("PASS",)), _REVIEW_CHANGE_RETRY)),
+        "review": PassedReviewRule(),
     }
 )
 
@@ -180,6 +188,8 @@ def read_verdicts(comments: Sequence[Comment], for_step: str) -> dict[str, objec
             return {**result, "back_count": len(_select(history, rule.targets))}
         case InputRule():
             return {**result, "inputs": _inputs(history, rule)}
+        case PassedReviewRule():
+            return {**result, **_passed_review(comments)}
 
 
 def _first_line(body: str) -> str:
@@ -343,10 +353,16 @@ class PassedReview:
     """コードレビューが合格にした版と、照合した完了条件。
 
     Attributes:
+        step: 合格にした step。
+        created_at: その判定の投稿の時刻。
+        body: その判定のコメントの全文。
         head: 合格にした commit の SHA。
         criteria: ``review-code`` が照合した完了条件の digest。
     """
 
+    step: str
+    created_at: str
+    body: str
     head: str
     criteria: str
 
@@ -368,19 +384,20 @@ def resolve_passed_review(comments: Sequence[Comment]) -> PassedReview:
         VerdictMarkerMalformedError: 最新の候補の marker が不正。古い合格には戻らない。
         VerdictMarkerMetaMissingError: ``head`` か ``criteria`` の記録がない。
     """
-    latest_step = next(
+    latest = next(
         (
-            step
+            (step, comment)
             for comment in reversed(comments)
             for step in _REVIEW_STEPS
             if is_verdict_marker_candidate(_first_line(comment.body), step=step)
         ),
         None,
     )
-    if latest_step is None:
+    if latest is None:
         raise VerdictMarkerNotFoundError(
             f"no verdict marker found for steps {' / '.join(_REVIEW_STEPS)}"
         )
+    latest_step, comment = latest
     status = resolve_latest_verdict(comments, step=latest_step).status
     if status != "PASS":
         raise VerdictMarkerNotFoundError(
@@ -388,4 +405,29 @@ def resolve_passed_review(comments: Sequence[Comment]) -> PassedReview:
         )
     passed = resolve_latest_verdict(comments, step=latest_step, required_meta=("head",))
     review = resolve_latest_verdict(comments, step=_REVIEW_STEP, required_meta=("criteria",))
-    return PassedReview(head=passed.meta["head"], criteria=review.meta["criteria"])
+    return PassedReview(
+        step=latest_step,
+        created_at=comment.created_at,
+        body=comment.body,
+        head=passed.meta["head"],
+        criteria=review.meta["criteria"],
+    )
+
+
+def _passed_review(comments: Sequence[Comment]) -> dict[str, object]:
+    try:
+        review = resolve_passed_review(comments)
+    except (
+        VerdictMarkerNotFoundError,
+        VerdictMarkerMalformedError,
+        VerdictMarkerMetaMissingError,
+    ) as exc:
+        return {"passed": None, "reason": str(exc)}
+    passed = {
+        "step": review.step,
+        "status": "PASS",
+        "created_at": review.created_at,
+        "body": review.body,
+        "head": review.head,
+    }
+    return {"passed": passed, "reason": None}
