@@ -1,0 +1,6 @@
+id: rw-800-800-2612270223
+strategy: sequential
+members:
+- issue: 800
+  workflow: .kaji/wf/official/dev.yaml
+on_failure: stop
