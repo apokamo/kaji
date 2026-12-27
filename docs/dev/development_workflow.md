@@ -72,7 +72,7 @@ The dev workflow flow itself does not depend on type, but the processing inside 
 
 | Phase | feat | bug | refactor |
 |----------|------|-----|----------|
-| review-ready | Additionally check the user story / scope boundary | OB / EB / reproduction steps required | Additionally check measurable improvement metrics |
+| review-ready | The five [Readiness criteria](../../.claude/skills/kaji-issue-review-ready/SKILL.md#readiness-criteria) are the same for every type. Look at who uses the result, when, and for what | Look at the evidence of OB / EB and the reproduction steps | Look at the observed values of the problem and whether the improvement target can be judged |
 | create | Apply the feat template | Apply the bug template | Apply the refactor template |
 | design | Apply `_shared/design-by-type/feat.md` (centered on IF design and usage examples) | Apply `_shared/design-by-type/bug.md` (OB/EB + root cause) | Apply `_shared/design-by-type/refactor.md` (baseline measurement, improvement metrics) |
 | review-design | Weight on IF / usage examples | Weight on OB/EB consistency and reproducibility | Weight on quantifiable metrics and unchanged behavior |

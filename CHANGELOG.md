@@ -188,6 +188,26 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- **`/kaji-issue-review-ready` sends an Issue back only for a problem that causes
+  trouble if the work starts as is** (#802). It used to return `RETRY` for any
+  finding, including a missing section or the format of a check timing.
+  - `RETRY` now needs one of five criteria that is not met: the target is decided, the
+    completion can be judged, the premises have evidence, human decisions can be
+    traced, and the type label fits. They are in one place, the section "Readiness
+    criteria" of the skill.
+  - Every other finding stays in the report under "Improvement suggestions" and the
+    verdict is `PASS`. `/kaji-issue-fix-ready` does not read them.
+  - The review compares the output of `kaji issue criteria` with the body, so it finds
+    completion criteria that a later step cannot read.
+  - The numbered aspects are gone. A skill or document of yours that names one, such as
+    "aspect 14", should link to "Readiness criteria". `/kaji-issue-fix-ready`,
+    `/kaji-issue-create` and its templates do so. The heading "Scope boundary (feat
+    only, required)" of the feature template is now "Scope boundary"; existing Issues
+    are still read.
+  - The completion report on stdout is gone. The Issue comment and the verdict carry
+    the same information.
+  - Unchanged: the conditions for `ABORT`, the judgment of the Disposition table in a
+    re-review, the columns of the tables, the verdict values and the verdict marker.
 - **`/kaji-issue-verify-design` and `/kaji-issue-verify-code` follow the shared rules
   and no longer repeat them** (#795).
   - verify-design accepts a row that fix-design rewrote as an AI assumption because no

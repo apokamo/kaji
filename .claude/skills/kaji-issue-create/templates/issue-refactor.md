@@ -62,15 +62,17 @@ Set quantitative or qualitative targets that map one to one to the current probl
 
 **Checkpoints when writing the body**
 
+What the body must meet is defined in [Readiness criteria](../../kaji-issue-review-ready/SKILL.md#readiness-criteria) of `kaji-issue-review-ready`. Collect the following in the dialogue:
+
 1. **The current problem is observable**: it is reduced to tool output / measured values, not subjective words such as "messy" or "hard to understand"
 2. **Improvement metrics are fixed, quantitatively or qualitatively**: in a form usable to judge completion
 3. **Explicit target scope**: the target module / directory / file path and a "no mixing" declaration
 4. **Behavior absolutely does not change**: not even a word of "while we're at it" is allowed
-5. **Outcomes in the completion criteria** (common aspect 4): write the improvement metrics with how to measure them, and name the public interface and behavior to keep. If a public interface changes, write which one and how
+5. **Outcomes in the completion criteria**: write the improvement metrics with how to measure them, and name the public interface and behavior to keep. If a public interface changes, write which one and how
    - Do not list the steps and checks common to all refactor Issues (recording the baseline in a design document, adding safety-net tests, all existing tests passing, the pre-commit gate). The workflow that runs the Issue requires the ones that apply to it
    - Keep what the requester explicitly asked for in addition, such as a design document, a specific test, or a compatibility condition. When a test or a verification tool is itself what is refactored, the behavior it must keep is an outcome, even if the wording has a command name or `PASS`
    - Source of truth: [`workflow_completion_criteria.md` § What to write in the completion criteria](../../../../docs/dev/workflow_completion_criteria.md#what-to-write-in-the-completion-criteria)
-6. **Separating post-workflow checks** (common aspect 14): move to the final subsection only the checks after merge, real-environment rollout, or an external response, which do not give the same result independent of the environment when the workflow is retried (RETRY). If there are such checks, replace `- None` with concrete `- [ ]` items
+6. **Separating post-workflow checks**: move to the final subsection only the checks after merge, real-environment rollout, or an external response, which do not give the same result independent of the environment when the workflow is retried (RETRY). If there are such checks, replace `- None` with concrete `- [ ]` items
    - When you write post-workflow checks, add the subheading `#### When it can be checked` after the check items and write when the check can be done in the format of the source of truth [`workflow_completion_criteria.md` § Check timing formats](../../../../docs/dev/workflow_completion_criteria.md#check-timing-formats). If there is nothing to wait for, write `- 即時` (e.g. `- release: v0.25.0 の後`, `- close: #123 の close の後`)
 
 **Hints for filling it in**

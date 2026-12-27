@@ -72,7 +72,7 @@ dev workflow のフローそのものは type に依存しないが、各スキ�
 
 | フェーズ | feat | bug | refactor |
 |----------|------|-----|----------|
-| review-ready | ユーザーストーリー / スコープ境界を追加確認 | OB / EB / 再現手順が必須 | 測定可能な改善指標を追加確認 |
+| review-ready | 5 つの [Readiness criteria](../../.claude/skills/kaji-issue-review-ready/SKILL.md#readiness-criteria) は種類によらず同じ。誰が、どの場面で、何のために使うかを見る | OB / EB の根拠と再現手順を見る | 問題の観測値と、改善の目標を判定できるかを見る |
 | create | feat 用テンプレートを適用 | bug 用テンプレートを適用 | refactor 用テンプレートを適用 |
 | design | `_shared/design-by-type/feat.md` を適用（IF 設計・使用例中心） | `_shared/design-by-type/bug.md` を適用（OB/EB + 根本原因） | `_shared/design-by-type/refactor.md` を適用（ベースライン計測・改善指標） |
 | review-design | IF / 使用例に重み | OB/EB 整合・再現可能性に重み | 測定指標の定量性・振る舞い非変更に重み |

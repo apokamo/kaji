@@ -76,7 +76,7 @@ produces the same strings, so new and existing Issues share one set of headings.
 | Purpose | 目的 |
 | Current problem | 現状の問題 |
 | Target state | 到達したい状態 |
-| Scope boundary (feat only, required) | スコープ境界（feat 専用・必須） |
+| Scope boundary | スコープ境界 |
 | Observed Behavior (OB) | Observed Behavior（OB） |
 | Expected Behavior (EB) | Expected Behavior（EB） |
 | Steps to Reproduce | 再現手順（Steps to Reproduce） |
@@ -131,4 +131,5 @@ produces the same strings, so new and existing Issues share one set of headings.
 | Pre-deadline checkpoint (implement) | 期限前 checkpoint（implement） |
 | Disposition table | 処置表 |
 | Remaining items | 残件表 |
+| Improvement suggestions | 改善の提案 |
 | Final check result | 最終チェック結果 |
