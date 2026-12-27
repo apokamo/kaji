@@ -118,8 +118,9 @@ Get the three versions that the review uses:
 
 ```bash
 kaji pr view [pr_id] --json headRefOid,baseRefName,url
-# <owner>/<repo> comes from url, <base> is baseRefName
-gh api "repos/<owner>/<repo>/compare/<base>...<P>" --jq .merge_base_commit.sha
+# <owner>/<repo> comes from url
+base="$(kaji pr view [pr_id] --json baseRefName --jq '.baseRefName | @uri')" &&
+gh api "repos/<owner>/<repo>/compare/$base...<P>" --jq .merge_base_commit.sha
 cd [worktree_dir] && git rev-parse HEAD
 cd [worktree_dir] && git status --porcelain --untracked-files=normal
 ```
@@ -127,6 +128,10 @@ cd [worktree_dir] && git status --porcelain --untracked-files=normal
 **First comparison**: H = P, `git status` prints nothing, and M was obtained. Otherwise return `ABORT` with "How to resume" and
 do not start the review. A failed compare command also prints JSON: only the output of exit code 0 is M. Do not take M from a
 local tracking ref or from `baseRefOid`: both can be old.
+
+Never write the base name itself into a command: a branch name can contain `$(...)`, which the shell would run. Keep the
+variable and `@uri` as above. In the result of Step 6 the name is safe, because the quoted `'EOF'` stops the shell from
+reading it.
 
 ### Step 3: Collect the review input
 
@@ -228,12 +233,13 @@ If a finding needs a human decision, including an undecided one-way door, the de
 ### Step 6: Compare the versions again and post the result
 
 **Second comparison**: after everything else is finished and just before posting, also when Step 4 did not run anything, get the
-versions again. Use the base name that you just got for `<base>`.
+versions again. The command also gets the base name again.
 
 ```bash
 cd [worktree_dir] && git rev-parse HEAD
 kaji pr view [pr_id] --json headRefOid,baseRefName,url
-gh api "repos/<owner>/<repo>/compare/<base>...<P>" --jq .merge_base_commit.sha
+base="$(kaji pr view [pr_id] --json baseRefName --jq '.baseRefName | @uri')" &&
+gh api "repos/<owner>/<repo>/compare/$base...<P>" --jq .merge_base_commit.sha
 ```
 
 - HEAD is not H, the head of the PR is not P, or the start of the diff is not M: `ABORT`. With another base, the PR can have

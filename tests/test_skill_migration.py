@@ -37,7 +37,7 @@ GH_LINES_ALLOWED = frozenset(
     {
         (
             "kaji-review/SKILL.md",
-            'gh api "repos/<owner>/<repo>/compare/<base>...<P>" --jq .merge_base_commit.sha',
+            'gh api "repos/<owner>/<repo>/compare/$base...<P>" --jq .merge_base_commit.sha',
         )
     }
 )

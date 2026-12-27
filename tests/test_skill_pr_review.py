@@ -28,7 +28,8 @@ pytestmark = pytest.mark.medium
 _ROOT = Path(__file__).resolve().parent.parent
 _SKILLS = _ROOT / ".claude" / "skills"
 _GATE = "_shared/verify-gate.md"
-_COMPARE = 'gh api "repos/<owner>/<repo>/compare/<base>...<P>" --jq .merge_base_commit.sha'
+_BASE = """base="$(kaji pr view [pr_id] --json baseRefName --jq '.baseRefName | @uri')" &&"""
+_COMPARE = 'gh api "repos/<owner>/<repo>/compare/$base...<P>" --jq .merge_base_commit.sha'
 
 
 def _skill() -> str:
@@ -128,7 +129,9 @@ def test_the_versions_are_compared_before_reading_and_before_posting() -> None:
     for number in (2, 6):
         blocks = "\n".join(extract_shell_blocks(_step(number)))
         assert "kaji pr view [pr_id] --json headRefOid,baseRefName,url" in blocks, number
-        assert _COMPARE in blocks, number
+        # branch 名は `$(...)` を含められる。名前をコマンドに書き写さず、変数と符号化で渡す
+        assert f"{_BASE}\n{_COMPARE}" in blocks, number
+        assert "<base>" not in blocks, number
         assert "git rev-parse HEAD" in blocks, number
         assert "`ABORT`" in _step(number), number
     # 2 回目は、どの投稿よりも前にある
@@ -151,7 +154,7 @@ def test_the_second_comparison_looks_at_the_start_of_the_diff() -> None:
     # 検査を省いたときも比べる
     assert "also when Step 4 did not run" in flat
     # base の名前は取り直す
-    assert re.search(r"base name[^.]*just (got|fetched)", flat)
+    assert re.search(r"gets the base name again", flat)
     assert re.search(r"M cannot be obtained[^.]*`ABORT`", flat)
     # base が進んだだけなら差分は変わらない
     assert re.search(r"base only moved forward[^.]*M is the same[^.]*continue", flat)

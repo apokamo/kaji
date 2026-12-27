@@ -40,7 +40,7 @@ Issue の「現状の問題」①〜⑥のとおり。全テストを必ず繰�
 | 入力 | 取り方 |
 |---|---|
 | PR の head（P）、base の名前、PR のリポジトリ | `kaji pr view [pr_id] --json headRefOid,baseRefName,url` |
-| 差分の起点（M） | P と、PR の base の今の先端との merge base。`gh api "repos/<owner>/<repo>/compare/<base>...<P>" --jq .merge_base_commit.sha`。`<owner>/<repo>` は `url` から取る |
+| 差分の起点（M） | P と、PR の base の今の先端との merge base。`gh api "repos/<owner>/<repo>/compare/$base...<P>" --jq .merge_base_commit.sha`。`<owner>/<repo>` は `url` から取る。`$base` は `kaji pr view [pr_id] --json baseRefName --jq '.baseRefName \| @uri'` の出力を入れた変数で、base の名前をコマンドに書き写さない（branch 名は `$(...)` を含められ、書き写すと shell が実行する） |
 | 手元の HEAD（H）と作業ツリー | `git rev-parse HEAD`、`git status --porcelain --untracked-files=normal` |
 | 差分 | `git diff <M> <P>` |
 | 前からある指摘 | インライン（`kaji pr review-comments`）、レビューの本文（`kaji pr reviews`）、会話（`kaji pr view --comments`）。後の 2 つは任意から必須に変わる |
