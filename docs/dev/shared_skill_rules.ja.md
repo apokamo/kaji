@@ -45,7 +45,7 @@ docs workflow の最終確認（`kaji-i-doc-final-check`）の 2 回目以降の
 | 無関係な問題の報告 | `.claude/skills/_shared/report-unrelated-issues.md` | 作業中に発見した無関係な問題の報告手順 |
 | レビュー指摘への反論 | `.claude/skills/_shared/rebuttal.md` | 処置表・反論してよい条件・結果区分・修正による退行・docs workflow の最終確認の差し戻しの決まり |
 | 修正の commit | `.claude/skills/_shared/fix-commit.md` | `kaji-issue-fix-code` と `kaji-pr-fix` が使う。始める前からある変更の確認、gate の合格の条件、修正したファイルだけの commit |
-| 修正の確認でのテストと gate | `.claude/skills/_shared/verify-gate.md` | `kaji-issue-verify-code` と `kaji-pr-verify` が使う。走らせるもの、合格の条件、失敗の振り分け |
+| 修正の確認と PR のレビューでのテストと gate | `.claude/skills/_shared/verify-gate.md` | `kaji-issue-verify-code`、`kaji-pr-verify`、`kaji-review`（コードレビューが PR の head を合格にしていないとき）が使う。走らせるもの、合格の条件、失敗の振り分け |
 | `Must Fix` の定義、必要な結果、見合った修正 | `.claude/skills/_shared/review-proportionality.md` | 設計・コードの review / fix / verify の 6 skill だけが使う。Must Fix の定義、必要な結果と理由、同意した修正の範囲、反論条件 4 の 3 項目の比較、`Not a Must Fix` の反論、別解・同じ原因の別経路・追加した責務の検証 |
 | 重要判断と provenance | `.claude/skills/_shared/critical-decision-checklist.md` | 人間決定・AI 仮定・one-way door の分類と停止条件 |
 
@@ -115,7 +115,7 @@ cross-skill 契約（BACK 再入検出など）は SKILL.md の散文ではな�
     target / base / candidate を marker へ埋め込む。`kaji-release-starter` は resolver の consumer であり、
     自身の verdict marker へ meta を付けない。`kaji-issue-review-code` は `head`（レビューした 40 文字の SHA）と
     `criteria`（`kaji issue criteria` の `digest`）、`kaji-issue-verify-code` は `head` を、status によらず付ける。
-    読むのは `kaji issue prepare-pr`。key は `^[a-z][a-z0-9_]*$`、value は
+    読むのは `kaji issue prepare-pr` と `kaji issue read-verdicts --for review`。key は `^[a-z][a-z0-9_]*$`、value は
     `^[A-Za-z0-9][A-Za-z0-9._/-]*$`。meta 無し marker は従来どおり有効
 - **read-verdicts consumer（始めるときに過去の判定を読む step）**: `kaji issue read-verdicts <issue_id>
   --for <step_id>` が、step `<step_id>` の読む過去の判定を選ぶ（Issue #720）。skill に書くのは呼び出しと
@@ -136,6 +136,7 @@ cross-skill 契約（BACK 再入検出など）は SKILL.md の散文ではな�
   | `fix-change` | `kaji-issue-small-change-execute` | `review-change` / `verify-change` の最新の `RETRY` |
   | `review-change` | `kaji-issue-small-change-review` | 最新の `change` の `PASS` |
   | `verify-change` | `kaji-issue-small-change-review` | 最新の `fix-change` の `PASS` と、`review-change` / `verify-change` の最新の `RETRY` |
+  | `review` | `kaji-review` | コードレビューが合格にした版。`review-code` / `verify-code` を通じて最新の判定が、`head` を持つ有効な `PASS` のとき。選び方は `kaji issue prepare-pr` と同じ。ないこと（docs、dev-small、後の `RETRY`）も正常な結果で、理由が付く |
 
   - 出力と終了コードは [github-mode.ja.md](../cli-guides/github-mode.ja.md) § 2.1.1。0 以外で終わったら、skill は
     `ABORT` を返す。「差し戻し 0 件」と「初回」は、終了コード 0 の結果としてだけ現れる

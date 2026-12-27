@@ -113,7 +113,7 @@ kaji_harness/
     redact.py     # Displayable parts of exceptions only (path, class name, TOML line/column, pydantic loc)
     model.py      # CheckResult and the OK / WARN / NG status
   verdict.py      # Verdict parser (3-stage fallback) and serialization with a round-trip guarantee (dump_verdict_yaml)
-  verdict_history.py  # Rules of `kaji issue read-verdicts`: which past verdicts a step reads (Issue #720). Also selects the passed version for `kaji issue prepare-pr` (Issue #800)
+  verdict_history.py  # Rules of `kaji issue read-verdicts`: which past verdicts a step reads (Issue #720). Also selects the passed version for `kaji issue prepare-pr` and `--for review` (Issue #800 / #812)
   issue_markdown.py  # Line classification of an Issue body and the headings of the completion criteria — foundation (Issue #800)
   completion_criteria.py  # Extracts the completion criteria, their digest, and checks their boxes (Issue #800)
   verdict_publish.py  # Verdict publication contract for agent steps and the body of `kaji verdict publish` (#568)

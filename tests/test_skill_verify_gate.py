@@ -3,8 +3,10 @@
 skill は agent 向けの手順書で kaji のコードではないため、文章の完全一致ではなく、節・表の行・要点の語で
 照合する（ファイル I/O のため medium）。
 
-- 合格の条件と失敗の振り分けが ``_shared/verify-gate.md`` だけにあり、2 つの skill がそれを指すこと
+- 合格の条件と失敗の振り分けが ``_shared/verify-gate.md`` だけにあり、確認の 2 つの skill がそれを指すこと
 - ``kaji-pr-verify`` が、テストした版と PR の head を比べてから、スレッドの解決と投稿に進むこと
+
+PR の最初のレビュー（``kaji-review``）の使い方は ``test_skill_pr_review.py`` が検査する。
 
 合格の条件と振り分けの表の中身は ``test_skill_rebuttal.py`` が、スレッドの解決の手順は
 ``test_skill_pr_verify_resolve_thread.py`` が検査する。
@@ -194,11 +196,16 @@ def test_pr_verify_has_one_template_for_both_review_states() -> None:
     assert "### Observations outside the verdict" in template
 
 
-def test_pr_verify_confirms_that_the_workflow_has_no_baseline_step() -> None:
-    flat = _flat(_pr_step("3"))
-    assert "`type:docs`" in flat and "`kaji-baseline-precheck`" in flat
+def test_shared_rules_confirm_that_the_workflow_has_no_baseline_step() -> None:
+    """2 つの条件は共通の文書だけにあり、PR を扱う skill は写しを持たない（Issue #812）。"""
+    shared = (_SKILLS / _GATE).read_text(encoding="utf-8")
+    runs = _flat(_section(shared, "## 1. ", "\n## "))
     # /kaji-review-cycle は docs の PR にも dev.yaml を使う
-    assert "Do not decide it from the workflow that runs now" in flat
+    rule = "o not decide it from the workflow that runs now"
+    for word in ("`type:docs`", "`kaji-baseline-precheck`", rule):
+        assert word in runs, word
+        for name in (_PR_VERIFY, "kaji-review"):
+            assert word not in _flat(_skill(name)), (name, word)
 
 
 def test_pr_verify_stops_when_the_context_is_incomplete() -> None:
@@ -265,4 +272,5 @@ def test_the_gate_of_both_skills_is_listed_as_not_limited(
 def test_shared_rules_document_lists_the_file(doc: str) -> None:
     text = (_ROOT / "docs" / "dev" / doc).read_text(encoding="utf-8")
     [row] = [line for line in text.splitlines() if line.startswith("|") and _GATE in line]
-    assert f"`{_VERIFY_CODE}`" in row and f"`{_PR_VERIFY}`" in row
+    for name in (_VERIFY_CODE, _PR_VERIFY, "kaji-review"):
+        assert f"`{name}`" in row, name

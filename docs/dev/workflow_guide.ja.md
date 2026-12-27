@@ -461,7 +461,7 @@ review-ready → start → prepare → baseline（script step）→ change → r
 - 完了条件のチェックボックスは `review-change` / `verify-change` の PASS 時に確認済み項目だけ `[x]` にする。
   `### ワークフロー完了後の確認項目` は `kaji-issue-close` の follow-up 移管対象として残す。
 - PR 作成・PR review・close は標準 dev と同じ `kaji-i-pr` / `kaji-review-poll`（fallback `kaji-review`）/ `kaji-pr-fix` / `kaji-pr-verify` /
-  `kaji-issue-close` を使う。`kaji-review` は dev-small の review PASS marker がある場合に限り、設計書の代わりに Issue の
+  `kaji-issue-close` を使う。`kaji-review` は、どの workflow でも、レビューする版に設計書があれば設計書、なければ Issue の
   決定事項・完了条件で評価する。
 
 ### dev-small の適用条件

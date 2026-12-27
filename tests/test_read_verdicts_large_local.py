@@ -106,7 +106,45 @@ def test_no_comments_counts_zero(tmp_path: Path) -> None:
     )
 
 
-@pytest.mark.parametrize("for_step", ["final-check", "implement"])
+_REVIEW_CODE_PASS = {
+    "body": f"<!-- kaji-verdict: step=review-code status=PASS criteria=c1 head={'a' * 40} -->\n合格",
+    "created_at": "2026-12-25T00:00:02Z",
+    "user": {"login": "kamo"},
+}
+_REVIEW_CODE_RETRY = {
+    "body": "<!-- kaji-verdict: step=review-code status=RETRY criteria=c1 -->\n残件",
+    "created_at": "2026-12-25T00:00:03Z",
+    "user": {"login": "kamo"},
+}
+
+
+def test_review_reads_the_passed_version(tmp_path: Path) -> None:
+    response = json.dumps([[_PASS, _REVIEW_CODE_PASS]])
+    proc = _run(tmp_path, response, "12", "--for", "review")
+    assert proc.returncode == 0, proc.stderr
+    assert json.loads(proc.stdout) == {
+        "for": "review",
+        "passed": {
+            "step": "review-code",
+            "status": "PASS",
+            "created_at": "2026-12-25T00:00:02Z",
+            "body": _REVIEW_CODE_PASS["body"],
+            "head": "a" * 40,
+        },
+        "reason": None,
+    }
+
+
+def test_review_without_a_passed_version_exits_zero(tmp_path: Path) -> None:
+    response = json.dumps([[_REVIEW_CODE_PASS], [_REVIEW_CODE_RETRY]])
+    proc = _run(tmp_path, response, "12", "--for", "review")
+    assert proc.returncode == 0, proc.stderr
+    result = json.loads(proc.stdout)
+    assert result["passed"] is None
+    assert "RETRY" in result["reason"]
+
+
+@pytest.mark.parametrize("for_step", ["final-check", "implement", "review"])
 @pytest.mark.parametrize(
     ("response", "exit_code"),
     [

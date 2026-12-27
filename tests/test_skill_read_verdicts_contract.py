@@ -33,6 +33,7 @@ _CONTRACT = {
     "fix-change": {"kaji-issue-small-change-execute"},
     "review-change": {"kaji-issue-small-change-review"},
     "verify-change": {"kaji-issue-small-change-review"},
+    "review": {"kaji-review"},
 }
 
 

@@ -143,11 +143,6 @@ Three versions are compared here:
 1. **Run the tests and the gate** following [_shared/verify-gate.md](../_shared/verify-gate.md) § 1. This is the last run before
    the merge. [_shared/verify-gate.md](../_shared/verify-gate.md) § 2 decides whether they pass.
 
-   A missing baseline artifact means a workflow without a baseline step only when one of these holds. Do not decide it from
-   the workflow that runs now: `/kaji-review-cycle` uses `dev.yaml` also for a PR that `docs` created.
-   - The Issue has the label `type:docs`
-   - The definition of the workflow that created the PR has no step with the skill `kaji-baseline-precheck`
-
 2. **When the pass condition is not met**, sort each failure by [_shared/verify-gate.md](../_shared/verify-gate.md) § 3 and
    change the results of Step 2 accordingly.
 

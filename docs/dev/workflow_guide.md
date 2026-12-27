@@ -487,8 +487,8 @@ review-ready → start → prepare → baseline (script step) → change → rev
 - The completion criteria checkboxes are set to `[x]` only for confirmed items, when `review-change` / `verify-change` PASS.
   `### Post-workflow checks` is left as the target of the follow-up transfer by `kaji-issue-close`.
 - PR creation, PR review, and close use the same `kaji-i-pr` / `kaji-review-poll` (fallback `kaji-review`) / `kaji-pr-fix` / `kaji-pr-verify` /
-  `kaji-issue-close` as the standard dev. Only when there is a dev-small review PASS marker does `kaji-review` evaluate against the
-  Issue's decisions and completion criteria instead of a design document.
+  `kaji-issue-close` as the standard dev. In every workflow, `kaji-review` evaluates against the design document when the reviewed version has
+  one, and otherwise against the Issue's decisions and completion criteria.
 
 ### dev-small applicability conditions
 

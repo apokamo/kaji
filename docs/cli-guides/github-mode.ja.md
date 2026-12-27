@@ -203,7 +203,7 @@ Issue の状態を読み取りだけで参照する（Issue #612）。
 
 `kaji issue read-verdicts <issue_id> --for <step_id>` は、workflow の step が始めるときに読む過去の判定を、Issue コメントの verdict marker から選んで出力する。読み取り専用（Issue #720）。
 
-- **`--for`** には、判定を書いた step ではなく、読む側の step を渡す。`review-ready`、`design`、`implement`、`doc-update`、`final-check`、`fix-ready`、`fix-design`、`fix-code`、`change`、`fix-change`、`review-change`、`verify-change` のどれか。それぞれが読む内容は [shared_skill_rules.ja.md](../dev/shared_skill_rules.ja.md#verdict-マーカー契約producer--consumer) を参照。
+- **`--for`** には、判定を書いた step ではなく、読む側の step を渡す。`review-ready`、`design`、`implement`、`doc-update`、`final-check`、`fix-ready`、`fix-design`、`fix-code`、`change`、`fix-change`、`review-change`、`verify-change`、`review` のどれか。それぞれが読む内容は [shared_skill_rules.ja.md](../dev/shared_skill_rules.ja.md#verdict-マーカー契約producer--consumer) を参照。
 - **stdout**: 成功したときだけ、JSON を 1 行出す。
 
   | `--for` | JSON |
@@ -211,6 +211,7 @@ Issue の状態を読み取りだけで参照する（Issue #612）。
   | `review-ready` | `{"for": "review-ready", "state": "rereview"}`（`rereview` / `normal`） |
   | `design` / `implement` / `doc-update` | `{"for": "implement", "state": "open", "open_count": 1, "latest_open": {...}, "latest_open_after_pass": true}`。`state` は `none`（差し戻しなし）/ `open` / `closed`（すべて処理済み）。`open` 以外では `open_count` は `0`、`latest_open` は `null`。`latest_open_after_pass` は、`latest_open` が `--for` の step の最後の `PASS` より後に投稿されたとき、またはその step の `PASS` がないときに `true`。`latest_open` が `null` なら `false` |
   | `final-check` | `{"for": "final-check", "back_count": 1}` |
+  | `review` | `{"for": "review", "passed": {..., "head": "<40 文字の SHA>"}, "reason": null}`。コードレビューが合格にした判定と、その版。なければ `{"for": "review", "passed": null, "reason": "latest verdict for step 'review-code' is RETRY, not PASS"}` で、これも終了コード 0。古い `PASS` には戻らない |
   | その他 | `{"for": "fix-code", "inputs": [{...}]}`。`verify-change` は 2 件（`fix-change` の `PASS`、レビュー側の `RETRY` の順）。空の配列になりうるのは `change` だけ |
 
   コメントは `{"step", "status", "created_at", "body"}`。`body` は marker の行を含む全文。
@@ -218,7 +219,7 @@ Issue の状態を読み取りだけで参照する（Issue #612）。
 
   | 終了コード | 意味 |
   |---|---|
-  | 0 | 成功。「差し戻しなし」と「初回」はここでだけ報告する |
+  | 0 | 成功。「差し戻しなし」「初回」「合格した版がない」はここでだけ報告する |
   | 2 | 引数または設定の誤り（知らない `--for` を含む） |
   | 3 | コメントを取得できない、または応答が壊れている（ページやコメントの形が想定と違うなど）。一部が正常でも使わない |
   | 4 | 必要な判定がない。`fix-ready` では、最新の判定が `RETRY` でない場合も含む |

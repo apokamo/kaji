@@ -31,6 +31,17 @@ ALL_SKILL_DOCS = sorted(
     if path.relative_to(SKILLS_DIR).parts[0] not in VENDORED_SKILLS
 )
 
+# ``gh`` に触れてよい行（skill の path, 行の全文）。``kaji`` に同じ読み取りがないものだけを完全一致で許す。
+# PR の差分の起点（merge base）は、手元の追跡 ref ではなく GitHub から取る（Issue #812）。
+GH_LINES_ALLOWED = frozenset(
+    {
+        (
+            "kaji-review/SKILL.md",
+            'gh api "repos/<owner>/<repo>/compare/$base...<P>" --jq .merge_base_commit.sha',
+        )
+    }
+)
+
 
 def _scan(pattern: str) -> list[str]:
     """Return matching `path:line` entries across Skill markdown."""
@@ -64,7 +75,16 @@ class TestSkillNoGhMentions:
 
     def test_no_gh_mentions_anywhere(self) -> None:
         pattern = r"\bgh (issue|pr|api)\b"
-        hits = _scan(pattern)
+        rx = re.compile(pattern)
+        found = [
+            (path.relative_to(SKILLS_DIR).as_posix(), line)
+            for path in ALL_SKILL_DOCS
+            for line in path.read_text(encoding="utf-8").splitlines()
+            if rx.search(line)
+        ]
+        # 使わなくなった例外を残さない
+        assert GH_LINES_ALLOWED <= set(found)
+        hits = [f"{path}: {line}" for path, line in found if (path, line) not in GH_LINES_ALLOWED]
         assert hits == [], "gh mentions remain (command or prose):\n" + "\n".join(hits)
 
 

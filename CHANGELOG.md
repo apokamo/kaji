@@ -207,6 +207,23 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- **`/kaji-review` does not repeat the checks that the code review passed, and approves
+  only the version it reviewed** (#812). Its `PASS` leads straight to the merge.
+  - It skips the tests and the gate only when the latest verdict of
+    `/kaji-issue-review-code` or `/kaji-issue-verify-code` is a valid `PASS` for the
+    head of the PR, and names that verdict in the result. Otherwise it runs them as
+    before, with the rules of `_shared/verify-gate.md`: `RETRY` when changing the branch
+    fixes a failure, `ABORT` when it does not.
+  - It returns `ABORT` when the worktree is not at the head of the PR, has uncommitted
+    changes, or when the head or the start of the diff changes during the review. The
+    verdict tells how to resume.
+  - Without a design document it compares with the Issue body in every workflow. It used
+    to do so only for dev-small, so a docs PR had nothing to compare with.
+  - It reads the reviews and the conversation as well as the inline comments, and does
+    not approve while a finding there still applies.
+  - `kaji issue read-verdicts --for review` is new: it prints the version that the code
+    review passed. `/kaji-review` needs it, so update the CLI and then the skills, as
+    `docs/guides/adopting-kaji.md` describes. With an older CLI it ends with `ABORT`.
 - **`/kaji-pr-verify` runs `kaji pr resolve-thread` directly and no longer repeats the
   shared rules** (#811).
   - It reads the output and the exit code of the command itself. It used to wrap the

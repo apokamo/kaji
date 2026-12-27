@@ -299,8 +299,8 @@ in the CLI layer rather than prose in SKILL.md (ADR 008 decision 3).
 starts, selected from the verdict markers of the Issue comments. It is read-only (Issue #720).
 
 - **`--for`** is the step that reads, not the step that wrote the verdict: `review-ready`, `design`, `implement`,
-  `doc-update`, `final-check`, `fix-ready`, `fix-design`, `fix-code`, `change`, `fix-change`, `review-change` or
-  `verify-change`. What each one reads:
+  `doc-update`, `final-check`, `fix-ready`, `fix-design`, `fix-code`, `change`, `fix-change`, `review-change`,
+  `verify-change` or `review`. What each one reads:
   [shared_skill_rules.md](../dev/shared_skill_rules.md#verdict-marker-contract-producer--consumer).
 - **stdout**: one JSON line, only on success.
 
@@ -309,6 +309,7 @@ starts, selected from the verdict markers of the Issue comments. It is read-only
   | `review-ready` | `{"for": "review-ready", "state": "rereview"}` (`rereview` / `normal`) |
   | `design` / `implement` / `doc-update` | `{"for": "implement", "state": "open", "open_count": 1, "latest_open": {...}, "latest_open_after_pass": true}`. `state` is `none` (no send-back), `open` or `closed` (all consumed); unless it is `open`, `open_count` is `0` and `latest_open` is `null`. `latest_open_after_pass` is `true` when `latest_open` was posted after the last `PASS` of the `--for` step, or when that step has no `PASS`; it is `false` when `latest_open` is `null` |
   | `final-check` | `{"for": "final-check", "back_count": 1}` |
+  | `review` | `{"for": "review", "passed": {..., "head": "<40-character SHA>"}, "reason": null}`: the verdict with which the code review passed a version, and that version. Without one, `{"for": "review", "passed": null, "reason": "latest verdict for step 'review-code' is RETRY, not PASS"}`, also with exit code 0; it never goes back to an older `PASS` |
   | the others | `{"for": "fix-code", "inputs": [{...}]}`. `verify-change` has two entries (`fix-change` `PASS`, then the review-side `RETRY`). Only `change` can have an empty list |
 
   A comment is `{"step", "status", "created_at", "body"}`; `body` is the whole comment, including the marker line.
@@ -316,7 +317,7 @@ starts, selected from the verdict markers of the Issue comments. It is read-only
 
   | Exit code | Meaning |
   |---|---|
-  | 0 | Success. "No send-back" and "first run" are reported only here |
+  | 0 | Success. "No send-back", "first run" and "no passed version" are reported only here |
   | 2 | Invalid argument or configuration (including an unknown `--for`) |
   | 3 | The comments could not be fetched, or the response is broken (for example a page or comment that is not of the expected form). A partly valid response is not used |
   | 4 | A required verdict does not exist. For `fix-ready`, also when the latest verdict is not `RETRY` |

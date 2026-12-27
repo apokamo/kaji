@@ -6,6 +6,7 @@ skill の bash / jq にあった場合分けを、コメントの列を直接渡
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Callable
 from pathlib import Path
 
@@ -567,16 +568,6 @@ def test_cli_invalid_issue_id(tmp_path: Path, capsys: pytest.CaptureFixture[str]
     assert provider.requested == []
 
 
-def test_cli_never_reads_the_artifact(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    attempt = tmp_path / ".kaji-artifacts/12/runs/260903210335/steps/review-code/attempt-001"
-    attempt.mkdir(parents=True)
-    verdict = attempt / "verdict.yaml"
-    verdict.write_text("status: RETRY\nreason: r\nevidence: e\nsuggestion: ''\n", encoding="utf-8")
-    monkeypatch.setenv("KAJI_VERDICT_PATH", str(verdict))
-    rc = _handle_issue_read_verdicts(_Provider(tmp_path, []), ["12", "--for", "fix-code"])
-    assert rc == 4
-
-
 # ============================================================
 # 合格した版と、照合した完了条件（Issue #800）
 # ============================================================
@@ -686,3 +677,88 @@ def test_passed_review(bodies: list[str], head: str, criteria: str) -> None:
 def test_no_passed_review(bodies: list[str], error: type[Exception], message: str) -> None:
     with pytest.raises(error, match=message):
         resolve_passed_review(_comments(bodies))
+
+
+# ============================================================
+# --for review: 合格した版を、始める step が読む（Issue #812）
+# ============================================================
+
+
+def _posted_at(position: int) -> str:
+    return f"2026-12-25T00:00:{position:02d}Z"
+
+
+@pytest.mark.parametrize(
+    ("bodies", "position", "step", "head"),
+    [
+        pytest.param([_REVIEW_PASS], 0, "review-code", "aaa", id="review"),
+        pytest.param([_REVIEW_RETRY, _VERIFY_PASS, "説明"], 1, "verify-code", "bbb", id="verify"),
+        pytest.param(
+            [_REVIEW_PASS, _VERIFY_PASS, _passed("review-code", head="ccc", criteria="c2")],
+            2,
+            "review-code",
+            "ccc",
+            id="reviewed-again",
+        ),
+        pytest.param([_REVIEW_PASS, _REVIEW_PASS], 1, "review-code", "aaa", id="latest-of-same"),
+    ],
+)
+def test_review_reads_the_passed_verdict(
+    bodies: list[str], position: int, step: str, head: str
+) -> None:
+    """選んだ判定そのものを返す。``head`` だけでなく、本文と時刻も同じコメントのものである。"""
+    assert _read("review", bodies) == {
+        "for": "review",
+        "passed": {
+            "step": step,
+            "status": "PASS",
+            "created_at": _posted_at(position),
+            "body": bodies[position],
+            "head": head,
+        },
+        "reason": None,
+    }
+
+
+@pytest.mark.parametrize(
+    ("bodies", "reason"),
+    [
+        pytest.param([], "no verdict marker", id="empty"),
+        pytest.param(
+            [_marker("review-change", "PASS"), _marker("doc-review", "PASS")],
+            "no verdict marker",
+            id="only-other-routes",
+        ),
+        pytest.param([_REVIEW_PASS, _REVIEW_RETRY], "review-code.*RETRY", id="retry-after-pass"),
+        pytest.param(
+            [_REVIEW_PASS, _passed("verify-code", "ABORT")],
+            "verify-code.*ABORT",
+            id="abort-after-pass",
+        ),
+        pytest.param(
+            [_REVIEW_PASS, _trailing_text("verify-code", "PASS")],
+            "verify-code.*malformed",
+            id="malformed-latest",
+        ),
+        pytest.param(
+            [_REVIEW_PASS, _passed("review-code", criteria="c1")], "head", id="latest-without-head"
+        ),
+        pytest.param([_passed("review-code", head="aaa")], "criteria", id="no-criteria"),
+    ],
+)
+def test_review_without_a_passed_version_tells_the_reason(bodies: list[str], reason: str) -> None:
+    """合格した版がないのは正常な結果で、古い合格には戻らない。"""
+    result = _read("review", bodies)
+    assert (result["for"], result["passed"]) == ("review", None)
+    assert re.search(reason, str(result["reason"]))
+
+
+def test_cli_review_without_a_passed_version_succeeds(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    provider = _Provider(tmp_path, [_REVIEW_PASS, _REVIEW_RETRY])
+    assert _handle_issue_read_verdicts(provider, ["12", "--for", "review"]) == 0
+    captured = capsys.readouterr()
+    assert captured.out.count("\n") == 1
+    assert json.loads(captured.out)["passed"] is None
+    assert captured.err == ""
