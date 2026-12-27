@@ -5,193 +5,106 @@ name: kaji-issue-review-ready
 
 # Issue Review Ready
 
-A gate skill **shared by all workflows** that reviews whether the Issue body is written well enough to start the work.
-Run it after `kaji-issue-create` and before `kaji-issue-start`, and point out contradictions, gaps, and unfounded guesses.
+Reviews, in every workflow, whether the work can start from the Issue body. Runs before `kaji-issue-start`; no worktree is needed.
+Send the Issue back only for a problem that causes trouble if the work starts as is. Keep every other finding in the report and let the work start.
 
 Write human-readable output in the output language: follow [_shared/output-language.md](../_shared/output-language.md).
-
-## When to use
-
-| Timing | Use this skill |
-|--------|----------------|
-| After the Issue is created, before work starts | ✅ Required |
-| An Issue already in the work phase | ❌ Not needed |
-
-**Position in the workflow**:
-
-- dev workflow: create → **review-ready** → start → design → ...
-- docs-only workflow: create → **review-ready** → start → kaji-i-doc-update → ...
-
-No worktree needed (can run from the main repository).
+Read headings by its § 3.
 
 ## Input
 
-### Through the harness (context variables)
-
-**Always injected:**
-
-| Variable | Type | Description |
-|----------|------|-------------|
-| `issue_id` | str | Normalized Issue ID (GitHub number) |
-| `issue_ref` | str | Human-readable Issue reference (`#<issue_id>` on GitHub) |
-| `step_id` | str | Current step ID |
-
-### Manual run (slash command)
-
-```
-$ARGUMENTS = <issue_id>
-```
-
-### Resolution rule
-
-If the context variable `issue_id` exists, use it.
-Otherwise use the first argument of `$ARGUMENTS` as `issue_id`.
-
-Through the harness, `issue_ref` is injected into the prompt automatically (formatted per provider in `prompt.py`). In a manual run, derive `#<issue_id>` from `issue_id`.
+In a workflow, use the context variables `issue_id` and `issue_ref`. In a manual run, `issue_id` is the first argument of
+`$ARGUMENTS`, and `issue_ref` is `#<issue_id>`.
 
 ## Common rules
 
-- [_shared/rebuttal.md](../_shared/rebuttal.md) — Disposition table, judging rebuttals, result categories, handling regressions introduced by the fix (source of truth; used in the re-review after fix-ready)
-- [_shared/report-unrelated-issues.md](../_shared/report-unrelated-issues.md) — rules for reporting unrelated problems found during the work
 - [_shared/critical-decision-checklist.md](../_shared/critical-decision-checklist.md) — source of truth for classifying human key decisions, AI assumptions, and one-way doors, and for the stop conditions. Always load it before the review
+- [_shared/rebuttal.md](../_shared/rebuttal.md) — Remaining items, Disposition table, judging rebuttals, regressions introduced by the fix
+- [_shared/report-unrelated-issues.md](../_shared/report-unrelated-issues.md) — rules for reporting unrelated problems found during the work
 
-## Check aspects
+## Readiness criteria
 
-### Common aspects (all types)
+The only definition of what the Issue body and labels need before the work starts, and of what sends the Issue back.
+Other skills, templates, and documents link to this section and use the names below.
 
-| # | Aspect | What to point out |
-|---|--------|-------------------|
-| 1 | **Complete structure** | The three sections Summary, Purpose, and Completion criteria exist and are not empty |
-| 2 | **Concrete summary** | Vague statements where "what" and "where" cannot be identified (target module / feature unclear) |
-| 3 | **Grounded purpose** | Only "I want to ..." without background or motivation, or reasons based on imagination or guesses |
-| 4 | **Verifiable completion criteria** | Conditions that cannot be judged objectively (subjective words such as "improve" or "optimize") |
-| 5 | **Explicit primary sources** | Statements given as facts have no evidence. Imagination or arbitrary predictions are written as if they were facts |
-| 6 | **Contradictions between statements** | Summary and Completion criteria do not match, Purpose and Completion criteria diverge, the scope silently grows |
-| 7 | **Inferable work scope** | The body has no material to judge what the work targets |
-| 14 | **Judgeable within the workflow** | The normal completion criteria mix in checks that cannot be reproduced independent of the environment by retrying the workflow (RETRY), such as after merge, after real-environment rollout, or after an external response; or the post-workflow checks are not the final subsection of `## Completion criteria` |
-| 15 | **Key decisions ready to start** | A one-way door is not decided by a human, the designation or priority of the source of truth is contradictory, or the work scope or public contract cannot be fixed unless the AI makes a human's decision |
+A finding from the body or the labels is a reason for `RETRY` only when one of these criteria is not met.
 
-For aspect 4, judge whether the outcome is clear, and ask for a concrete one when it is not. Do not return `RETRY` only because
-the completion criteria do not list the common steps or checks (a review step giving PASS, the pre-commit gate, the link check, etc.);
-the workflow and skills require them anyway. A fixed checkbox from an earlier template is not a reason for `RETRY` either. The source of truth is
-[`workflow_completion_criteria.md` § What to write in the completion criteria](../../../docs/dev/workflow_completion_criteria.md#what-to-write-in-the-completion-criteria).
+| Criterion | What must hold | Not met, for example |
+|-----------|----------------|----------------------|
+| **Target decided** | The body says why, what, and how far to change, and only one result follows from it | The purpose, the target, or the scope cannot be read. A statement contradicts another one, the current behavior, or a source of truth, and different readings build different things |
+| **Completion judgeable** | It can be decided objectively whether each normal completion criterion is met. Later steps can read all normal criteria and all post-workflow checks, each as what it is | The boundary of success is unclear. A condition that can be checked only after the merge or in a real environment is a normal criterion. A condition to meet within the workflow is a post-workflow check. A post-workflow check is not a checkbox, so it is not transferred. The name of a heading keeps `kaji issue criteria` from reading the criteria |
+| **Premises grounded** | The facts that the policy depends on have evidence and match reality | There is no evidence, or a check shows that the fact is different |
+| **Human decisions traceable** | Each human decision is in the body, and its source can be followed ([critical-decision-checklist.md](../_shared/critical-decision-checklist.md)) | A human decision exists, but the body lacks it or its source, and another record must be searched for to supply it |
+| **Type fits** | There is exactly one `type:` label, and the procedures of that type can meet the request | There is no such label, there are two or more, or the label does not match the content |
 
-The source of truth for the classification in aspect 14 is
-[`docs/dev/workflow_completion_criteria.md`](../../../docs/dev/workflow_completion_criteria.md)
-§ [Separating in-workflow completion criteria from post-workflow checks](../../../docs/dev/workflow_completion_criteria.md#separating-in-workflow-completion-criteria-from-post-workflow-checks).
-A misclassification can be fixed by editing the body, so return `RETRY`, not `ABORT`.
+What belongs to the completion criteria, and how they are separated from the post-workflow checks, is defined in `workflow_completion_criteria.md`:
+[§ What to write in the completion criteria](../../../docs/dev/workflow_completion_criteria.md#what-to-write-in-the-completion-criteria)
+(do not report that the common steps or checks are not listed) and
+[§ Separating in-workflow completion criteria from post-workflow checks](../../../docs/dev/workflow_completion_criteria.md#separating-in-workflow-completion-criteria-from-post-workflow-checks).
 
-For aspect 15, with
-[`_shared/critical-decision-checklist.md`](../_shared/critical-decision-checklist.md)
-as the source of truth, check not only the Issue body but also human Issue comments and the references the body
-designates as the source of truth. Classify into three groups by whether a mistake can be fixed cheaply later,
-not by whether it looks important.
+### Reading the criteria by type
 
-- A decided policy is ready to start if its source and the scope of the decision can be traced later
-- An open two-way door is ready to start if it can be checked later as an AI assumption
-- A truly open one-way door, or an unresolved contradiction between sources of truth, is `ABORT`
-- If a human decision exists but the body only lacks a reference to it or a statement of it, `RETRY`
+These are not additional criteria. They say what to look at for each type.
 
-For the typical axes that tend to be one-way doors, see "Decision axes that tend to be one-way doors" in the same
-source of truth. Do not copy individual items into this skill; judge by reversibility.
+- **bug**: Premises grounded — a log or output that shows the broken behavior (OB), a primary source for the expected
+  behavior (EB), and reproduction steps (preconditions, operation, observed result). When a real failure log meets the
+  conditions of the escape clause in
+  [`workflow_completion_criteria.md` § Items to check additionally per type](../../../docs/dev/workflow_completion_criteria.md#items-to-check-additionally-per-type),
+  do not ask for the failing log of a synthetic reproduction test
+- **refactor**: Premises grounded — the current problem is shown by observed values. Completion judgeable — whether the
+  improvement target is reached can be observed (a qualitative target is fine)
+- **docs**: Target decided — the target documents or their area can be identified
+- **feature and every other type** (`type:chore`, `type:test`, ...): Target decided — it can be read who uses the result, in what
+  situation, and for what. The form does not matter: it is enough when this follows from the problem that the body describes
 
-### Additional aspects by type
+### Unclear cases
 
-Depending on the Issue label (`type:feature` / `type:bug` / `type:refactor` / `type:docs`), check the following in addition to the common aspects above.
+- **Can later steps read the criteria?** Compare the `text` of `kaji issue criteria` with the normal completion criteria that
+  you read in the body. Completion judgeable is not met when a normal criterion is missing from `text`, when a
+  post-workflow check is mixed into it, or when the body makes the command fail. Do not decide from the heading or the exit code alone
+- **`type:docs`, but code must change**: when `pr_requires_code_review` is `true`, or in a manual run with no workflow
+  running, correcting the label is enough: `RETRY`. When it is `false`, return `RETRY` only if you can confirm that the running
+  workflow handles code changes; otherwise `ABORT`, and ask to choose the workflow and the label again
 
-Getting the labels (get all `type:` labels, one per line):
+### Improvement suggestions
 
-```bash
-kaji issue view [issue_id] --json labels --jq '[.labels[].name] | map(select(startswith("type:"))) | .[]'
-```
+A finding that leaves all five criteria met is an improvement suggestion. It stays in the report and does not change the
+status. For each one, write what is missing and what happens if it stays. For example:
 
-**Order of judgment (distinguish "not set", "set more than once", and "non-canonical")**:
+- A section or a declaration is missing, but its content can be read elsewhere in the body
+- `When it can be checked` is missing or not in the standard form. At close it becomes an `その他:` line, and the time can no longer be decided by machine
+- What a post-workflow check should compare is not specific enough, and this does not affect the start or the normal completion criteria
+- A reference is wrong, but the references in the body still lead to one decision and its scope
+- A statement that the policy does not depend on has no evidence
 
-`type:` labels are single-select (one label per Issue). Apply the following cardinality checks from the top:
+### Stop conditions (`ABORT`)
 
-1. **Output has 0 lines (empty)** → no type label. Return **RETRY** and ask the filer to add a label (point it out as observation 13). Do not apply the additional aspects below.
-2. **Output has 2 or more lines** → more than one type label. Which type axis to review on cannot be fixed. Return **RETRY** and ask the filer to clean up the labels (narrow them to one). Do not apply the additional aspects below.
-3. **Output has 1 line and it is canonical (`type:feature` / `type:bug` / `type:refactor` / `type:docs`)** → apply the matching additional aspects.
-4. **Output has 1 line and it is non-canonical (`type:test` / `type:chore` / `type:perf` / `type:security`, etc.)** → apply the same additional aspects as `type:feature` (the feat column) (fallback rule of the dispatch method).
-
-| # | Aspect | feat | bug | refactor | docs |
-|---|--------|:----:|:---:|:--------:|:----:|
-| 8 | **Use case / user story** | ✅ At least one use case or "As a [Role], I want to [Action] so that [Goal]" | — | — | — |
-| 9 | **Explicit scope boundary** | ✅ Whether it is closed within feat (whether there is a no-mixing declaration) | — | ✅ No mixing of feat / fix is stated | — |
-| 10 | **OB / EB / reproduction steps** | — | ✅ Broken behavior (OB), expected behavior (EB), and reproduction steps are written separately | — | — |
-| 11 | **Measurable improvement metrics** | — | — | ✅ The current problem is reduced to observed values, and the improvement metrics are fixed quantitatively or qualitatively | — |
-| 12 | **Target document paths** | — | — | — | ✅ The paths or area of the target documents are named |
-| 13 | **Declaration that no code changes mix in** | — | — | — | ✅ There is a declaration that it is docs-only and no code changes mix in |
-
-> **Weighting policy**: the additional aspects above detect "missing information specific to the type". Even if common aspects 1-7, 14, 15 pass, return RETRY if an additional aspect finds a gap.
-
-#### Aspect 8 (feat): acceptable use case descriptions
-
-- The user story form "As a [Role], I want to [Action] so that [Goal]"
-- Or bullets for "who / in what situation / wants to do what / how it helps"
-- An abstract "add a new feature" alone does not meet aspect 8
-
-#### Aspect 10 (bug): minimum requirements for OB / EB
-
-- **OB**: a log or command output is included as evidence
-- **EB**: there is primary-source evidence such as a specification path / existing test name / Issue / document path
-- **Reproduction steps**: preconditions + operation + observed result are written as a numbered list
-- Judge the admissibility of a bug in two groups:
-  - **(a) No evidence at all** (the body says it cannot be reproduced / there is no log or output showing the OB at all) → ABORT in this skill (recommend downgrading to an investigation Issue)
-  - **(b) Proven by a real-world failure log** (the body or a linked page has a real log that directly shows the OB = failed command, error message, exit code, API response, execution log of a related Issue/PR, etc., **and a permanent regression test that verifies the EB for that OB can be built**) → **admissible** even without a Red→Green log of a synthetic reproduction test in the body (do not ABORT). The real log may stand in for the pre-implementation Red evidence
-- This substitute is **an exception only for the pre-implementation Red log**; it does not waive reproducibility itself (that a regression test verifying the EB for the OB can be written). A genuinely non-reproducible bug whose OB cannot be verified by a regression test even with a real log is ABORT as (a). Do not loosen the downstream requirements of design (numbered reproduction steps) / implement (regression test for the OB). The Green regression test after the fix, the quality gates over the impact area, and the check for defects with the same root cause are not waived either. If the real log does not match the OB, or if the reason is just saving effort, shortening run time, or convenience after the fact, the substitute is not allowed
-
-#### Aspect 11 (refactor): examples of measurability
-
-- Observable: number of circular dependencies, number of duplicate code places, coverage %, execution time, line count, complexity
-- Not acceptable: subjective words such as "messy", "hard to understand", "low maintainability"
-
-### Aspect 5: acceptable evidence
-
-Evidence exists if any of the following is in the Issue body or a linked page:
-
-- A URL in the Issue body (external documentation, API specification, etc.)
-- An existing docs path (a file path under `docs/`)
-- A related Issue / PR number (`#123` form)
-- Data provided by the user (log output, error messages, etc.)
-- A quote of CLI output
-
-### Aspect 7: acceptable material for judgment
-
-OK if the work scope can be inferred. The material differs by workflow:
-
-**dev workflow (Issues with code changes):**
-- Mention of target file paths or directories
-- Mention of the names of the modules to change
-- Mention of existing component or module names
-
-**docs-only workflow:**
-- Mention of the paths or area of the target documents (e.g. `docs/dev/`, `AGENTS.md`, skill definitions)
-- Description of the document category to change (tutorials, reference, howto, adr, etc.)
-
-## Review policy
-
-- **Do not point out detailed-design-level issues** (that is the role of `kaji-issue-review-design`)
-- **Focus on contradictions, gaps, and unclear evidence**
-- Point out "this is unclear / contradictory", not "it should be written like this"
+- A one-way door is not decided by a human, or sources of truth contradict each other and a human has not set their
+  priority ([critical-decision-checklist.md](../_shared/critical-decision-checklist.md) § Choosing the verdict). When one
+  source of truth applies and correcting the body to match it is enough, it is `RETRY`
+- A bug has no evidence at all of the OB, or a regression test cannot check the OB even though there is a real log.
+  Recommend an investigation Issue
+- The Issue itself is unsuitable (a duplicate, or a purpose that cannot be fixed)
+- The workflow must be chosen again, or a human must decide the scope
+- The material for the judgment cannot be fetched
 
 ## Steps
 
-### Step 1: Get the Issue body and comments
+### Step 1: Get the Issue
 
 ```bash
 kaji issue view [issue_id] --json title,body,labels,comments \
   --jq '{title: .title, body: .body, labels: [.labels[].name], comments: [.comments[] | {author: (.author.login? // .author), body: .body}]}'
+kaji issue criteria [issue_id]
 ```
 
 Analyze the body and the human comments in the following steps. If you cannot tell whether a comment is output of an
 AI / bot or a human decision, do not use that comment alone as the basis of a human decision.
 
-### Step 1.5: Decide whether this is the re-review after fix-ready
+When a fetch fails, run the command once more; if it fails again, `ABORT`. `kaji issue criteria` exits with the same code for
+a failed fetch and for a body that it cannot read: stderr says `run the same command again` only for the fetch.
 
-If the latest `step=review-ready status=RETRY` is followed by `step=fix-ready status=PASS`, with no `step=review-ready`
-marker after it, this is "the re-review after fix-ready". An already processed `RETRY → fix-ready PASS → review-ready PASS`
-is not a re-review (normal review).
+### Step 1.5: Decide whether this is the re-review after fix-ready
 
 ```bash
 kaji issue read-verdicts [issue_id] --for review-ready
@@ -203,57 +116,42 @@ kaji issue read-verdicts [issue_id] --for review-ready
 | `state` is `normal` | Normal review |
 | Exit code other than 0 | Do not go on. Print a `---VERDICT---` block with `status: ABORT`, with the exit code and stderr in the evidence (a normal review without this decision would drop the judgment of the fix-ready Disposition table) |
 
-For `rereview`, in addition to re-reviewing the whole body in Step 2 (the existing steps as they are; new findings allowed; do not narrow the scope),
-judge the **Disposition table** of the latest `step=fix-ready` report row by row against the Remaining items it took as input
-(the comment of the latest `step=review-ready status=RETRY`) on the three points of [_shared/rebuttal.md](../_shared/rebuttal.md) § 4
-(logic, technical, trade-off), and record the result category in the report
-(`Fixed` / `Unresolved / remains` / `Rebuttal accepted / finding withdrawn` / `Rebuttal rejected / remains` / `Partially accepted`).
-If the Disposition table or the versions (the text before and after the change) are missing, mark the row `Unresolved / remains` following § 1.4.
-Record new contradictions or gaps that the fix-ready body change brought in as **regressions introduced by the fix**
-(`Regression N`), separately from the original findings, and **include them in the verdict** (`RETRY`).
-Treat findings from re-reviewing the whole body as normal `Finding N`.
+For `rereview`, in addition to re-reviewing the whole body in Step 2 (new findings allowed; do not narrow the scope):
 
-### Step 2: Review along the check aspects
+- Judge the **Disposition table** of the latest `step=fix-ready` report row by row against the Remaining items it took as input
+  (the comment of the latest `step=review-ready status=RETRY`), by [_shared/rebuttal.md](../_shared/rebuttal.md) § 4, and record
+  the result category of each row. If a row, the whole table, or the text before and after the change is missing, mark the row
+  `Unresolved / remains` (§ 1.4)
+- Record a contradiction that the fix-ready change brought in as `Regression N`, separately from the original findings, and
+  include it in the verdict (`RETRY`). Something that the change left missing is a `Regression N` only when a readiness criterion is
+  not met because of it; otherwise it is an improvement suggestion
 
-#### Step 2a: Check common aspects 1-7, 14, 15
+### Step 2: List everything you find, then sort it
 
-1. **Complete structure**: check that the three sections `## Summary`, `## Purpose`, and `## Completion criteria` exist and are not empty
-2. **Concrete summary**: check that "what" and "where" can be identified
-3. **Grounded purpose**: check that the background and motivation are written concretely
-4. **Verifiable completion criteria**: check that each condition can be judged objectively (missing common steps or checks alone is not a finding)
-5. **Explicit primary sources**: check that statements given as facts have evidence (see above for acceptable evidence)
-6. **Contradictions between statements**: check the consistency between sections
-7. **Inferable work scope**: check that there is material to judge what the work targets (see above for acceptable material)
-8. **Judgeable within the workflow**: check that the normal items of `## Completion criteria` give the same result independent of the environment when the workflow is retried (RETRY). Check that items that do not are separated into the final `### Post-workflow checks`, and that if there are no post-workflow checks, there is no such section or it is `- None`
-9. **Key decisions ready to start**: compare the body, human comments, and the designated source of truth, and classify the key decisions into three groups. Distinguish sources of decided policies, open items that can be checked later as two-way doors, truly open one-way doors, and contradictions between sources of truth
+Compare the body with the human comments, with what the body designates as the source of truth, and with the current
+behavior that the body describes. Open these sources and check them; do not judge from the body alone.
 
-Read headings by the reading rules of [_shared/output-language.md](../_shared/output-language.md) § 3 (the Japanese headings of existing Issues are the same headings).
+List everything you find first. Then sort each item by [Readiness criteria](#readiness-criteria): a stop condition, a
+criterion that is not met (`Finding N`), or an improvement suggestion.
 
-#### Step 2b: Check the additional aspects by type
+Do not point out detailed-design-level issues: what the design decides is the role of `kaji-issue-review-design`. Say what is
+unclear or contradictory, not how it should be written.
 
-Decide the type from the labels obtained in Step 1 (following the order in "Getting the labels" above) and check the matching additional aspects:
+### Step 3: Decide the status
 
-- **0 (not set)** → do not evaluate additional aspects; return RETRY pointing out "no type label"
-- **2 or more (set more than once)** → do not evaluate additional aspects; return RETRY pointing out "more than one type label (must be narrowed to one)"
-- `type:feature` (1) → aspects 8, 9
-- `type:bug` (1) → aspect 10
-- `type:refactor` (1) → aspects 9, 11
-- `type:docs` (1) → aspects 12, 13
-- **1 non-canonical** (`type:test` / `type:chore` / `type:perf` / `type:security`, etc.) → aspects 8, 9 (same as feat)
-
-### Step 3: Decide the verdict
+Take the first row that applies.
 
 | status | Condition |
 |--------|-----------|
-| PASS | Common aspects 1-7, 14, 15 and the applicable type-specific aspects are cleared (in a re-review, additionally every row of the Disposition table is `Fixed` or `Rebuttal accepted / finding withdrawn`, and there is no regression introduced by the fix) → the work can start |
-| RETRY | A human decision exists but its statement or reference is missing, or there are other fixable contradictions, gaps, or unclear evidence → give concrete findings; re-review after the fix |
-| ABORT | A one-way door is not decided by a human, the priority between sources of truth is not decided, or the Issue itself is unsuitable (duplicate, unclear purpose that cannot be fixed, etc.) |
+| `ABORT` | A [stop condition](#stop-conditions-abort) applies |
+| `RETRY` | At least one of the [Readiness criteria](#readiness-criteria) is not met. In a re-review, also when a row of the Disposition table is not closed or there is a regression introduced by the fix |
+| `PASS` | Neither applies. Improvement suggestions may remain |
 
 ### Step 4: Post the Issue comment
 
-Post an Issue comment in the following format, depending on the verdict.
-
-**Always add the verdict marker (required)**: each of the three templates has `--verdict-step review-ready --verdict-status <STATUS>`, with the status fixed per template to `PASS` / `RETRY` / `ABORT`. Use the template for the status you decided as is; do not remove the flags or rewrite them to another status. The CLI adds `<!-- kaji-verdict: step=review-ready status=<STATUS> -->` to the first line of the body, and `kaji-issue-fix-ready` gets the review-ready verdict from this marker alone ([docs/dev/shared_skill_rules.md § verdict marker contract](../../../docs/dev/shared_skill_rules.md#verdict-marker-contract-producer--consumer)).
+Use the template of the status you decided, without changing its flags
+([verdict marker contract](../../../docs/dev/shared_skill_rules.md#verdict-marker-contract-producer--consumer)).
+Leave out a section that has no content.
 
 **For PASS:**
 
@@ -263,14 +161,19 @@ kaji issue comment [issue_id] --commit \
   --body-file - <<'EOF'
 ## Readiness review
 
-All aspects cleared. The work can start.
+The work can start.
 
-<!-- Include the next table only for a re-review (rereview in Step 1.5) -->
 ### Judgment of the Disposition table
+
+<!-- Only for a re-review (rereview in Step 1.5) -->
 
 | Finding | Result | Reason |
 |---------|--------|--------|
 | Finding 1 | `Fixed` / `Rebuttal accepted / finding withdrawn` | (basis of the judgment) |
+
+### Improvement suggestions
+
+- (what is missing, and what happens if it stays)
 EOF
 ```
 
@@ -284,11 +187,12 @@ kaji issue comment [issue_id] --commit \
 
 ### Findings
 
-1. **[Aspect name]**: the concrete finding
-2. **[Aspect name]**: the concrete finding
+- **Finding 1: [Criterion name]**: (why the criterion is not met)
+- **Finding 2: [Criterion name]**: (why the criterion is not met)
 
-<!-- Include the next table only for a re-review (rereview in Step 1.5) -->
 ### Judgment of the Disposition table
+
+<!-- Only for a re-review (rereview in Step 1.5) -->
 
 | Finding | Result | Reason |
 |---------|--------|--------|
@@ -301,9 +205,13 @@ kaji issue comment [issue_id] --commit \
 |----|---------|-------|--------|
 | Finding N / Regression N | (the smallest fix required) | (the relevant place in the body) | `Initial` / result category / `Regression` |
 
+### Improvement suggestions
+
+- (what is missing, and what happens if it stays. Not a target of the fix)
+
 ### Verdict
 
-RETRY — Fix the above, then run `/kaji-issue-review-ready [issue_id]` again.
+RETRY — Fix the remaining items with `/kaji-issue-fix-ready [issue_id]`, then run `/kaji-issue-review-ready [issue_id]` again.
 EOF
 ```
 
@@ -317,7 +225,7 @@ kaji issue comment [issue_id] --commit \
 
 ### Reason
 
-The concrete reason for ABORT (the number of the duplicate Issue, the basis for judging it cannot be fixed, etc.).
+(The stop condition that applies and its basis, such as the number of the duplicate Issue. Then the other findings, if any)
 
 ### Items for a human to decide
 
@@ -329,49 +237,22 @@ ABORT — This Issue is not a target for starting work.
 EOF
 ```
 
-### Step 5: Completion report
-
-Report in the following format:
-
-```
-## Readiness review complete
-
-| Item | Value |
-|------|-------|
-| Issue | [issue_ref] |
-| Verdict | PASS / RETRY / ABORT |
-
-### Next steps
-
-- PASS: set up the worktree with `/kaji-issue-start [issue_id]`
-- RETRY: fix the Issue body, then run `/kaji-issue-review-ready [issue_id]` again
-- ABORT: close the Issue or rethink its content from the ground up
-```
-
 ## Verdict output
 
-When done, output the verdict in the following format:
+After posting the comment, print the verdict **as is to stdout**:
 
 ```
 ---VERDICT---
 status: PASS
 reason: |
-  All check aspects cleared
+  No stop condition applies, and all readiness criteria are met
 evidence: |
-  For common aspects 1-7, 14, 15 and the applicable type-specific aspects, no problems in structure, concreteness, evidence, verifiability, primary sources, consistency, scope inference, judgeability within the workflow, or readiness of key decisions
+  (what was compared with what, and the result; in a re-review, also the judgment of each row)
 suggestion: |
+  Set up the worktree with `/kaji-issue-start [issue_id]`
 ---END_VERDICT---
 ```
 
-**Important**: print the verdict **as is to stdout**. Apart from Issue comments and Issue body updates, the final verdict block must remain on stdout.
-
-### Choosing the status
-
-| status | Condition |
-|--------|-----------|
-| PASS | All aspects cleared |
-| RETRY | There are findings |
-| ABORT | A one-way door is not decided by a human, the sources of truth contradict each other without resolution, or the Issue itself is unsuitable |
-
-For `ABORT`, list concretely in `suggestion` the items for a human to decide, the competing options and sources, and
-the conditions to resume. Do not send a one-way door down `RETRY` for `/kaji-issue-fix-ready` to fill in.
+In `suggestion`, write the next step. For `RETRY`, it is `/kaji-issue-fix-ready [issue_id]`. For `ABORT`, list concretely the items for a human to
+decide, the competing options and sources, and the conditions to resume. Do not send a one-way door down `RETRY` for
+`/kaji-issue-fix-ready` to fill in.

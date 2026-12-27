@@ -60,11 +60,13 @@ Target documents:
 
 **Checkpoints when writing the body**
 
+What the body must meet is defined in [Readiness criteria](../../kaji-issue-review-ready/SKILL.md#readiness-criteria) of `kaji-issue-review-ready`. Collect the following in the dialogue:
+
 1. **The target document paths are named**: concrete paths, not only an area, keep `kaji-i-doc-update` from getting lost
 2. **Declaration that no code changes mix in**: state it in "Out of scope"
 3. **Consistency aspects**: in "Change approach", name what this change must be checked against (factual, implementation, operational consistency)
 4. **Outcomes in the completion criteria**: write what the reader can decide or do. Do not list the steps and checks common to all docs Issues (review PASS, link check, consistency check); the workflow and skills run them anyway. Keep a check that the requester explicitly asked for in addition. Source of truth: [`workflow_completion_criteria.md` § What to write in the completion criteria](../../../../docs/dev/workflow_completion_criteria.md#what-to-write-in-the-completion-criteria)
-5. **Separating post-workflow checks** (common aspect 14): move to the final subsection only the checks after merge, real-environment rollout, or an external response, which do not give the same result independent of the environment when the workflow is retried (RETRY). If there are such checks, replace `- None` with concrete `- [ ]` items
+5. **Separating post-workflow checks**: move to the final subsection only the checks after merge, real-environment rollout, or an external response, which do not give the same result independent of the environment when the workflow is retried (RETRY). If there are such checks, replace `- None` with concrete `- [ ]` items
    - When you write post-workflow checks, add the subheading `#### When it can be checked` after the check items and write when the check can be done in the format of the source of truth [`workflow_completion_criteria.md` § Check timing formats](../../../../docs/dev/workflow_completion_criteria.md#check-timing-formats). If there is nothing to wait for, write `- 即時` (e.g. `- release: v0.25.0 の後`, `- close: #123 の close の後`)
 
 **Hints for filling it in**

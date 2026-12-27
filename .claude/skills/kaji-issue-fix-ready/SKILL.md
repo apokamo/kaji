@@ -77,6 +77,7 @@ Through the harness, `issue_ref` is injected into the prompt automatically (form
 For each row of the Remaining items, decide **one at a time** between `Agree` and `Rebuttal`, and build the Disposition table following [_shared/rebuttal.md](../_shared/rebuttal.md).
 
 - Format of the Disposition table, versions, splitting into child IDs: § 1.1 / § 1.2. Write the versions as the text before and after the change for each changed line, and the changed labels
+- What the body and the labels must meet: [Readiness criteria](../kaji-issue-review-ready/SKILL.md#readiness-criteria)
 - Conditions under which a rebuttal is allowed: § 2 (do not rebut outside those conditions)
 - What to write in a `Rebuttal` row: § 3
 - In an `Agree` fix, add the missing primary sources (target file paths, `docs/` paths, related Issue/PR numbers, CLI
@@ -100,18 +101,11 @@ kaji issue edit [issue_id] --commit --body "[updated-body]"
   workflow and skills already require (a review step giving PASS, the pre-commit gate, the link check, etc.), and do not remove a check that the requester
   explicitly asked for. The source of truth is [`workflow_completion_criteria.md` § What to write in the completion criteria](../../../docs/dev/workflow_completion_criteria.md#what-to-write-in-the-completion-criteria)
 
-#### Fixing judgeability within the workflow (aspect 14)
+#### Separating completion criteria from post-workflow checks
 
-Fix a finding that the normal completion criteria mix in checks outside the workflow with the following steps.
-
-1. Read [`docs/dev/workflow_completion_criteria.md` § Separating in-workflow completion criteria from post-workflow checks](../../../docs/dev/workflow_completion_criteria.md#separating-in-workflow-completion-criteria-from-post-workflow-checks)
-2. For each item, judge whether it gives the same result independent of the environment when the workflow is retried (RETRY)
-3. Move only the No items to the final subsection of `## Completion criteria`,
-   `### Post-workflow checks`
-4. If a Yes item was put in the post-workflow checks by mistake, move it back to the normal completion criteria
-5. If there are no post-workflow checks, delete the subsection or make it `- None`, which is not a checkbox
-
-Keep the wording and the check state of the items when moving them. Do not duplicate an item in both the normal completion criteria and the post-workflow checks.
+When a finding says that an item is on the wrong side, move it to the right side by
+[`docs/dev/workflow_completion_criteria.md` § Separating in-workflow completion criteria from post-workflow checks](../../../docs/dev/workflow_completion_criteria.md#separating-in-workflow-completion-criteria-from-post-workflow-checks).
+Keep the wording and the check state of the item, and do not leave it on both sides.
 
 Read headings by the reading rules of [_shared/output-language.md](../_shared/output-language.md) § 3: in an existing Issue, the Japanese headings are the same headings.
 
@@ -134,8 +128,8 @@ kaji issue comment [issue_id] --commit \
 
 | Finding | Disposition | Reason | Evidence |
 |---------|-------------|--------|----------|
-| Finding 1: [Aspect name] (summary) | Agree | (why it is fixed) | (the changed body items / labels) |
-| Finding 2: [Aspect name] (summary) | Rebuttal | Condition N | Evidence: … Alternative: … Remaining risk: … |
+| Finding 1: [Criterion name] (summary) | Agree | (why it is fixed) | (the changed body items / labels) |
+| Finding 2: [Criterion name] (summary) | Rebuttal | Condition N | Evidence: … Alternative: … Remaining risk: … |
 
 ### Next steps
 
