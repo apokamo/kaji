@@ -157,10 +157,10 @@ A close that started through the harness can be continued by hand with the same 
 
 ## Which PR
 
-The PR in the NOTE is used when it is open, or when it is merged and the branch has no open PR. If the NOTE has no PR, or
-that PR was closed without a merge, the branch must have exactly one open PR and no merged one, or exactly one merged PR
-and no open one. PRs from forks are ignored. In every other case `merge` stops: name the right PR with
-`kaji issue set-pr-note <issue_id> --pr <n>`.
+`merge` uses the same rule as the review steps: see
+[Which PR a workflow uses](github-mode.md#213-which-pr-a-workflow-uses-kaji-issue-resolve-pr). The only difference is that
+`merge` also accepts a PR that is already merged, so that a close that stopped after the merge can be continued. When it
+stops, name the right PR with `kaji issue set-pr-note <issue_id> --pr <n>`.
 
 ## The checkout of the default branch
 

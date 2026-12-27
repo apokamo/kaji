@@ -108,6 +108,7 @@ kaji_harness/
   state.py        # セッション状態永続化 (artifacts_dir ベース)
   artifacts.py    # artifacts_dir 解決
   worktree_discovery.py  # worktree / branch 探索
+  pull_request_target.py  # 工程が扱う PR の唯一の決め方。harness・review-poll・`kaji issue resolve-pr`・`kaji close merge` が使う (#816)
   logger.py       # JSONL 構造化ログ
   runner.py       # WorkflowRunner (自動遷移・サイクル管理)
   scripts/baseline_precheck.py  # agentless baseline measure / evaluate / compare entrypoint
@@ -667,6 +668,8 @@ artifact は読まず、取得には、壊れた要素を捨てずに失敗す�
 `review-poll`（`exec: [kaji, pr, review-poll]` → `review_poll_entry` → `codex_review_poll`）が `PASS` を返すとき、
 承認した PR・完全な head SHA・承認シグナルを schema version 付きの JSON として
 `steps/review-poll/attempt-NNN/review-poll-evidence.json`（`verdict.yaml` の隣）に保存する。
+PR もレビューも `[provider.github] repo` から読み、証跡の `repository` と `pull_request.url` も同じリポジトリを指す。git remote は
+読まない（[PR の決め方](cli-guides/github-mode.ja.md#213-工程が扱う-pr-の決め方-kaji-issue-resolve-pr)、Issue #816）。
 実装は `kaji_harness/review_poll_evidence.py`（`ReviewPollEvidenceV3` / `ReviewPollEvidenceV2`, `extra="forbid"` +
 不変条件の検証）。producer は `schema_version: 3` だけを書く。`load_evidence()` と consumer は `2` と `3` を受け付ける
 （`2` は Issue #557 以前に作られた attempt の証跡を close するため。v2 は security_review の null 経路を受け入れない）。

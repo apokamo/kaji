@@ -328,8 +328,8 @@ class PlanProvider(Protocol):
         """``branch_prefix`` を持つ Issue context。"""
         ...
 
-    def resolve_pr_context(self, branch_name: str) -> Any:
-        """open の PR（無ければ ``None``）。"""
+    def has_open_pull_request(self, branch_name: str) -> bool:
+        """open の PR があるか。"""
         ...
 
 
@@ -374,7 +374,7 @@ def _has_worktree_or_pr(deps: PlanDeps, issue: int, latest_run: JsonDict | None)
         if _existing_dir(getattr(context, "worktree_dir", None)):
             return True
         branch = f"{context.branch_prefix}/{issue}"
-        return deps.provider.resolve_pr_context(branch) is not None
+        return deps.provider.has_open_pull_request(branch)
     except (HarnessError, OSError, ValueError):
         # 判定できなければ除外する（保守側）
         return True

@@ -230,7 +230,7 @@ READS: list[tuple[str, Callable[[GitHubProvider], object]]] = [
     ("/issues?", lambda p: p.search_issues_all(labels=[])),
     ("/comments", lambda p: p.list_issue_comments_all("1")),
     ("/comments", lambda p: p.list_issue_comments_strict("1")),
-    ("pr list", lambda p: p.resolve_pr_context("fix/1")),
+    ("pr list", lambda p: p.has_open_pull_request("fix/1")),
     ("pr list", lambda p: p.list_branch_pull_requests("fix/1")),
     ("pr view", lambda p: p.view_pull_request(1)),
 ]

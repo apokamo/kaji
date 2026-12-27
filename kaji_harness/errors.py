@@ -466,6 +466,13 @@ class CloseStoppedError(HarnessError):
         super().__init__(reason)
 
 
+class PullRequestTargetError(HarnessError):
+    """工程が扱う PR を 1 つに決められない（Issue #816）。
+
+    GitHub からの取得の失敗は含まない（provider のエラーのまま伝える）。
+    """
+
+
 class IssueTmpDirError(HarnessError):
     """Issue の一時ディレクトリを決められない（Issue #721）。"""
 

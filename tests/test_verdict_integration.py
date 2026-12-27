@@ -570,7 +570,7 @@ class TestRunnerVerdictNotFoundPropagation:
         )
         _sp.run(["git", "init", "-q", "--initial-branch=main", str(tmp_path)], check=True)
         config = KajiConfig._load(kaji_dir / "config.toml")
-        monkeypatch.setattr(GitHubProvider, "resolve_pr_context", lambda self, branch: None)
+        monkeypatch.setattr(GitHubProvider, "has_open_pull_request", lambda self, branch: False)
 
         # Agent output mirrors Issue #184: progress report, no delimiter at all.
         silent_output = (

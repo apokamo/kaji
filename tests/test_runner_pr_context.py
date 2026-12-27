@@ -4,8 +4,8 @@ provider neutrality (Issue ``local-pc5090-7``).
 The runner is exercised in two slices:
 
 1. ``_resolve_pr_context_safe`` — verifies the helper catches
-   ``GitHubProviderError`` only and re-raises everything else (implementation
-   bugs / signal interrupts) as required by
+   ``GitHubProviderError`` and ``PullRequestTargetError`` only and re-raises
+   everything else (implementation bugs / signal interrupts) as required by
    ``docs/reference/python/error-handling.md`` § 基本原則 1.
 2. Provider-neutrality grep — ensures ``kaji_harness/prompt.py`` and
    ``kaji_harness/runner.py`` do not branch on ``provider.type == "gitlab"`` /
@@ -34,7 +34,7 @@ from kaji_harness.config import (
 )
 from kaji_harness.errors import IssueContextResolutionError
 from kaji_harness.models import CLIResult, CostInfo, Step, Verdict, Workflow
-from kaji_harness.providers import PRContext
+from kaji_harness.providers import IssueContext, PRContext, PullRequest
 from kaji_harness.providers.github import GitHubProvider, GitHubProviderError
 from kaji_harness.runner import WorkflowRunner
 from tests.gh_helpers import HangingGh
@@ -62,60 +62,104 @@ def runner(tmp_path: Path) -> WorkflowRunner:
     )
 
 
+CONTEXT = IssueContext(
+    issue_id="1",
+    issue_ref="#1",
+    issue_input="1",
+    slug="t",
+    branch_prefix="fix",
+    branch_name="fix/1",
+    worktree_dir="/w/kaji-fix-1",
+    design_path="draft/design/issue-1-t.md",
+    provider_type="github",
+)
+
+
 @pytest.mark.medium
 class TestResolvePrContextSafe:
-    """``_resolve_pr_context_safe`` の例外吸収範囲（Issue local-pc5090-7）。"""
+    """``_resolve_pr_context_safe`` の警告と、例外の吸収範囲（Issue local-pc5090-7 / #816）。"""
 
-    def test_returns_pr_context_on_success(self, runner: WorkflowRunner) -> None:
+    @staticmethod
+    def _provider(**changes: object) -> MagicMock:
         provider = MagicMock()
-        provider.resolve_pr_context.return_value = PRContext(pr_id="42", pr_ref="#42")
-        result = runner._resolve_pr_context_safe(provider, "feat/x")
-        assert result == PRContext(pr_id="42", pr_ref="#42")
-        provider.resolve_pr_context.assert_called_once_with("feat/x")
+        provider.has_open_pull_request.return_value = True
+        provider.view_issue.return_value.body = (
+            "> [!NOTE]\n> **Worktree**: `../kaji-fix-1`\n> **Branch**: `fix/1`\n\n本文"
+        )
+        provider.list_branch_pull_requests.return_value = [
+            PullRequest(
+                42, "https://github.com/owner/name/pull/42", "OPEN", "fix/1", "a" * 40, False
+            )
+        ]
+        provider.configure_mock(**changes)
+        return provider
 
-    def test_returns_none_passthrough(self, runner: WorkflowRunner) -> None:
-        provider = MagicMock()
-        provider.resolve_pr_context.return_value = None
-        assert runner._resolve_pr_context_safe(provider, "feat/x") is None
+    def test_returns_the_decided_pr(
+        self, runner: WorkflowRunner, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        provider = self._provider()
+        result = runner._resolve_pr_context_safe(provider, CONTEXT)
+        assert result == PRContext(pr_id="42", pr_ref="gh:42")
+        provider.has_open_pull_request.assert_called_once_with("fix/1")
+        assert capsys.readouterr().err == ""
 
-    def test_github_provider_error_is_caught_and_warned(self, runner: WorkflowRunner) -> None:
-        provider = MagicMock()
-        provider.resolve_pr_context.side_effect = GitHubProviderError("API down")
-        buf = io.StringIO()
-        with redirect_stderr(buf):
-            result = runner._resolve_pr_context_safe(provider, "feat/x")
-        assert result is None
-        stderr = buf.getvalue()
+    def test_without_an_open_pr_neither_reads_the_note_nor_warns(
+        self, runner: WorkflowRunner, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """PR を作る前の工程。NOTE がまだない時点でも警告を出さない。"""
+        provider = self._provider(**{"has_open_pull_request.return_value": False})
+        assert runner._resolve_pr_context_safe(provider, CONTEXT) is None
+        provider.view_issue.assert_not_called()
+        assert capsys.readouterr().err == ""
+
+    @pytest.mark.parametrize(
+        ("changes", "expected"),
+        [
+            ({"has_open_pull_request.side_effect": GitHubProviderError("API down")}, "API down"),
+            ({"view_issue.side_effect": GitHubProviderError("API down")}, "API down"),
+            ({"view_issue.return_value.body": "本文"}, "the NOTE of the Issue body"),
+            ({"list_branch_pull_requests.return_value": []}, "cannot decide which pull request"),
+        ],
+        ids=["first-lookup", "later-lookup", "note", "undecided"],
+    )
+    def test_failed_lookup_and_undecided_pr_are_warnings(
+        self,
+        runner: WorkflowRunner,
+        capsys: pytest.CaptureFixture[str],
+        changes: dict[str, object],
+        expected: str,
+    ) -> None:
+        assert runner._resolve_pr_context_safe(self._provider(**changes), CONTEXT) is None
+        stderr = capsys.readouterr().err
         assert "WARNING" in stderr
-        assert "feat/x" in stderr
-        assert "API down" in stderr
+        assert "fix/1" in stderr
+        assert expected in stderr
 
-    def test_attribute_error_is_not_caught(self, runner: WorkflowRunner) -> None:
+    @pytest.mark.parametrize("error", [AttributeError, TypeError, KeyboardInterrupt])
+    def test_other_exceptions_are_not_caught(
+        self, runner: WorkflowRunner, error: type[BaseException]
+    ) -> None:
         """Implementation bugs must surface, not be swallowed."""
-        provider = MagicMock()
-        provider.resolve_pr_context.side_effect = AttributeError("bug")
-        with pytest.raises(AttributeError, match="bug"):
-            runner._resolve_pr_context_safe(provider, "feat/x")
-
-    def test_keyboard_interrupt_is_not_caught(self, runner: WorkflowRunner) -> None:
-        provider = MagicMock()
-        provider.resolve_pr_context.side_effect = KeyboardInterrupt()
-        with pytest.raises(KeyboardInterrupt):
-            runner._resolve_pr_context_safe(provider, "feat/x")
-
-    def test_type_error_is_not_caught(self, runner: WorkflowRunner) -> None:
-        provider = MagicMock()
-        provider.resolve_pr_context.side_effect = TypeError("contract violation")
-        with pytest.raises(TypeError, match="contract violation"):
-            runner._resolve_pr_context_safe(provider, "feat/x")
+        provider = self._provider(**{"has_open_pull_request.side_effect": error("bug")})
+        with pytest.raises(error):
+            runner._resolve_pr_context_safe(provider, CONTEXT)
 
 
 def _respond_before_steps(args: list[str]) -> str:
     if args[:2] == ["issue", "view"]:
         labels = [{"name": "type:bug"}]
-        return json.dumps({"number": 1, "title": "t", "body": "", "labels": labels})
+        body = "> [!NOTE]\n> **Worktree**: `../kaji-fix-1`\n> **Branch**: `fix/1`\n"
+        return json.dumps({"number": 1, "title": "t", "body": body, "labels": labels})
     assert args[:2] == ["pr", "list"], args
-    return json.dumps([{"number": 42, "headRefName": "fix/1"}])
+    pull_request = {
+        "number": 42,
+        "url": "https://github.com/owner/name/pull/42",
+        "state": "OPEN",
+        "headRefName": "fix/1",
+        "headRefOid": "a" * 40,
+        "isCrossRepository": False,
+    }
+    return json.dumps([pull_request])
 
 
 @pytest.mark.small
@@ -157,10 +201,12 @@ class TestGhHangsBeforeSteps:
     ) -> None:
         gh = self._gh(monkeypatch, {"pr list": 1})
         provider = GitHubProvider(repo="owner/name", repo_root=tmp_path)
-        assert github_runner._resolve_pr_context_safe(provider, "fix/1") == PRContext(
+        assert github_runner._resolve_pr_context_safe(provider, CONTEXT) == PRContext(
             pr_id="42", pr_ref="gh:42"
         )
-        assert gh.count("pr list") == 2
+        # 有無の確認を 1 回やり直し、その後で候補を読む
+        assert gh.count("--state open") == 2
+        assert gh.count("--state all") == 1
 
     def test_pull_request_is_skipped_with_a_warning_after_two_hangs(
         self,
@@ -171,7 +217,7 @@ class TestGhHangsBeforeSteps:
     ) -> None:
         self._gh(monkeypatch, {"pr list": 5})
         provider = GitHubProvider(repo="owner/name", repo_root=tmp_path)
-        assert github_runner._resolve_pr_context_safe(provider, "fix/1") is None
+        assert github_runner._resolve_pr_context_safe(provider, CONTEXT) is None
         err = capsys.readouterr().err
         assert "WARNING" in err and "'gh pr list' did not finish within 60 seconds" in err
 
@@ -256,9 +302,8 @@ class TestRunnerPromptInjectionRoundTrip:
     """Issue 完了条件: ``WorkflowRunner.run()`` 経由で prompt に
     ``pr_id`` / ``pr_ref`` が自動注入されることの round-trip 検証。
 
-    GitHubProvider 配下で ``resolve_pr_context`` を patch することで、
-    「provider が ``PRContext`` を返す経路」を再現する（注入経路は
-    provider 中立: 完了条件 4 で grep 検証済）。
+    ``has_open_pull_request`` と ``resolve_open_pull_request`` を patch することで、
+    PR が決まった経路を再現する（注入経路は provider 中立: 完了条件 4 で grep 検証済）。
     """
 
     def test_pr_context_present_injects_pr_id_and_pr_ref_into_prompt(self, tmp_path: Path) -> None:
@@ -272,17 +317,17 @@ class TestRunnerPromptInjectionRoundTrip:
         with (
             patch("kaji_harness.runner.execute_cli", side_effect=fake_execute_cli),
             patch("kaji_harness.runner.validate_skill_exists"),
-            patch.object(
-                GitHubProvider,
-                "resolve_pr_context",
-                return_value=PRContext(pr_id="42", pr_ref="#42"),
+            patch.object(GitHubProvider, "has_open_pull_request", return_value=True),
+            patch(
+                "kaji_harness.runner.resolve_open_pull_request",
+                return_value=PullRequest(42, "url", "OPEN", "fix/1", "a" * 40, False),
             ),
         ):
             runner.run()
 
         prompt = captured["prompt"]
         assert "- pr_id: 42" in prompt
-        assert "- pr_ref: #42" in prompt
+        assert "- pr_ref: gh:42" in prompt
 
     def test_pr_context_none_omits_pr_variables_from_prompt(self, tmp_path: Path) -> None:
         runner = _bootstrap_github_runner(tmp_path)
@@ -292,11 +337,11 @@ class TestRunnerPromptInjectionRoundTrip:
             captured["prompt"] = str(kwargs["prompt"])
             return _make_cli_result("PASS")
 
-        # 明示的に patch して「None を返す provider」のケースを意図として固定する。
+        # 明示的に patch して「開いた PR がない」のケースを意図として固定する。
         with (
             patch("kaji_harness.runner.execute_cli", side_effect=fake_execute_cli),
             patch("kaji_harness.runner.validate_skill_exists"),
-            patch.object(GitHubProvider, "resolve_pr_context", return_value=None),
+            patch.object(GitHubProvider, "has_open_pull_request", return_value=False),
         ):
             runner.run()
 
@@ -326,7 +371,7 @@ class TestRunnerPromptInjectionRoundTrip:
             patch("kaji_harness.runner.validate_skill_exists"),
             patch.object(
                 GitHubProvider,
-                "resolve_pr_context",
+                "has_open_pull_request",
                 side_effect=GitHubProviderError("API down"),
             ),
             redirect_stderr(buf),

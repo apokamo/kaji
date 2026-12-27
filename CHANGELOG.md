@@ -8,6 +8,25 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### BREAKING CHANGE
 
+- **`kaji pr review-poll` decides the PR by itself and reads only the configured
+  repository** (#816). It took the PR number from `KAJI_PR_ID` and the repository of
+  the reviews from the git remote, so it could watch another PR or repository.
+  - What breaks: `review-poll` no longer reads `KAJI_PR_ID` and `KAJI_GIT_REMOTE`. It
+    uses `[provider.github] repo`, and it needs the kaji NOTE (Worktree and Branch
+    lines) at the top of the Issue body. Without a readable NOTE, or without exactly
+    one PR to use, it ends with `ABORT`. The harness still passes both variables to
+    `exec` / `exec_script` steps.
+  - How to tell if you are affected: run
+    `rg -n 'KAJI_PR_ID|KAJI_GIT_REMOTE' .kaji .claude scripts`, and look for places
+    that set them for `kaji pr review-poll`. You are also affected when
+    `[provider.github] repo` and the git remote are different repositories and the
+    reviews are in the one of the remote, or when the Issue was not started with
+    `kaji issue start`.
+  - How to adapt: name the PR with `kaji issue set-pr-note <issue> --pr <pr>`, and set
+    `[provider.github] repo` to the repository that has the PR. Update the CLI and the
+    skills together (`kaji update`): the new skills call `kaji issue resolve-pr`.
+  - See `docs/cli-guides/github-mode.md` § 2.1.3.
+
 - **The standard dev workflow has no `final-check` step** (#800). It repeated the
   checks of the code review, and it could change the version after the review had
   passed it. `/kaji-issue-review-code` now compares every completion criterion and
@@ -458,6 +477,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **Every step after the PR creation works on the same PR** (#816). When the harness
+  passed no PR number, `review-poll` and `/kaji-review` took the first PR that a text
+  search for the Issue number found, even one of another branch, and `/kaji-pr-fix` and
+  `/kaji-pr-verify` took the first PR of the branch. All of them now use the rule of
+  `kaji close merge`: the open PR in the NOTE, or the only PR of the branch. When that
+  does not decide it, they stop, list the candidates, and tell how to name one. The new
+  read-only command `kaji issue resolve-pr` prints the result. `/kaji-run-watched` now
+  leaves out only the Issue whose branch has two open PRs, instead of failing the whole
+  plan.
 - **`/kaji-i-pr` creates the PR against the configured `default_branch`** (#814). It
   always used `main`. In a repository with another `default_branch`, the `pr` step
   stopped when there was no `main`, or created a PR against the wrong branch. The

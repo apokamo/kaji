@@ -21,7 +21,7 @@ pytestmark = pytest.mark.usefixtures("stub_github_issue")
 @pytest.fixture(autouse=True)
 def _no_pr_context(monkeypatch: pytest.MonkeyPatch) -> None:
     """``gh pr list`` を呼ばせず PR 未作成扱いにする。"""
-    monkeypatch.setattr(GitHubProvider, "resolve_pr_context", lambda self, branch: None)
+    monkeypatch.setattr(GitHubProvider, "has_open_pull_request", lambda self, branch: False)
 
 
 def _make_config(tmp_path: Path) -> KajiConfig:

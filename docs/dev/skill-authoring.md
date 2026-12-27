@@ -218,8 +218,8 @@ Current exec_script skills: `kaji-review-poll` (`kaji_harness.scripts.review_pol
 | `KAJI_PROVIDER_TYPE` | `github` |
 | `KAJI_GIT_REMOTE` | git remote name (default `origin`) |
 | `KAJI_DEFAULT_BRANCH` | default branch name |
-| `KAJI_PR_ID` | A numeric string if the PR is resolved; not injected if unresolved |
-| `KAJI_PR_REF` | PR reference in `#<n>` form |
+| `KAJI_PR_ID` | Number of the open PR, as a numeric string. Injected only when it was decided ([which PR](../cli-guides/github-mode.md#213-which-pr-a-workflow-uses-kaji-issue-resolve-pr)) |
+| `KAJI_PR_REF` | PR reference in `gh:<n>` form. Injected together with `KAJI_PR_ID` |
 | `KAJI_TMP_DIR` | Attempt-specific temporary work directory (normalized absolute path. Issue #407). When it is set, `kaji issue` / `kaji pr` treat the call as part of a step and stop a `gh` that does not finish within 60 seconds ([details](../cli-guides/github-mode.md#36-gh--did-not-finish-within-60-seconds-and-was-stopped)) |
 | `TMPDIR` / `TMP` / `TEMP` | Same value as `KAJI_TMP_DIR`. Steers standard temporary-file APIs to the same directory |
 

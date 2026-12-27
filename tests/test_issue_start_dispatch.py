@@ -71,7 +71,7 @@ def _project(tmp_path: Path, *, agent_runner: str) -> KajiConfig:
 class TestStartStepDispatch:
     @pytest.fixture(autouse=True)
     def _no_pr_context(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.setattr(GitHubProvider, "resolve_pr_context", lambda self, branch: None)
+        monkeypatch.setattr(GitHubProvider, "has_open_pull_request", lambda self, branch: False)
 
     @pytest.mark.parametrize("agent_runner", ["headless", "interactive_terminal"])
     @pytest.mark.parametrize(

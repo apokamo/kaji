@@ -62,7 +62,7 @@ _NOT_INTERRUPTED_LOG = b"\x1b[2K\xe2\x80\xa2 Working on the staging deploy plan\
 @pytest.fixture(autouse=True)
 def _offline_github(monkeypatch: pytest.MonkeyPatch) -> None:
     """runner が触る GitHubProvider の gh 呼び出しを決定的 stub にする。"""
-    monkeypatch.setattr(GitHubProvider, "resolve_pr_context", lambda self, branch: None)
+    monkeypatch.setattr(GitHubProvider, "has_open_pull_request", lambda self, branch: False)
     monkeypatch.setattr(
         GitHubProvider,
         "comment_issue",

@@ -71,12 +71,9 @@ if it is not `github`, **do not proceed to the following steps; output an ABORT 
 
 ### Step 1: Get the context
 
-1. **Identify the PR**: use `[pr_id]` from the context variables. If it is not there (a manual run, or kaji could not resolve
-   the PR), get the branch name from the `> **Branch**:` line of the Issue body, and then:
-
-   ```bash
-   kaji pr list --head "[branch_name]" --json number --jq '.[0].number'
-   ```
+1. **Identify the PR**: use `[pr_id]` and `[pr_ref]` from the context variables. If they are not there, run
+   `kaji issue resolve-pr [issue_id]` and take both from its JSON. If the command fails, return `ABORT` with its stderr in
+   `evidence`. Do not look for a PR in any other way.
 
 2. **Resolve the worktree path**:
    Follow the procedure in [_shared/worktree-resolve.md](../_shared/worktree-resolve.md) to get the absolute worktree path.

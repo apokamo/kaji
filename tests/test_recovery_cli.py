@@ -36,7 +36,7 @@ pytestmark = pytest.mark.usefixtures("stub_github_issue")
 @pytest.fixture(autouse=True)
 def _offline_github(monkeypatch: pytest.MonkeyPatch) -> None:
     """runner / triage が触る GitHubProvider の gh 呼び出しを決定的 stub にする（#448）。"""
-    monkeypatch.setattr(GitHubProvider, "resolve_pr_context", lambda self, branch: None)
+    monkeypatch.setattr(GitHubProvider, "has_open_pull_request", lambda self, branch: False)
     monkeypatch.setattr(
         GitHubProvider,
         "comment_issue",

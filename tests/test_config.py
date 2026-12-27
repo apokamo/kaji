@@ -481,7 +481,7 @@ class TestRunnerWithConfig:
     def _no_pr_context(self, monkeypatch: pytest.MonkeyPatch) -> None:
         from kaji_harness.providers.github import GitHubProvider
 
-        monkeypatch.setattr(GitHubProvider, "resolve_pr_context", lambda self, branch: None)
+        monkeypatch.setattr(GitHubProvider, "has_open_pull_request", lambda self, branch: False)
 
     def test_runner_accepts_project_root_and_artifacts_dir(self, tmp_path: Path) -> None:
         from unittest.mock import patch

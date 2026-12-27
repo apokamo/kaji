@@ -35,6 +35,7 @@ Write human-readable output in the output language: follow [_shared/output-langu
 | `issue_ref` | str | Human-readable Issue reference |
 | `provider_type` | str | `github` (currently the only provider). Used for the Step 0 guard |
 | `step_id` | str | Current step ID |
+| `pr_id` / `pr_ref` | str | The PR under review (`42` / `gh:42`). Not there in a manual run, or when kaji could not decide the PR. See Step 1 |
 
 ### Manual run (slash command)
 
@@ -45,8 +46,7 @@ $ARGUMENTS = <issue_id>
 ### Resolution rules
 
 If the context variable `issue_id` exists, use it. Otherwise use the first argument of `$ARGUMENTS` as
-`issue_id`. `pr_id` is looked up from `kaji pr list --search` in Step 1
-(same convention as kaji-pr-verify).
+`issue_id`.
 
 `[design_dir]` is the directory part of `design_path`; in a manual run, it is the output of `kaji config design-dir`.
 
@@ -98,25 +98,9 @@ This skill is for forge providers only. First resolve `provider_type`; if it is 
 
 ### Step 1: Resolve the PR
 
-Resolve the related PR from the Issue number and fix `pr_id` / `pr_ref` (same shape as `kaji-pr-verify` Step 1).
-
-```bash
-PR_JSON=$(kaji pr list --search "[issue_id]" --json number,title,headRefName --jq '.[0]')
-pr_id=$(echo "$PR_JSON" | jq -r '.number')
-pr_ref="#${pr_id}"
-```
-
-If not found, get the branch name from the `> **Branch**:` line of the Issue body, then:
-
-```bash
-PR_JSON=$(kaji pr list --head "[branch_name]" --json number,title --jq '.[0]')
-pr_id=$(echo "$PR_JSON" | jq -r '.number')
-pr_ref="#${pr_id}"
-```
-
-If no PR is found on either path, output an ABORT verdict and end
-(`reason`: `no open PR found for issue [issue_ref]`,
-`suggestion`: `Create a PR via /kaji-i-pr [issue_id] first.`).
+**Identify the PR**: use `[pr_id]` and `[pr_ref]` from the context variables. If they are not there, run
+`kaji issue resolve-pr [issue_id]` and take both from its JSON. If the command fails, return `ABORT` with its stderr in
+`evidence`. Do not look for a PR in any other way.
 
 ### Step 2: Resolve the worktree path
 

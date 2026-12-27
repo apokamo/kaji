@@ -348,7 +348,8 @@ harness が注入する `provider_type` を持たない手動起動の skill（`
 | `git_remote` | 任意 | str | `"origin"` | str 以外は `ConfigLoadError` | `config.py` `KajiConfig._parse_provider` (`gh_git_remote_raw`) |
 
 - `repo` は `gh --repo <owner>/<name>` / `gh api repos/<owner>/<name>/...` に渡される。設定すると
-  worktree の git remote が fork を指していても書き先がズレない。
+  worktree の git remote が fork を指していても書き先がズレない。工程が扱う PR のリポジトリもこれで決まり、
+  `review-poll` はレビューもここから読む（[PR の決め方](../cli-guides/github-mode.ja.md#213-工程が扱う-pr-の決め方-kaji-issue-resolve-pr)）。
 - `default_branch` の実効値（overlay 込み、未設定なら `main`）は `kaji config default-branch` で取得できる。
   harness が `[default_branch]` を注入しない手動起動の skill（`/kaji-i-pr` 等）はこれを使う。
 - `git_remote` は skill 内の `git push` / `git fetch` が対象とする git remote 名。`default_branch` と組み合わせた

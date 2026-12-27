@@ -115,13 +115,12 @@ class PRContext:
 
     `IssueContext` と分離している理由は、PR が workflow 実行中に新規作成
     されるため `IssueContext` 解決時点（`kaji run` 起動直後）で確定でき
-    ない点にある。`prompt.py` は `provider.resolve_pr_context(branch_name)`
-    の戻り値が ``None`` でない場合に限り `pr_id` / `pr_ref` を variables に
-    追加する。
+    ない点にある。runner が step ごとに ``pull_request_target`` の決め方で
+    PR を決め、決まった場合に限り `pr_id` / `pr_ref` を variables に追加する。
 
     Attributes:
         pr_id: provider 内部 ID。github なら ``"42"``。
-        pr_ref: 人間可読参照。github なら ``"#42"``（GitHub の PR 番号表記）。
+        pr_ref: 人間可読参照。github なら ``"gh:42"``。
     """
 
     pr_id: str

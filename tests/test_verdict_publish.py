@@ -816,7 +816,7 @@ _INTERACTIVE = 'agent_runner = "interactive_terminal"\ninteractive_terminal_back
 @pytest.fixture
 def _offline_github(monkeypatch: pytest.MonkeyPatch, stub_github_issue: None) -> None:
     """runner が触る GitHubProvider の gh 呼び出しを決定的 stub にする。"""
-    monkeypatch.setattr(GitHubProvider, "resolve_pr_context", lambda self, branch: None)
+    monkeypatch.setattr(GitHubProvider, "has_open_pull_request", lambda self, branch: False)
     monkeypatch.setattr(
         GitHubProvider,
         "comment_issue",
