@@ -26,6 +26,7 @@ _SKILLS = _ROOT / ".claude" / "skills"
 _GATE = "_shared/verify-gate.md"
 _VERIFY_CODE = "kaji-issue-verify-code"
 _PR_VERIFY = "kaji-pr-verify"
+_REVIEW_POST = "Approve and Changes Requested"
 
 
 def _skill(name: str) -> str:
@@ -147,23 +148,50 @@ def test_pr_verify_tells_how_to_resume_from_a_version_mismatch() -> None:
 
 def test_pr_verify_resolves_threads_by_the_result_after_the_gate() -> None:
     """``Fixed`` とした指摘がテストの失敗で未解消に変わったとき、そのスレッドを閉じない。"""
-    flat = _flat(_pr_step("3.5"))
-    assert "after Step 3" in flat[: flat.index("**Grouping procedure**")]
-    assert "new `Finding N`" in flat
+    intro = _flat(_section(_pr_step("3.5"), "### Step 3.5: ", "\n1. "))
+    assert "after Step 3" in intro and "no longer `Fixed`" in intro
 
 
 def test_pr_verify_posts_the_versions_and_every_command() -> None:
     posts = _pr_posts()
-    assert set(posts) == {"Approve", "Changes Requested", "ABORT"}
+    assert set(posts) == {_REVIEW_POST, "ABORT"}
     for name, post in posts.items():
         assert "Tested HEAD" in post and "Head of the PR" in post, name
         assert "| Command | Exit code | Result |" in post, name
+    # 比較のときの結果と、失敗を入れた行の両方を書く
+    [command] = [line for line in posts[_REVIEW_POST].splitlines() if "each command" in line]
+    for word in ("`verdict`", "`regressions`", "failure"):
+        assert word in command, word
     # pr-fix は Approve と Changes Requested の結果を入力の選択に使うので、どちらでも投稿しない
     [abort] = extract_shell_blocks(posts["ABORT"])
     assert "kaji pr comment [pr_id]" in abort and "kaji pr review" not in abort
-    remaining = _section(posts["Changes Requested"], "### Remaining items", "\n### ")
+
+
+def test_pr_verify_has_one_template_for_both_review_states() -> None:
+    post = _pr_posts()[_REVIEW_POST]
+    [template] = [b for b in extract_shell_blocks(_skill(_PR_VERIFY)) if "kaji pr review [" in b]
+    assert template in post
+    assert template.startswith("kaji pr review [pr_id] <OPTION> ")
+    guide = _flat(post[: post.index(template)])
+    assert re.search(r"`<OPTION>`[^.]*`--approve`[^.]*`--request-changes`", guide)
+    assert re.search(r"For Approve, leave out [^.]*Remaining items", guide)
+    decisions = _section(template, "### Disposition table decisions", "\n### ")
+    for word in (
+        "`Fixed`",
+        "`Unresolved / remains`",
+        "`Rebuttal accepted / finding withdrawn`",
+        "`Rebuttal rejected / remains`",
+        "`Partially accepted`",
+        "| Regression 1 |",
+        "Step 3",
+    ):
+        assert word in decisions, word
+    remaining = _section(template, "### Remaining items", "\n### ")
+    assert "| ID | Summary | Basis | Origin |" in remaining
     origins = [line.split("|")[-2].strip() for line in remaining.splitlines() if "| " in line]
-    assert "`Initial`" in origins
+    assert {"`Unresolved / remains`", "`Regression`", "`Initial`"} <= set(origins)
+    # 判定外の発見は、判定によらず書く
+    assert "### Observations outside the verdict" in template
 
 
 def test_pr_verify_confirms_that_the_workflow_has_no_baseline_step() -> None:
@@ -180,12 +208,29 @@ def test_pr_verify_stops_when_the_context_is_incomplete() -> None:
     assert re.search(r"version cannot be referenced\W[^.]*§ 1\.4", flat)
 
 
+def test_pr_verify_does_not_infer_a_missing_disposition_row() -> None:
+    """処置表か版の記録がない行を、差分から推し量って解消としない。"""
+    flat = _flat(_pr_step("1"))
+    assert re.search(
+        r"If the Disposition table or the versions are missing[^.]*`Unresolved / remains`"
+        r"[^.]*§ 1\.4",
+        flat,
+    )
+
+
+def test_pr_verify_never_ignores_a_rebuttal() -> None:
+    section = _section(_skill(_PR_VERIFY), "#### 2.1 ", "\n#### ")
+    entry = _flat(section[section.index("- `Rebuttal` rows") :])
+    assert re.search(r"\b(never|not) ignore\b", entry)
+
+
 def test_pr_verify_keeps_what_does_not_send_the_work_back() -> None:
-    text = _flat(_skill(_PR_VERIFY))
-    assert re.search(r"`Should Fix` level[^.]*not a reason for a send-back", text)
-    unrelated = _flat(_section(_skill(_PR_VERIFY), "#### 2.3 ", "\n### "))
-    assert "**not part of the verdict**" in unrelated
-    assert "failure of the tests or the gate" in unrelated and "Step 3" in unrelated
+    section = _flat(_section(_skill(_PR_VERIFY), "#### 2.2 ", "\n### "))
+    included, excluded = section.split("not a reason for a send-back", 1)
+    assert re.search(r"`Must Fix`[^:]*\(`Regression N`\): `RETRY`", included)
+    assert re.search(r"failure of the tests or the gate[^.]*Step 3", included)
+    assert "`Should Fix`" in excluded and "only report it" in excluded
+    assert "report-unrelated-issues.md" in excluded
 
 
 # ============================================================

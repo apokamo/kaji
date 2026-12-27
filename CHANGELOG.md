@@ -207,6 +207,17 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- **`/kaji-pr-verify` runs `kaji pr resolve-thread` directly and no longer repeats the
+  shared rules** (#811).
+  - It reads the output and the exit code of the command itself. It used to wrap the
+    command in shell code with a temporary file, and a mistake in that code once kept the
+    command from starting at all. The result on the PR now has the exit code too.
+  - Approve and Changes Requested use one template. Both can list the observations
+    outside the verdict.
+  - The completion report on stdout is gone, except for the threads that could not be
+    resolved. The PR comment and the verdict carry the same information.
+  - Unchanged: the conditions for `PASS`, `RETRY` and `ABORT`, which threads are resolved,
+    what happens when resolving fails, and the columns of the Remaining items.
 - **`/kaji-pr-verify` approves only a version that passes the tests and the gate and is
   the head of the PR** (#810). Its `PASS` leads straight to the merge.
   - A failure of the tests or the gate is never a `PASS`. It returns `RETRY` when
