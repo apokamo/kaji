@@ -297,4 +297,4 @@ def test_skill_authoring_shows_the_call_of_the_fix_skills(name: str, heading: st
         .for_step
         for args in re.findall(r"^\s*kaji issue read-verdicts (.*)$", section, flags=re.MULTILINE)
     }
-    assert steps == {"fix-design", "fix-code"}
+    assert steps == {"fix-ready", "fix-design", "fix-code"}
