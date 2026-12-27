@@ -39,13 +39,17 @@ Issue の「現状の問題」①〜⑥のとおり。全テストを必ず繰�
 
 | 入力 | 取り方 |
 |---|---|
-| PR の head（P）と base | `kaji pr view [pr_id] --json headRefOid,baseRefName` |
+| PR の head（P）、base の名前、PR のリポジトリ | `kaji pr view [pr_id] --json headRefOid,baseRefName,url` |
+| 差分の起点（M） | P と、PR の base の今の先端との merge base。`gh api "repos/<owner>/<repo>/compare/<base>...<P>" --jq .merge_base_commit.sha`。`<owner>/<repo>` は `url` から取る |
 | 手元の HEAD（H）と作業ツリー | `git rev-parse HEAD`、`git status --porcelain --untracked-files=normal` |
-| 差分 | `git diff [git_remote]/<base>...HEAD`。`<base>` は PR の base |
+| 差分 | `git diff <M> <P>` |
 | 前からある指摘 | インライン（`kaji pr review-comments`）、レビューの本文（`kaji pr reviews`）、会話（`kaji pr view --comments`）。後の 2 つは任意から必須に変わる |
 | 合格した版の記録 | `kaji issue read-verdicts [issue_id] --for review`（下） |
 
-比較元に PR の base を使うので、手で作った PR でも、レビューする差分は merge される差分と同じになる。
+PR の差分は M と P で決まる。M と P が同じなら、差分も同じである。M を GitHub から取るのは、次の理由による。
+
+- 手元の追跡 ref が古い、または git remote が PR と別のリポジトリを指していても、PR の実際の base と比べられる。M は P の祖先なので、P が手元にあれば M も手元にある
+- PR の `baseRefOid` は、base が進んでも更新されないことがあり、今の先端とは限らない
 
 ### `kaji issue read-verdicts --for review`（追加）
 
@@ -97,8 +101,10 @@ baseline の記録がないときに「baseline の工程がない workflow だ�
 
 | 時点 | 条件 | 満たさないとき |
 |---|---|---|
-| 1 回目（Step 2） | H = P、作業ツリーが空 | `ABORT`。レビューを始めない |
-| 2 回目（Step 6） | HEAD が H のまま、取り直した PR の head が P のまま | `ABORT`。見つけた指摘はコメントに残す |
+| 1 回目（Step 2） | H = P、作業ツリーが空、M が取れる | `ABORT`。レビューを始めない |
+| 2 回目（Step 6） | HEAD が H のまま。PR の head と base の名前を取り直し、head が P のまま、取り直した base から求めた起点も M のまま | `ABORT`。見つけた指摘はコメントに残す |
+
+2 回目に起点も比べるのは、head が同じでも、PR の base を別の branch に変えると、確認していない差分が増えうるからである。base が進んだだけ、または base の名前が変わっただけで起点が M のままなら、差分は変わらないので止めない。起点が取れなければ、一致したとは扱わず `ABORT` にする。
 
 再開のしかたは、次から選んで verdict の `suggestion` に書く。skill は push も取り込みもしない。
 
@@ -108,6 +114,7 @@ baseline の記録がないときに「baseline の工程がない workflow だ�
 | H が P の祖先（worktree が古い） | worktree を P まで早送りし、同上。加わった commit は、このレビューが差分として見る |
 | どちらでもない | 人が残す commit を決めて H と P をそろえ、同上 |
 | 作業ツリーに変更がある | commit して push するか、取り除き、同上 |
+| 起点だけが違う（PR の base が変わった） | 人が PR の base が正しいことを確かめ、同上。新しい差分の全体をレビューし直す |
 
 元の実行が `close` の前で止める指定（`--before close`）なら、同じ指定を付ける。
 
@@ -141,7 +148,7 @@ baseline の記録がないときに「baseline の工程がない workflow だ�
 |---|---|
 | `PASS` | 残件がない。テストと gate の合格が、記録か実行で確かめられた。2 回の版の条件を満たす。Approve を投稿した |
 | `RETRY` | 残件表に 1 行以上ある（自分の指摘、前からある指摘、テストと gate の失敗）。Changes Requested を投稿した |
-| `ABORT` | 次のどれか: 版の条件を満たさない／必要な手順（`test`・`commit`）がない／必要な比較ができない／このブランチを変えても直らない失敗／後から変えにくい判断が未決（人の判断が要る指摘を含む）／PR か worktree が見つからない／PR が 1 つに決まらない／レビュー、PR の head、判定の記録のどれかの取得に失敗した／provider の不一致／そのほかの重大な問題 |
+| `ABORT` | 次のどれか: 版の条件を満たさない／必要な手順（`test`・`commit`）がない／必要な比較ができない／このブランチを変えても直らない失敗／後から変えにくい判断が未決（人の判断が要る指摘を含む）／PR か worktree が見つからない／PR が 1 つに決まらない／レビュー、PR の head、差分の起点、判定の記録のどれかの取得に失敗した／provider の不一致／そのほかの重大な問題 |
 
 必要な手順がないことを `ABORT` にするのは、走らせるときだけである。省くときは、その手順を使わない。
 
@@ -153,7 +160,7 @@ baseline の記録がないときに「baseline の工程がない workflow だ�
 | Step 4 以降で決まった `ABORT` | Step 5 の評価を終えてから、`kaji pr comment` で投稿する。理由、再開のしかた、版、テストと gate の結果、見つけた指摘を書く |
 | それより前の `ABORT` | 投稿しない。verdict に理由、両方の版、再開のしかたを書く |
 
-- どのコメントにも、レビューした版（full SHA）、比較元、テストと gate の合格の根拠を書く。根拠は、使った判定か、走らせたコマンドごとの終了コードと結果である。
+- どのコメントにも、レビューした版（P）と差分の起点（M）の full SHA、base の名前、テストと gate の合格の根拠を書く。根拠は、使った判定か、走らせたコマンドごとの終了コードと結果である。
 - `ABORT` に `kaji pr review` を使わないのは、`pr-fix` が Approve と Changes Requested を入力の選択に使うからである。指摘は残件表ではなく、ふつうの一覧で書く。次に `kaji-review` をやり直すと、「前からある指摘」としてもう一度判定される。
 - `ABORT` の投稿に失敗しても status は `ABORT` のままにし、投稿できなかったことを verdict に添える。
 
@@ -162,7 +169,7 @@ baseline の記録がないときに「baseline の工程がない workflow だ�
 検査を省いて承認したときの、コメントの一部:
 
 ```markdown
-- レビューした版: <P>（比較元: origin/main）
+- レビューした差分: <M>..<P>（base: main）
 - テストと gate: 走らせ直していない。`verify-code` の PASS（2026-12-27T01:23:45Z、head <P>）の記録を使った
   - 記録されたコマンド: `source .venv/bin/activate && make check` → 終了コード 0
 ```
@@ -186,6 +193,8 @@ A・B は違う commit である。書いていない条件は満たすものと
 | 11 | 人が残した必須の指摘が、まだ当てはまる | A / A / A | 省く | `RETRY`（1 行、根コメントの ID） |
 | 12 | 直し終えた指摘と、反論が認められた指摘だけがある（#421） | A / A / A | 省く | `PASS` |
 | 13 | 判定の記録の取得に失敗した | 不明 / A / A | 走らせない | `ABORT` |
+| 14 | レビューの間に、PR の base が main から古い release に変わり、差分が増えた（起点が M でなくなった） | A / A / A | 省いた | `ABORT`（2 回目） |
+| 15 | レビューの間に main が進んだが、起点は M のまま | A / A / A | 省く | `PASS` |
 
 ## 変更スコープ
 
@@ -222,7 +231,7 @@ A・B は違う commit である。書いていない条件は満たすものと
 2. **`kaji-review`**
 
    ```text
-   Step 2  worktree を決め、H・P・base・作業ツリーを読む。1 回目の比較。違えば ABORT
+   Step 2  worktree を決め、H・P・base・M・作業ツリーを読む。1 回目の比較。違えば ABORT
    Step 3  差分と、前からある指摘を 3 か所から読む。取れなければ ABORT
    Step 4  read-verdicts --for review。passed.head = P なら記録を使う。違えば verify-gate.md § 1〜§ 3
    Step 5  基準を決め、5 つの観点で評価し、前からある指摘を分ける（Step 4 が ABORT でも行う）
@@ -238,14 +247,14 @@ A・B は違う commit である。書いていない条件は満たすものと
 
 | 判断 | 方針 | 出典または仮定 | 設計での具体化 |
 |---|---|---|---|
-| この skill の判定を直す | 標準の dev workflow の skill の整理として実施する | 人の決定: Issue「重要判断」1 件目（保守者の委任、2026-12-27、[#710 のコメント](https://github.com/apokamo/kaji/issues/710#issuecomment-8112799497)） | status の表と、判定の例 13 件 |
+| この skill の判定を直す | 標準の dev workflow の skill の整理として実施する | 人の決定: Issue「重要判断」1 件目（保守者の委任、2026-12-27、[#710 のコメント](https://github.com/apokamo/kaji/issues/710#issuecomment-8112799497)） | status の表と、判定の例 15 件 |
 | Codex を契約していない利用者のためのものとして考える | 使用回数で価値を決めない | 人の決定: Issue「重要判断」2 件目（保守者の指摘、2026-12-27） | 工程と 5 つの観点を残す |
 | 同じ版の全テストを繰り返さない | 最新の判定が有効な `PASS` で、版が同じときだけ省く | 最後の全テストの場所は人の決定（#800）。PR のレビューに当てはめることは AI の仮定で、Issue「重要判断」3 件目に記録済み。後から変えられる。`review-design` と、完了後の実案件 3 件で確かめる | 条件を `prepare-pr` と同じ関数で決める |
 | 工程の廃止や範囲の縮小をしない | Issue の「検討した案」 | 独立レビューを残すことは #710 のスコープ境界。ほかは AI の仮定で、Issue「重要判断」4 件目に記録済み | 指摘のための再現は自由とする |
-| 版が違うとき | `ABORT` | AI の仮定（Issue「重要判断」5 件目に記録済み）。後から変えられる。`review-design` と実案件で確かめる | 2 回の比較と、再開のしかた 4 通り |
+| 版が違うとき | `ABORT` | AI の仮定（Issue「重要判断」5 件目に記録済み）。後から変えられる。`review-design` と実案件で確かめる | 2 回の比較と、再開のしかた 5 通り |
 | 合格した版の読み方 | `read-verdicts` に `--for review` を足す | AI の仮定。Issue の「方針の確認」のコメントの申し送り（`resolve_passed_review` を読み取りだけで使えるようにする）に沿う。値を足すだけで、今の値の出力は変わらないので、後から変えられる。`review-design` と `review-code` で確かめる | 合格がないことは、終了コード 0 の結果にする |
 | commit していない変更があるとき | `ABORT` | AI の仮定。PR に入らない、出所の分からない変更で、`pr-fix` は関係のないファイルに触れない（`fix-commit.md` § 1）ため、差し戻しても進まない。後から変えられる。`review-design` で確かめる | 1 回目の比較に含める。走らせた後に残った変更は、`verify-gate.md` § 3 で振り分ける |
-| 比較元 | PR の base | AI の仮定。申し送り「比較元が PR の base と一致すること」を、常に満たす形にした。後から変えられる。`review-design` で確かめる | workflow では既定の branch と同じになる |
+| 比較元 | PR の base の今の先端との merge base（M）を GitHub から取り、投稿の直前にもう一度比べる | AI の仮定。申し送り「比較元が PR の base と一致することも確かめる」と、設計レビューの Finding 1 に沿う。後から変えられる。`verify-design` で確かめる | 差分は M と P で決まるので、base の名前や先端ではなく M を比べる |
 | `ABORT` の記録 | Step 4 以降は評価を終えてから、ふつうのコメントに残す | 指摘を残すことは Issue の完了条件。投稿の形は AI の仮定で、`pr-verify`（#810）に合わせた。後から変えられる。`review-design` で確かめる | 指摘は残件表にせず、一覧で書く |
 
 後から変えにくい未決の判断はない。
@@ -278,6 +287,7 @@ skill の文章。完全一致ではなく、節・表の行・要点の語で�
 | 省く条件 | `passed.head` と PR の head が同じときだけ省き、それ以外は走らせる |
 | 写しがないこと | `kaji-review` が `verify-gate.md` の 3 つの節を指し、合格の条件と振り分けの表を持たない。baseline の 2 つの条件は `verify-gate.md` だけにある |
 | 版 | `headRefOid` と `baseRefName` を取る。比較が差分を読む前と、投稿の前の 2 か所にある。違えば `ABORT` で、両方の版と再開のしかたを書く |
+| 差分の起点 | PR の base から GitHub で起点を求め、差分をその起点から取る（手元の追跡 ref を使わない）。投稿の前に base の名前から取り直して比べ、違うときと取れないときは `ABORT`。base が進んだだけでは止めない |
 | 基準 | 設計書がないときに Issue の本文を使う条件が、workflow や marker によらない |
 | 前からある指摘 | 3 か所とも必須で、取得の失敗は `ABORT`。当てはまるものは残件表に載せ、根コメントの ID を書く。閉じたものは載せない |
 | status の表 | 「status の決め方」の条件がそろい、`ABORT` が `RETRY` より優先する |
@@ -295,8 +305,9 @@ skill の文章。完全一致ではなく、節・表の行・要点の語で�
 ### 変更固有の検証
 
 - `make check` と `make verify-docs`
-- 「判定の例」の 13 件を、書き換えた skill と共通の文書に当てはめ、扱いが同じになることを実装の報告に書く
+- 「判定の例」の 15 件を、書き換えた skill と共通の文書に当てはめ、扱いが同じになることを実装の報告に書く
 - `pr-verify` の判定が変わらないこと: 移した条件の、前と後の場所を実装の報告に書く
+- 差分の起点: 実際の PR の head に対して、base を変えると起点が変わること、存在しない base では失敗することを、読み取り専用の `gh api` で確かめる。求めた起点を `git merge-base` の結果とも比べる
 - 実際の Issue で `--for review` を読み取り専用で実行する。`head` の記録がある最近の Issue では、出力の `head` を merge された PR の head と比べる。記録がない前の Issue（#751 など）では `passed` が `null` になることを確かめる
 
 時間のかかる acceptance はない。入れ子の `kaji run` や外部の agent を使う検証をせず、`make check` は約 200 秒（#810 の設計書に記録）で、どの工程の上限の 25% にも届かない。
@@ -346,4 +357,6 @@ skill の文章。完全一致ではなく、節・表の行・要点の語で�
 | 前の設計 | `draft/design/issue-810-feat-skills-pr-pr.md`、`draft/design/issue-816-fix-workflow-pr-pr-pr.md` | 3 つの版の比較、`ABORT` のふつうのコメント、`make check` の実測。PR の決め方 |
 | 実例 | [PR #460](https://github.com/apokamo/kaji/pull/460)（#457）、[PR #533](https://github.com/apokamo/kaji/pull/533)（#532）、[PR #756](https://github.com/apokamo/kaji/pull/756)（#751）、[PR #317](https://github.com/apokamo/kaji/pull/317)（#314） | #460 は「❌ Herdr の既存テスト失敗」と実害のある指摘が同時にある。#533 は `make check` の合格後に不具合を指摘。#317 は「draft 設計書はなく、Issue 314 本文の…要件を満たす」 |
 | 実際の記録 | 6 件の Issue のコメントに、今の `resolve_passed_review` を当てた結果（2026-12-27） | #810・#811・#821 は、選ばれた `head` が merge された PR（#825・#827・#829）の head と一致する。#582・#751・#800 は「missing metadata: head」で、走らせる側になる |
+| 差分の起点の取り方 | [Compare two commits](https://docs.github.com/en/rest/commits/commits#compare-two-commits)、[About comparing branches in pull requests](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/proposing-changes-to-your-work-with-pull-requests/about-comparing-branches-in-pull-requests)、2026-12-27 の実測 | PR の差分は、base と head の merge base から head まで（three-dot）である。実測: PR #829 の head に対し、base を `287b2289` にすると起点は `287b2289`、`287b2289~5` にすると `a73d8e64` に変わり、どちらも `git merge-base` と一致した。`/` を含む branch 名でも取れ、存在しない base は 404 で終了コード 1 |
+| `baseRefOid` を使わない理由 | `gh pr list -R cli/cli --json baseRefName,baseRefOid` の実測（2026-12-27） | 開いている PR 9847 の `baseRefOid` は `14d339d9` で、base の `trunk` の今の先端より 4687 commit 古い |
 | テストの規約 | `docs/dev/testing-convention.md` | サイズの分類と、足さない理由の書き方 |
