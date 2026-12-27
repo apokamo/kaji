@@ -80,8 +80,10 @@ kaji issue resolve-pr <issue_id>
 | 結果 | 標準出力 | 標準エラー | 終了コード |
 |---|---|---|---|
 | 開いた PR が 1 つに決まった | JSON 1 行 `{"issue": "12", "pr_id": "42", "pr_ref": "gh:42", "url": "https://github.com/…/pull/42"}` | なし | 0 |
-| 決まらない、開いた PR がない、NOTE が読めない | なし | 理由。候補がある場合は番号と状態、`kaji issue set-pr-note` での指定のしかた | 3 |
-| GitHub からの取得に失敗した | なし | 失敗した `gh` の内容 | 3 |
+| 決まらない、開いた PR がない、NOTE の PR が別の branch か fork のもの | なし | 理由、branch の候補の番号と状態（なければ `none`）、`kaji issue set-pr-note` での指定のしかた | 3 |
+| NOTE の PR を読めない（番号が存在しない、Issue の番号である、通信の失敗） | なし | 失敗した `gh` の内容と、上と同じ候補と指定のしかた | 3 |
+| NOTE が読めない（branch が分からない、行が重複している、など） | なし | 読めない行。branch を信用できないので候補は出さない | 3 |
+| そのほかの、GitHub からの取得の失敗 | なし | 失敗した `gh` の内容 | 3 |
 | 引数か設定の誤り | なし | 理由 | 2 |
 
 - `pr_id` と `pr_ref` は、harness が渡す context variables と同じ名前と形にする。skill は、どちらから得ても同じに扱える
@@ -94,7 +96,8 @@ kaji issue resolve-pr <issue_id>
 | harness が渡す `pr_id` / `pr_ref` | branch の開いた PR が 1 つのときだけ | 共通の決め方で決まった開いた PR。決まらなければ、今と同じに警告を出して渡さない |
 | `review-poll` の PR | `KAJI_PR_ID`、なければ文字列検索 | 常に共通の決め方。`KAJI_PR_ID` は読まない |
 | `review-poll` のレビューの取得先 | `KAJI_GIT_REMOTE` の remote の `owner/repo` | 設定の `repo`。`KAJI_GIT_REMOTE` は読まない |
-| `kaji close merge` | — | 決まる PR は同じ。止まった理由の文の「to close with」だけを、共通の言い方に変える |
+| `kaji close merge` | — | 決まる PR と、止まる条件は同じ。止まった理由の文は、共通の言い方になり、NOTE の PR が誤っているときに候補と指定のしかたが加わる |
+| `run_watched.py` の `plan`（worktree がなく、同じ branch に開いた PR が 2 つ以上ある Issue） | `GitHubProviderError` で `plan` 全体が終了コード 3 になる | 開いた PR がある Issue として、その Issue だけを除外する。取得に失敗したときは、今と同じに `plan` 全体が終了コード 3 になる |
 
 verdict の値、workflow YAML、承認の証跡の形、`KAJI_PR_ID` / `KAJI_PR_REF` を渡すこと（自作の step が使える）は変えない。
 
@@ -109,6 +112,10 @@ Error: cannot decide which pull request to use (on the branch: #42 OPEN, #43 OPE
 is the right one, name it with `kaji issue set-pr-note <issue_id> --pr <pr_number>`
 $ kaji issue set-pr-note 12 --pr 42
 $ kaji run <workflow> 12 --from review-poll     # PR 42 で進む
+
+$ kaji issue resolve-pr 12     # NOTE が、別の branch の PR を指している
+Error: PR #901 in the NOTE is not from branch feat/12 of this repository (head: feat/900; on the branch:
+#42 OPEN). If one of them is the right one, name it with `kaji issue set-pr-note <issue_id> --pr <pr_number>`
 ```
 
 ## 制約・前提条件
@@ -144,10 +151,12 @@ $ kaji run <workflow> 12 --from review-poll     # PR 42 で進む
 `issue_close.py` にある 3 つの関数を移し、その上に、開いた PR だけを受け付ける入口を 1 つ置く。
 
 ```text
-find_target(provider, note):                # merge が使う。今の _find_target と同じ
+find_target(provider, note):                # merge が使う。止まる条件は今の _find_target と同じ
+    on_branch = list_branch_pull_requests(note.branch)      # 候補を先に読む
     noted = NOTE に PR の行があれば view_pull_request(番号)
-            （head が NOTE の branch でない、または fork なら止まる）
-    return choose_target(noted, list_branch_pull_requests(note.branch))
+            （読めなければ、候補と指定のしかたを足した GitHubProviderError）
+            （head が NOTE の branch でない、または fork なら、候補と指定のしかたを示して止まる）
+    return choose_target(noted, on_branch)
 
 resolve_open_pull_request(provider, issue_id):   # レビューの側が使う
     note = read_worktree_note(view_issue(issue_id).body, issue_id)   # 読めなければ止まる
@@ -157,6 +166,9 @@ resolve_open_pull_request(provider, issue_id):   # レビューの側が使う
 ```
 
 - 決まらないことは 1 つのエラーの型で表し、取得の失敗（`GitHubProviderError`）と分ける
+- 今の `_find_target` は、NOTE の PR を先に確かめるので、候補を知らないまま止まる。`kaji issue set-pr-note` は書く番号の branch を確かめないので、番号の打ち間違いで実際に起こる。候補を先に読めば、選ばずに止まることを保ったまま、正しい番号を示せる。「候補と指定のしかた」の文は `choose_target` の今の文と共通にし、3 つの停止で同じものを使う
+- 番号が存在しない場合と通信の失敗は、`gh` がどちらも終了コード 1 で返す（`Could not resolve to a PullRequest with the number of 816`）。文面では見分けず、どちらも取得の失敗のまま、候補を足して示す
+- `cleanup` と `finish` は、`merge` が出力した番号を受け取って branch を確かめるだけで、PR を選ばない。今の文のまま残す
 - `CloseSession.run` は `HarnessError` を報告に変え、固有の `resume` がなければ段階の既定を使う。移した関数は今も固有の `resume` を持たないので、エラーの型が変わっても、`merge` と `cleanup` の `resume` は同じである
 - `list_branch_pull_requests` は、設定の `repo` だけを読み、fork と、件数の上限に達した応答を除いている。ここに条件を足さない
 
@@ -173,6 +185,8 @@ Issue の例ごとの結果:
 | NOTE の PR が merge 済みで、開いた PR がある | 止まる | 止まる |
 | fork の同じ名前の branch の PR だけがある | 止まる | 止まる |
 | 開いた PR がなく、merge 済みの PR が 1 つ | 止まる（開いていない） | merge 済みとして続く（今と同じ） |
+| NOTE の PR が、別の branch か fork のもの、または存在しない番号で、branch に開いた PR がある | 止まり、branch の PR を候補に示す | 止まり、同じ候補を示す |
+| 上の状態から、NOTE に候補の PR を指定し直した | 指定した PR | 同じ |
 
 ### 2. harness（`runner.py`）
 
@@ -186,7 +200,18 @@ has_open_pull_request(branch) が偽 → None（警告なし）
 - PR ができた後の step では、問い合わせが 1 回から 3〜4 回に増える。実測で合わせて 2 秒ほどで、step の時間に対して小さい
 - 渡されなかった場合も、step の側が同じ決め方で調べ直す。一時的な失敗なら正しい PR に決まり、決まらない状態なら `ABORT` になる
 
-`has_open_pull_request` は、今の `resolve_pr_context` の問い合わせ（`gh pr list --head <branch> --state open`）の結果が空でないかを返す。`run_watched.py` にとっての意味は変わらない。開いた PR が 2 つ以上のときは、今は例外を経て「ある」になり、これからは直接「ある」になる。fork の PR も、今と同じに数える。harness では fork だけの場合に次の処理へ進み、警告を出して渡さない。
+`has_open_pull_request` は、今の `resolve_pr_context` の問い合わせ（`gh pr list --head <branch> --state open`）の結果が空でないかを返す。取得に失敗したときは、今と同じに `GitHubProviderError` を送出する。fork の PR も、今と同じに数える。harness では fork だけの場合に次の処理へ進み、警告を出して渡さない。
+
+`run_watched.py` の `_has_worktree_or_pr` が見るのは「開いた PR があるか」で、この意味は変えない。`GitHubProviderError` は `RuntimeError` の派生で、`_has_worktree_or_pr` が捕捉する `(HarnessError, OSError, ValueError)` に入らないため、結果は次のようになる。
+
+| worktree がない Issue の状態 | 今 | 変更後 |
+|---|---|---|
+| 開いた PR が 0 件 | ない（計画に入れる） | 同じ |
+| 1 件 | ある（除外する） | 同じ |
+| 2 件以上 | 例外が `plan` の外まで伝わり、全体が終了コード 3 | ある（その Issue だけを除外する） |
+| 取得に失敗した | 例外が `plan` の外まで伝わり、全体が終了コード 3 | 同じ |
+
+2 件以上で止まっていたのは、PR を 1 つに決めるための関数を、有無の確認に使っていたからである。有無の答えは「ある」なので、これに合わせる。取得の失敗は有無が分からない状態なので、捕捉する例外は変えず、ほかの Issue の計画を進めない今の動作を保つ。
 
 ### 3. `review-poll`
 
@@ -232,6 +257,8 @@ has_open_pull_request(branch) が偽 → None（警告なし）
 | コマンドの名前と出力 | `kaji issue resolve-pr`、`pr_id` / `pr_ref` を持つ JSON | AI の仮定。NOTE を扱う `set-pr-note` と同じ group に置き、context variables と名前をそろえる。まだリリースしていないので変えられる。`review-design` と `review-code` で確かめる | 引数は Issue の番号だけ |
 | `review-poll` が `KAJI_PR_ID` を読まない | 常に共通の決め方を使う。番号を環境変数で指定していた人は、NOTE での指定に替える | AI の仮定。Issue の「harness が渡す番号、`review-poll`、skill のどれもがそれを使う」に合い、経路が 1 つになる。戻すのは容易。`review-code` で確かめる | 同じ番号になることを、共通の表のテストで確かめる |
 | harness が先に PR の有無を見る | PR を作る前の工程の問い合わせと警告を変えない | Issue の「PR を作る前の工程は、今までどおり進む」と、#815 のコメントの申し送り。方法は AI の仮定。`review-code` で確かめる | `resolve_pr_context` を `has_open_pull_request` に置き換え、`run_watched.py` と共用する |
+| `plan` で、開いた PR が 2 つ以上ある Issue の扱い | その Issue だけを除外する。取得の失敗では、今と同じに全体を止める | 意味を変えないことは #815 のコメントの申し送り。2 件以上を「ある」とすることは AI の仮定（有無の答えとして正しく、戻すのは容易）。`review-code` で確かめる | 捕捉する例外は変えない |
+| NOTE の PR が誤っているときの案内 | 選ばずに止まり、branch の候補と指定のしかたを示す | Issue の「決まらないときは、先頭を選ばずに止まり、候補と決め方を示す」 | 候補を先に読む。取得の失敗とは型を分けたままにする |
 | 決め方の説明の場所 | `github-mode.md` の新しい節 | Issue の完了条件（1 か所）。場所は AI の仮定。`review-code` で確かめる | `issue-close.md` は案内と違いだけにする |
 
 未決の、後から変えにくい判断: なし。Issue の「重要判断」と #815 の「方針の確認」のコメントに照らして確かめた。
@@ -252,9 +279,10 @@ has_open_pull_request(branch) が偽 → None（警告なし）
 ### Small テスト
 
 - `choose_target` の今の表は、import 元とエラーの型だけを変えて残す。結果が変わらないことの確認になる
-- `resolve_open_pull_request`: 決まった PR が merge 済みなら止まる。NOTE の PR が、別の branch か fork のものなら止まる。NOTE の行の重複、壊れた PR の行、NOTE がない場合に止まる。取得の失敗は、決まらないこととは別のエラーになる
+- `resolve_open_pull_request`: 決まった PR が merge 済みなら止まる。NOTE の PR が、別の branch か fork のものなら止まり、文に候補の番号と状態、指定のしかたが入る（候補がなければ `none`）。NOTE の番号を読めないときは `GitHubProviderError` のままで、文に同じ案内が入る。NOTE の行の重複、壊れた PR の行、NOTE がない場合に止まる。取得の失敗は、決まらないこととは別のエラーになる
 - harness: 開いた PR がなければ、NOTE を読まず、警告も出さずに `None`。取得の失敗と、決まらない場合は、警告を出して `None`。それ以外の例外は今と同じに握りつぶさない
-- `has_open_pull_request`: 0 件、1 件、2 件。`run_watched.py` が、2 件のときと取得に失敗したときに、今と同じに「ある」とみなす
+- `has_open_pull_request`: 0 件は偽、1 件と 2 件は真、取得の失敗は `GitHubProviderError`
+- `run_watched.py` の `plan`: 開いた PR が 2 件の Issue は除外され、ほかの Issue の計画は出る（修正前は終了コード 3）。取得に失敗したときは、終了コード 3 で、計画を出さない（今の動作の固定）
 - `review-poll`: 決まらないときの `ABORT` に、候補と指定のしかたが入る。設定の `repo` が `owner/name` でなければ `ABORT`
 - 3 つの skill が `kaji issue resolve-pr` を使い、`kaji pr list` を含まない。skill の本文は agent が実行する手順で、元の不具合もここにあったので、恒久のテストにする
 
@@ -262,9 +290,10 @@ has_open_pull_request(branch) が偽 → None（警告なし）
 
 - **決め方がそろっていること**: 「方針 1」の表の例を 1 つのパラメータ表にし、同じ GitHub の状態（`tests/issue_close_helpers.py` の `gh` の代役）に対して、harness、`review-poll`、`kaji issue resolve-pr`、`kaji close merge` の結果を比べる。代役には、`--state` の絞り込みと、`review-poll` が使う応答を足す
 - **指定してからの再開**: 開いた PR が 2 つで止まり、`kaji issue set-pr-note` の後は、どの経路も指定した PR に決まる
+- **誤った NOTE からの再開**: branch に開いた PR 42 があり、NOTE が別の branch の PR、fork の PR、存在しない番号を指す 3 つの場合。harness は番号を渡さず、`review-poll`、`kaji issue resolve-pr`、`kaji close merge` は誤った PR に進まずに止まって、`#42 OPEN` と `kaji issue set-pr-note` を示す。`kaji issue set-pr-note 12 --pr 42` の後は、どの経路も 42 に決まる
 - **一時的な失敗**: harness の最初の問い合わせだけが失敗して番号が渡らなくても、`review-poll` と `kaji issue resolve-pr` が正しい PR に決まる
 - `kaji issue resolve-pr` の標準出力、標準エラー、終了コード。GitHub への書き込みがないこと
-- `kaji close merge` の今のテストが、理由の文のほかは、期待値を変えずに通る
+- `kaji close merge` の今のテストが、期待値を変えずに通る（理由の文は、今のテストが見ている `cannot decide which pull request` と `is not from branch` を残す）
 
 ### Large テスト
 
@@ -305,7 +334,8 @@ nested の workflow、外部の agent、長い acceptance は使わないので�
 | 設定の `repo` | `docs/reference/configuration.md` の `[provider.github]` | 「Setting it keeps the write target stable even when the worktree's git remote points at a fork」 |
 | 誤った選び方 | `kaji_harness/scripts/review_poll_entry.py` の `main`、`.claude/skills/kaji-review/SKILL.md` の Step 1 | `gh pr list --search <issue_id> … --jq .[0]` |
 | harness の今の動作 | `kaji_harness/runner.py` の `_resolve_pr_context_safe`、`kaji_harness/providers/github.py` の `resolve_pr_context` | 0 件は `None`、複数は `GitHubProviderError`。警告を出して渡さない |
-| PR の有無だけを見る利用者 | `kaji_harness/scripts/run_watched.py` の `_has_worktree_or_pr` | `resolve_pr_context(branch) is not None`。例外は「ある」とみなす |
+| PR の有無だけを見る利用者 | `kaji_harness/scripts/run_watched.py` の `_has_worktree_or_pr` | `resolve_pr_context(branch) is not None`。捕捉するのは `(HarnessError, OSError, ValueError)` だけで、`GitHubProviderError`（`RuntimeError` の派生）は `main` まで伝わり、終了コード 3 になる |
+| NOTE に PR を書くコマンド | `kaji_harness/commands/issue.py` の `_set_pr_note` | 番号の形だけを確かめ、PR の branch は確かめない |
 | `gh pr list` の仕様 | https://cli.github.com/manual/gh_pr_list | `--search` は「Search pull requests with query」、`--head` は「Filter by head branch ("<owner>:<branch>" syntax not supported)」。owner で絞れないので、fork は `isCrossRepository` で除く（今の `list_branch_pull_requests` と同じ） |
 | 方針の確認と申し送り | #815 のコメント「方針の確認（workflow の開始前）」 | 「読み取り専用のコマンドが第一の候補」「NOTE に行がない工程を止めない」「PR があるかどうかの確認の意味を変えない」「設定の `repo` と git remote が違うときの今のテストは、期待値を見直す」 |
 | 互換の層を置かない方針 | `docs/adr/008-no-backward-compat-layer.md` の「決定」1、2 | 「後方互換レイヤを書かない」。壊れる契約は CHANGELOG の BREAKING に 3 要素で書く |
