@@ -37,6 +37,7 @@ Write human-readable output in the output language: follow [_shared/output-langu
 | `step_id` | str | Current step ID |
 | `provider_type` | str | `github` (currently the only provider). Used for the guard in Step 0 |
 | `git_remote` | str | git remote name (resolved from the `provider.<type>.git_remote` config. The fallback when unset is defined in `kaji_harness.config`). Used in Step 4 |
+| `default_branch` | str | default branch name (resolved from the `provider.<type>.default_branch` config). The base branch of the PR in Step 4 |
 | `pr_requires_code_review` | str | `true` when the running workflow has a `kaji-issue-review-code` step. Decides the route in Step 1.5 |
 
 ### Manual run (slash command)
@@ -180,15 +181,26 @@ Only when `pr_requires_code_review` is `false` (Step 1.6 has already pushed the 
 cd [worktree_dir] && git push -u [git_remote] HEAD
 ```
 
-Then run this block as one command, so that nothing comes between the check of the remote and the creation. Set
-`passed_head` and `passed_branch` to `head` and `branch` of Step 1.6; leave both empty when the route is `false`.
+Then run this block as one command, so that nothing comes between the check of the remote and the creation. Set:
+
+- `base_branch` to the context variable `default_branch`; leave it empty in a manual run, and the block reads the config
+- `passed_head` and `passed_branch` to `head` and `branch` of Step 1.6; leave both empty when the route is `false`
 
 ```bash
+base_branch=""
 passed_head=""
 passed_branch=""
 abort_reason=""
+if [ -z "$base_branch" ]; then
+    # Stop on a failure: with an empty --base, gh would choose the base branch by itself.
+    base_branch=$(kaji config default-branch --workdir [worktree_dir])
+    base_rc=$?
+    if [ "$base_rc" -ne 0 ]; then
+        abort_reason="kaji config default-branch exited with rc=$base_rc, so the base branch is not known. No PR was created"
+    fi
+fi
 head_args=()
-if [ -n "$passed_head" ]; then
+if [ -z "$abort_reason" ] && [ -n "$passed_head" ]; then
     # --head keeps gh from pushing the local branch, which may have moved.
     head_args=(--head "$passed_branch")
     # Compare the whole line: ls-remote also lists a ref that only ends with this name.
@@ -206,7 +218,7 @@ fi
 pr_output=""
 pr_create_rc=0
 if [ -z "$abort_reason" ]; then
-pr_output=$(cd [worktree_dir] && kaji pr create --base main "${head_args[@]}" --title "[prefix]: Title ([issue_ref])" --body "$(cat <<'EOF'
+pr_output=$(cd [worktree_dir] && kaji pr create --base "$base_branch" "${head_args[@]}" --title "[prefix]: Title ([issue_ref])" --body "$(cat <<'EOF'
 ## Summary
 
 (Summary of the Issue in 1-2 sentences)
@@ -269,7 +281,7 @@ else
 fi
 ```
 
-> **Handling a failure**: if `abort_reason` is non-empty (= the remote is not confirmed at the passed version, `pr_create_rc` is
+> **Handling a failure**: if `abort_reason` is non-empty (= the base branch is not known, the remote is not confirmed at the passed version, `pr_create_rc` is
 > non-zero, `pr_url` does not match the `https://github.com/.../pull/<N>` format, or the created PR is not confirmed at the passed version),
 > **do not go on to the following steps (Step 5: add the PR number to the Issue body, Step 6: completion report)**.
 > `pr_id` / `pr_ref` are not determined, and overwriting the Issue body with undetermined values
@@ -292,6 +304,9 @@ fi
 >   (`gh auth status`) and `kaji pr list --head <branch>`.
 > ---END_VERDICT---
 > ```
+>
+> When the base branch is not known (only in a manual run), write in the `suggestion`: fix the config error that stderr
+> shows, then run `/kaji-i-pr [issue_id]` again, with the same `dev-small` argument if it was given.
 >
 > When the version is the reason, write both SHAs (or the exit code of the failed read) in the evidence, and in the `suggestion`:
 >

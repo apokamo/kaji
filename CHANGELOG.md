@@ -458,6 +458,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **`/kaji-i-pr` creates the PR against the configured `default_branch`** (#814). It
+  always used `main`. In a repository with another `default_branch`, the `pr` step
+  stopped when there was no `main`, or created a PR against the wrong branch. The
+  base branch is now `[provider.github] default_branch`, both in a workflow and in a
+  manual run. A manual run that cannot read the config stops without creating a PR.
+  Nothing changes when `default_branch` is `main` or not set. A PR that already has
+  the wrong base branch is not corrected.
 - **A `gh` that never returns no longer stops a workflow or `kaji watch`** (#783).
   kaji started `gh` without a time limit, so one call that did not return held
   `review-poll`, the preparation before the first step, or the watch forever. Every

@@ -500,10 +500,11 @@ Manually invoked skills that do not receive the harness-injected `provider_type`
 - `repo` is passed to `gh --repo <owner>/<name>` / `gh api repos/<owner>/<name>/...`. Setting it keeps
   the write target stable even when the worktree's git remote points at a fork.
 - `kaji config default-branch` prints the effective `default_branch` (overlay applied; `main` when unset).
-  Manually invoked skills (such as `/kaji-pr-verify`), which do not receive the harness-injected `[default_branch]`, use it.
+  Manually invoked skills (such as `/kaji-i-pr`), which do not receive the harness-injected `[default_branch]`, use it.
 - `git_remote` is the git remote name targeted by `git push` / `git fetch` inside skills. Together with
   `default_branch`, `<git_remote>/<default_branch>` (after `git fetch`) is the base of `kaji-issue-start` worktrees
-  and of feature-branch diff ranges in review skills and the baseline check. In release
+  and of feature-branch diff ranges in review skills and the baseline check. `default_branch` is also the
+  base branch of the PR that `/kaji-i-pr` creates. In release
   operation, `provider.github.git_remote` is used to verify the remote name pointing at GitHub (see
   [Release Runbook](../operations/release/runbook.md)).
 

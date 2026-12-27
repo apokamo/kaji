@@ -150,6 +150,7 @@ def _create_pr(
     tmp_path: Path,
     *,
     passed: str,
+    base: str = "main",
     remote: str = "",
     remote_ref: str = "refs/heads/feat/12",
     remote_rc: int = 0,
@@ -158,7 +159,8 @@ def _create_pr(
 ) -> dict[str, object]:
     [block] = [b for b in extract_shell_blocks(_skill("kaji-i-pr")) if "kaji pr create" in b]
     script = (
-        block.replace('passed_head=""', f'passed_head="{passed}"', 1)
+        block.replace('base_branch=""', f'base_branch="{base}"', 1)
+        .replace('passed_head=""', f'passed_head="{passed}"', 1)
         .replace('passed_branch=""', 'passed_branch="feat/12"' if passed else 'passed_branch=""', 1)
         .replace("[worktree_dir]", str(tmp_path))
         .replace("[git_remote]", "upstream")
@@ -238,7 +240,20 @@ def test_other_routes_create_the_pr_as_before(tmp_path: Path) -> None:
     result = _create_pr(tmp_path, passed="")
     assert (result["reason"], result["pr_ref"]) == ("", "gh:42")
     [call] = str(result["calls"]).splitlines()
-    assert "--head" not in call
+    assert "--base main" in call and "--head" not in call
+
+
+@pytest.mark.parametrize("passed", [_PASSED, ""])
+def test_pr_goes_to_the_default_branch_given_by_the_workflow(tmp_path: Path, passed: str) -> None:
+    """``--head`` のある dev と、ない docs・dev-small の両方で確かめる（Issue #814）。
+
+    手で実行したときは ``tests/test_skill_pr_base_large_local.py`` が確かめる。
+    """
+    result = _create_pr(tmp_path, passed=passed, base="develop", remote=passed, created=passed)
+    assert (result["reason"], result["pr_ref"]) == ("", "gh:42")
+    calls = str(result["calls"])
+    assert "kaji pr create --base develop " in calls
+    assert "kaji config" not in calls
 
 
 # ============================================================
