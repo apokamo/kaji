@@ -65,10 +65,8 @@ def test_skill_step0_aborts_on_non_github(skill: str) -> None:
         ("kaji-pr-fix", "[pr_id]"),
         ("kaji-pr-verify", "[pr_id]"),
         ("kaji-pr-verify", "[pr_ref]"),
-        # kaji-i-pr は PR を新規作成する Skill のため [pr_id] は確定後に shell
-        # 変数として保持する（``$pr_id``）。表示用は [pr_ref] / [pr_url] を使う。
-        ("kaji-i-pr", "[pr_ref]"),
-        ("kaji-i-pr", "[pr_url]"),
+        # kaji-i-pr は、作った PR の番号と URL を ``kaji issue create-pr`` の JSON から
+        # そのまま報告するため、placeholder を使わない（Issue #815）。
     ],
 )
 def test_skill_uses_underscore_placeholder(skill: str, placeholder: str) -> None:

@@ -241,6 +241,12 @@ WRITES: list[tuple[str, Callable[[GitHubProvider], object]]] = [
     ("issue close", lambda p: p.close_issue("1")),
     ("label create", lambda p: p.create_label("n", "fff", "d")),
     ("pr merge", lambda p: p.merge_pull_request(1, match_head_commit=None)),
+    (
+        "pr create",
+        lambda p: p.create_pull_request(
+            worktree=Path("/repo"), title="t", body=SECRET, base="main", head=None
+        ),
+    ),
 ]
 
 

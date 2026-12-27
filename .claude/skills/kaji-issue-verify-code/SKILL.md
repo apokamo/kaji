@@ -97,7 +97,7 @@ When the pass condition ([_shared/verify-gate.md](../_shared/verify-gate.md) § 
 ### Step 3: Comment the confirmation result
 
 **Always** add `--verdict-step verify-code --verdict-status <STATUS>` to the decision comment, whatever the decision. Replace `<STATUS>` with the status this skill returns in "Verdict output" (`PASS` / `RETRY` / `ABORT`). Fix the decision before posting.
-For `PASS`, `head` (the full SHA recorded in Step 1) is required: `kaji issue prepare-pr` puts exactly that version into the PR.
+For `PASS`, `head` (the full SHA recorded in Step 1) is required: `kaji issue create-pr` puts exactly that version into the PR.
 
 ```bash
 kaji issue comment [issue_id] --commit \

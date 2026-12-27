@@ -113,7 +113,7 @@ kaji_harness/
     redact.py     # Displayable parts of exceptions only (path, class name, TOML line/column, pydantic loc)
     model.py      # CheckResult and the OK / WARN / NG status
   verdict.py      # Verdict parser (3-stage fallback) and serialization with a round-trip guarantee (dump_verdict_yaml)
-  verdict_history.py  # Rules of `kaji issue read-verdicts`: which past verdicts a step reads (Issue #720). Also selects the passed version for `kaji issue prepare-pr` and `--for review` (Issue #800 / #812)
+  verdict_history.py  # Rules of `kaji issue read-verdicts`: which past verdicts a step reads (Issue #720). Also selects the passed version for `kaji issue create-pr` and `--for review` (Issue #800 / #812)
   issue_markdown.py  # Line classification of an Issue body and the headings of the completion criteria — foundation (Issue #800)
   completion_criteria.py  # Extracts the completion criteria, their digest, and checks their boxes (Issue #800)
   verdict_publish.py  # Verdict publication contract for agent steps and the body of `kaji verdict publish` (#568)
@@ -145,8 +145,8 @@ kaji_harness/
     update.py     # `kaji update`: arguments, confirmation, plan and conflict output, exit codes (Issue #673)
     install_validation.py  # Validation of the official workflows with every profile after `kaji init` / `kaji update`
     doctor.py     # `kaji doctor`: report and exit code (Issue #671)
-    issue_body.py  # Updates an Issue body and reads it back to decide the result (Issue #800)
-    issue_prepare_pr.py  # `kaji issue criteria` / `kaji issue prepare-pr` (Issue #800)
+    issue_body.py  # Updates an Issue body or its PR line and reads it back to decide the result (Issue #800)
+    issue_create_pr.py  # `kaji issue criteria` / `kaji issue create-pr` (Issue #800 / #815)
   cli_main.py     # Only for the console entry point `kaji` / `python -m` (compatibility shim removed in #284)
   runstate/       # Facts about run liveness, the latest run, the failed step, required artifacts (Issue #540)
   watch/          # Series monitoring `kaji watch` (opt-in `[watch]`. Uses only query from runstate. Issue #543)

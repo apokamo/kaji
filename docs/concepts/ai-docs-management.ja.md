@@ -55,5 +55,5 @@ kaji における Docs-as-Code 運用ルール。ドキュメントはコード�
 | フェーズ | 場所 | 説明 |
 |---------|------|------|
 | 作業中 | `<design_dir>/issue-XXX-*.md`（既定 `draft/design`。`[paths].design_dir` で設定） | worktree 内、コミット対象 |
-| merge 後 | 既定 branch の同じ path | PR の作成前に `kaji issue prepare-pr` が Issue 本文の NOTE ブロックに path を書く |
+| merge 後 | 既定 branch の同じ path | PR の作成前に `kaji issue create-pr` が Issue 本文の NOTE ブロックに path を書く |
 | 長く残す文書 | `docs/adr/` または `docs/dev/` | 設計で必要と決めた場合だけ、実装時に独立した文書（ADR / 汎用ガイド）として書く |

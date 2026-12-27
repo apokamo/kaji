@@ -6,7 +6,7 @@ A table of what each phase checks and where the overall result is settled.
 
 ## Check items per phase
 
-| Item | review-ready | design | review-design | implement | review-code | kaji-i-pr (`prepare-pr`) | kaji-i-doc-final-check |
+| Item | review-ready | design | review-design | implement | review-code | kaji-i-pr (`create-pr`) | kaji-i-doc-final-check |
 |------|-------------|--------|---------------|-----------|-------------|-------------------|-------------------|
 | Writing quality of the Issue body | ✅ | - | - | - | - | - | - |
 | Description of test classification and execution surface | - | ✅ | ✅ | - | - | - | - |
@@ -142,7 +142,7 @@ not rewritten. Their headings are:
 1. `kaji-issue-create` provides the separation section in the per-type template
 2. `kaji-issue-review-ready` checks that normal completion criteria can be decided within the workflow and that the separation section is placed correctly
 3. When `kaji-issue-fix-ready` / `kaji-issue-design` finds a misclassification, it moves the item to the correct side
-4. `kaji-issue-review-code` and `kaji issue prepare-pr` (dev), and `kaji-i-doc-final-check` (docs-only), match and update only normal completion criteria
+4. `kaji-issue-review-code` and `kaji issue create-pr` (dev), and `kaji-i-doc-final-check` (docs-only), match and update only normal completion criteria
 5. `kaji close finish`, run by `kaji-issue-close`, transfers unchecked post-workflow checks to a follow-up Issue before closing the parent Issue
 
 Existing open Issues are not migrated in bulk. The rule applies when an Issue is newly created or when each workflow
@@ -203,7 +203,7 @@ Each step checks the Issue completion criteria that can be checked at its stage,
 | `kaji-issue-implement` | Conditions implementation and tests can address (implementation complete, tests pass, quality gate, docs update) | baseline artifact, pytest / `--compare` output, `make check` or an equivalent separated gate | Issue comment (implementation completion report + test results + quality check results) + a separate Issue comment with the Step 8.5 Pre-Handoff Review (design document items compared with the implementation and tests) |
 | `kaji-issue-review-code` | **All conditions within the workflow**, excluding post-workflow checks. Whether the implementation is consistent with the design and tests and docs are in place | The criteria of `kaji issue criteria`, independent test and gate run, diff review, earlier comments, the reasons for gaps the Pre-Handoff Review left open | Issue comment (review result + verdict). The marker records the reviewed version (`head`) and the digest of the criteria (`criteria`) |
 | `kaji-issue-verify-code` | A condition that it finds unmet while checking the fixes | Independent test and gate run, the fix diff | Issue comment (result + verdict). The marker records the checked version (`head`) |
-| `kaji-i-pr` | None. `kaji issue prepare-pr` confirms that the version and the conditions are the ones that passed | The markers of review-code / verify-code, HEAD and the state of the worktree, the current Issue body | **Issue body update** + push of the passed version |
+| `kaji-i-pr` | None. `kaji issue create-pr` confirms that the version and the conditions are the ones that passed | The markers of review-code / verify-code, HEAD and the state of the worktree, the current Issue body | **Issue body update** + push of the passed version + PR creation |
 | `kaji-i-doc-final-check` | **All conditions within the docs-only workflow** (docs consistency excluding post-workflow checks + Issue state) | docs diff + link check + review approval of the change | Issue comment + **Issue body update** |
 | `kaji-issue-small-change-execute` (dev-small) | Conditions implementation, tests, and docs can address (policy, implementation complete, tests pass, quality gate, docs update) | baseline `--evaluate`, `make check` or an equivalent separated gate (`--compare`) | Issue comment (policy or finding disposition table + target commit + verification results) |
 | `kaji-issue-small-change-review` (dev-small) | **All conditions within the dev-small workflow** (excluding post-workflow checks; matching the actual diff against the acceptance conditions + its own quality verification + PR prerequisites) | Actual diff, baseline `--evaluate` and `make check` or an equivalent separated gate that it ran itself | Issue comment (review result) + **Issue body update** on PASS |
@@ -251,14 +251,14 @@ In cases where adding permanent tests can be judged unnecessary based on the 4 c
 | Detailed report of each step | Issue **comment** | Test results, review findings, quality check output, etc. Posted per step |
 | Fulfillment state of in-workflow completion criteria | Issue **body** | Expresses "which conditions have been checked" by updating checkboxes, excluding post-workflow checks |
 | Post-workflow checks | follow-up Issue | Unfinished items are transferred before the parent Issue is closed; a human records the evidence; the maintainer reviews it and closes the Issue (including a close by `/kaji-maintainer-sweep` after approval) |
-| Path of the design document | Issue **body** | The Design line of the NOTE block (`kaji issue prepare-pr`). The document itself is merged with the change |
+| Path of the design document | Issue **body** | The Design line of the NOTE block (`kaji issue create-pr`). The document itself is merged with the change |
 
 ### Timing and actor of body updates
 
 | Timing | Actor | Update |
 |-----------|--------|---------|
 | At `/kaji-issue-start` | `kaji-issue-start` | Adds Worktree / Branch to the NOTE block at the top of the body |
-| dev: before the PR is created | `kaji issue prepare-pr` (called by `kaji-i-pr`) | Updates the checkboxes of completion criteria, excluding post-workflow checks, to `[x]`, and writes the Design line in the NOTE |
+| dev: before the PR is created | `kaji issue create-pr` (called by `kaji-i-pr`) | Updates the checkboxes of completion criteria, excluding post-workflow checks, to `[x]`, and writes the Design line in the NOTE |
 | docs-only: on final-check PASS | `kaji-i-doc-final-check` | Updates the checkboxes of completion criteria, excluding post-workflow checks, to `[x]` |
 | On dev-small review-change / verify-change PASS | `kaji-issue-small-change-review` | Updates the checkboxes of checked completion criteria, excluding post-workflow checks, to `[x]` (no design document attachment) |
 | Before closing the Issue | `kaji-issue-close` | Transfers unfinished post-workflow checks to a follow-up Issue and appends an idempotency marker to the parent body |
@@ -268,7 +268,7 @@ In cases where adding permanent tests can be judged unnecessary based on the 4 c
 
 ### How to update checkboxes
 
-In the dev workflow `kaji issue prepare-pr` does this ([github-mode.md](../cli-guides/github-mode.md) § 2.1.2). Do not edit
+In the dev workflow `kaji issue create-pr` does this ([github-mode.md](../cli-guides/github-mode.md) § 2.1.2). Do not edit
 the body by hand there: a change of the criteria after the review stops the command. The rest of this section is for the
 workflows without that command.
 
@@ -294,11 +294,11 @@ rm -f -- "$BODY_FILE"
 
 ### Design line in the NOTE
 
-`kaji issue prepare-pr` writes the repository path of the design document (`draft/design/issue-XXX-*.md`) in the NOTE block.
+`kaji issue create-pr` writes the repository path of the design document (`draft/design/issue-XXX-*.md`) in the NOTE block.
 The document is merged with the change, so it can be reached from the Issue even after the worktree is removed. With several
 design documents the line lists all of them in name order.
 
-The PR line is written later by `/kaji-i-pr` with `kaji issue set-pr-note`, which changes nothing else in the body.
+After creating the PR, the same command writes the PR line. Nothing else in the body changes.
 
 ```markdown
 > [!NOTE]

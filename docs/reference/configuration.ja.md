@@ -351,7 +351,7 @@ harness が注入する `provider_type` を持たない手動起動の skill（`
   worktree の git remote が fork を指していても書き先がズレない。工程が扱う PR のリポジトリもこれで決まり、
   `review-poll` はレビューもここから読む（[PR の決め方](../cli-guides/github-mode.ja.md#213-工程が扱う-pr-の決め方-kaji-issue-resolve-pr)）。
 - `default_branch` の実効値（overlay 込み、未設定なら `main`）は `kaji config default-branch` で取得できる。
-  harness が `[default_branch]` を注入しない手動起動の skill（`/kaji-i-pr` 等）はこれを使う。
+  独自の skill を手動で起動し、harness が `[default_branch]` を注入しないときに使う。
 - `git_remote` は skill 内の `git push` / `git fetch` が対象とする git remote 名。`default_branch` と組み合わせた
   fetch 後の `<git_remote>/<default_branch>` が、`kaji-issue-start` の worktree 基点と、review 系 skill・baseline check の
   feature branch 差分範囲の基点になる。`default_branch` は、`/kaji-i-pr` が作る PR の作成先でもある。release 運用では

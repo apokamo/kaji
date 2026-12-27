@@ -207,7 +207,8 @@ compatibility contract.
     body that is cut off or wrong.
 - `kaji issue set-pr-note <id> --pr <pr>` writes the line `> **PR**: gh:<number>` into the kaji NOTE at
   the top of the Issue body and changes nothing else, including blank lines and line endings.
-  `/kaji-i-pr` uses it after creating the PR (Issue #713).
+  Use it when `kaji issue create-pr` could not write the line (section 2.1.2), or to name the PR that the workflow uses
+  (section 2.1.3) (Issue #713).
   - **Arguments**: `<pr>` is `715`, `gh:715`, `#715`, or a pull request URL. `--commit` is accepted and
     does nothing.
   - **Where the line goes**: after the Branch line (at the end of the NOTE without one). An existing PR
@@ -327,41 +328,86 @@ starts, selected from the verdict markers of the Issue comments. It is read-only
 - The dev workflow of kaji has no `final-check` step, so its skills do not use `--for implement`. The rule stays for
   workflows of your own that have such a step.
 
-### 2.1.2 Sending out only the passed version: `kaji issue criteria` / `kaji issue prepare-pr`
+### 2.1.2 Creating the PR from the passed version: `kaji issue criteria` / `kaji issue create-pr`
 
-These commands connect the code review to the PR (Issue #800). `/kaji-issue-review-code` uses the first, and `/kaji-i-pr`
-the second.
+These commands connect the code review to the PR (Issue #800, #815). `/kaji-issue-review-code` uses the first, and
+`/kaji-i-pr` the second.
 
 `kaji issue criteria <issue_id>` prints the completion criteria without the post-workflow checks, as one JSON line:
 `{"issue": "12", "digest": "<64 hex digits>", "text": "- [ ] ..."}`. The digest changes with any change of the text, but not
 with the state of a checkbox or the kind of line endings. It is read-only. When the criteria cannot be read, stdout is
 empty and the exit code is 3 (2 for an invalid argument).
 
-`kaji issue prepare-pr <issue_id> --worktree <path>` does the following in this order. `--commit` is accepted and does nothing.
+```
+kaji issue create-pr <issue_id> --worktree <path> --title <text> --body-file <path|->
+                     [--base <branch>] [--no-code-review]
+```
 
-1. **Confirms, without writing anything**: the latest verdict of `review-code` / `verify-code` is a `PASS` with a recorded
+| Argument | Meaning |
+|---|---|
+| `--worktree` | The worktree to push from. Required, so that the main checkout is never pushed by mistake |
+| `--title` / `--body-file` | The title and the body of the PR. `-` is the standard input |
+| `--base` | The base branch. Default: `[provider.github] default_branch` |
+| `--no-code-review` | For a workflow without `review-code` (docs, dev-small). Steps 2, 3 and 6 are skipped, and HEAD of the worktree is pushed. Without this option such an Issue always reports `blocked`. `/kaji-i-pr` decides this from the workflow (`pr_requires_code_review`) |
+
+The command does the following in this order, and stops at the first step that does not succeed:
+
+1. **Checks the PR body**: exactly one line is only `Closes #<issue_id>`, and nothing else in it closes an Issue
+   ([the rule](../dev/shared_skill_rules.md#auto-close-keyword-avoidance))
+2. **Confirms, without writing anything**: the latest verdict of `review-code` / `verify-code` is a `PASS` with a recorded
    version (`head`); that version is the HEAD of the worktree; there are no uncommitted changes; the criteria in the Issue
    body have the digest that `review-code` recorded (`criteria`); the version contains the design document
    `<design_dir>/issue-<id>-*.md`
-2. **Updates the Issue body**: checks the completion criteria except the post-workflow checks, and writes the line
+3. **Updates the Issue body**: checks the completion criteria except the post-workflow checks, and writes the line
    `> **Design**: ...` with the paths of the design documents in the NOTE. Nothing else in the body changes
-3. **Pushes exactly that version** to the branch in the NOTE, without force, and confirms the remote with `git ls-remote`
+4. **Pushes exactly that version** to the branch in the NOTE, without force, and confirms the remote with `git ls-remote`
+5. **Creates the PR**
+6. **Confirms that the created PR is at the passed version**
+7. **Writes the PR line** `> **PR**: gh:<number>` in the NOTE
 
-- **stdout**: one JSON line, `{"issue": "12", "result": "updated", "head": "<sha>", "branch": "feat/12"}`. `head` and `branch`
-  are `null` when `result` is `blocked`. The reason of a failure and what to do next go to stderr.
+- **stdout**: one JSON line. The reason of a failure (`Error:`) and what to do next (`Next:`) go to stderr. A value that is
+  not known is `null`.
+
+  ```json
+  {"issue": "12", "result": "created", "done": ["criteria", "push", "pr", "pr_line"], "head": "<sha>", "branch": "feat/12", "pr": "gh:42", "url": "https://github.com/o/r/pull/42"}
+  ```
+
+- **`done`** lists what is finished: `criteria` (step 3; also when the body was already up to date), `push` (`git push`
+  succeeded), `pr` (the PR exists and its URL is known), `pr_line` (step 7).
+- **`result`**: the names from `created` on mean that the PR exists.
 
   | `result` | Meaning | Exit code |
   |---|---|---|
-  | `updated` | The body was updated, and the remote branch is at the passed version | 0 |
-  | `unchanged` | The body was already up to date, and the remote branch is at the passed version | 0 |
-  | `blocked` | A check of step 1 failed. Nothing was written or pushed. After a new commit or a change of the criteria, resume with `kaji run <workflow> <issue_id> --from review-code` | 3 |
-  | `not_updated` | The body is as before. Run the same command again | 3 |
-  | `unconfirmed` | An update was tried, but the body could not be confirmed. Check the Issue by hand | 3 |
-  | `not_pushed` | The body is up to date, but the push failed or the remote is at another version | 3 |
+  | `created` | Everything is finished | 0 |
+  | `invalid_pr_body` | Step 1 failed. Nothing was written. Correct the body and run the command again | 3 |
+  | `blocked` | Step 2 failed. Nothing was written or pushed. After a new commit or a change of the criteria, resume with `kaji run <workflow> <issue_id> --from review-code` | 3 |
+  | `issue_not_updated` | Step 3 failed, and the body is as before. Run the same command again | 3 |
+  | `issue_unconfirmed` | Step 3 was tried, but the body could not be confirmed. Check the Issue by hand | 3 |
+  | `not_pushed` | The push or the setting of the upstream failed, or the remote is at another version or cannot be read. No PR was created. `Next:` tells where to resume for each cause | 3 |
+  | `create_failed` | `gh pr create` failed, timed out, or did not print the URL of a PR. **The PR may exist**: see below | 3 |
+  | `created_version_unconfirmed` | The created PR is at another version, or its version cannot be read. Close it, then resume from `review-code` | 3 |
+  | `created_issue_not_updated` | The PR exists, but the PR line is not written. Write it with `kaji issue set-pr-note <issue_id> --pr gh:<number>` | 3 |
+  | `created_issue_unconfirmed` | The PR exists, but the body could not be confirmed. Check the Issue and its edit history, then resume from `review-poll` | 3 |
 
-- An invalid argument exits 2 without JSON. Running the command again is safe.
-- Do not use it for Issues that were not reviewed by `review-code` (docs-only, dev-small): it always reports `blocked`.
-  `/kaji-i-pr` decides this from the workflow (`pr_requires_code_review`).
+- An invalid argument or configuration exits 2 without JSON. Nothing was written.
+- Until the PR exists, running the same command again is safe.
+
+**When it is not known whether the PR was created** (`create_failed`, or any other ending without readable JSON, for example
+because the process was killed): do not run the command again before you looked.
+
+```bash
+kaji pr list --head <branch> --state open --json number,url,baseRefName,headRefOid,isCrossRepository
+kaji issue read-verdicts <issue_id> --for review   # the passed version is passed.head
+```
+
+Leave out the PRs of forks (`isCrossRepository`). With `--no-code-review`, the version is not compared.
+
+| Found | What to do |
+|---|---|
+| No open PR | Check that the Issue body is not damaged, fix the cause, then resume with `kaji run <workflow> <issue_id> --from pr` |
+| One PR, at the passed version | It can be an older PR: check its base branch, title and body. If they are wrong, close it and resume with `--from pr`. If they are right, check the Issue body and its edit history, write a missing PR line with `kaji issue set-pr-note`, then resume with `--from review-poll` |
+| One PR, at another version, or the passed version cannot be read | Close the PR, then resume with `--from review-code` |
+| The list cannot be read, or there are two or more PRs | Find out which row applies before you resume |
 
 ### 2.1.3 Which PR a workflow uses: `kaji issue resolve-pr`
 

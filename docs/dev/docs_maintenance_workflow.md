@@ -51,7 +51,7 @@ flowchart TB
 | docs fix | `/kaji-i-doc-fix` | Respond to review findings (no new findings) |
 | docs re-check | `/kaji-i-doc-verify` | Confirm the fixes (only regressions caused by the fix count toward the verdict as new findings; `_shared/rebuttal.md`) |
 | Final check | `/kaji-i-doc-final-check` | Final decision on whether to proceed to a PR as docs-only (`make verify-docs`) |
-| PR creation | `/kaji-i-pr` | push, `kaji pr create` (assumes a `--no-ff` merge) |
+| PR creation | `/kaji-i-pr` | `kaji issue create-pr --no-code-review` (push, create the PR; assumes a `--no-ff` merge) |
 | Completion | `/kaji-issue-close` | PR merge, worktree cleanup, Issue close (run manually) |
 
 ## Execution constraints

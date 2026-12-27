@@ -6,6 +6,7 @@ Phase 3 では Issue 系 protocol のみを定義する。PR 系（GitHub PR を
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Protocol, runtime_checkable
 
 from .models import Comment, Issue, IssueContext, Label, PullRequest
@@ -99,6 +100,12 @@ class IssueProvider(Protocol):
     # --- Pull request ---
     def has_open_pull_request(self, branch_name: str) -> bool:
         """head が ``branch_name`` の、開いた PR があるか。どの PR を扱うかは決めない。"""
+        ...
+
+    def create_pull_request(
+        self, *, worktree: Path, title: str, body: str, base: str, head: str | None
+    ) -> str:
+        """PR を作り、その URL を返す。失敗しても、PR ができていないとは限らない。"""
         ...
 
     def view_pull_request(self, number: int) -> PullRequest:

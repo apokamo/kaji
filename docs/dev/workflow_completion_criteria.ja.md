@@ -6,7 +6,7 @@
 
 ## フェーズ別の確認項目
 
-| 項目 | review-ready | design | review-design | implement | review-code | kaji-i-pr（`prepare-pr`） | kaji-i-doc-final-check |
+| 項目 | review-ready | design | review-design | implement | review-code | kaji-i-pr（`create-pr`） | kaji-i-doc-final-check |
 |------|-------------|--------|---------------|-----------|-------------|-------------------|-------------------|
 | Issue 本文の記述品質 | ✅ | - | - | - | - | - | - |
 | テスト分類・実行面の記載 | - | ✅ | ✅ | - | - | - | - |
@@ -130,7 +130,7 @@ production / staging 固有環境、外部サービスの非同期応答、admin
 1. `kaji-issue-create` が type 別 template に分離欄を用意する
 2. `kaji-issue-review-ready` が通常完了条件の workflow 内判定可能性と分離欄の配置を確認する
 3. `kaji-issue-fix-ready` / `kaji-issue-design` が誤分類を見つけた場合は項目を適切な側へ移す
-4. `kaji-issue-review-code` と `kaji issue prepare-pr`（dev）、`kaji-i-doc-final-check`（docs-only）は通常完了条件だけを照合・更新する
+4. `kaji-issue-review-code` と `kaji issue create-pr`（dev）、`kaji-i-doc-final-check`（docs-only）は通常完了条件だけを照合・更新する
 5. `kaji-issue-close` が未チェックの事後確認を follow-up Issue へ移管してから親 Issue を close する
 
 既存 open Issue の一括移行は行わない。新規作成時または各 workflow で当該 Issue を扱う際に
@@ -191,7 +191,7 @@ production / staging 固有環境、外部サービスの非同期応答、admin
 | `kaji-issue-implement` | 実装・テストで対応可能な条件（実装完了、テスト通過、品質ゲート、docs 更新） | baseline artifact、pytest / `--compare` 出力、`make check` または等価分離 gate | Issue コメント（実装完了報告 + テスト結果 + 品質チェック結果）+ Step 8.5 Pre-Handoff Review（設計書の項目と実装・テストの照合）の専用 Issue コメント |
 | `kaji-issue-review-code` | 事後確認を除く **workflow 内の全条件**。実装が設計と整合し、テスト・docs が揃っているか | `kaji issue criteria` の条件、独立したテストと gate の実行、差分レビュー、前段コメント、Pre-Handoff Review が残した不足の理由 | Issue コメント（レビュー結果 + 判定）。marker にレビューした版（`head`）と条件の digest（`criteria`）を記録 |
 | `kaji-issue-verify-code` | 修正の確認中に気付いた未達の条件 | 独立したテストと gate の実行、修正差分 | Issue コメント（結果 + 判定）。marker に確認した版（`head`）を記録 |
-| `kaji-i-pr` | なし。`kaji issue prepare-pr` が、版と条件が合格したものと同じことを確かめる | review-code / verify-code の marker、HEAD と worktree の状態、今の Issue 本文 | **Issue 本文更新** + 合格した版の push |
+| `kaji-i-pr` | なし。`kaji issue create-pr` が、版と条件が合格したものと同じことを確かめる | review-code / verify-code の marker、HEAD と worktree の状態、今の Issue 本文 | **Issue 本文更新** + 合格した版の push + PR の作成 |
 | `kaji-i-doc-final-check` | **docs-only workflow 内の全条件**（事後確認を除く docs 整合 + Issue 状態） | docs 差分 + リンクチェック + 対象の変更に対するレビュー承認 | Issue コメント + **Issue 本文更新** |
 | `kaji-issue-small-change-execute`（dev-small） | 実装・テスト・docs で対応可能な条件（方針、実装完了、テスト通過、品質ゲート、docs 更新） | baseline `--evaluate`、`make check` または等価分離 gate（`--compare`） | Issue コメント（方針または指摘対応表 + 対象 commit + 検証結果） |
 | `kaji-issue-small-change-review`（dev-small） | **dev-small workflow 内の全条件**（事後確認を除く。実 diff と受け入れ条件の照合 + 自身の品質検証 + PR 前提） | 実 diff、自身で実行した baseline `--evaluate` と `make check` または等価分離 gate | Issue コメント（レビュー結果）+ PASS 時の **Issue 本文更新** |
@@ -239,14 +239,14 @@ Issue の `type:` ラベルに応じて、各スキルが確認する完了条�
 | 各ステップの詳細報告 | Issue **コメント** | テスト結果、レビュー指摘、品質チェック出力など。ステップごとに投稿 |
 | workflow 内完了条件の充足状態 | Issue **本文** | 事後確認を除くチェックボックスの更新で「どの条件が確認済みか」を表現 |
 | workflow 完了後の確認項目 | follow-up Issue | 親 Issue close 前に未完了項目を移管し、人間が証跡を記録し、保守者が証跡を確かめて close（承認の後の `/kaji-maintainer-sweep` の close を含む） |
-| 設計書の path | Issue **本文** | NOTE ブロックの Design の行（`kaji issue prepare-pr`）。設計書そのものは変更と一緒に merge する |
+| 設計書の path | Issue **本文** | NOTE ブロックの Design の行（`kaji issue create-pr`）。設計書そのものは変更と一緒に merge する |
 
 ### 本文更新のタイミングと実行者
 
 | タイミング | 実行者 | 更新内容 |
 |-----------|--------|---------|
 | `/kaji-issue-start` 時 | `kaji-issue-start` | 本文先頭の NOTE ブロックに Worktree / Branch を追記 |
-| dev: PR 作成の前 | `kaji issue prepare-pr`（`kaji-i-pr` が呼ぶ） | 事後確認を除く完了条件のチェックボックスを `[x]` に更新し、NOTE に Design の行を書く |
+| dev: PR 作成の前 | `kaji issue create-pr`（`kaji-i-pr` が呼ぶ） | 事後確認を除く完了条件のチェックボックスを `[x]` に更新し、NOTE に Design の行を書く |
 | docs-only: final-check PASS 時 | `kaji-i-doc-final-check` | 事後確認を除く完了条件のチェックボックスを `[x]` に更新 |
 | dev-small の review-change / verify-change PASS 時 | `kaji-issue-small-change-review` | 事後確認を除く確認済み完了条件のチェックボックスを `[x]` に更新（設計書添付なし） |
 | Issue close 前 | `kaji-issue-close` | 未完了の事後確認を follow-up Issue へ移管し、親本文へ冪等マーカーを追記 |
@@ -256,7 +256,7 @@ Issue の `type:` ラベルに応じて、各スキルが確認する完了条�
 
 ### チェックボックス更新の方法
 
-dev workflow では `kaji issue prepare-pr` が行う（[github-mode.ja.md](../cli-guides/github-mode.ja.md) § 2.1.2）。レビューの後に
+dev workflow では `kaji issue create-pr` が行う（[github-mode.ja.md](../cli-guides/github-mode.ja.md) § 2.1.2）。レビューの後に
 条件が変わるとこのコマンドは止まるので、手で本文を編集しない。本節の残りは、このコマンドを使わない workflow のための手順である。
 
 Issue 本文に `## 完了条件` セクションがあり、チェックボックス形式（`- [ ]`）で条件が列挙されている場合、
@@ -282,10 +282,10 @@ rm -f -- "$BODY_FILE"
 
 ### NOTE の Design の行
 
-`kaji issue prepare-pr` が、設計書（`draft/design/issue-XXX-*.md`）の repository 内の path を NOTE ブロックに書く。設計書は変更と
+`kaji issue create-pr` が、設計書（`draft/design/issue-XXX-*.md`）の repository 内の path を NOTE ブロックに書く。設計書は変更と
 一緒に merge するので、worktree の削除後も Issue から辿れる。設計書が複数あれば、同じ行に名前の順で並べる。
 
-PR の行は、後で `/kaji-i-pr` が `kaji issue set-pr-note` で書く。本文のほかの部分は変えない。
+PR の行は、PR を作った後に同じコマンドが書く。本文のほかの部分は変えない。
 
 ```markdown
 > [!NOTE]

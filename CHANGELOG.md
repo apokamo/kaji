@@ -174,12 +174,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
-- **`kaji issue criteria` and `kaji issue prepare-pr`** (#800). The first prints the
-  completion criteria of an Issue and their digest. The second confirms that the
+- **`kaji issue criteria` and `kaji issue create-pr`** (#800, #815). The first prints
+  the completion criteria of an Issue and their digest. The second confirms that the
   version and the criteria are the ones that the code review passed, checks the
-  criteria in the Issue body, writes the path of the design document, and pushes
-  exactly that version. Skills also get the context variable
-  `pr_requires_code_review`.
+  criteria in the Issue body, writes the path of the design document, pushes exactly
+  that version, creates the PR, confirms its version, and writes its number in the
+  Issue body. The JSON output tells how far it went, and stderr tells what to do next.
+  Workflows without a code review use `--no-code-review`. Skills also get the context
+  variable `pr_requires_code_review`.
 
 - **Every agent step follows the same principles, `_shared/principles.md`**
   (#781). The step prompt gives its absolute path, and `/kaji-issue-create`,
@@ -207,6 +209,18 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- **`/kaji-i-pr` creates the PR with one command and is much shorter** (#815). It used
+  to run about 90 lines of shell code between two commands and to combine three
+  descriptions of what a failure means. Now `kaji issue create-pr` does the work, and
+  one table decides the status.
+  - The command refuses a PR body that would close another Issue, or that does not have
+    exactly one `Closes` line for its own Issue. The step used to leave this to the agent.
+  - The template of the PR body no longer has a test item that is already checked. The
+    test plan has the commands that were run and their results.
+  - The completion report on stdout is gone. The verdict has the same information.
+  - `gh pr create` has the limit of 60 seconds also in a manual run.
+  - Unchanged: the conditions for `PASS`, `RETRY` and `ABORT`, and where to resume.
+  - The new skill needs the new command, so update the CLI and then the skills.
 - **The result of `/kaji-review` says what was compared with what, and the skill no longer
   repeats itself** (#813).
   - The result on the PR has "What was compared" instead of the list of sources and the

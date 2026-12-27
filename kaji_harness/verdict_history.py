@@ -1,7 +1,7 @@
 """Issue コメントから過去の判定を読む規則。
 
 ``kaji issue read-verdicts``（Issue #720）と、``kaji issue resolve-verdict`` / ``kaji close`` が
-使う最新の marker の解決（``resolve_latest_verdict``）、``kaji issue prepare-pr`` と
+使う最新の marker の解決（``resolve_latest_verdict``）、``kaji issue create-pr`` と
 ``read-verdicts --for review`` が使う合格した版の解決（``resolve_passed_review``、Issue #800 / #812）を持つ。
 
 「ある step が始めるときに読む過去の判定」を Issue コメントの列から選ぶ。差し戻しの数え方の

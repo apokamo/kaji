@@ -8,15 +8,15 @@ Defines the responsibility boundaries of skills used across workflows.
 
 - Resolving the worktree / branch
 - Checking for uncommitted changes
-- push
-- `kaji pr create` (from Phase 2 on, calling `gh pr create` directly is forbidden; go through the `kaji` wrapper. Placeholders in Skill markdown use `[issue_id]` / `[issue_ref]`)
+- Writing the title and body of the PR
+- `kaji issue create-pr`: push and creation of the PR (calling `gh pr create` directly is forbidden. Placeholders in Skill markdown use `[issue_id]` / `[issue_ref]`)
 
 ## Responsibilities `/kaji-i-pr` does not have
 
 - Judging workflow-specific completion criteria
 - Judging the individual dev / docs-only rules
 - Judging whether new permanent docs or bundled docs are appropriate
-- Judging the review again on another skill's behalf. For the dev workflow it only runs `kaji issue prepare-pr`, which confirms that the passed version and criteria are unchanged
+- Judging the review again on another skill's behalf. For the dev workflow `kaji issue create-pr` only confirms that the passed version and criteria are unchanged
 
 The workflow-specific final judgment belongs to `kaji-issue-review-code` (after a fix, `kaji-issue-verify-code`) or `kaji-i-doc-final-check` (`kaji-issue-small-change-review` in custom `dev-small`).
 
@@ -115,7 +115,7 @@ agreed point for judgment comments. **The source of truth for the contract is th
     embed target / base / candidate in the marker. `kaji-release-starter` is a consumer of the resolver and
     does not add meta to its own verdict marker. `kaji-issue-review-code` adds `head` (the reviewed 40-character SHA) and
     `criteria` (the `digest` of `kaji issue criteria`), and `kaji-issue-verify-code` adds `head`, whatever the status.
-    `kaji issue prepare-pr` and `kaji issue read-verdicts --for review` read them. Keys are `^[a-z][a-z0-9_]*$`, values are
+    `kaji issue create-pr` and `kaji issue read-verdicts --for review` read them. Keys are `^[a-z][a-z0-9_]*$`, values are
     `^[A-Za-z0-9][A-Za-z0-9._/-]*$`. Markers without meta remain valid as before
 - **read-verdicts consumer (a step that reads past judgments when it starts)**: `kaji issue read-verdicts <issue_id>
   --for <step_id>` selects the past verdicts that the step `<step_id>` reads (Issue #720). A skill contains only the
@@ -136,7 +136,7 @@ agreed point for judgment comments. **The source of truth for the contract is th
   | `fix-change` | `kaji-issue-small-change-execute` | The latest `RETRY` of `review-change` / `verify-change` |
   | `review-change` | `kaji-issue-small-change-review` | The latest `change` `PASS` |
   | `verify-change` | `kaji-issue-small-change-review` | The latest `fix-change` `PASS`, and the latest `RETRY` of `review-change` / `verify-change` |
-  | `review` | `kaji-review` | The version that the code review passed: the latest verdict of `review-code` / `verify-code` when it is a valid `PASS` with `head`. The same selection as `kaji issue prepare-pr`. None (docs, dev-small, a later `RETRY`) is a normal result with the reason |
+  | `review` | `kaji-review` | The version that the code review passed: the latest verdict of `review-code` / `verify-code` when it is a valid `PASS` with `head`. The same selection as `kaji issue create-pr`. None (docs, dev-small, a later `RETRY`) is a normal result with the reason |
 
   - Output and exit codes: [github-mode.md](../cli-guides/github-mode.md) § 2.1.1. On any exit code other than 0 the
     skill returns `ABORT`. "Zero send-backs" and "first run" appear only as results with exit code 0
@@ -289,10 +289,11 @@ pre-handoff review output), `/kaji-issue-review-design`, `/kaji-issue-review-cod
     grep -iE '\b(clos(e[sd]?|ing)|fix(e[sd]|ing)?|resolv(e[sd]?|ing)|implement(s|ing|ed)?)\s*:?\s*#[0-9]'
   ```
   If even 1 line matches, amend the commit to use a placeholder before pushing.
-  Grep the PR description body passed to `kaji pr create` / `gh pr edit` the same way, and confirm
-  that the only match is **the single `Closes <issue_ref>` line of the `/kaji-i-pr` template**
-  (turn any other match into a placeholder).
-- **After push**: confirm that no unintended close happened:
+  In the PR description, the only match must be **the single `Closes <issue_ref>` line of the `/kaji-i-pr` template**
+  (turn any other match into a placeholder). `kaji issue create-pr` checks this before it writes anything, also for the
+  `owner/repo#N` and issue URL forms, and does not create the PR until it holds. Grep the body passed to `gh pr edit`
+  yourself.
+- **After push** (also when the PR was not created): confirm that no unintended close happened:
   ```bash
   # List open issues (find the N that disappeared compared with before the push)
   gh issue list --repo <owner>/<repo> --state open

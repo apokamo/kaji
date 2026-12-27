@@ -130,7 +130,7 @@ kaji は GitHub project 直下の `.github/labels.yml` を label の正本とし
   - **意図して本文を空にする場合**: `gh issue edit <id> --body ""` を直接使う。`kaji issue edit` にはそのための option はない
   - **kaji が返すほかの終了コード**: 2 = `--body-file` を読めない。3 = `gh` がない、`gh` を起動できない、または OS の一時領域に書き込めない（名前付きパイプと `--attach` を併用したときだけ）。どの場合も Issue は更新しない
   - 空でない本文の編集と、本文を指定しない編集は、`gh issue edit` と同じように動く。途中で切れた本文や誤った内容の本文は検知しない
-- `kaji issue set-pr-note <id> --pr <pr>` は、Issue 本文の先頭にある kaji の NOTE に `> **PR**: gh:<番号>` の行を書く。空行や改行コードも含めて、本文のほかの部分は変えない。`/kaji-i-pr` が PR の作成後に使う（Issue #713）
+- `kaji issue set-pr-note <id> --pr <pr>` は、Issue 本文の先頭にある kaji の NOTE に `> **PR**: gh:<番号>` の行を書く。空行や改行コードも含めて、本文のほかの部分は変えない。`kaji issue create-pr` が行を書けなかったとき（§ 2.1.2）と、工程が扱う PR を指定するとき（§ 2.1.3）に使う（Issue #713）
   - **引数**: `<pr>` は `715`・`gh:715`・`#715`・PR の URL のいずれか。`--commit` は受け取るだけで何もしない
   - **行の位置**: Branch の行の直後（Branch の行がなければ NOTE の末尾）。番号が違う PR の行があれば、その行を置き換える。本文の先頭に kaji の NOTE がなければ、PR の行だけの NOTE を本文の前に加える
   - **stdout**: `{"issue": "713", "pr": "gh:715", "result": "added"}` のような JSON 1 行。失敗の理由は stderr に出す
@@ -228,31 +228,74 @@ Issue の状態を読み取りだけで参照する（Issue #612）。
 - `kaji issue resolve-verdict` と違い、artifact の `verdict.yaml` は読まない。`KAJI_VERDICT_PATH` があっても結果は変わらない。
 - kaji の dev workflow に `final-check` の step はないため、kaji の skill は `--for implement` を使わない。この規則は、その step を持つ独自の workflow のために残している。
 
-### 2.1.2 合格した版だけを出す `kaji issue criteria` / `kaji issue prepare-pr`
+### 2.1.2 合格した版から PR を作る `kaji issue criteria` / `kaji issue create-pr`
 
-コードレビューと PR をつなぐコマンド（Issue #800）。前者は `/kaji-issue-review-code`、後者は `/kaji-i-pr` が使う。
+コードレビューと PR をつなぐコマンド（Issue #800 / #815）。前者は `/kaji-issue-review-code`、後者は `/kaji-i-pr` が使う。
 
 `kaji issue criteria <issue_id>` は、完了後の確認項目を除く完了条件を JSON 1 行で出力する: `{"issue": "12", "digest": "<16 進 64 桁>", "text": "- [ ] ..."}`。digest は文面が変われば変わり、チェック欄の状態と改行コードの種類では変わらない。読み取り専用。条件を読み取れなければ stdout は空で、終了コードは 3（引数の誤りは 2）。
 
-`kaji issue prepare-pr <issue_id> --worktree <path>` は、次の順に行う。`--commit` は受け取るだけで何もしない。
+```
+kaji issue create-pr <issue_id> --worktree <path> --title <text> --body-file <path|->
+                     [--base <branch>] [--no-code-review]
+```
 
-1. **何も書き込まずに確かめる**: `review-code` / `verify-code` の最新の判定が、版（`head`）の記録がある `PASS` であること。その版が worktree の HEAD であること。未 commit の変更がないこと。Issue 本文の完了条件の digest が、`review-code` の記録（`criteria`）と同じこと。その版に設計書 `<design_dir>/issue-<id>-*.md` があること
-2. **Issue 本文を更新する**: 完了後の確認項目を除く完了条件のチェック欄をチェックし、NOTE に、設計書の path を並べた `> **Design**: ...` の行を書く。本文のほかの部分は変えない
-3. **その版だけを push する**: NOTE の branch に force なしで push し、`git ls-remote` で remote を確かめる
+| 引数 | 内容 |
+|---|---|
+| `--worktree` | push する worktree。誤って main checkout を push しないよう、必須にしている |
+| `--title` / `--body-file` | PR の題名と本文。`-` は標準入力 |
+| `--base` | PR の作成先。省くと `[provider.github] default_branch` |
+| `--no-code-review` | `review-code` のない workflow（docs、dev-small）で付ける。2・3・6 を省き、worktree の HEAD を push する。付けないと、必ず `blocked` になる。付けるかどうかは、`/kaji-i-pr` が workflow の定義（`pr_requires_code_review`）で決める |
 
-- **stdout**: JSON 1 行。`{"issue": "12", "result": "updated", "head": "<sha>", "branch": "feat/12"}`。`result` が `blocked` のとき `head` と `branch` は `null`。失敗の理由と次にすることは stderr に出す。
+次の順に行い、成功しなかったところで止まる。
+
+1. **PR の本文を検査する**: `Closes #<issue_id>` だけの行がちょうど 1 行あり、ほかに Issue を閉じる書き方がないこと（[決まり](../dev/shared_skill_rules.ja.md#auto-close-keyword-回避)）
+2. **何も書き込まずに確かめる**: `review-code` / `verify-code` の最新の判定が、版（`head`）の記録がある `PASS` であること。その版が worktree の HEAD であること。未 commit の変更がないこと。Issue 本文の完了条件の digest が、`review-code` の記録（`criteria`）と同じこと。その版に設計書 `<design_dir>/issue-<id>-*.md` があること
+3. **Issue 本文を更新する**: 完了後の確認項目を除く完了条件のチェック欄をチェックし、NOTE に、設計書の path を並べた `> **Design**: ...` の行を書く。本文のほかの部分は変えない
+4. **その版だけを push する**: NOTE の branch に force なしで push し、`git ls-remote` で remote を確かめる
+5. **PR を作る**
+6. **作った PR が、合格した版にあることを確かめる**
+7. **PR の行を書く**: NOTE に `> **PR**: gh:<番号>` を書く
+
+- **stdout**: JSON 1 行。失敗の理由（`Error:`）と次にすること（`Next:`）は stderr に出す。分からない値は `null`。
+
+  ```json
+  {"issue": "12", "result": "created", "done": ["criteria", "push", "pr", "pr_line"], "head": "<sha>", "branch": "feat/12", "pr": "gh:42", "url": "https://github.com/o/r/pull/42"}
+  ```
+
+- **`done`** は、終わったことの一覧: `criteria`（3。本文がすでに最新だった場合も含む）、`push`（`git push` が成功した）、`pr`（PR ができ、URL が分かった）、`pr_line`（7）。
+- **`result`**: 名前が `created` で始まるものは、PR ができている。
 
   | `result` | 意味 | 終了コード |
   |---|---|---|
-  | `updated` | 本文を更新し、remote の branch は合格した版にある | 0 |
-  | `unchanged` | 本文はすでに最新で、remote の branch は合格した版にある | 0 |
-  | `blocked` | 1 の確認に通らなかった。書き込みも push もしていない。commit の追加や条件の変更の後は `kaji run <workflow> <issue_id> --from review-code` で再開する | 3 |
-  | `not_updated` | 本文は元のまま。同じコマンドをもう一度実行する | 3 |
-  | `unconfirmed` | 更新を試みたが、本文を確認できない。Issue を手で確かめる | 3 |
-  | `not_pushed` | 本文は最新だが、push に失敗したか、remote が別の版にある | 3 |
+  | `created` | すべて終わった | 0 |
+  | `invalid_pr_body` | 1 に通らなかった。何も書き込んでいない。本文を直して、もう一度実行する | 3 |
+  | `blocked` | 2 に通らなかった。書き込みも push もしていない。commit の追加や条件の変更の後は `kaji run <workflow> <issue_id> --from review-code` で再開する | 3 |
+  | `issue_not_updated` | 3 に失敗し、本文は元のまま。同じコマンドをもう一度実行する | 3 |
+  | `issue_unconfirmed` | 3 を試みたが、本文を確認できない。Issue を手で確かめる | 3 |
+  | `not_pushed` | push か upstream の設定に失敗した、または remote が別の版にある・読めない。PR は作っていない。原因ごとの再開のしかたは `Next:` に出る | 3 |
+  | `create_failed` | `gh pr create` が失敗した、時間切れになった、または PR の URL を出さなかった。**PR ができていることがある**（下記） | 3 |
+  | `created_version_unconfirmed` | 作った PR が別の版にある、または版を読めない。PR を閉じてから `review-code` で再開する | 3 |
+  | `created_issue_not_updated` | PR はできたが、PR の行を書いていない。`kaji issue set-pr-note <issue_id> --pr gh:<番号>` で書く | 3 |
+  | `created_issue_unconfirmed` | PR はできたが、本文を確認できない。Issue と編集履歴を確かめてから `review-poll` で再開する | 3 |
 
-- 引数の誤りは JSON を出さずに 2 で終わる。同じコマンドを繰り返し実行しても問題ない。
-- `review-code` でレビューしていない Issue（docs-only、dev-small）には使わない。必ず `blocked` になる。使うかどうかは、`/kaji-i-pr` が workflow の定義（`pr_requires_code_review`）で決める。
+- 引数や設定の誤りは JSON を出さずに 2 で終わる。何も書き込んでいない。
+- PR ができるまでは、同じコマンドを繰り返し実行しても問題ない。
+
+**PR ができたか分からないとき**（`create_failed` と、プロセスが強制終了された場合など、読める JSON がないほかの終わり方）は、確かめる前にもう一度実行しない。
+
+```bash
+kaji pr list --head <branch> --state open --json number,url,baseRefName,headRefOid,isCrossRepository
+kaji issue read-verdicts <issue_id> --for review   # 合格した版は passed.head
+```
+
+fork の PR（`isCrossRepository`）は数えない。`--no-code-review` の場合は、版を比べない。
+
+| 分かったこと | すること |
+|---|---|
+| 開いた PR がない | Issue 本文が壊れていないことを確かめ、原因を直して `kaji run <workflow> <issue_id> --from pr` で再開する |
+| PR が 1 つあり、合格した版にある | 前からあった PR のこともあるので、作成先・題名・本文を確かめる。違えば閉じて `--from pr` で再開する。正しければ、Issue 本文と編集履歴を確かめ、PR の行がなければ `kaji issue set-pr-note` で書き、`--from review-poll` で再開する |
+| PR が 1 つあり、別の版にある、または合格した版を読めない | PR を閉じて `--from review-code` で再開する |
+| 一覧を読めない、または PR が 2 つ以上ある | どの行に当たるかを確かめてから再開する |
 
 ### 2.1.3 工程が扱う PR の決め方 `kaji issue resolve-pr`
 

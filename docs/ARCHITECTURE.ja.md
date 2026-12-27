@@ -97,7 +97,7 @@ kaji_harness/
     _builder.py   # allowlist の検証、plan_bundle / check_sources / write_bundle (保守者と setup.py 用)
     allowlist.toml  # 配る workflow / skill / agent / docs / プロファイルを決める唯一の一覧
   verdict.py      # Verdict パーサ (3段階フォールバック) と round-trip 保証付き直列化 (dump_verdict_yaml)
-  verdict_history.py  # `kaji issue read-verdicts` の規則。step が読む過去の判定を選ぶ（Issue #720）。`kaji issue prepare-pr` と `--for review` が使う合格した版も選ぶ（Issue #800 / #812）
+  verdict_history.py  # `kaji issue read-verdicts` の規則。step が読む過去の判定を選ぶ（Issue #720）。`kaji issue create-pr` と `--for review` が使う合格した版も選ぶ（Issue #800 / #812）
   issue_markdown.py  # Issue 本文の行の分類と、完了条件の見出しの認識 — foundation（Issue #800）
   completion_criteria.py  # 完了条件の抜き出し、digest、チェック欄の更新（Issue #800）
   verdict_publish.py  # agent step の verdict 公開契約と `kaji verdict publish` 本体 (#568)

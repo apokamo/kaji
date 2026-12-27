@@ -503,3 +503,70 @@ class TestIssueBodyIntegrity:
         )
         assert "--body-file" not in without_body[0]
         assert without_body[1] is None
+
+
+_PR_URL = "https://github.com/owner/name/pull/42"
+
+
+class TestCreatePullRequest:
+    """PR を作り、URL を返す（Issue #815）。時間切れは ``tests/test_gh.py`` が確かめる。"""
+
+    @staticmethod
+    def _create(
+        provider: GitHubProvider,
+        response: subprocess.CompletedProcess[str],
+        head: str | None = "feat/12",
+    ) -> tuple[str, list[tuple[list[str], object, object]]]:
+        calls: list[tuple[list[str], object, object]] = []
+
+        def fake_run(cmd: list[str], **kw: object) -> subprocess.CompletedProcess[str]:
+            calls.append((cmd, kw.get("input"), kw.get("cwd")))
+            return response
+
+        with (
+            patch("kaji_harness.providers.github.shutil.which", return_value="/usr/bin/gh"),
+            patch("kaji_harness.providers.github.subprocess.run", side_effect=fake_run),
+        ):
+            url = provider.create_pull_request(
+                worktree=Path("/worktree"), title="題名", body="本文\n", base="main", head=head
+            )
+        return url, [call for call in calls if call[0][1] == "pr"]
+
+    @pytest.mark.parametrize("head", ["feat/12", None])
+    def test_runs_gh_in_the_worktree(self, provider: GitHubProvider, head: str | None) -> None:
+        output = f"Warning: 1 uncommitted change\n{_PR_URL}\n"
+        url, calls = self._create(provider, _ok(stdout=output), head)
+        assert url == _PR_URL
+        assert calls == [
+            (
+                [
+                    *("gh", "pr", "create", "--repo", "owner/name", "--base", "main"),
+                    *(("--head", head) if head else ()),
+                    *("--title", "題名", "--body-file", "-"),
+                ],
+                "本文\n",
+                Path("/worktree"),
+            )
+        ]
+
+    @pytest.mark.parametrize(
+        "response",
+        [
+            _fail(stdout="", stderr="a pull request already exists"),
+            # 失敗したときの出力は、URL に見えても使わない
+            _fail(stdout=f"{_PR_URL}\n", stderr="a pull request already exists"),
+            _ok(stdout="", stderr="a pull request already exists"),
+            _ok(stdout=f"{_PR_URL}\nmore\n", stderr="a pull request already exists"),
+            _ok(stdout=f"{_PR_URL}/files\n", stderr="a pull request already exists"),
+            _ok(
+                stdout="https://github.com/owner/name/issues/42\n",
+                stderr="a pull request already exists",
+            ),
+        ],
+    )
+    def test_anything_but_a_pr_url_is_an_error(
+        self, provider: GitHubProvider, response: subprocess.CompletedProcess[str]
+    ) -> None:
+        with pytest.raises(GitHubProviderError, match="a pull request already exists") as caught:
+            self._create(provider, response)
+        assert response.stdout.strip() in str(caught.value)
