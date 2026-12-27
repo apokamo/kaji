@@ -78,7 +78,7 @@ kaji が渡す値（`issue_id`、`issue_ref`）と、手で実行するときの
 
 ## 制約・前提条件
 
-- 次は変えない: 入力の取り方と終了コードの扱い、処置表の列、報告の見出し「Response to the readiness findings」、Step 1〜4 の番号、「Verdict output」、stdout の verdict
+- 次は変えない: 入力の取り方（最新の 1 件だけを使う）と、終了コードが 0 以外のときの扱い、処置表の列、報告の見出し「Response to the readiness findings」、Step 1〜4 の番号、「Verdict output」、stdout の verdict
 - `review-ready`、`rebuttal.md`、`critical-decision-checklist.md` は変えない（Issue の「対象スコープ」）
 - skill は配布物なので英語で書き、kaji 固有の事例や Issue 番号を足さない。`docs/dev/labels.md` は配布されないので、skill から参照しない
 - ①〜⑧ に当たらない記述は言い換えない
@@ -105,7 +105,7 @@ kaji が渡す値（`issue_id`、`issue_ref`）と、手で実行するときの
 前文                                      前文（worktree が要らないことと、見出しの読み方の参照を 1 行ずつ足す）
 When to use、Arguments、Resolution rule   Input（review-ready と同じ形。⑦）
 Common rules                              同じ 2 行に critical-decision-checklist.md を足す（③④）
-Step 1  本文と指摘の取得                  同じ。最後の段落を 1 文にする（⑤）
+Step 1  本文と指摘の取得                  残件表がないときの扱いを足し（④）、最後の段落を 1 文にする（⑤）
 Step 2  処置の決定                        出典を求められたときの節を足し（③）、一覧は案内だけにする（⑤）
 Step 3  本文の修正                        本文とラベルの修正（①②⑤）
 Step 4  コメントの投稿                    印の説明を短くする（⑥）。雛形の Versions の行を直す（②）
@@ -172,13 +172,16 @@ kaji issue view [issue_id] --json comments \
 
 | `ABORT` の条件 | 今の場所 |
 |---|---|
-| 入力を取得できない（Step 1 の終了コードが 0 以外） | Step 1 の表 |
+| 入力の残件表を取得できない。Step 1 の終了コードが 0 以外のときと、0 でも、そのコメントから残件表の行を取り出せないとき | 前者は Step 1 の表。後者は明記がない |
 | 指摘が人の判断を要する（未決の、変えにくい判断を含む）。③ の `ABORT` もここに入る | Step 2 |
 | Issue 自体が不適切で直せない | status の表 |
 | `[skill_tmp_dir]` を決められない | なし。① で使う共通の手順が、止まることを求めている |
 
 - 人の判断が要るときは、`critical-decision-checklist.md` の「Choosing the verdict」のとおり、`suggestion` に、決める項目・選択肢と出典・再開の条件を書く
-- Step 1 の表は、終了コード 0、4、5、そのほかの行と案内を残す。Step 1 で止まるときに、本文の修正もコメントの投稿もしないことも残す
+- 終了コード 0 は、最新の判定が `RETRY` のコメントを取得できたことだけを示す。`read-verdicts` は 1 行目の印しか調べないので、残件表のないコメントでも 0 を返す。そこで、Step 1 の表の終了コード 0 の行を、次の 2 つに分ける
+  - 残件表に行がある: それを入力にして Step 2 へ進む
+  - 残件表がない、または行がない: `ABORT`。指摘の本文から表を作らず、前の報告も探さない。処置するものが 0 件だったとして `PASS` にもしない。コメントの `created_at` を示し、`/kaji-issue-review-ready [issue_id]` の再実行を案内する
+- Step 1 の表の、終了コード 4、5、そのほかの行と案内は残す。Step 1 で止まるときに、本文の修正もコメントの投稿もしないことも残す
 - `PASS` の条件「The fix is done」は変えない
 
 ### 6. ⑤ 決まりの写し
@@ -241,6 +244,7 @@ kaji issue view [issue_id] --json comments \
 | 規約の例を一緒に直す | 例だけを直し、義務を足さない | AI の仮定（同 4）。review-design で確かめる | 「方針」8 |
 | 合うラベルが、動いている workflow で扱えないとき | ラベルを変えずに `ABORT` | 方針確認のコメントの申し送り 1（`#issuecomment-8111777968`）が、#802 の停止の条件を参照するとしている。当てはめ方は AI の仮定。review-design で確かめる | 「方針」3 |
 | 一時ファイルの場所を決められないとき | `ABORT` | 既存の契約: `skill-tmp-resolve.md` の「Stop on failure」と、合わせる先の `kaji-issue-design` Step 2.5。Issue は、① に合わせるための手順を加えるとしている | 「方針」2・5 |
+| コメントは取得できたが、残件表の行がないとき | `ABORT` | Issue の完了条件「入力は、最新の着手前レビューの `RETRY` の残件表だけにする。取得できなければ `ABORT` にする」。新しい条件ではなく、今の手順に書かれていない場合を明記するもの。再レビューを案内することは AI の仮定で、終了コード 5 の案内に合わせた。verify-design で確かめる | 「方針」5 |
 | 出典を探す先を読めないとき | 「見つからない」とは扱わず、1 回の再実行の後に `ABORT` | 同じ申し送り 2（取得できなかったことを、書き直す理由にしない）。再実行の回数は AI の仮定で、`review-ready` の Step 1 に合わせた。review-design で確かめる | 「方針」4 |
 | コメントを、出典の指摘があるときだけ取得する | Step 1 では取得しない | AI の仮定。根拠: `rebuttal.md` § 1.2 は、前の報告を読まないことを求める。review-design で確かめる | 「方針」4 |
 | 表にない食い違い | 直さず記録する | Issue 本文「対象スコープ」 | 「方針」9 |
@@ -261,7 +265,7 @@ runtime のコード変更（agent に渡す指示が変わる）と、文書の
 - `read-verdicts` の呼び出し（`test_skill_read_verdicts_contract.py`）と判定の印（`test_skill_verdict_marker_producers.py`）
 - Readiness criteria への参照（`test_skill_ready_contract.py`）、一時ファイルの引用と固定パスの禁止（`test_skill_tmp_paths.py`）
 
-守られていないのは、終了コードごとの `ABORT`、人の判断が要る指摘の `ABORT`、反論した行を変更しないこと、項目を移すときに文言を変えないことである。これを先に足す。
+守られていないのは、終了コードごとの `ABORT`、残件表がないときの `ABORT`、人の判断が要る指摘の `ABORT`、反論した行を変更しないこと、項目を移すときに文言を変えないことである。これを先に足す。
 
 ### Small テスト
 
@@ -273,9 +277,10 @@ runtime のコード変更（agent に渡す指示が変わる）と、文書の
 
 | 種類 | 確かめること |
 |---|---|
-| 維持 | Step 1 の表で、終了コード 0 だけが先へ進み、4、5、そのほかは `ABORT` になる |
+| 維持 | Step 1 の表で、Step 2 へ進む行は終了コード 0 のものだけで、4、5、そのほかは `ABORT` になる |
 | 維持 | 1 行ずつ決め、反論は `rebuttal.md` § 2・§ 3 を指し、人の判断が要る指摘は `ABORT` にする |
 | 維持 | `Agree` の行だけを直し、すべて反論なら編集しない。項目を移すときは、文言とチェックの状態を変えない |
+| 整理 | Step 1 で、終了コード 0 でも残件表の行がなければ `ABORT` になり、前の報告を探さず、0 件として `PASS` にもしない。Step 2 へ進むのは、残件表に行があるときだけである |
 | 整理 | 人の決定の節が、見つかった場合、変えられる判断、変えにくい判断を分け、`critical-decision-checklist.md` の実在する見出しを指す。探す先を読めないことを「見つからない」と扱わない |
 | 整理 | ラベルを直すコマンドが `type:` ラベルだけを対象にし、本文を渡さない。すべて反論ならラベルも変えない |
 | 整理 | 雛形の Versions に、本文とラベルのそれぞれの変更前後がある |
@@ -311,6 +316,7 @@ agent が指示どおり動くかを見る恒久テストは足さない。結�
 | 本文にバッククォートと `$` がある | shell が展開しうる | ファイルで渡すので変わらない |
 | すべての行が反論 | 本文を編集せず `PASS` | 本文もラベルも変えず `PASS` |
 | 最新の着手前レビューが `RETRY` でない | `ABORT` | 同じ |
+| 最新は `RETRY` だが、コメントに残件表がない、または表に行がない（終了コードは 0） | 案内がない | 本文もラベルも変えずに `ABORT`。再レビューを案内する |
 
 ## 影響ドキュメント
 
@@ -335,6 +341,7 @@ agent が指示どおり動くかを見る恒久テストは足さない。結�
 | 一時ファイル | `.claude/skills/_shared/skill-tmp-resolve.md` | 1 回だけ決めて使い回す。失敗したら、後のコマンドに進まずに止まる |
 | 先に直した skill | `.claude/skills/kaji-issue-fix-design/SKILL.md` Step 2・5、`kaji-issue-design/SKILL.md` Step 2.5、`kaji-i-doc-final-check/SKILL.md`「On PASS」 | 出典の表、判定の印の文、本文の取得と編集のブロックの形 |
 | #789 の設計 | `draft/design/issue-789-refactor-skills-2-skill.md` | 同じ整理の先例。1 行ずつの分け方と、事例の当てはめ |
+| 入力の取得 | `kaji_harness/verdict_history.py` の `_latest_candidate`（247〜263 行）、`tests/test_verdict_history.py:411-414` | 調べるのは 1 行目の印だけ。テストは、残件表のない本文を正常な入力として返すことを確かめている |
 | 完了条件の決まり | `docs/dev/workflow_completion_criteria.md` § What to write in the completion criteria、§ Separating in-workflow completion criteria from post-workflow checks | 100〜108 行目の写しの正本。項目を移すときに文言を変えないことは、ここにない |
 | skill の規約 | `docs/dev/skill-authoring.md` § Input section、§ Getting review results in fix skills | 例に `step_id` と `prompt.py` の説明がある。後者は `fix-code` と `fix-design` だけを挙げている |
 | ラベルのコマンド | https://cli.github.com/manual/gh_issue_edit 、`docs/cli-guides/github-mode.md` § 2 | `--add-label`、`--remove-label`、`--body-file`。「an edit without a body, work as in `gh issue edit`」 |
