@@ -6,6 +6,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.33.0] - 2026-12-28
+
 ### BREAKING CHANGE
 
 - **`kaji pr review-poll` decides the PR by itself and reads only the configured
@@ -705,6 +707,28 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   timeline, without a grace period. A real change by someone else (comment, body,
   labels, state, title and so on) still stops with exit 4. The checks before each
   later write now also cover the title and the text of the posted comment.
+
+### Docs
+
+- **The completion criteria of an Issue list only the outcomes of that Issue**
+  (#702, #703). The templates of `/kaji-issue-create` no longer have fixed items for
+  the steps and checks that every workflow requires (writing a design document, a
+  review `PASS`, the pre-commit gate); these still run. `/kaji-issue-review-ready`
+  does not send an Issue back only because they are not listed. In the docs workflow,
+  `/kaji-i-doc-final-check` requires a review approval of the current version, and
+  accepts a `doc-verify` `PASS` after a fix as one. See
+  `docs/dev/workflow_completion_criteria.md`.
+- The skill authoring guide no longer prescribes how an agent reads files or
+  recommends an emphatic preamble for review skills, and leaves commit units and
+  quality checks to the procedures of the repository (#754).
+
+### Internal
+
+- `test_output_language_cli_subprocess` has the `large` marker, so `pytest -m large`
+  runs it (#734).
+- `.gitignore` covers the source tree that an sdist build creates in the repository
+  root, so tests that copy the tree no longer fail during `make verify-packaging`
+  (#731).
 
 ## [0.32.0] - 2026-12-15
 
