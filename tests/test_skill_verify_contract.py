@@ -28,6 +28,7 @@ _VERIFY_DESIGN = "kaji-issue-verify-design"
 _VERIFY_CODE = "kaji-issue-verify-code"
 _VERIFY_SKILLS = (_VERIFY_DESIGN, _VERIFY_CODE)
 _REBUTTAL = "_shared/rebuttal.md"
+_VERIFY_GATE = "_shared/verify-gate.md"
 
 
 def _skill(name: str) -> str:
@@ -163,19 +164,26 @@ def test_scope_of_new_findings_is_stated_in_one_place(name: str) -> None:
     assert "report-unrelated-issues.md" in excluded
 
 
-def test_verify_code_includes_failures_through_the_section_named_by_the_shared_rule() -> None:
+def test_verify_code_includes_failures_through_the_shared_rule() -> None:
     included = _substeps(_VERIFY_CODE)["2.2"].partition("not a reason for a send-back:")[0]
     assert "tests or the gate" in included and "2.3" in included
-    # rebuttal.md § 5 が番号で指しているので、2.3 が失敗の判定であり続ける
+    # status の表と報告の雛形が 2.3 を指しているので、2.3 が失敗の判定であり続ける
+    failures = _substeps(_VERIFY_CODE)["2.3"]
+    assert failures.startswith("Failures of the tests or the gate")
+    assert f"[{_VERIFY_GATE}](../{_VERIFY_GATE}) § 3" in failures
+    # rebuttal.md § 5 は、同じ節を番号で指す
     rebuttal = (_SKILLS / _REBUTTAL).read_text(encoding="utf-8")
-    assert "its Step 2.3 sorts the failures" in _flat(_section(rebuttal, "\n## 5. ", "\n## "))
-    assert _substeps(_VERIFY_CODE)["2.3"].startswith("Failures of the tests or the gate")
+    assert "(verify-gate.md) § 3" in _flat(_section(rebuttal, "\n## 5. ", "\n## "))
+    shared = (_SKILLS / _VERIFY_GATE).read_text(encoding="utf-8")
+    assert "| Cause | Handling |" in _section(shared, "\n## 3. ", "\n## ")
 
 
-def test_verify_code_points_to_the_baseline_rules_without_copying_them() -> None:
-    assert "_shared/project-procedures.md#baseline-artifact" in _step(_VERIFY_CODE, 1)
+def test_verify_gate_points_to_the_baseline_rules_without_copying_them() -> None:
+    shared = (_SKILLS / _VERIFY_GATE).read_text(encoding="utf-8")
+    runs = _section(shared, "\n## 1. ", "\n## ")
+    assert "(project-procedures.md#baseline-artifact)" in runs
     for status in ("`clean`", "`not_applicable`"):
-        assert status not in _skill(_VERIFY_CODE), status
+        for text in (shared, _skill(_VERIFY_CODE)):
+            assert status not in text, status
     # 記録がないだけでは「baseline の工程がない workflow」とみなさない
-    step = _flat(_step(_VERIFY_CODE, 1))
-    assert "without a baseline step only when you can confirm" in step
+    assert "without a baseline step only when you can confirm" in _flat(runs)

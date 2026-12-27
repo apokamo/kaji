@@ -32,7 +32,7 @@ workflow 固有の最終判定は `kaji-issue-review-code`（修正後は `kaji-
 レビューサイクルの収束保証のため、反論の扱いを [`_shared/rebuttal.md`](../../.claude/skills/_shared/rebuttal.md) に揃える。
 修正側は処置表（`同意` / `反論`）で答え、確認側は処置表の行ごとに共通の結果区分で採否を決める。
 確認側の新規指摘は修正による退行に限り、必ず判定に含める（`rebuttal.md` § 5）。前回の指摘とも修正とも関係のない発見は判定に含めず報告だけにする。
-ただし `rebuttal.md` § 5 に挙げた検査は範囲を狭めない。`verify-change` の全体レビュー・HEAD 時点の検査、`kaji-issue-verify-code` が実行するテストと gate（失敗したら `PASS` にしない）、fix-ready の後の `kaji-issue-review-ready` の再レビューである。
+ただし `rebuttal.md` § 5 に挙げた検査は範囲を狭めない。`verify-change` の全体レビュー・HEAD 時点の検査、`kaji-issue-verify-code` と `kaji-pr-verify` が実行するテストと gate（失敗したら `PASS` にしない）、fix-ready の後の `kaji-issue-review-ready` の再レビューである。
 docs workflow の最終確認（`kaji-i-doc-final-check`）の 2 回目以降の `BACK` は、理由を `rebuttal.md` § 6 の 3 つに限る。
 設計・コードの 6 skill（設計・コードの `kaji-issue-review-*` / `kaji-issue-fix-*` / `kaji-issue-verify-*`）は加えて [`_shared/review-proportionality.md`](../../.claude/skills/_shared/review-proportionality.md) に従う。この 6 skill の `Must Fix` の定義は、その § 2 だけに置く。違反、対応している使い方で起こる実害、元に戻せない損失か安全上の問題のどれかに当たるものを指す。review は、当たらない指摘をすべて `Should Fix` として報告に残し、差し戻しの理由にしない。Must Fix には、必要な結果と理由を書く。fix は同意した修正の範囲を指摘に見合うよう保ち、定義のどれにも当たらない指摘には `Not a Must Fix` として反論できる。verify はその反論を同じ定義で判定し、結果を満たす別解を受け入れる。他の skill はこのファイルを使わず、そのレビューで反論できるのは `rebuttal.md` § 2 の 4 条件だけである。
 
@@ -45,6 +45,7 @@ docs workflow の最終確認（`kaji-i-doc-final-check`）の 2 回目以降の
 | 無関係な問題の報告 | `.claude/skills/_shared/report-unrelated-issues.md` | 作業中に発見した無関係な問題の報告手順 |
 | レビュー指摘への反論 | `.claude/skills/_shared/rebuttal.md` | 処置表・反論してよい条件・結果区分・修正による退行・docs workflow の最終確認の差し戻しの決まり |
 | 修正の commit | `.claude/skills/_shared/fix-commit.md` | `kaji-issue-fix-code` と `kaji-pr-fix` が使う。始める前からある変更の確認、gate の合格の条件、修正したファイルだけの commit |
+| 修正の確認でのテストと gate | `.claude/skills/_shared/verify-gate.md` | `kaji-issue-verify-code` と `kaji-pr-verify` が使う。走らせるもの、合格の条件、失敗の振り分け |
 | `Must Fix` の定義、必要な結果、見合った修正 | `.claude/skills/_shared/review-proportionality.md` | 設計・コードの review / fix / verify の 6 skill だけが使う。Must Fix の定義、必要な結果と理由、同意した修正の範囲、反論条件 4 の 3 項目の比較、`Not a Must Fix` の反論、別解・同じ原因の別経路・追加した責務の検証 |
 | 重要判断と provenance | `.claude/skills/_shared/critical-decision-checklist.md` | 人間決定・AI 仮定・one-way door の分類と停止条件 |
 

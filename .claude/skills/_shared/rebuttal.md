@@ -201,8 +201,8 @@ current scope.
 - The `RETRY` from verify-change's checks at HEAD (verification failure at HEAD, Completion criteria not met at HEAD,
   report does not match the actual state, a dirty working tree) and the `ABORT` from the check for "Completion criteria
   that the lightweight path cannot satisfy"
-- The tests and the gate that `kaji-issue-verify-code` runs: when they do not meet the pass condition, the verdict is
-  never `PASS`, whatever the cause (its Step 2.3 sorts the failures)
+- The tests and the gate that `kaji-issue-verify-code` and `kaji-pr-verify` run: when they do not meet the pass condition,
+  the verdict is never `PASS`, whatever the cause ([verify-gate.md](verify-gate.md) § 3 sorts the failures)
 - A Completion criterion that `kaji-issue-verify-code` finds unmet while checking the fixes: `RETRY` with a new
   `Finding N`, also when it is unrelated to the findings and the fix, because no later step checks the criteria. The
   post-workflow checks are not included

@@ -1,5 +1,5 @@
 ---
-description: Confirms that PR review fixes were made properly. New findings are limited to regressions from the fix (for review convergence).
+description: Confirms that PR review fixes were made properly. New findings are limited to regressions from the fix and failures of the tests or the gate, both included in the verdict (for review convergence).
 name: kaji-pr-verify
 ---
 
@@ -12,9 +12,10 @@ Confirm the fixes after a PR review.
 
 Write human-readable output in the output language: follow [_shared/output-language.md](../_shared/output-language.md).
 
-**Important**: This skill checks only "whether the findings were fixed properly" and the **regressions from the fix**.
-New findings related neither to the previous findings nor to the fix are not part of the verdict. This guarantees that the review
-cycle converges.
+**Important**: This skill checks only "whether the findings were fixed properly", the **regressions from the fix**, and whether
+**the tests and the gate pass on the head of the PR**. Other new findings, related neither to the previous findings nor to the
+fix, are not part of the verdict. This guarantees that the review cycle converges.
+The version it passes is merged without another check.
 
 The source of truth for judging rebuttals, the result categories, and handling regressions is [_shared/rebuttal.md](../_shared/rebuttal.md).
 This skill **includes regressions from the fix in the verdict** (`RETRY`). A regression does not belong to an existing thread,
@@ -65,13 +66,14 @@ linked sections (coding conventions such as type hints, docstrings, and error ha
 | Item | New review | verify |
 |------|-------------|--------|
 | Purpose | Full review | Fix confirmation only |
-| New findings | Yes | **Only regressions from the fix** (included in the verdict) |
-| Scope | Whole code | Disposition table rows and the fix diff |
+| New findings | Yes | **Only regressions from the fix and failures of the tests or the gate** (included in the verdict) |
+| Scope | Whole code | Disposition table rows, the fix diff, and the tests and the gate on the head of the PR |
 | When | Initial review | After pr-fix |
 
 ## Common rules
 
 - [_shared/rebuttal.md](../_shared/rebuttal.md) — Disposition table, judging rebuttals, result categories, handling regressions from the fix (source of truth)
+- [_shared/verify-gate.md](../_shared/verify-gate.md) — running the tests and the gate, the pass condition, sorting the failures
 - [_shared/report-unrelated-issues.md](../_shared/report-unrelated-issues.md) — rules for reporting unrelated problems found during the work (§ Use on the verifying side)
 
 ## Steps
@@ -122,6 +124,7 @@ if it is not `github`, **do not proceed to the following steps; output an ABORT 
 
 2. **Resolve the worktree path**:
    Follow the procedure in [_shared/worktree-resolve.md](../_shared/worktree-resolve.md) to get the absolute worktree path.
+   If the worktree does not exist, return `ABORT` and point to `/kaji-issue-start [issue_id]`.
 
 3. **Get the previous findings and the response report**:
 
@@ -130,6 +133,8 @@ if it is not `github`, **do not proceed to the following steps; output an ABORT 
    kaji pr reviews [pr_id] --jq '.[] | {user: .user.login, state: .state, body: .body}'
    kaji pr review-comments [pr_id] --jq '.[] | {id: .id, in_reply_to_id: .in_reply_to_id, path: .path, line: .line, body: .body, user: .user.login}'
    ```
+
+   If any of these commands fails, return `ABORT`; do not treat it as "no findings".
 
    Check the **Disposition table** of the latest "Response to review findings" comment (the overall summary) and the input named in its
    header (what `kaji-pr-fix` chose as its input: a review by Codex or a person, or the Remaining items of a `review` / `pr-verify`
@@ -147,7 +152,8 @@ if it is not `github`, **do not proceed to the following steps; output an ABORT 
    ```
 
    If the SHAs are the same (all rows rebutted, no commit), there is no diff. If the post-fix SHA differs from HEAD, treat it as
-   "report does not match reality" and mark the affected rows `Unresolved / remains`.
+   "report does not match reality" and mark the affected rows `Unresolved / remains`. When a recorded version cannot be
+   referenced, follow § 1.4.
 
 ### Step 2: Confirm the fixes
 
@@ -171,17 +177,50 @@ so it appears in the body as a row of the Remaining items and is not part of the
 
 Discoveries related neither to the previous findings nor to the fix are **not part of the verdict**; only report them following
 [_shared/report-unrelated-issues.md](../_shared/report-unrelated-issues.md) § Use on the verifying side.
+A failure of the tests or the gate is not such a discovery, whatever its cause: Step 3 sorts it.
 
 ### Step 3: Quality check
 
-Run the `commit` procedure (the pre-commit gate) resolved with
-[_shared/project-procedures.md](../_shared/project-procedures.md) in `[worktree_dir]`.
-If a required procedure (`test` / `commit`) is missing, stop before running the tests or committing and return `ABORT` with the missing-procedure report of [_shared/project-procedures.md](../_shared/project-procedures.md).
+Three versions are compared here:
+
+| Symbol | Version |
+|--------|---------|
+| T | The post-fix SHA of the Disposition table |
+| H | The HEAD on which the tests and the gate ran (the full SHA recorded before the runs) |
+| P | The head of the PR |
+
+1. **Run the tests and the gate** following [_shared/verify-gate.md](../_shared/verify-gate.md) § 1. This is the last run before
+   the merge. [_shared/verify-gate.md](../_shared/verify-gate.md) § 2 decides whether they pass.
+
+   A missing baseline artifact means a workflow without a baseline step only when one of these holds. Do not decide it from
+   the workflow that runs now: `/kaji-review-cycle` uses `dev.yaml` also for a PR that `docs` created.
+   - The Issue has the label `type:docs`
+   - The definition of the workflow that created the PR has no step with the skill `kaji-baseline-precheck`
+
+2. **When the pass condition is not met**, sort each failure by [_shared/verify-gate.md](../_shared/verify-gate.md) § 3 and
+   change the results of Step 2 accordingly.
+
+3. **Compare with the head of the PR**. After all commands have finished, get P:
+
+   ```bash
+   kaji pr view [pr_id] --json headRefOid --jq .headRefOid
+   ```
+
+   If the command fails or prints nothing, return `ABORT`; do not treat the versions as equal.
+
+   | Comparison | Decision |
+   |------------|----------|
+   | H ≠ P, whatever T is | `ABORT` |
+   | H = P, T ≠ H | The affected rows are `Unresolved / remains` (Step 1-4) |
+   | T = H = P | The versions are fine |
+
+4. **Choose the status** by "Status selection criteria". For `ABORT`, also one that 1 to 3 already decided, do not resolve any
+   thread: skip Step 3.5 and go to "For ABORT" in Step 4.
 
 ### Step 3.5: Resolve confirmed threads
 
-Following the decisions of Step 2, resolve the review threads of confirmed inline findings with
-`kaji pr resolve-thread`. `resolveReviewThread` resolves the **whole thread**, not a single comment,
+Following the decisions as they are after Step 3 (a finding whose test failed there is no longer `Fixed`), resolve the
+review threads of confirmed inline findings with `kaji pr resolve-thread`. `resolveReviewThread` resolves the **whole thread**, not a single comment,
 so the unit of decision is the finding and the unit of side effect is the thread:
 group the per-finding decisions by thread before running it.
 
@@ -191,12 +230,12 @@ group the per-finding decisions by thread before running it.
    Findings that are not inline (comments in the PR conversation, review bodies) have no thread and are out of scope.
 2. Group each finding by the **root comment ID** of the thread its comment belongs to
    (if the `in_reply_to_id` noted in Step 1-3 is null, its `id`; otherwise `in_reply_to_id`).
-3. If **all** findings in the group are `Fixed` or `Rebuttal accepted / finding withdrawn` (Step 2.1),
+3. If **all** findings in the group are `Fixed` or `Rebuttal accepted / finding withdrawn`,
    the thread is a resolve target.
 4. If even one `Unresolved / remains` / `Rebuttal rejected / remains` / `Partially accepted` remains in the group, do not run
    resolve on that thread and **leave it open** (so as not to close findings that are not closed).
 
-- A `regression from the fix` (`Regression N`) does not belong to a thread, so it is not part of the grouping population. The grouping population is only the existing findings.
+- A `regression from the fix` (`Regression N`) does not belong to a thread, so it is not part of the grouping population. Neither is a new `Finding N` from Step 3. The grouping population is only the existing findings.
 - Do not distinguish by reviewer (Codex bot / `/kaji-review` / human).
 - Whether the overall decision is Approve or Changes Requested, resolve the threads that are resolve targets (grouping is per thread).
 
@@ -239,7 +278,8 @@ rm -f "$err_file"
 
 ### Step 4: Post the confirmation result and update the PR review state
 
-Depending on the decision, update GitHub's formal review state.
+Depending on the decision, update GitHub's formal review state. In every case, write the versions and all commands that
+Step 3 ran.
 
 #### For Approve
 
@@ -273,7 +313,12 @@ kaji pr review [pr_id] --approve --body-file - <<'EOF'
 
 ### Quality check
 
-- `commit` gate (resolved commands): PASS
+- Tested HEAD: <full SHA>
+- Head of the PR: <full SHA>
+
+| Command | Exit code | Result |
+|---------|-----------|--------|
+| (each command that ran) | (exit code) | (summary of the output. For a comparison, its `verdict` and `regressions`) |
 EOF
 ```
 
@@ -295,6 +340,7 @@ kaji pr review [pr_id] --request-changes --body-file - <<'EOF'
 | Finding 3 | `Rebuttal rejected / remains` | (the aspect not met and the reason) |
 | Finding 4 | `Partially accepted` | (the part accepted and the smallest remaining fix) |
 | Regression 1 | (included in the verdict) | (which Disposition table row's fix introduced it) |
+| Finding 5 | (included in the verdict) | (failure of the tests or the gate whose cause cannot be confirmed, Step 3) |
 
 ### Remaining items
 
@@ -302,6 +348,7 @@ kaji pr review [pr_id] --request-changes --body-file - <<'EOF'
 |----|------|------|------|
 | Finding 2 | (the smallest fix requested) | (path and version. For inline findings, carry over the inline comment ID of the input Remaining items) | `Unresolved / remains` |
 | Regression 1 | (the defect. Does not belong to a thread) | (Disposition table row, path, and version) | `Regression` |
+| Finding 5 | (required outcome and the reason. Does not belong to a thread) | (failed command and its result, version) | `Initial` |
 
 ### Resolving review threads
 
@@ -312,7 +359,40 @@ kaji pr review [pr_id] --request-changes --body-file - <<'EOF'
 
 ### Quality check
 
-- `commit` gate (resolved commands): PASS / FAIL
+- Tested HEAD: <full SHA>
+- Head of the PR: <full SHA>
+
+| Command | Exit code | Result |
+|---------|-----------|--------|
+| (each command that ran) | (exit code) | (summary of the output, and for a failure, the row it went to) |
+EOF
+```
+
+#### For ABORT
+
+Only for an `ABORT` decided in Step 3. For an earlier `ABORT`, post nothing: the verdict has the reason.
+Write "not obtained" for a version that Step 3 did not get.
+Post an ordinary comment, because `/kaji-pr-fix` takes a posted Approve or Changes Requested as its input. If posting fails, the
+status stays `ABORT`; add to the verdict that the comment was not posted.
+
+```bash
+kaji pr comment [pr_id] --body-file - <<'EOF'
+## PR review fix confirmation result
+
+ABORT: neither approved nor sent back. No thread was resolved.
+
+- Reason: (the condition of "Status selection criteria" that applies)
+- How to resume: (the same content as the `suggestion` of the verdict)
+- Versions: pre-fix <SHA> → post-fix <SHA>
+
+### Quality check
+
+- Tested HEAD: <full SHA>
+- Head of the PR: <full SHA>
+
+| Command | Exit code | Result |
+|---------|-----------|--------|
+| (each command that ran) | (exit code) | (summary of the output. Write "not run" for a command that did not run) |
 EOF
 ```
 
@@ -327,7 +407,7 @@ Report in the following format.
 |------|-----|
 | PR | [pr_ref] |
 | Issue | [issue_ref] |
-| Decision | Approve / Changes Requested |
+| Decision | Approve / Changes Requested / ABORT |
 
 ### Threads that could not be resolved
 
@@ -341,6 +421,7 @@ Report in the following format.
 
 - Approve: merge the PR and clean up with `/kaji-issue-close [issue_id]`
 - Changes Requested: fix again with `/kaji-pr-fix [issue_id]`
+- ABORT: the `suggestion` of the verdict
 ```
 
 ## Verdict output
@@ -353,7 +434,8 @@ status: PASS
 reason: |
   The fixes were made properly
 evidence: |
-  Confirmed the fixes for all findings, the commit gate passed
+  Confirmed the fixes for all findings; no regression from the fix; the tests and the gate meet the pass condition on <SHA>,
+  the head of the PR
 suggestion: |
 ---END_VERDICT---
 ```
@@ -362,11 +444,23 @@ suggestion: |
 
 ### Status selection criteria
 
+`ABORT` takes priority over `RETRY`: with an `ABORT` condition, sending the work back to pr-fix alone cannot move it forward.
+
 | status | Condition |
 |--------|------|
-| PASS | Approve (every row is `Fixed` or `Rebuttal accepted / finding withdrawn`, and there is no regression from the fix) |
-| RETRY | 1 or more remaining `Unresolved / remains` / `Rebuttal rejected / remains` / `Partially accepted`, or 1 or more regressions from the fix |
-| ABORT | A serious problem / provider mismatch in Step 0 |
+| PASS | Approve (every row is `Fixed` or `Rebuttal accepted / finding withdrawn`, there is no regression from the fix, the tests and the gate meet the pass condition, and the tested HEAD is the head of the PR) |
+| RETRY | One or more rows in the Remaining items: `Unresolved / remains` / `Rebuttal rejected / remains` / the rest of `Partially accepted`, a `Regression N`, or a new `Finding N` of Step 3 |
+| ABORT | The tested HEAD differs from the head of the PR, a missing required procedure, the required comparison is impossible, a failure that changing this branch does not fix, a finding that needs a human decision (including an undecided one-way door), the PR or the worktree is not found, fetching the reviews or the head of the PR failed, provider mismatch in Step 0, or another serious problem |
+
+When the tested HEAD (H) differs from the head of the PR (P), write both versions and the post-fix SHA in the `evidence`, and how
+to resume in the `suggestion`. Do not push or merge here.
+
+| State | How to resume |
+|-------|---------------|
+| P is an ancestor of H (`git merge-base --is-ancestor <P> <H>` exits 0): the commits were not pushed | Push from the worktree, then `kaji run <workflow> [issue_id] --from pr-verify` |
+| Anything else: the PR has a commit that the worktree does not have, and that commit has not been reviewed | A person checks that commit and brings what to keep into the worktree so that HEAD and the head of the PR are the same, then `kaji run <workflow> [issue_id] --from review-poll` |
+
+If the original run stopped before `close` (`--before close`), add the same option.
 
 Whether threads were resolved does not affect the status. The status is decided only by the result of the fix confirmation
 (threads that could not be resolved stay in the Step 4 confirmation comment and the Step 5 completion report, and the workflow proceeds).

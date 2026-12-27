@@ -6,7 +6,7 @@ Accepted
 
 確認時の新規指摘の扱いは、後から[スキル横断ルール](../dev/shared_skill_rules.ja.md#レビューサイクルの責務境界)で明確化した。
 通常の修正確認で扱う新規指摘は修正による退行に限り、どのスキルでも判定に含める。
-共通規約 `_shared/rebuttal.md` § 5 に挙げた検査（`kaji-issue-verify-code` のテスト・gate の失敗など）は、この制限を受けない。
+共通規約 `_shared/rebuttal.md` § 5 に挙げた検査（`kaji-issue-verify-code` と `kaji-pr-verify` のテスト・gate の失敗など）は、この制限を受けない。
 
 ## Context
 

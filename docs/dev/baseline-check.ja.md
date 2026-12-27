@@ -122,8 +122,8 @@ KAJI_PY=$(sed -n '1s/^#![[:space:]]*//p' "$(readlink -f "$(command -v kaji)")")
 
 コミットを許可するのは、ruff / format / mypy が全 PASS し、`--compare` が
 `verdict: ok`、`regressions: []` を返す場合だけ。`kaji-issue-implement` / `kaji-issue-review-code` /
-`kaji-issue-fix-code` / `kaji-issue-verify-code`、dev-small の `kaji-issue-small-change-execute` /
-`kaji-issue-small-change-review` は同じ artifact と比較関数を使い、
+`kaji-issue-fix-code` / `kaji-issue-verify-code` / `kaji-pr-fix` / `kaji-pr-verify`、dev-small の
+`kaji-issue-small-change-execute` / `kaji-issue-small-change-review` は同じ artifact と比較関数を使い、
 Issue コメントの検索、pytest text の再パース、手動 3 タプル比較を行わない。
 
 ## 再測定・resume

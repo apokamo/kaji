@@ -126,8 +126,8 @@ KAJI_PY=$(sed -n '1s/^#![[:space:]]*//p' "$(readlink -f "$(command -v kaji)")")
 
 A commit is allowed only when ruff / format / mypy all PASS and `--compare` returns
 `verdict: ok` and `regressions: []`. `kaji-issue-implement` / `kaji-issue-review-code` /
-`kaji-issue-fix-code` / `kaji-issue-verify-code`, and dev-small's `kaji-issue-small-change-execute` /
-`kaji-issue-small-change-review` use the same artifact and comparison function, and do not
+`kaji-issue-fix-code` / `kaji-issue-verify-code` / `kaji-pr-fix` / `kaji-pr-verify`, and dev-small's
+`kaji-issue-small-change-execute` / `kaji-issue-small-change-review` use the same artifact and comparison function, and do not
 search Issue comments, re-parse pytest text, or compare 3-tuples by hand.
 
 ## Re-measurement and resume
