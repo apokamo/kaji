@@ -1,0 +1,12 @@
+id: rw-812-817-2612270956
+strategy: sequential
+members:
+- issue: 812
+  workflow: .kaji/wf/official/dev.yaml
+- issue: 813
+  workflow: .kaji/wf/official/dev.yaml
+- issue: 815
+  workflow: .kaji/wf/official/dev.yaml
+- issue: 817
+  workflow: .kaji/wf/official/dev.yaml
+on_failure: stop
