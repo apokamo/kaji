@@ -36,7 +36,6 @@ _TMP_USERS = [
     "kaji-issue-design/SKILL.md",
     "kaji-issue-fix-ready/SKILL.md",
     "_shared/implement-by-type/refactor.md",
-    "kaji-pr-verify/SKILL.md",
 ]
 _ISSUE = "548"
 _CONFIG = CONFIG.format(default_branch="main", remote="origin")
@@ -217,6 +216,23 @@ def test_resolve_block_works_on_both_routes_and_after_a_cd_line(spaced_repo: Che
     manual = _resolve(spaced_repo, before=f"cd -- '{spaced_repo.main}' || exit 1\n")
     assert manual.returncode == 0, manual.stderr
     assert Path(manual.stdout.strip()).parent == spaced_repo.main / "tmp/kaji" / _ISSUE
+
+
+@pytest.mark.large
+@pytest.mark.large_local
+def test_resolve_block_uses_the_configured_default_branch(outside_project_tmp_path: Path) -> None:
+    """既定の branch が ``main`` でない repository でも、手動起動でその checkout に作る。"""
+    repo = make_checkouts(
+        outside_project_tmp_path / "repo",
+        main_name="trunk",
+        default_branch="trunk",
+        files={".kaji/config.toml": CONFIG.format(default_branch="trunk", remote="origin")},
+    )
+    manual = _resolve(repo)
+    assert manual.returncode == 0, manual.stderr
+    [line] = manual.stdout.splitlines()
+    assert Path(line).parent == repo.main / "tmp/kaji" / _ISSUE
+    assert Path(line).name.startswith("manual-")
 
 
 # `kaji issue view` は固定本文を出力し、`kaji issue edit --body-file <path>` は <path> の内容を

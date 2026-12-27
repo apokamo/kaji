@@ -5,70 +5,22 @@ name: kaji-pr-verify
 
 # PR Verify
 
-> **Important**: Running this skill in a **different session** from the one that made the fixes is recommended.
-> In the same session, bias from making the fixes can affect the confirmation.
+For a manual run, a different session from the one that made the fixes is recommended.
 
-Confirm the fixes after a PR review.
+Checks whether the findings of the PR review were resolved, whether the fix broke anything, and whether the tests and the gate
+pass on the head of the PR. The version it passes is merged without another check.
 
 Write human-readable output in the output language: follow [_shared/output-language.md](../_shared/output-language.md).
 
-**Important**: This skill checks only "whether the findings were fixed properly", the **regressions from the fix**, and whether
-**the tests and the gate pass on the head of the PR**. Other new findings, related neither to the previous findings nor to the
-fix, are not part of the verdict. This guarantees that the review cycle converges.
-The version it passes is merged without another check.
+## Input
 
-The source of truth for judging rebuttals, the result categories, and handling regressions is [_shared/rebuttal.md](../_shared/rebuttal.md).
-This skill **includes regressions from the fix in the verdict** (`RETRY`). A regression does not belong to an existing thread,
-so it is not part of the population for thread grouping in Step 3.5.
-
-## When to use
-
-| Timing | Use this skill |
-|-----------|-----------------|
-| Fix confirmation after `/kaji-pr-fix` | ✅ Required |
-| When a new review is needed | ❌ Review directly on the PR |
-| Under `provider.type='github'` | ✅ Accepted (through the gh CLI) |
-
-**Position in the workflow**: kaji-i-pr → [PR review] → (pr-fix → **pr-verify**) → close
-
-## Arguments
-
-```
-$ARGUMENTS = <issue_id>
-```
-
-- Accepts an Issue number (the related PR is resolved automatically)
-
-### Context variables
-
-| Variable | Type | Description |
-|------|-----|------|
-| `issue_id` | str | Normalized Issue ID (GitHub number) |
-| `issue_ref` | str | Human-readable Issue reference |
-| `provider_type` | str | `github` (currently the only provider). Used for the Step 0 guard |
-| `pr_id` / `pr_ref` | str | The PR to verify (`42` / `gh:42`). Not there in a manual run, or when kaji could not decide the PR. See Step 1 |
-
-### Resolution rules
-
-If the context variable `issue_id` exists, use it.
-Otherwise use the first argument of `$ARGUMENTS` as `issue_id`.
-
-Via the harness, `issue_ref` is injected into the prompt automatically (formatted per provider in `prompt.py`). In a manual run, derive `#<issue_id>` from `issue_id`.
+In a workflow, use the context variables. In a manual run, `issue_id` is the first argument of `$ARGUMENTS`; Step 1 gets the PR.
 
 ## Load prerequisite knowledge
 
 Depending on what is being changed, resolve the `develop` and `test` procedures of the repository with
 [_shared/project-procedures.md](../_shared/project-procedures.md) before starting work, and read only the
 linked sections (coding conventions such as type hints, docstrings, and error handling; test conventions).
-
-## Difference between verify and a new review
-
-| Item | New review | verify |
-|------|-------------|--------|
-| Purpose | Full review | Fix confirmation only |
-| New findings | Yes | **Only regressions from the fix and failures of the tests or the gate** (included in the verdict) |
-| Scope | Whole code | Disposition table rows, the fix diff, and the tests and the gate on the head of the PR |
-| When | Initial review | After pr-fix |
 
 ## Common rules
 
@@ -159,25 +111,24 @@ if it is not `github`, **do not proceed to the following steps; output an ABORT 
 
 #### 2.1 Decision per Disposition table row
 
-For each row of the Disposition table (ID; each child ID separately), judge with the 3 aspects of [_shared/rebuttal.md](../_shared/rebuttal.md) § 4
-(logic, technical, trade-off), and record a result category (`Fixed` / `Unresolved / remains` / `Rebuttal accepted / finding withdrawn` /
-`Rebuttal rejected / remains` / `Partially accepted`).
+Give each row (ID) of the Disposition table one result category of [_shared/rebuttal.md](../_shared/rebuttal.md) § 4 and the reason.
+Child IDs: § 1.2.
 
 - `Agree` rows: does the fix satisfy the intent of the finding?
-- `Rebuttal` rows: check the claimed condition, the evidence, the alternative, and the remaining risk. Do not ignore a rebuttal
+- `Rebuttal` rows: never ignore one. Judge it from the three viewpoints of [_shared/rebuttal.md](../_shared/rebuttal.md) § 4
 
-#### 2.2 Check for regressions from the fix (included in the verdict)
+#### 2.2 New findings
 
-A defect at the `Must Fix` level newly introduced by the fix diff is recorded as a **regression from the fix**, distinguished from the
-original findings with a `Regression N` number, and **included in the verdict** (`RETRY`). A regression does not belong to an existing thread,
-so it appears in the body as a row of the Remaining items and is not part of the population for thread grouping (Step 3.5). Items at the
-`Should Fix` level in places changed by the fix stay in the report but are not a reason for a send-back.
+Follow [_shared/rebuttal.md](../_shared/rebuttal.md) § 5. Only these are included in the verdict:
 
-#### 2.3 Unrelated new discoveries
+- A `Must Fix`-level regression from the fix (`Regression N`): `RETRY`
+- A failure of the tests or the gate, whatever its cause: Step 3 sorts it
 
-Discoveries related neither to the previous findings nor to the fix are **not part of the verdict**; only report them following
-[_shared/report-unrelated-issues.md](../_shared/report-unrelated-issues.md) § Use on the verifying side.
-A failure of the tests or the gate is not such a discovery, whatever its cause: Step 3 sorts it.
+The following are not a reason for a send-back:
+
+- A `Should Fix`-level issue in the places the fix changed: keep it in the report
+- A discovery that relates neither to the previous findings nor to the fix: only report it, following
+  [_shared/report-unrelated-issues.md](../_shared/report-unrelated-issues.md) § Use on the verifying side
 
 ### Step 3: Quality check
 
@@ -219,72 +170,35 @@ Three versions are compared here:
 
 ### Step 3.5: Resolve confirmed threads
 
-Following the decisions as they are after Step 3 (a finding whose test failed there is no longer `Fixed`), resolve the
-review threads of confirmed inline findings with `kaji pr resolve-thread`. `resolveReviewThread` resolves the **whole thread**, not a single comment,
-so the unit of decision is the finding and the unit of side effect is the thread:
-group the per-finding decisions by thread before running it.
+Use the decisions as they are after Step 3: a finding whose test failed there is no longer `Fixed`. Do this for Approve and for
+Changes Requested, whoever the reviewer is. Resolving closes a **whole thread**, so decide per thread:
 
-**Grouping procedure**:
+1. Group the findings decided in Step 2, also those that Step 1 marked `Unresolved / remains`, by the **root comment ID** of their
+   thread (`in_reply_to_id` of the comment, or its `id` when that is null). Findings outside inline comments, `Regression N`, and a
+   new `Finding N` of Step 3 belong to no thread: leave them out.
+2. Resolve a thread only when **every** finding in it is `Fixed` or `Rebuttal accepted / finding withdrawn`. Otherwise leave it open.
+3. For each thread to resolve, run this **once**, as a separate command, and read its output and exit code:
 
-1. List the existing findings verified this time that correspond to inline review comments.
-   Findings that are not inline (comments in the PR conversation, review bodies) have no thread and are out of scope.
-2. Group each finding by the **root comment ID** of the thread its comment belongs to
-   (if the `in_reply_to_id` noted in Step 1-3 is null, its `id`; otherwise `in_reply_to_id`).
-3. If **all** findings in the group are `Fixed` or `Rebuttal accepted / finding withdrawn`,
-   the thread is a resolve target.
-4. If even one `Unresolved / remains` / `Rebuttal rejected / remains` / `Partially accepted` remains in the group, do not run
-   resolve on that thread and **leave it open** (so as not to close findings that are not closed).
+   ```bash
+   kaji pr resolve-thread [pr_id] --comment [root_comment_id]
+   ```
 
-- A `regression from the fix` (`Regression N`) does not belong to a thread, so it is not part of the grouping population. Neither is a new `Finding N` from Step 3. The grouping population is only the existing findings.
-- Do not distinguish by reviewer (Codex bot / `/kaji-review` / human).
-- Whether the overall decision is Approve or Changes Requested, resolve the threads that are resolve targets (grouping is per thread).
-
-**Examples**:
-
-| Case | Existing findings and decisions | Run resolve |
-|-------|---------------|----------------|
-| Mixed in the same thread | Finding A at the root of thread T = `Fixed`, finding B in a reply in T = `Unresolved / remains` | None (T stays open. In the table: "Left unresolved: B `Unresolved / remains`") |
-| All closed in the same thread | A in T = `Fixed`, B = `Rebuttal accepted / finding withdrawn` | Once with the root comment ID of T |
-| Mixed across threads | A in thread T1 = `Fixed`, B in thread T2 = `Unresolved / remains` | Only once with the root comment ID of T1. T2 stays open |
-| Partially accepted / Rebuttal rejected | A in T = `Partially accepted` (or `Rebuttal rejected / remains`) | None (T stays open) |
-| Regression from the fix | A in T = `Fixed`, 1 regression from the fix (does not belong to a thread) | Once with the root comment ID of T (the regression is not part of the population; put it in the Remaining items of the body) |
-
-**Resolving the temporary directory**: only when there is at least one thread to resolve, before running, resolve the stderr location
-`[skill_tmp_dir]` **once only** with the procedure in [`_shared/skill-tmp-resolve.md`](../_shared/skill-tmp-resolve.md), and reuse it in each
-thread's block (do not resolve it when there are 0). If resolving fails (non-zero exit / empty stdout), do not run resolve-thread; record each
-thread to resolve as "Failed: could not resolve the temporary directory" in the Step 4 table and the Step 5 completion report (the verdict
-does not change).
-
-**Run**: for each thread to resolve, run **once only** with the root comment ID.
-Shell state is lost between Bash calls, so create the stderr location inside this block (do not pass variables across blocks).
-
-```bash
-err_file=$(mktemp "[skill_tmp_dir]/resolve-thread-stderr.XXXXXX") \
-  || { echo "[root_comment_id]: failed (could not create the stderr location)"; exit 1; }
-if out=$(kaji pr resolve-thread [pr_id] --comment [root_comment_id] 2>"$err_file"); then
-  echo "[root_comment_id]: $(printf '%s\n' "$out" | jq -r .result) (rc=0)"   # resolved / already_resolved
-else
-  rc=$?
-  echo "[root_comment_id]: failed (rc=$rc): $(head -n 3 "$err_file" | tr '\n' ' ')"
-fi
-rm -f "$err_file"
-```
-
-- On success (rc=0), print `result` from the CLI's one-line JSON (`resolved` = resolved this time / `already_resolved` = already resolved, nothing written).
-- On failure (rc≠0; 2 = the comment is not in a thread of the PR, 3 = insufficient permission, API failure, etc.), print the CLI exit code and
-  the first 3 lines of stderr (joined with spaces into one line): the verdict does not change.
-  Note the root comment ID and the gist of stderr, and record them in the Step 4 table and the Step 5 completion report. Do not retry or loop.
-- With `failed (could not create the stderr location)`, the CLI was not started. Record it the same as a failure; the verdict does not change.
+   On success it prints one line of JSON, whose `result` is `resolved` or `already_resolved`. On failure the exit code is not 0
+   and stderr gives the reason.
+4. Write the result and the exit code of each thread in the table of Step 4. After a failure, do not retry, and do not change the
+   status: write the root comment ID and the reason both in that table and in the completion report (Step 5).
 
 ### Step 4: Post the confirmation result and update the PR review state
 
 Depending on the decision, update GitHub's formal review state. In every case, write the versions and all commands that
 Step 3 ran.
 
-#### For Approve
+#### For Approve and Changes Requested
+
+Replace `<OPTION>` with `--approve` or `--request-changes`. For Approve, leave out "Remaining items".
 
 ```bash
-kaji pr review [pr_id] --approve --body-file - <<'EOF'
+kaji pr review [pr_id] <OPTION> --body-file - <<'EOF'
 ## PR review fix confirmation result
 
 ### Disposition table decisions
@@ -296,66 +210,32 @@ kaji pr review [pr_id] --approve --body-file - <<'EOF'
 |------|------|------|
 | Finding 1 | `Fixed` | (why it is judged resolved) |
 | Finding 2 | `Rebuttal accepted / finding withdrawn` | (decision on logic, technical, trade-off) |
-
-### Resolving review threads
-
-| Root comment ID | Findings included and decisions | Result |
-|---------------|--------------------|------|
-| (ID) | (Finding 1: `Fixed`) | resolved / already_resolved / Failed: (reason) / Left unresolved: (remaining findings and decisions) |
-
-### Observations outside the verdict (for reference)
-
-> **Note**: The following are discoveries related neither to the previous findings nor to the fix; they do not affect this decision.
-
-| Discovery | Severity | Recommended action |
-|----------|--------|----------|
-| (summary of the problem) | High/Medium/Low | Separate Issue / next phase / future consideration |
-
-### Quality check
-
-- Tested HEAD: <full SHA>
-- Head of the PR: <full SHA>
-
-| Command | Exit code | Result |
-|---------|-----------|--------|
-| (each command that ran) | (exit code) | (summary of the output. For a comparison, its `verdict` and `regressions`) |
-EOF
-```
-
-#### For Changes Requested
-
-```bash
-kaji pr review [pr_id] --request-changes --body-file - <<'EOF'
-## PR review fix confirmation result
-
-### Disposition table decisions
-
-- Input: <URL of the response report> (input Remaining items: <URL>)
-- Versions: pre-fix <SHA> → post-fix <SHA>
-
-| Finding | Result | Reason |
-|------|------|------|
-| Finding 1 | `Fixed` | (why it is judged resolved) |
-| Finding 2 | `Unresolved / remains` | (why it is not resolved) |
-| Finding 3 | `Rebuttal rejected / remains` | (the aspect not met and the reason) |
-| Finding 4 | `Partially accepted` | (the part accepted and the smallest remaining fix) |
+| Finding 3 | `Unresolved / remains` | (why it is not resolved) |
+| Finding 4 | `Rebuttal rejected / remains` | (the aspect not met and the reason) |
+| Finding 5 | `Partially accepted` | (the part accepted and the smallest remaining fix) |
 | Regression 1 | (included in the verdict) | (which Disposition table row's fix introduced it) |
-| Finding 5 | (included in the verdict) | (failure of the tests or the gate whose cause cannot be confirmed, Step 3) |
+| Finding 6 | (included in the verdict) | (failure of the tests or the gate whose cause cannot be confirmed, Step 3) |
 
 ### Remaining items
 
 | ID | Summary | Basis | Origin |
 |----|------|------|------|
-| Finding 2 | (the smallest fix requested) | (path and version. For inline findings, carry over the inline comment ID of the input Remaining items) | `Unresolved / remains` |
+| Finding 3 | (the smallest fix requested) | (path and version. For inline findings, carry over the root comment ID of the thread) | `Unresolved / remains` |
 | Regression 1 | (the defect. Does not belong to a thread) | (Disposition table row, path, and version) | `Regression` |
-| Finding 5 | (required outcome and the reason. Does not belong to a thread) | (failed command and its result, version) | `Initial` |
+| Finding 6 | (required outcome and the reason. Does not belong to a thread) | (failed command and its result, version) | `Initial` |
 
 ### Resolving review threads
 
 | Root comment ID | Findings included and decisions | Result |
 |---------------|--------------------|------|
-| (ID) | (Finding 1: `Fixed`) | resolved / already_resolved / Failed: (reason) |
-| (ID) | (Finding 2: `Unresolved / remains`) | Left unresolved: (remaining findings and decisions) |
+| (ID) | (Finding 1: `Fixed`) | `resolved` / `already_resolved` (exit 0), or Failed (exit N): (reason) |
+| (ID) | (Finding 3: `Unresolved / remains`) | Left unresolved: (remaining findings and decisions) |
+
+### Observations outside the verdict (for reference)
+
+| Discovery | Severity | Recommended action |
+|----------|--------|----------|
+| (a problem related neither to the previous findings nor to the fix) | High/Medium/Low | Separate Issue / next phase / future consideration |
 
 ### Quality check
 
@@ -364,7 +244,7 @@ kaji pr review [pr_id] --request-changes --body-file - <<'EOF'
 
 | Command | Exit code | Result |
 |---------|-----------|--------|
-| (each command that ran) | (exit code) | (summary of the output, and for a failure, the row it went to) |
+| (each command that ran) | (exit code) | (summary of the output. For a comparison, its `verdict` and `regressions`. For a failure, the row it went to) |
 EOF
 ```
 
@@ -398,31 +278,8 @@ EOF
 
 ### Step 5: Completion report
 
-Report in the following format.
-
-```
-## PR review fix confirmation complete
-
-| Item | Value |
-|------|-----|
-| PR | [pr_ref] |
-| Issue | [issue_ref] |
-| Decision | Approve / Changes Requested / ABORT |
-
-### Threads that could not be resolved
-
-| Root comment ID | Reason |
-|---------------|------|
-| (ID) | (reason resolve-thread failed; gist of stderr) |
-
-(Write "None" if there were no failures. Threads deliberately left open are not included here)
-
-### Next step
-
-- Approve: merge the PR and clean up with `/kaji-issue-close [issue_id]`
-- Changes Requested: fix again with `/kaji-pr-fix [issue_id]`
-- ABORT: the `suggestion` of the verdict
-```
+When a thread could not be resolved, print its root comment ID and the reason (exit code and the gist of stderr) before the
+verdict. Threads deliberately left open are not included.
 
 ## Verdict output
 
@@ -461,6 +318,3 @@ to resume in the `suggestion`. Do not push or merge here.
 | Anything else: the PR has a commit that the worktree does not have, and that commit has not been reviewed | A person checks that commit and brings what to keep into the worktree so that HEAD and the head of the PR are the same, then `kaji run <workflow> [issue_id] --from review-poll` |
 
 If the original run stopped before `close` (`--before close`), add the same option.
-
-Whether threads were resolved does not affect the status. The status is decided only by the result of the fix confirmation
-(threads that could not be resolved stay in the Step 4 confirmation comment and the Step 5 completion report, and the workflow proceeds).

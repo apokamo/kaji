@@ -64,19 +64,6 @@ def _skill(name: str) -> str:
     return (_SKILLS / name / "SKILL.md").read_text(encoding="utf-8")
 
 
-def _numbered_items(section: str) -> list[str]:
-    """番号付きリストの各項目を、折り返した継続行を含めて 1 文字列にまとめて返す。"""
-    items: list[str] = []
-    for line in section.splitlines():
-        if re.match(r"^\d+\. ", line):
-            items.append(line)
-        elif items and line.startswith("   ") and line.strip():
-            items[-1] += line.strip()
-        elif not line.strip() and items:
-            items.append("")
-    return [item for item in items if item]
-
-
 def _section(text: str, heading: str, next_prefix: str) -> str:
     begin = text.index(heading)
     end = text.find(next_prefix, begin + len(heading))
@@ -312,8 +299,8 @@ def test_pr_fix_replies_only_to_input_inline_ids() -> None:
     assert re.search(r"`kaji-pr-verify` groups (the )?threads by these IDs", step)
     rebuttal = _REBUTTAL.read_text(encoding="utf-8")
     assert "**IDs of inline PR findings**" in rebuttal
-    verify = _skill("kaji-pr-verify")
-    assert "carry over the inline comment ID" in verify
+    remaining = _section(_skill("kaji-pr-verify"), "### Remaining items", "\n### ")
+    assert re.search(r"carry over the root comment ID of the thread", remaining)
 
 
 @pytest.mark.medium
@@ -588,22 +575,16 @@ def test_small_change_review_judges_disposition_table_in_full_review_path() -> N
 
 @pytest.mark.medium
 def test_pr_verify_thread_aggregation_uses_result_words() -> None:
-    text = _skill("kaji-pr-verify")
-    begin = text.index("### Step 3.5: Resolve confirmed threads")
-    step = text[begin : text.index("### Step 4:", begin)]
-    assert "root comment ID" in step
-    assert "in_reply_to_id" in step
-    items = _numbered_items(step)
-    resolve_item = next(item for item in items if "is a resolve target" in item)
-    assert RESULT_WORDS[0] in resolve_item and RESULT_WORDS[2] in resolve_item
-    keep_open = next(
-        item for item in items if "leave it open" in item and "remains in the group" in item
-    )
-    for word in (RESULT_WORDS[1], RESULT_WORDS[3], RESULT_WORDS[4]):
-        assert word in keep_open, word
-    regression = [ln for ln in step.splitlines() if "regression from the fix" in ln]
-    assert any("population" in ln for ln in regression)
-    examples = [ln for ln in step.splitlines() if ln.startswith("| ")]
-    for word in RESULT_WORDS[1:]:
-        assert any(word in ln for ln in examples), word
-    assert "once only" in step
+    step = _section(_skill("kaji-pr-verify"), "### Step 3.5: ", "\n### ")
+    intro, *items = [_flat(part) for part in re.split(r"^\d\. ", step, flags=re.MULTILINE)]
+    # 全体の判定でも、レビューした人でも区別しない
+    for word in ("Approve", "Changes Requested", "whoever the reviewer is"):
+        assert word in intro, word
+    population, rule = items[0], items[1]
+    # Step 1 で未解消にした指摘を落とすと、未解消の指摘があるスレッドを閉じてしまう
+    assert re.search(r"also those that Step 1 marked `Unresolved / remains`", population)
+    outside = population[population.index("Findings outside inline comments") :]
+    for word in ("`Regression N`", "new `Finding N` of Step 3", "leave them out"):
+        assert word in outside, word
+    assert "**every** finding" in rule and "leave it open" in rule
+    assert re.findall(r"`([^`]+)`", rule) == [RESULT_WORDS[0], RESULT_WORDS[2]]
