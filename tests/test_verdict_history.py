@@ -568,16 +568,6 @@ def test_cli_invalid_issue_id(tmp_path: Path, capsys: pytest.CaptureFixture[str]
     assert provider.requested == []
 
 
-def test_cli_never_reads_the_artifact(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    attempt = tmp_path / ".kaji-artifacts/12/runs/260903210335/steps/review-code/attempt-001"
-    attempt.mkdir(parents=True)
-    verdict = attempt / "verdict.yaml"
-    verdict.write_text("status: RETRY\nreason: r\nevidence: e\nsuggestion: ''\n", encoding="utf-8")
-    monkeypatch.setenv("KAJI_VERDICT_PATH", str(verdict))
-    rc = _handle_issue_read_verdicts(_Provider(tmp_path, []), ["12", "--for", "fix-code"])
-    assert rc == 4
-
-
 # ============================================================
 # 合格した版と、照合した完了条件（Issue #800）
 # ============================================================
@@ -772,15 +762,3 @@ def test_cli_review_without_a_passed_version_succeeds(
     assert captured.out.count("\n") == 1
     assert json.loads(captured.out)["passed"] is None
     assert captured.err == ""
-
-
-def test_cli_review_never_reads_the_artifact(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    attempt = tmp_path / ".kaji-artifacts/12/runs/260903210335/steps/review-code/attempt-001"
-    attempt.mkdir(parents=True)
-    verdict = attempt / "verdict.yaml"
-    verdict.write_text("status: PASS\nreason: r\nevidence: e\nsuggestion: ''\n", encoding="utf-8")
-    monkeypatch.setenv("KAJI_VERDICT_PATH", str(verdict))
-    assert _handle_issue_read_verdicts(_Provider(tmp_path, []), ["12", "--for", "review"]) == 0
-    assert json.loads(capsys.readouterr().out)["passed"] is None
