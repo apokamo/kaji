@@ -1,8 +1,7 @@
-"""反論の決まり（Issue #591）で skill に置いた外部レビューの対応付けを実 ``bash`` / ``jq`` で検証する。
+"""``kaji-pr-fix`` に書かれた取得の例を、実 ``bash`` / ``jq`` / ``kaji`` で検証する（Issue #591 / #807）。
 
-ブロックは 1 行目の ``# rebuttal: <tag>`` で特定する（subprocess のため large_local）。
-Issue コメントの verdict marker の読み取りは ``kaji issue read-verdicts`` が行い、
-``tests/test_verdict_history.py`` が検証する（Issue #720）。
+差し戻した工程を ``run.log`` から求めるコマンドと、レビュー・根コメントを絞り込むコマンドを、skill の
+文面から取り出して実行する（subprocess のため large_local）。
 """
 
 from __future__ import annotations
@@ -20,19 +19,99 @@ from tests.skill_blocks import extract_shell_blocks
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 _SKILLS = _REPO_ROOT / ".claude" / "skills"
+_CODEX_ID = 199175422
+_HEAD = "41ee8bed" + "0" * 32
+_OLD_HEAD = "fbded2d0" + "0" * 32
 
 pytestmark = [pytest.mark.large, pytest.mark.large_local]
 
 
-def _result(proc: subprocess.CompletedProcess[str]) -> str:
-    assert proc.returncode == 0, proc.stderr + proc.stdout
-    lines = [ln for ln in proc.stdout.splitlines() if ln.startswith("RESULT=")]
-    assert len(lines) == 1, proc.stdout
-    return lines[0].removeprefix("RESULT=")
+def _blocks() -> list[str]:
+    text = (_SKILLS / "kaji-pr-fix" / "SKILL.md").read_text(encoding="utf-8")
+    return extract_shell_blocks(text)
 
 
 # ============================================================
-# pr-fix: 外部レビューの指摘をレビュー ID で対応付ける
+# 差し戻した工程を run.log から求める
+# ============================================================
+
+
+def _start(step: str, second: int) -> dict[str, object]:
+    return {"ts": f"2026-12-01T00:00:{second:02d}", "event": "step_start", "step_id": step}
+
+
+def _end(step: str, second: int, status: str, evidence: str = "e") -> dict[str, object]:
+    verdict = {"status": status, "evidence": evidence}
+    return {**_start(step, second), "event": "step_end", "verdict": verdict}
+
+
+_WORKFLOW_START = {"ts": "2026-12-01T00:00:00", "event": "workflow_start"}
+_POLL = [
+    _WORKFLOW_START,
+    _start("pr", 1),
+    _end("pr", 2, "PASS"),
+    _start("review-poll", 3),
+    _end("review-poll", 4, "RETRY", "codex-review-state: code review found issues on head 41ee8be"),
+    _start("pr-fix", 5),
+]
+
+
+def _sent_back_by(events: list[dict[str, object]], tmp_path: Path) -> object:
+    assert shutil.which("jq"), "jq is required"
+    blocks = [block for block in _blocks() if "run.log" in block]
+    assert len(blocks) == 1, len(blocks)
+    log = tmp_path / "run.log"
+    log.write_text("".join(f"{json.dumps(event)}\n" for event in events), encoding="utf-8")
+    command = blocks[0].replace("[step_id]", "pr-fix").replace("<run_dir>", str(tmp_path))
+    proc = subprocess.run(["bash", "-c", command], capture_output=True, text=True, timeout=60)
+    assert proc.returncode == 0, proc.stderr
+    return json.loads(proc.stdout)
+
+
+def test_run_log_gives_the_review_poll_that_sent_the_pr_back(tmp_path: Path) -> None:
+    assert _sent_back_by(_POLL, tmp_path) == {
+        "step": "review-poll",
+        "status": "RETRY",
+        "evidence": "codex-review-state: code review found issues on head 41ee8be",
+        "started": "2026-12-01T00:00:03",
+        "ended": "2026-12-01T00:00:04",
+    }
+
+
+@pytest.mark.parametrize("step", ["review", "pr-verify"])
+def test_run_log_gives_the_last_step_before_the_second_fix(step: str, tmp_path: Path) -> None:
+    """2 回目の pr-fix では、最初の差し戻しではなく、直前の工程とその実行の時間を返す。"""
+    events = [
+        *_POLL,
+        _end("pr-fix", 6, "PASS"),
+        _start(step, 7),
+        _end(step, 8, "RETRY"),
+        _start("pr-fix", 9),
+    ]
+    found = _sent_back_by(events, tmp_path)
+    assert isinstance(found, dict)
+    assert (found["step"], found["status"]) == (step, "RETRY")
+    assert (found["started"], found["ended"]) == ("2026-12-01T00:00:07", "2026-12-01T00:00:08")
+
+
+@pytest.mark.parametrize(
+    ("events", "expected"),
+    [
+        # --from pr-fix で始めた実行
+        ([_WORKFLOW_START, _start("pr-fix", 1)], "none"),
+        # 別の工程の開始で終わった実行（途中からの再開で、前の実行を見たとき）
+        (_POLL[:4], "other"),
+        ([_WORKFLOW_START], "other"),
+    ],
+)
+def test_run_log_does_not_name_a_step_that_did_not_send_the_pr_back(
+    events: list[dict[str, object]], expected: str, tmp_path: Path
+) -> None:
+    assert _sent_back_by(events, tmp_path) == expected
+
+
+# ============================================================
+# レビューと根コメントの取得
 # ============================================================
 
 # 実際の kaji CLI（kaji pr reviews / review-comments）を偽 gh の上で動かし、skill と CLI の結合まで確かめる。
@@ -73,17 +152,19 @@ repo = "o/r"
 """
 
 
-def _run_pr_fix(
-    reviews: object, comments: object, tmp_path: Path, fail_on: str = ""
+def _fetch(
+    command: str,
+    reviews: list[dict[str, object]],
+    comments: list[dict[str, object]],
+    tmp_path: Path,
+    fail_on: str = "",
+    review_id: int = 0,
 ) -> subprocess.CompletedProcess[str]:
+    """skill に書かれた ``command`` で始まる取得の例を、偽 gh の上の実際の kaji で実行する。"""
     assert shutil.which("jq"), "jq is required"
-    text = (_SKILLS / "kaji-pr-fix" / "SKILL.md").read_text(encoding="utf-8")
-    blocks = [
-        b
-        for b in extract_shell_blocks(text)
-        if b.lstrip().startswith("# rebuttal: pr-fix-external-review")
-    ]
-    assert len(blocks) == 1, len(blocks)
+    lines = [line for block in _blocks() for line in block.splitlines()]
+    examples = [line.strip() for line in lines if line.strip().startswith(f"{command} ")]
+    assert len(examples) == 1, examples
     repo = tmp_path / "repo"
     (repo / ".kaji" / "artifacts").mkdir(parents=True)
     (repo / ".claude" / "skills").mkdir(parents=True)
@@ -96,8 +177,13 @@ def _run_pr_fix(
         fake.chmod(0o755)
     (tmp_path / "reviews.json").write_text(json.dumps(reviews), encoding="utf-8")
     (tmp_path / "review-comments.json").write_text(json.dumps(comments), encoding="utf-8")
-    script = blocks[0].replace("[pr_id]", "7")
-    script += '\nprintf "RESULT=%s\\n" "$REVIEW_ID"\n'
+    script = examples[0]
+    for placeholder, value in (
+        ("[pr_id]", "7"),
+        ("<head>", _HEAD),
+        ("<review id>", str(review_id)),
+    ):
+        script = script.replace(placeholder, value)
     env = {
         **os.environ,
         "PATH": f"{bin_dir}:/usr/bin:/bin",
@@ -112,115 +198,84 @@ def _run_pr_fix(
     )
 
 
-def _review(review_id: int, state: str, body: str) -> dict[str, object]:
+def _ids(proc: subprocess.CompletedProcess[str]) -> list[int]:
+    assert proc.returncode == 0, proc.stderr
+    return [item["id"] for item in json.loads(proc.stdout)]
+
+
+def _review(
+    review_id: int, state: str, *, user_id: int = 1, head: str = _HEAD, second: int | None = None
+) -> dict[str, object]:
+    at = review_id if second is None else second
     return {
         "id": review_id,
-        "user": {"login": "alice"},
+        "html_url": f"https://example.com/{review_id}",
+        "user": {"id": user_id, "login": f"user-{user_id}"},
         "state": state,
-        "submitted_at": f"2026-11-01T00:{review_id // 60 % 60:02d}:{review_id % 60:02d}Z",
-        "body": body,
+        "commit_id": head,
+        "submitted_at": f"2026-11-01T00:{at // 60 % 60:02d}:{at % 60:02d}Z",
+        "body": f"review {review_id}",
     }
 
 
-def _comment(comment_id: int, review_id: int, body: str, reply_to: int | None = None) -> dict:
+def _comment(comment_id: int, review_id: int, reply_to: int | None = None) -> dict[str, object]:
     return {
         "id": comment_id,
         "pull_request_review_id": review_id,
         "in_reply_to_id": reply_to,
         "path": "a.py",
         "line": 1,
-        "body": body,
-        "user": {"login": "alice"},
+        "body": f"comment {comment_id}",
+        "user": {"id": 1, "login": "user-1"},
     }
 
 
-def test_pr_fix_maps_only_latest_changes_requested_review(tmp_path: Path) -> None:
-    """同じレビュアーの 2 件の Changes Requested のうち、最新のレビューに属する根コメントだけを拾う。"""
+def test_reviews_example_returns_only_the_candidates(tmp_path: Path) -> None:
     reviews = [
-        _review(101, "CHANGES_REQUESTED", "古いレビュー本文"),
-        _review(102, "COMMENTED", "途中のコメント"),
-        _review(103, "CHANGES_REQUESTED", "新しいレビュー本文"),
-        _review(104, "COMMENTED", "後のコメントだけのレビュー"),
+        _review(101, "COMMENTED", user_id=_CODEX_ID, head=_OLD_HEAD),
+        _review(102, "CHANGES_REQUESTED"),
+        _review(103, "COMMENTED", user_id=_CODEX_ID),
+        _review(104, "COMMENTED"),
+        # この skill のスレッド返信も、本人の COMMENTED のレビューとして並ぶ
+        _review(105, "COMMENTED", user_id=2),
+        _review(106, "APPROVED"),
     ]
-    comments = [
-        _comment(1, 101, "古いレビューの inline"),
-        _comment(2, 103, "新しいレビューの inline A"),
-        _comment(3, 104, "別レビューの inline"),
-        _comment(4, 103, "新しいレビュー内の返信", reply_to=2),
-        _comment(5, 103, "新しいレビューの inline B"),
-    ]
-    proc = _run_pr_fix(reviews, comments, tmp_path)
-    assert _result(proc) == "103"
-    assert "新しいレビュー本文" in proc.stdout
-    assert "新しいレビューの inline A" in proc.stdout
-    assert "新しいレビューの inline B" in proc.stdout
-    assert proc.stdout.index("inline A") < proc.stdout.index("inline B")
-    for other in ("古いレビュー本文", "古いレビューの inline", "別レビューの inline", "返信"):
-        assert other not in proc.stdout
-    # 返信先（Step 5.1）は最新レビューの根コメント 2・5 だけ。古いレビューの 1、別レビューの 3、返信の 4 は含まない
-    reply = [ln for ln in proc.stdout.splitlines() if ln.startswith("REPLY_IDS=")]
-    assert reply == ["REPLY_IDS=2 5"], proc.stdout
+    proc = _fetch("kaji pr reviews", reviews, [], tmp_path)
+    assert _ids(proc) == [102, 103, 106]
+    codex = json.loads(proc.stdout)[1]
+    assert (codex["state"], codex["commit_id"]) == ("COMMENTED", _HEAD)
+    assert codex["submitted_at"] and codex["html_url"] and codex["body"] == "review 103"
 
 
-def test_pr_fix_maps_when_both_lists_fit_in_first_page(tmp_path: Path) -> None:
-    """レビュー・inline comment がともに 29 件なら 1 ページに収まり、最新レビューと根コメントを選ぶ。"""
-    reviews = [_review(1, "CHANGES_REQUESTED", "古いレビュー本文")]
-    reviews += [_review(i, "COMMENTED", f"コメント {i}") for i in range(2, 29)]
-    reviews += [_review(29, "CHANGES_REQUESTED", "最新本文")]
-    comments = [_comment(i, 1, f"古いレビューの inline {i}") for i in range(1, 27)]
-    comments += [_comment(28, 29, "最新の inline B"), _comment(27, 29, "最新の inline A")]
-    comments += [_comment(29, 29, "最新の返信", reply_to=27)]
-    assert len(reviews) == 29 and len(comments) == 29
-    proc = _run_pr_fix(reviews, comments, tmp_path)
-    assert _result(proc) == "29"
-    assert "REPLY_IDS=27 28" in proc.stdout
-    assert "最新本文" in proc.stdout
-    assert proc.stdout.index("最新の inline A") < proc.stdout.index("最新の inline B")
-    for other in ("古いレビュー本文", "古いレビューの inline", "最新の返信"):
-        assert other not in proc.stdout
-
-
-def test_pr_fix_maps_latest_review_and_root_comments_on_second_page(tmp_path: Path) -> None:
-    """最新の Changes Requested（ID 31）と、その根コメントが 2 ページ目にあっても ABORT せず対応付ける（Issue #597）。"""
+def test_reviews_example_puts_the_largest_id_last_at_the_same_time(tmp_path: Path) -> None:
     reviews = [
-        _review(i, "CHANGES_REQUESTED", "古いレビュー本文")
-        if i == 2
-        else _review(i, "COMMENTED", f"コメント {i}")
-        for i in range(1, 31)
+        _review(9, "CHANGES_REQUESTED", second=30),
+        _review(8, "CHANGES_REQUESTED", second=30),
+        _review(10, "CHANGES_REQUESTED", second=20),
     ]
-    reviews += [_review(31, "CHANGES_REQUESTED", "最新本文")]
-    comments = [_comment(1, 31, "最新の inline 1 ページ目")]
-    comments += [_comment(i, 2, f"古いレビューの inline {i}") for i in range(2, 31)]
-    comments += [
-        _comment(31, 31, "最新の inline 2 ページ目"),
-        _comment(32, 31, "最新の返信", reply_to=31),
-        _comment(33, 2, "古いレビューの inline 33"),
-    ]
-    assert len(reviews) == 31 and len(comments) == 33
-    proc = _run_pr_fix(reviews, comments, tmp_path)
-    # REVIEW_ID は引用符なしの 31 で、数字の検査を通る
-    assert _result(proc) == "31"
-    assert "最新本文" in proc.stdout
-    assert "最新の inline 1 ページ目" in proc.stdout
-    assert "最新の inline 2 ページ目" in proc.stdout
-    assert "REPLY_IDS=1 31" in proc.stdout
-    for other in ("古いレビュー本文", "古いレビューの inline", "最新の返信", "status: ABORT"):
-        assert other not in proc.stdout
+    assert _ids(_fetch("kaji pr reviews", reviews, [], tmp_path)) == [10, 8, 9]
 
 
-def test_pr_fix_aborts_without_changes_requested(tmp_path: Path) -> None:
-    proc = _run_pr_fix([_review(101, "APPROVED", "ok")], [], tmp_path)
+def test_reviews_example_reads_the_second_page(tmp_path: Path) -> None:
+    reviews = [_review(i, "COMMENTED") for i in range(1, 31)]
+    reviews += [_review(31, "COMMENTED", user_id=_CODEX_ID), _review(32, "CHANGES_REQUESTED")]
+    assert _ids(_fetch("kaji pr reviews", reviews, [], tmp_path)) == [31, 32]
+
+
+def test_comments_example_returns_the_root_comments_of_the_review(tmp_path: Path) -> None:
+    comments = [_comment(5, 103), _comment(1, 101), _comment(2, 103), _comment(4, 103, reply_to=2)]
+    # 2 ページ目にある根コメントも返す
+    comments += [_comment(i, 101) for i in range(10, 40)]
+    comments += [_comment(40, 103), _comment(41, 103, reply_to=40)]
+    proc = _fetch("kaji pr review-comments", [], comments, tmp_path, review_id=103)
+    assert _ids(proc) == [2, 5, 40]
+
+
+@pytest.mark.parametrize("name", ["reviews", "review-comments"])
+def test_examples_fail_without_a_partial_result(name: str, tmp_path: Path) -> None:
+    """途中のページの取得に失敗したら、非 0 で終わり、取れた分だけを出さない。"""
+    reviews = [_review(i, "CHANGES_REQUESTED") for i in range(1, 32)]
+    comments = [_comment(i, 31) for i in range(1, 32)]
+    proc = _fetch(f"kaji pr {name}", reviews, comments, tmp_path, fail_on=name, review_id=31)
     assert proc.returncode != 0
-    assert "status: ABORT" in proc.stdout
-
-
-@pytest.mark.parametrize("fail_on", ["reviews", "review-comments"])
-def test_pr_fix_aborts_on_fetch_failure(tmp_path: Path, fail_on: str) -> None:
-    """レビュー・inline comment のどちらかで途中のページの取得に失敗したら、一部だけで番号を振らずに ABORT する。"""
-    reviews = [_review(i, "COMMENTED", f"コメント {i}") for i in range(1, 31)]
-    reviews += [_review(31, "CHANGES_REQUESTED", "最新本文")]
-    comments = [_comment(i, 31, f"inline {i}") for i in range(1, 32)]
-    proc = _run_pr_fix(reviews, comments, tmp_path, fail_on=fail_on)
-    assert proc.returncode != 0
-    assert "status: ABORT" in proc.stdout
-    assert "最新本文" not in proc.stdout
+    assert proc.stdout == ""

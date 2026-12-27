@@ -44,6 +44,7 @@ docs workflow の最終確認（`kaji-i-doc-final-check`）の 2 回目以降の
 | worktree パス解決 | `.claude/skills/_shared/worktree-resolve.md` | Issue 本文 NOTE ブロックから worktree パスを取得 |
 | 無関係な問題の報告 | `.claude/skills/_shared/report-unrelated-issues.md` | 作業中に発見した無関係な問題の報告手順 |
 | レビュー指摘への反論 | `.claude/skills/_shared/rebuttal.md` | 処置表・反論してよい条件・結果区分・修正による退行・docs workflow の最終確認の差し戻しの決まり |
+| 修正の commit | `.claude/skills/_shared/fix-commit.md` | `kaji-issue-fix-code` と `kaji-pr-fix` が使う。始める前からある変更の確認、gate の合格の条件、修正したファイルだけの commit |
 | `Must Fix` の定義、必要な結果、見合った修正 | `.claude/skills/_shared/review-proportionality.md` | 設計・コードの review / fix / verify の 6 skill だけが使う。Must Fix の定義、必要な結果と理由、同意した修正の範囲、反論条件 4 の 3 項目の比較、`Not a Must Fix` の反論、別解・同じ原因の別経路・追加した責務の検証 |
 | 重要判断と provenance | `.claude/skills/_shared/critical-decision-checklist.md` | 人間決定・AI 仮定・one-way door の分類と停止条件 |
 

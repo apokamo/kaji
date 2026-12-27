@@ -63,7 +63,6 @@ def test_skill_step0_aborts_on_non_github(skill: str) -> None:
         # pr-fix / pr-verify は既存 PR を解決して操作するため [pr_id] をコマンド
         # 引数として直接使う。
         ("kaji-pr-fix", "[pr_id]"),
-        ("kaji-pr-fix", "[pr_ref]"),
         ("kaji-pr-verify", "[pr_id]"),
         ("kaji-pr-verify", "[pr_ref]"),
         # kaji-i-pr は PR を新規作成する Skill のため [pr_id] は確定後に shell

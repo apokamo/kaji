@@ -283,57 +283,30 @@ def test_initial_review_skill_outputs_remaining_table(name: str) -> None:
 
 
 @pytest.mark.medium
-def test_pr_fix_maps_external_review_to_finding_ids() -> None:
-    text = _skill("kaji-pr-fix")
-    assert "Mapping an external review that has no Remaining items" in text
-    assert "inline comment" in text
-    assert "Input mapping" in text
-    # レビュー ID で inline comment の所属を結び付ける（同じレビュアーの複数レビューを区別する）
-    assert "pull_request_review_id: .pull_request_review_id" in text
-    assert "kaji pr reviews [pr_id] --jq '.[] | {id: .id," in text
-    assert "# rebuttal: pr-fix-external-review" in text
-    # kaji pr reviews / review-comments は全ページを 1 つの配列にして返す（Issue #597）。
-    # 件数による ABORT（1 ページ目が埋まったら止める暫定扱い）は外し、取得失敗（非 0）だけで ABORT する
-    assert "fetch all pages and combine them into one array before applying `--jq`" in text
-    assert "If the fetch succeeds, proceed with the" in text
-    assert "mapping regardless of the count" in text
-    for removed in (
-        "最初の 1 ページ",
-        "first page",
-        "length >= 30",
-        "FULL_PAGE",
-        "abort_full_page",
-        "30 件以上",
-        "30 or more",
-    ):
-        assert removed not in text, removed
-    assert "sort_by(.submitted_at, .id) | last" in text
-
-
-@pytest.mark.medium
-def test_rebuttal_pr_fix_row_requires_all_pages_without_count_abort() -> None:
-    """共有ルール § 1.2 の pr-fix 行も、全ページ取得・取得失敗で ABORT・件数では止めないで pr-fix と一致する。"""
+def test_rebuttal_pr_fix_row_names_the_same_input_as_the_skill() -> None:
+    """§ 1.2 の pr-fix 行と pr-verify が、pr-fix の入力の選び方と同じ意味になっている。"""
     text = _REBUTTAL.read_text(encoding="utf-8")
     row = next(line for line in text.splitlines() if line.startswith("| `kaji-pr-fix` |"))
-    assert "fetch all pages of the reviews and inline comments (`ABORT` if fetching fails)" in row
-    for removed in ("1 ページ", "30 件", "first page", "30 items"):
-        assert removed not in row, removed
+    for source in ("`review-poll`", "`review`", "`pr-verify`", "manual run"):
+        assert source in row, source
+    assert "Codex review of the current head" in row
+    assert re.search(r"`ABORT` if [^.]*fetch", row)
+    assert "`pull_request_review_id`" in row and "root comments" in row
+    verify = _flat(_section(_skill("kaji-pr-verify"), "### Step 1:", "\n### Step 2:"))
+    assert "Do not choose the latest review again" in verify
+    assert "Codex" in verify
 
 
 @pytest.mark.medium
 def test_pr_fix_replies_only_to_input_inline_ids() -> None:
-    """返信先は入力（残件表・外部レビューの対応付け）に結び付いた inline comment ID だけ（一般取得の全件ではない）。"""
+    """返信先は、入力の行に結び付いた根コメントの ID だけ。返信した ID を処置表に書く。"""
     text = _skill("kaji-pr-fix")
-    begin = text.index("#### 5.1 Thread replies to inline comments")
-    step = text[begin : text.index("#### 5.2", begin)]
-    assert "fetched in Step 1" not in step
-    assert "REPLY_IDS" in step
-    assert "the inline comment ID in the basis" in step
-    assert "Do not reply" in step
-    # pr-verify の RETRY 後も、閉じていない行の ID が次の返信先になる
-    assert "carries the same IDs over" in step
-    assert "REPLY_IDS=$(" in text
-    assert "it is not the list of reply targets" in text
+    step = _flat(_section(text, "#### 5.1 Thread replies to inline comments", "#### 5.2"))
+    assert re.search(r"reply targets are only the[^.]* comment IDs tied to", step)
+    assert "the basis of that row" in step
+    assert "Do not reply to" in step
+    assert re.search(r"Write the comment IDs you replied to in [^.]*Disposition table", step)
+    assert re.search(r"`kaji-pr-verify` groups (the )?threads by these IDs", step)
     rebuttal = _REBUTTAL.read_text(encoding="utf-8")
     assert "**IDs of inline PR findings**" in rebuttal
     verify = _skill("kaji-pr-verify")

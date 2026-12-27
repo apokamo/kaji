@@ -122,21 +122,7 @@ For the source of truth of the convention and the grep procedure, see
 
 #### Addressing PR review findings (the pr-fix flow)
 
-When review findings are posted after the PR is created, the `/kaji-pr-fix` skill handles the following flow (unlike `git absorb --and-rebase` inside `/kaji-i-pr`, review responses are stacked as **additional fix commits**):
-
-```bash
-# 1. Edit the files to address the findings
-vim src/auth.py
-
-# 2. Confirm that make check passes
-make check
-
-# 3. Commit all changes together as a fix commit
-git add . && git commit -m "fix: address PR review feedback for #<issue-number>"
-
-# 4. Push normally to the remote branch (no history rewrite)
-git push
-```
+When review findings are posted after the PR is created, the `/kaji-pr-fix` skill handles them. Unlike `git absorb --and-rebase` inside `/kaji-i-pr`, review responses are stacked as **additional fix commits**.
 
 Because the history has already been shared with reviewers at the `/kaji-i-pr` stage, `/kaji-pr-fix` follows the policy of stacking additional commits without rewriting history. This avoids any situation that needs `--force-with-lease`, and makes it easy for reviewers to follow the diff on the PR.
 
