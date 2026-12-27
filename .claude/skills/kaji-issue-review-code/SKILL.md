@@ -98,7 +98,9 @@ PHR_ROUTE_COUNT=$(kaji issue view [issue_id] --comments 2>/dev/null | grep -cE '
 
 The reviewer runs the tests in an independent environment and checks the results.
 The purpose is to verify the test results independently, without relying only on the implementer's report.
-This is the last full run before the PR. Before it, record `git rev-parse HEAD`: this is the version under review.
+This is the last full run before the PR. Before anything else in this step, record `git rev-parse HEAD`, the version
+under review, and the output of `git status --porcelain --untracked-files=normal`: a change that disappears during the
+runs cannot be seen afterwards.
 
 1. **Check the baseline artifact**:
    Following [docs/dev/baseline-check.md](../../../docs/dev/baseline-check.md),
@@ -127,9 +129,10 @@ This is the last full run before the PR. Before it, record `git rev-parse HEAD`:
 4. **Pass/fail decision**:
    - Resolved gate commands (other than the test run replaced by the comparison): exit 0 required
    - Comparison (`known_failures` only): 0 regressions required
-   - Version: after the runs, HEAD is still the recorded one and `git status --porcelain` prints nothing
+   - Version: after the runs, HEAD is still the recorded one, and both before and after the runs,
+     `git status --porcelain --untracked-files=normal` prints nothing
    - A failing gate command, a regression, or a stale / missing baseline: **Changes Requested**
-   - A changed HEAD, or an uncommitted or untracked file: **Changes Requested**. What was reviewed is not what goes into the PR
+   - A changed HEAD, or an uncommitted or untracked file before or after the runs: **Changes Requested**. What was checked is not what goes into the PR
 
 5. Record each command that was run, its exit code, and the test totals as the repository's test runner reports them (include them in the comment of Step 3). No particular test runner is required.
 
@@ -261,7 +264,7 @@ kaji issue comment [issue_id] --commit \
 | `commit` gate (resolved commands) | PASS / FAIL |
 | `test` commands not covered by the gate (resolved commands) | PASS / FAIL / none |
 | Checks for a kind of change (docs, packaging, ...) | PASS / FAIL / none |
-| HEAD unchanged and clean working tree | PASS (<SHA>) / FAIL |
+| HEAD unchanged, and clean working tree before and after the runs | PASS (<SHA>) / FAIL |
 | Test totals (as the test runner reports them) | XX passed / XX failed / ... |
 | Matching baseline failures (`known_failures` only) | YY (Issue: ___ ) / N/A |
 | New failures (regression; `known_failures` only) | 0 / N/A |

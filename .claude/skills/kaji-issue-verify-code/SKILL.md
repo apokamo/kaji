@@ -58,12 +58,14 @@ Before starting work, resolve the `develop` and `test` procedures of the reposit
    This is the last full run before the PR. Also run every `test` command that the gate does not run, and the checks for
    each kind of change in the branch diff
    ([_shared/project-procedures.md § Checks for a kind of change](../_shared/project-procedures.md#checks-for-a-kind-of-change)).
-   Record `git rev-parse HEAD` before the runs.
+   Before the runs, record `git rev-parse HEAD` and the output of `git status --porcelain --untracked-files=normal`: a
+   change that disappears during the runs cannot be seen afterwards.
 
-   **Pass condition**: every command to run exits 0, and after the runs HEAD is still the recorded one and
-   `git status --porcelain` prints nothing. When the comparison procedure replaces the plain test run
-   (`known_failures`), it must also return `verdict: ok` and `regressions: []`; the known failures that remain do not fail
-   it. Read the `verdict` too: a missing or stale baseline also gives exit code 0 and `regressions: []`.
+   **Pass condition**: every command to run exits 0, after the runs HEAD is still the recorded one, and both before and
+   after the runs, `git status --porcelain --untracked-files=normal` prints nothing. When the comparison procedure
+   replaces the plain test run (`known_failures`), it must also return `verdict: ok` and `regressions: []`; the known
+   failures that remain do not fail it. Read the `verdict` too: a missing or stale baseline also gives exit code 0 and
+   `regressions: []`.
 
    When the condition is not met, sort the failure by 2.3. When the artifact is missing otherwise, unreadable, or stale,
    the required comparison is impossible (2.3).

@@ -191,9 +191,13 @@ head_args=()
 if [ -n "$passed_head" ]; then
     # --head keeps gh from pushing the local branch, which may have moved.
     head_args=(--head "$passed_branch")
-    remote_head=$(git -C [worktree_dir] ls-remote [git_remote] "refs/heads/$passed_branch" | cut -f1)
-    if [ "$remote_head" != "$passed_head" ]; then
-        abort_reason="the remote branch is at '$remote_head', not at the passed $passed_head. No PR was created"
+    # Compare the whole line: ls-remote also lists a ref that only ends with this name.
+    remote_line=$(git -C [worktree_dir] ls-remote [git_remote] "refs/heads/$passed_branch")
+    remote_rc=$?
+    if [ "$remote_rc" -ne 0 ]; then
+        abort_reason="git ls-remote exited with rc=$remote_rc, so the remote branch is not confirmed at the passed $passed_head. No PR was created"
+    elif [ "$remote_line" != "$(printf '%s\t%s' "$passed_head" "refs/heads/$passed_branch")" ]; then
+        abort_reason="the remote has '$remote_line', not refs/heads/$passed_branch at the passed $passed_head. No PR was created"
     fi
 fi
 
@@ -244,7 +248,10 @@ elif ! printf '%s' "$pr_url" | grep -Eq '^https://github\.com/[^/]+/[^/]+/pull/[
 elif [ -n "$passed_head" ]; then
     # GitHub cannot create a PR on the condition of a SHA, so check the version of the created PR too.
     created_head=$(kaji pr view "${pr_url##*/}" --json headRefOid -q .headRefOid)
-    if [ "$created_head" != "$passed_head" ]; then
+    view_rc=$?
+    if [ "$view_rc" -ne 0 ]; then
+        abort_reason="$pr_url was created, but kaji pr view exited with rc=$view_rc, so its version is not confirmed as the passed $passed_head"
+    elif [ "$created_head" != "$passed_head" ]; then
         abort_reason="$pr_url was created at '$created_head', not at the passed $passed_head"
     fi
 fi
@@ -262,8 +269,8 @@ else
 fi
 ```
 
-> **Handling a failure**: if `abort_reason` is non-empty (= the remote is not at the passed version, `pr_create_rc` is
-> non-zero, `pr_url` does not match the `https://github.com/.../pull/<N>` format, or the created PR is not at the passed version),
+> **Handling a failure**: if `abort_reason` is non-empty (= the remote is not confirmed at the passed version, `pr_create_rc` is
+> non-zero, `pr_url` does not match the `https://github.com/.../pull/<N>` format, or the created PR is not confirmed at the passed version),
 > **do not go on to the following steps (Step 5: add the PR number to the Issue body, Step 6: completion report)**.
 > `pr_id` / `pr_ref` are not determined, and overwriting the Issue body with undetermined values
 > would leave a broken `**PR**:` line.
@@ -286,8 +293,9 @@ fi
 > ---END_VERDICT---
 > ```
 >
-> When the version is the reason, write both SHAs in the evidence, and in the `suggestion`:
+> When the version is the reason, write both SHAs (or the exit code of the failed read) in the evidence, and in the `suggestion`:
 >
+> - The remote could not be read: fix the cause of the error, then resume with `kaji run <workflow> [issue_id] --from pr`
 > - The remote is not at the passed version: find out which commits were pushed, then resume with
 >   `kaji run <workflow> [issue_id] --from review-code`
 > - The created PR is not at the passed version, or its version could not be read: also give the URL of the PR. Close that
@@ -386,4 +394,4 @@ suggestion: |
 |--------|-----------|
 | PASS | PR created successfully, and Step 5 ended in one of its `PASS` rows |
 | RETRY | A failure that a retry can resolve before the PR exists, such as `not_updated` in Step 1.6 |
-| ABORT | A failure that prevents continuing / provider mismatch in Step 0 / Step 1.6 stopped / the version of the remote or of the PR is not the passed one / the state of the Issue body is unknown in Step 5 |
+| ABORT | A failure that prevents continuing / provider mismatch in Step 0 / Step 1.6 stopped / the version of the remote or of the PR is not confirmed as the passed one / the state of the Issue body is unknown in Step 5 |

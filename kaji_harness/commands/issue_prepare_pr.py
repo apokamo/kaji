@@ -15,27 +15,28 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from ..close_follow_up import FollowUpError, read_checks
-from ..completion_criteria import check_criteria, read_criteria
-from ..config import KajiConfig
-from ..design_dir import LEGACY_DESIGN_DIR
-from ..errors import (
+from kaji_harness.close_follow_up import FollowUpError, read_checks
+from kaji_harness.commands.exit_codes import EXIT_INVALID_INPUT, EXIT_OK, EXIT_RUNTIME_ERROR
+from kaji_harness.commands.issue_body import update_issue_body
+from kaji_harness.commands.output import _emit_json
+from kaji_harness.completion_criteria import check_criteria, read_criteria
+from kaji_harness.config import KajiConfig
+from kaji_harness.design_dir import LEGACY_DESIGN_DIR
+from kaji_harness.errors import (
+    HarnessError,
     VerdictMarkerMalformedError,
     VerdictMarkerMetaMissingError,
     VerdictMarkerNotFoundError,
 )
-from ..providers import IssueProvider, normalize_id
-from ..providers.context import read_worktree_note, set_design_note_line
-from ..providers.github import GitHubProviderError
-from ..verdict_history import PassedReview, resolve_passed_review
-from .exit_codes import EXIT_INVALID_INPUT, EXIT_OK, EXIT_RUNTIME_ERROR
-from .issue_body import update_issue_body
-from .output import _emit_json
+from kaji_harness.providers import IssueProvider, normalize_id
+from kaji_harness.providers.context import read_worktree_note, set_design_note_line
+from kaji_harness.providers.github import GitHubProviderError
+from kaji_harness.verdict_history import PassedReview, resolve_passed_review
 
 _RETRY = "run the same command again"
 
 
-class _BlockedError(Exception):
+class _BlockedError(HarnessError):
     """The version, the criteria, the worktree or the body cannot be confirmed.
 
     Attributes:

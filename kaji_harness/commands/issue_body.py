@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from typing import Literal
 
-from ..providers import IssueProvider
-from ..providers.github import GitHubProviderError
+from kaji_harness.providers import IssueProvider
+from kaji_harness.providers.github import GitHubProviderError
 
 BodyState = Literal["updated", "not_updated", "unconfirmed"]
 

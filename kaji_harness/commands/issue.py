@@ -9,6 +9,9 @@ import sys
 from collections.abc import Callable
 from pathlib import Path
 
+from kaji_harness.commands.issue_body import update_issue_body
+from kaji_harness.commands.issue_prepare_pr import handle_issue_criteria, handle_issue_prepare_pr
+
 from ..artifact_verdict import (
     RunContext,
     parse_run_id,
@@ -38,9 +41,7 @@ from ..providers.markers import resolve_verdict_marker
 from ..verdict_history import READ_RULES, read_verdicts, resolve_latest_verdict
 from .config import _load_config_for_dispatch
 from .exit_codes import EXIT_INVALID_INPUT, EXIT_OK, EXIT_RUNTIME_ERROR
-from .issue_body import update_issue_body
 from .issue_edit import parse_edit_options, run_issue_edit
-from .issue_prepare_pr import handle_issue_criteria, handle_issue_prepare_pr
 from .output import _emit_json, _read_body_arg
 from .pr import _prepare_gh_args, _run_gh
 

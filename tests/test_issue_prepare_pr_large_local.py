@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from .conftest import checkout_env
+from tests.conftest import checkout_env
 
 pytestmark = [pytest.mark.large, pytest.mark.large_local]
 

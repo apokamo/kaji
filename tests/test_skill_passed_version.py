@@ -58,6 +58,21 @@ def test_review_records_the_passed_version(name: str, step: str, keys: list[str]
     assert sorted(re.findall(r"--verdict-meta (\w+)=", block)) == keys
 
 
+@pytest.mark.parametrize(
+    ("name", "heading"),
+    [
+        ("kaji-issue-review-code", "### Step 1.5: "),
+        ("kaji-issue-verify-code", "### Step 1: "),
+    ],
+)
+def test_the_worktree_is_clean_before_and_after_the_runs(name: str, heading: str) -> None:
+    """検査中に消えた変更は、終了後の確認だけでは見えない。"""
+    section = _flat(_section(_skill(name), heading))
+    command = "git status --porcelain --untracked-files=normal"
+    assert section.index(command) < section.index("**Pass")
+    assert f"both before and after the runs, `{command}` prints nothing" in section
+
+
 def test_review_code_checks_every_criterion() -> None:
     section = _flat(_section(_skill("kaji-issue-review-code"), "### Step 2.5: "))
     assert "kaji issue criteria [issue_id]" in section
@@ -120,19 +135,26 @@ def test_pr_actions_cover_every_result() -> None:
 
 _STUB_GIT = """#!/bin/sh
 echo "git $*" >> "$STUB_LOG"
-[ -n "$STUB_REMOTE" ] && printf '%s\\trefs/heads/feat/12\\n' "$STUB_REMOTE"
-exit 0
+[ -n "$STUB_REMOTE" ] && printf '%s\\t%s\\n' "$STUB_REMOTE" "$STUB_REMOTE_REF"
+exit "$STUB_REMOTE_RC"
 """
 _STUB_KAJI = """#!/bin/sh
 echo "kaji $1 $2 $3 $4 $5 $6" >> "$STUB_LOG"
 [ "$2" = create ] && echo "https://github.com/o/r/pull/42"
-[ "$2" = view ] && echo "$STUB_CREATED"
+[ "$2" = view ] && echo "$STUB_CREATED" && exit "$STUB_VIEW_RC"
 exit 0
 """
 
 
 def _create_pr(
-    tmp_path: Path, *, passed: str, remote: str = "", created: str = ""
+    tmp_path: Path,
+    *,
+    passed: str,
+    remote: str = "",
+    remote_ref: str = "refs/heads/feat/12",
+    remote_rc: int = 0,
+    created: str = "",
+    view_rc: int = 0,
 ) -> dict[str, object]:
     [block] = [b for b in extract_shell_blocks(_skill("kaji-i-pr")) if "kaji pr create" in b]
     script = (
@@ -154,7 +176,10 @@ def _create_pr(
             "PATH": f"{fake_bin}{os.pathsep}{os.environ['PATH']}",
             "STUB_LOG": str(log),
             "STUB_REMOTE": remote,
+            "STUB_REMOTE_REF": remote_ref,
+            "STUB_REMOTE_RC": str(remote_rc),
             "STUB_CREATED": created,
+            "STUB_VIEW_RC": str(view_rc),
         },
         capture_output=True,
         text=True,
@@ -178,17 +203,32 @@ def test_pr_is_created_at_the_passed_version(tmp_path: Path) -> None:
     assert "--base main --head feat/12" in calls[1]
 
 
-@pytest.mark.parametrize("remote", [_OTHER, ""])
-def test_pr_is_not_created_when_the_remote_moved(tmp_path: Path, remote: str) -> None:
-    result = _create_pr(tmp_path, passed=_PASSED, remote=remote)
+@pytest.mark.parametrize(
+    ("remote", "remote_ref", "remote_rc"),
+    [
+        (_OTHER, "refs/heads/feat/12", 0),
+        ("", "", 0),
+        # 一致する SHA を出した後の失敗と、末尾だけが一致する別の ref
+        (_PASSED, "refs/heads/feat/12", 128),
+        (_PASSED, "refs/heads/example/refs/heads/feat/12", 0),
+    ],
+)
+def test_pr_is_not_created_unless_the_remote_is_confirmed(
+    tmp_path: Path, remote: str, remote_ref: str, remote_rc: int
+) -> None:
+    result = _create_pr(
+        tmp_path, passed=_PASSED, remote=remote, remote_ref=remote_ref, remote_rc=remote_rc
+    )
     assert "No PR was created" in str(result["reason"])
     assert result["pr_ref"] == ""
     assert "kaji pr create" not in str(result["calls"])
 
 
-@pytest.mark.parametrize("created", [_OTHER, ""])
-def test_a_pr_at_another_version_stops(tmp_path: Path, created: str) -> None:
-    result = _create_pr(tmp_path, passed=_PASSED, remote=_PASSED, created=created)
+@pytest.mark.parametrize(("created", "view_rc"), [(_OTHER, 0), ("", 0), (_PASSED, 3)])
+def test_a_pr_stops_unless_its_version_is_confirmed(
+    tmp_path: Path, created: str, view_rc: int
+) -> None:
+    result = _create_pr(tmp_path, passed=_PASSED, remote=_PASSED, created=created, view_rc=view_rc)
     assert "https://github.com/o/r/pull/42" in str(result["reason"])
     assert _PASSED in str(result["reason"])
     assert result["pr_ref"] == ""

@@ -10,9 +10,9 @@ import hashlib
 from collections.abc import Iterator
 from dataclasses import dataclass
 
-from .close_follow_up import read_checks
-from .issue_markdown import CHECKBOX_RE, CriteriaSections, classify, split_body
-from .providers.context import strip_leading_note
+from kaji_harness.close_follow_up import read_checks
+from kaji_harness.issue_markdown import CHECKBOX_RE, CriteriaSections, classify, split_body
+from kaji_harness.providers.context import strip_leading_note
 
 
 @dataclass(frozen=True)
