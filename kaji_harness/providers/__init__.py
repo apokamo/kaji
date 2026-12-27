@@ -133,7 +133,7 @@ def _read_overlay_provider_type(overlay_path: Path) -> str | None:
     try:
         with open(overlay_path, "rb") as f:
             data = tomllib.load(f)
-    except (OSError, tomllib.TOMLDecodeError):
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
         return None
     provider = data.get("provider")
     if not isinstance(provider, dict):
