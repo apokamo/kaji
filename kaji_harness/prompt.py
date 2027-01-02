@@ -6,6 +6,7 @@ Builds prompts with context variables for CLI execution.
 from __future__ import annotations
 
 from datetime import datetime
+from pathlib import Path
 
 from .deadline import AttemptDeadline
 from .models import Step, Workflow
@@ -111,6 +112,26 @@ def _requires_code_review(workflow: Workflow) -> bool:
     return any(step.skill == "kaji-issue-review-code" for step in workflow.steps)
 
 
+def _shared_rule_line(skill_root: str, name: str, instruction: str) -> str:
+    """``_shared/`` の共通文書に従うよう示す箇条書きの 1 行を返す（Issue #842）。
+
+    ``_shared/`` は workflow の前提ではない。自作の skill だけの repo で、存在しない文書に
+    従うよう示さないため、文書がなければ空文字列を返す。
+
+    Args:
+        skill_root: skill directory の絶対パス。
+        name: ``_shared/`` の下のファイル名。
+        instruction: 文書のパスを ``{path}`` で受ける指示文。
+
+    Returns:
+        改行で終わる 1 行。文書がなければ空文字列。
+    """
+    path = f"{skill_root}/_shared/{name}"
+    if not Path(path).is_file():
+        return ""
+    return f"- {instruction.format(path=path)}\n"
+
+
 def build_prompt(
     step: Step,
     issue: str,
@@ -141,6 +162,7 @@ def build_prompt(
         skill_root: step を起動した checkout の skill directory の絶対パス（Issue #728）。
             agent が従う ``SKILL.md`` と ``_shared/``（すべての工程に共通する大方針
             ``principles.md``、見出しの規則 ``output-language.md``）の場所は、すべてここから作る。
+            共通文書の 2 つは、ファイルがあるときだけ案内する（Issue #842）。
         pr_context: provider が解決した `PRContext`。``None`` の場合
             ``pr_id`` / ``pr_ref`` は variables に含まれない（branch 未 push /
             MR 未作成 / GitHub・Local provider の no-op 実装等）。
@@ -206,6 +228,14 @@ def build_prompt(
     verdict_example = _verdict_example_yaml(status_choices)
     publish_command = _verdict_publish_command()
     heredoc_delimiter = _PUBLISH_HEREDOC_DELIMITER
+    principles_line = _shared_rule_line(
+        skill_root,
+        "principles.md",
+        "Read `{path}` first and follow it in every decision of this step",
+    )
+    heading_rules_line = _shared_rule_line(
+        skill_root, "output-language.md", "Follow `{path}` for how to write and read headings"
+    )
     deadline_section = ""
     if attempt_deadline is not None:
         deadline_section = f"""## Execution deadline
@@ -232,13 +262,11 @@ The hard deadline of this attempt is {variables["attempt_deadline_utc"]} (UTC) (
 - Follow the skill files (`SKILL.md` and `_shared/`) under `{skill_root}`, the checkout that started this step. Read them by this absolute path, even after you move to `worktree_dir`
 - A copy of these files in another checkout, such as `worktree_dir`, is a deliverable: read it to review, check, or edit it, but do not follow it as the procedure of this step. It may call commands that the running `kaji` does not have yet
 - This rule covers only the skill files. Read the repository's own procedures (`AGENTS.md` and the documents it links) and run the quality gate where the skill tells you to
-- Read `{skill_root}/_shared/principles.md` first and follow it in every decision of this step
-
+{principles_line}
 ## Output language
 - Write the human-readable artifacts of this step in `{output_language}`: Issue comments, Issue and PR titles and bodies, design documents, and the verdict reason / evidence / suggestion
 - Do not translate code, identifiers, commands, verdict status values, HTML markers, or machine-matched tokens
-- Follow `{skill_root}/_shared/output-language.md` for how to write and read headings
-
+{heading_rules_line}
 {deadline_section}## Output requirements
 When the work is complete, always do the following.
 `{verdict_target}` is the harness's completion trigger. Do not publish it until every external side effect of this step, such as posting the Issue comment, is complete.

@@ -857,12 +857,6 @@ class TestOutputLanguage:
         prompt = _build_full(output_language=language)
         assert _CJK_RE.findall(prompt) == []
 
-    @pytest.mark.parametrize("skill_root", ["/repo/main/.claude/skills", "/repo/main/tools/skills"])
-    def test_heading_rules_are_named_under_the_skill_root(self, skill_root: str) -> None:
-        """見出しの規則を、渡した skill directory の下の絶対パスで示す（Issue #841）。"""
-        section = _build_full(skill_root=skill_root).split("## Output language")[1].split("## ")[0]
-        assert f"Follow `{skill_root}/_shared/output-language.md` for how to write" in section
-
 
 # ============================================================
 # Skill source (Issue #728)
@@ -899,15 +893,6 @@ class TestSkillSource:
         assert "`AGENTS.md`" in section
         assert "quality gate" in section
 
-    @pytest.mark.parametrize("skill_root", ["/repo/main/.claude/skills", "/repo/main/tools/skills"])
-    def test_section_tells_to_follow_the_principles(self, skill_root: str) -> None:
-        """大方針の文書を、渡した skill directory の下の絶対パスで示す（Issue #781）。"""
-        section = _skill_source_section(_build_full(skill_root=skill_root))
-
-        line = next(line for line in section.splitlines() if "principles.md" in line)
-        assert f"`{skill_root}/_shared/principles.md`" in line
-        assert "follow it in every decision of this step" in line
-
     def test_section_follows_context_variables(self) -> None:
         headings = [line for line in _build_full().splitlines() if line.startswith("## ")]
 
@@ -920,6 +905,54 @@ class TestSkillSource:
         assert _skill_source_section(_build_full(agent=agent)) == _skill_source_section(
             _build_full(agent="claude")
         )
+
+
+@pytest.mark.medium
+class TestSharedRuleFiles:
+    """``_shared/`` の共通文書は、案内先にあるものだけを示す（Issue #781 / #841 / #842）。"""
+
+    @pytest.mark.parametrize("skill_dir", [".claude/skills", "tools/skills"])
+    @pytest.mark.parametrize(
+        "present",
+        [
+            (),
+            ("principles.md",),
+            ("output-language.md",),
+            ("principles.md", "output-language.md"),
+        ],
+    )
+    def test_prompt_names_only_the_files_that_exist(
+        self, tmp_path: Path, skill_dir: str, present: tuple[str, ...]
+    ) -> None:
+        skill_root = tmp_path / skill_dir
+        shared = skill_root / "_shared"
+        skill_root.mkdir(parents=True)
+        for name in present:
+            shared.mkdir(exist_ok=True)
+            (shared / name).write_text("rules\n", encoding="utf-8")
+
+        prompt = _build_full(output_language="ja", skill_root=str(skill_root))
+
+        language_section = prompt.split("## Output language\n")[1].split("\n## ")[0]
+        for name, section, line in (
+            (
+                "principles.md",
+                _skill_source_section(prompt),
+                f"- Read `{shared}/principles.md` first and follow it in every decision of this step",
+            ),
+            (
+                "output-language.md",
+                language_section,
+                f"- Follow `{shared}/output-language.md` for how to write and read headings",
+            ),
+        ):
+            assert (name in prompt) is (name in present)
+            assert (line in section.splitlines()) is (name in present)
+        # 言語の値と、その言語で書く指示は、規則のファイルがなくても残る
+        assert "- output_language: ja\n" in prompt
+        assert "Write the human-readable artifacts of this step in `ja`" in language_section
+        # 行を省いても、節の間の空行は 1 行のまま
+        assert "\n\n\n" not in prompt
 
 
 @pytest.mark.medium

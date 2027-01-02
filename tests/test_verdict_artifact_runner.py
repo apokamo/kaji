@@ -960,8 +960,9 @@ class TestRunnerOutputLanguage:
         ).read_text(encoding="utf-8")
         assert f"- output_language: {expected}\n" in prompt
         assert "## Output language" in prompt
-        rules = (tmp_path / ".claude/skills/_shared/output-language.md").resolve()
-        assert f"`{rules}`" in prompt
+        # この repo に `_shared/` はないので、共通文書には案内しない（Issue #842）
+        assert "principles.md" not in prompt
+        assert "output-language.md" not in prompt
 
 
 @pytest.mark.medium
