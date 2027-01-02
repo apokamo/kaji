@@ -454,6 +454,7 @@ class TestPreviousVerdictPropagation:
             state,
             workflow,
             issue_context=make_issue_context(issue_id="99999"),
+            skill_root="/repo/main/.claude/skills",
         )
         assert "設計に問題あり" in prompt
         assert "API仕様不整合" in prompt

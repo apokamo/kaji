@@ -50,7 +50,7 @@ from .profiles import (
     uses_tiers,
     write_profile_record,
 )
-from .prompt import build_prompt, language_rules_path
+from .prompt import build_prompt
 from .providers import IssueContext, IssueProvider, PRContext, get_provider, normalize_id
 from .providers.github import GitHubProviderError
 from .pull_request_target import resolve_open_pull_request
@@ -667,12 +667,12 @@ class _StepExecutor:
             self.state,
             self.workflow,
             issue_context=issue_context,
+            # preflight と同じ基準。工程の workdir には skill files がないことがある
+            skill_root=str((self.project_root / self.config.paths.skill_dir).resolve()),
             pr_context=pr_context,
             verdict_path=str(verdict_path),
             attempt_deadline=deadline,
             output_language=self.config.output.language,
-            language_rules_path=language_rules_path(self.config.paths.skill_dir),
-            skill_root=str((settings.workdir / self.config.paths.skill_dir).resolve()),
         )
         (attempt_dir / "prompt.txt").write_text(prompt, encoding="utf-8")
         attempt_started_at_ref.append(deadline.started_at)

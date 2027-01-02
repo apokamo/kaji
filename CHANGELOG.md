@@ -6,6 +6,19 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- **A step whose `workdir` is a subdirectory or another repository gets the right place
+  of the skill files** (#841). `kaji validate` and the check before a run looked for the
+  skills under the project root, but the prompt named `<workdir>/<skill_dir>`, so the
+  agent could stop at the first step because the files were not there. The prompt now
+  names `<project root>/<skill_dir>`, the place that was checked. The agent still starts
+  in `workdir`. Two things change:
+  - When `workdir` is another checkout with its own skills, the prompt names the skills
+    of the project root, not the ones in `workdir`.
+  - The prompt names `_shared/output-language.md` by its absolute path, also for a
+    workflow without `workdir`.
+
 ## [0.33.0] - 2026-12-28
 
 ### BREAKING CHANGE

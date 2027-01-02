@@ -58,7 +58,7 @@ PR 作成後は `review-poll` が codex auto-review を監視し、指摘があ�
 
 ### Layer 3: スキル本体
 
-`.kaji/config.toml` の `paths.skill_dir` で設定されたカノニカルディレクトリ配下の `<name>/SKILL.md`。CLI が `cwd=workdir` で実行する際にネイティブにロードされる。他エージェント用ディレクトリ（例: `.agents/skills/`）はカノニカルディレクトリへのシンボリックリンクとして構成する。codex step では、workdir から Git repo root まで（両端を含む。Git repo 外では workdir 直下のみ）のいずれかの階層に `.agents/skills/<skill>/SKILL.md` があることを preflight が必須検証し、欠けていれば Codex を起動する前にエラーで止める（#408 / #489）。
+`.kaji/config.toml` の `paths.skill_dir` で設定されたカノニカルディレクトリ配下の `<name>/SKILL.md`。`skill_dir` の基準は、step の `workdir` によらず project root（`.kaji/config.toml` のあるディレクトリ）である。preflight はそこにファイルがあることを検査し、step の prompt は同じ場所を絶対パスで agent に示す。agent の CLI が自動で読み込む skill はこれとは別で、CLI の cwd（step の `workdir`）を起点に探される。他エージェント用ディレクトリ（例: `.agents/skills/`）はカノニカルディレクトリへのシンボリックリンクとして構成する。codex step では、workdir から Git repo root まで（両端を含む。Git repo 外では workdir 直下のみ）のいずれかの階層に `.agents/skills/<skill>/SKILL.md` があることを preflight が必須検証し、欠けていれば Codex を起動する前にエラーで止める（#408 / #489）。
 
 kaji 標準スキルセット（`.claude/skills/` 実体、計 22 種）はライフサイクル順に次の category に整理される。
 

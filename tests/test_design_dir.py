@@ -169,7 +169,7 @@ def test_build_prompt_injects_design_path_verbatim() -> None:
             last_completed_step=None,
             last_transition_verdict=None,
         )
-    prompt = build_prompt(step, "42", state, wf, ctx)
+    prompt = build_prompt(step, "42", state, wf, ctx, skill_root="/repo/main/.claude/skills")
     assert "designs/issues/issue-42-example.md" in prompt
     assert "draft/design" not in prompt
 
@@ -344,7 +344,7 @@ class TestProviderDesignPath:
                 last_completed_step=None,
                 last_transition_verdict=None,
             )
-        prompt = build_prompt(step, "42", state, wf, ctx)
+        prompt = build_prompt(step, "42", state, wf, ctx, skill_root="/repo/main/.claude/skills")
         assert "designs/issues/issue-42-example.md" in prompt
         assert "draft/design" not in prompt
 
