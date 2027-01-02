@@ -27,37 +27,6 @@ from ..workflow import load_workflow, validate_workflow
 from .exit_codes import EXIT_CONFIG_NOT_FOUND, EXIT_OK, EXIT_VALIDATION_ERROR
 
 
-def _resolve_project_root_for_validate(explicit_root: Path | None, yaml_path: Path) -> Path:
-    """Resolve project root for validate command.
-
-    Priority:
-    1. Explicit --project-root if provided
-    2. .kaji/config.toml discovery from YAML file's directory
-    3. Walk up from YAML file's directory looking for pyproject.toml
-    4. Fall back to YAML file's parent directory
-    """
-    if explicit_root is not None:
-        return explicit_root.resolve()
-    # Try .kaji/config.toml
-    try:
-        config = KajiConfig.discover(start_dir=yaml_path.resolve().parent)
-        return config.repo_root
-    except ConfigNotFoundError:
-        pass
-    except ConfigLoadError:
-        raise
-    # Fallback: pyproject.toml
-    current = yaml_path.resolve().parent
-    while True:
-        if (current / "pyproject.toml").exists():
-            return current
-        parent = current.parent
-        if parent == current:
-            break
-        current = parent
-    return yaml_path.resolve().parent
-
-
 def cmd_validate(args: argparse.Namespace) -> int:
     """Execute the `validate` subcommand.
 
@@ -75,8 +44,13 @@ def cmd_validate(args: argparse.Namespace) -> int:
         removed_provider_errors: list[str] = []
         try:
             try:
-                project_root = _resolve_project_root_for_validate(args.project_root, path)
-                config = KajiConfig.discover(start_dir=project_root)
+                config = KajiConfig.discover(
+                    start_dir=(
+                        args.project_root.resolve()
+                        if args.project_root is not None
+                        else path.resolve().parent
+                    )
+                )
             except (ConfigNotFoundError, ConfigLoadError) as e:
                 config_error = e
                 if isinstance(e, ProviderTypeRemovedError):
@@ -114,7 +88,7 @@ def cmd_validate(args: argparse.Namespace) -> int:
                     continue
                 result = preflight_workflow(
                     resolved,
-                    project_root=project_root,
+                    project_root=config.repo_root,
                     skill_dir=config.paths.skill_dir,
                 )
                 errors.extend(

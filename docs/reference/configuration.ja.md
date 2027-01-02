@@ -44,6 +44,8 @@ how-to 文脈での最小設定例は各 CLI ガイド（[GitHub Mode](../cli-gu
 
 `kaji run` の config 探索起点は `--workdir` で指定できる（workflow YAML の `workdir` とは別物。
 [ワークフロー作成](../dev/workflow-authoring.md) § 実行コマンド 参照）。
+`kaji validate` は `--project-root`（未指定なら各 workflow ファイルのある directory）を起点にし、
+見つかった repository root の下の skill を検査する。`kaji run` と同じ場所である。
 
 ## overlay merge 規則
 

@@ -107,6 +107,8 @@ repository's own files:
 
 `kaji run`'s config discovery start directory can be set with `--workdir` (distinct from the
 workflow YAML `workdir`; see [Workflow authoring](../dev/workflow-authoring.md) § run commands).
+`kaji validate` starts from `--project-root` (or the directory of each workflow file if unspecified), and
+checks the skills under the repository root that it finds, the same place as `kaji run`.
 
 ## Overlay merge rule
 

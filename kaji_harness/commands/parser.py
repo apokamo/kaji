@@ -707,7 +707,10 @@ def _register_validate(
         "--project-root",
         type=Path,
         default=None,
-        help="Project root for skill lookup (default: auto-detect from config or pyproject.toml)",
+        help=(
+            "Starting directory for config discovery; skills are checked from the directory "
+            "that holds the found .kaji/config.toml (default: each workflow file's directory)"
+        ),
     )
     p.add_argument(
         "--profile",
