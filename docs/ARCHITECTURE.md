@@ -58,7 +58,7 @@ Reference: [Skill authoring manual](dev/skill-authoring.md)
 
 ### Layer 3: Skill body
 
-`<name>/SKILL.md` under the canonical directory set by `paths.skill_dir` in `.kaji/config.toml`. It is loaded natively when the CLI runs with `cwd=workdir`. Directories for other agents (for example `.agents/skills/`) are set up as symbolic links to the canonical directory. For a codex step, preflight requires that `.agents/skills/<skill>/SKILL.md` exists at one of the levels from workdir up to the Git repo root (both ends included; outside a Git repo, only directly under workdir), and if it is missing it stops with an error before starting Codex (#408 / #489).
+`<name>/SKILL.md` under the canonical directory set by `paths.skill_dir` in `.kaji/config.toml`. `skill_dir` is relative to the project root (the directory that holds `.kaji/config.toml`), whatever the step's `workdir` is: preflight checks the files there, and the step prompt gives the agent the absolute path of the same place. The skills that the agent CLI loads by itself are a separate matter: it looks for them from its cwd, which is the step's `workdir`. Directories for other agents (for example `.agents/skills/`) are set up as symbolic links to the canonical directory. For a codex step, preflight requires that `.agents/skills/<skill>/SKILL.md` exists at one of the levels from workdir up to the Git repo root (both ends included; outside a Git repo, only directly under workdir), and if it is missing it stops with an error before starting Codex (#408 / #489).
 
 The kaji standard skill set (the real files in `.claude/skills/`, 22 in total) is organized into the following categories in lifecycle order.
 

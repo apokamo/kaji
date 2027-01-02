@@ -6,7 +6,6 @@ Builds prompts with context variables for CLI execution.
 from __future__ import annotations
 
 from datetime import datetime
-from pathlib import PurePosixPath
 
 from .deadline import AttemptDeadline
 from .models import Step, Workflow
@@ -27,7 +26,6 @@ _EVIDENCE_PLACEHOLDER = "Concrete evidence (multiple lines allowed; no vague sta
 _SUGGESTION_PLACEHOLDER = "Suggested next action"
 
 DEFAULT_OUTPUT_LANGUAGE = "en"
-DEFAULT_LANGUAGE_RULES_PATH = ".claude/skills/_shared/output-language.md"
 
 
 def _verdict_example_yaml(status_choices: str) -> str:
@@ -84,18 +82,6 @@ def _verdict_publish_command() -> str:
     )
 
 
-def language_rules_path(skill_dir: str) -> str:
-    """skill dir（repo root 相対）から見出し規則文書のパスを返す（Issue #582）。
-
-    Args:
-        skill_dir: ``[paths] skill_dir`` の値（例: ``.claude/skills``）。
-
-    Returns:
-        ``<skill_dir>/_shared/output-language.md``（POSIX 区切り）。
-    """
-    return str(PurePosixPath(skill_dir) / "_shared" / "output-language.md")
-
-
 def skill_invocation_line(step: Step) -> str:
     """step の skill を起動する指示行を返す。
 
@@ -132,12 +118,11 @@ def build_prompt(
     workflow: Workflow,
     issue_context: IssueContext,
     *,
+    skill_root: str,
     pr_context: PRContext | None = None,
     verdict_path: str | None = None,
     attempt_deadline: AttemptDeadline | None = None,
     output_language: str = DEFAULT_OUTPUT_LANGUAGE,
-    language_rules_path: str = DEFAULT_LANGUAGE_RULES_PATH,
-    skill_root: str | None = None,
 ) -> str:
     """ステップ実行用のプロンプトを構築する。
 
@@ -153,6 +138,9 @@ def build_prompt(
         state: 現在のセッション状態
         workflow: ワークフロー定義
         issue_context: provider が解決した `IssueContext`。
+        skill_root: step を起動した checkout の skill directory の絶対パス（Issue #728）。
+            agent が従う ``SKILL.md`` と ``_shared/``（すべての工程に共通する大方針
+            ``principles.md``、見出しの規則 ``output-language.md``）の場所は、すべてここから作る。
         pr_context: provider が解決した `PRContext`。``None`` の場合
             ``pr_id`` / ``pr_ref`` は variables に含まれない（branch 未 push /
             MR 未作成 / GitHub・Local provider の no-op 実装等）。
@@ -165,12 +153,6 @@ def build_prompt(
             出力しない（直接呼び出し / legacy 互換）。
         output_language: Issue #582。``[output] language`` の実効値。コンテキスト変数
             ``output_language`` と ``## Output language`` 節に入れる。runner は config 値を常に渡す。
-        language_rules_path: Issue #582。見出しの書き方・読み方を定める規則文書の
-            repo root 相対パス（``<paths.skill_dir>/_shared/output-language.md``）。
-        skill_root: Issue #728。step を起動した checkout の skill directory の絶対パス。
-            ``## Skill source`` 節で、従う skill files の写しと、すべての工程に共通する大方針
-            （``_shared/principles.md``、Issue #781）の場所として示す。runner は agent step で
-            常に渡す。``None`` の場合は節を出力しない（直接呼び出し / legacy 互換）。
 
     Returns:
         CLI に渡すプロンプト文字列
@@ -224,15 +206,6 @@ def build_prompt(
     verdict_example = _verdict_example_yaml(status_choices)
     publish_command = _verdict_publish_command()
     heredoc_delimiter = _PUBLISH_HEREDOC_DELIMITER
-    skill_source_section = ""
-    if skill_root is not None:
-        skill_source_section = f"""## Skill source
-- Follow the skill files (`SKILL.md` and `_shared/`) under `{skill_root}`, the checkout that started this step. Read them by this absolute path, even after you move to `worktree_dir`
-- A copy of these files in another checkout, such as `worktree_dir`, is a deliverable: read it to review, check, or edit it, but do not follow it as the procedure of this step. It may call commands that the running `kaji` does not have yet
-- This rule covers only the skill files. Read the repository's own procedures (`AGENTS.md` and the documents it links) and run the quality gate where the skill tells you to
-- Read `{skill_root}/_shared/principles.md` first and follow it in every decision of this step
-
-"""
     deadline_section = ""
     if attempt_deadline is not None:
         deadline_section = f"""## Execution deadline
@@ -255,10 +228,16 @@ The hard deadline of this attempt is {variables["attempt_deadline_utc"]} (UTC) (
 ## Context variables
 {header}
 
-{skill_source_section}## Output language
+## Skill source
+- Follow the skill files (`SKILL.md` and `_shared/`) under `{skill_root}`, the checkout that started this step. Read them by this absolute path, even after you move to `worktree_dir`
+- A copy of these files in another checkout, such as `worktree_dir`, is a deliverable: read it to review, check, or edit it, but do not follow it as the procedure of this step. It may call commands that the running `kaji` does not have yet
+- This rule covers only the skill files. Read the repository's own procedures (`AGENTS.md` and the documents it links) and run the quality gate where the skill tells you to
+- Read `{skill_root}/_shared/principles.md` first and follow it in every decision of this step
+
+## Output language
 - Write the human-readable artifacts of this step in `{output_language}`: Issue comments, Issue and PR titles and bodies, design documents, and the verdict reason / evidence / suggestion
 - Do not translate code, identifiers, commands, verdict status values, HTML markers, or machine-matched tokens
-- Follow `{language_rules_path}` for how to write and read headings
+- Follow `{skill_root}/_shared/output-language.md` for how to write and read headings
 
 {deadline_section}## Output requirements
 When the work is complete, always do the following.

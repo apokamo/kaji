@@ -124,6 +124,7 @@ class TestPromptIssueContextInjection:
             state=_make_state(),
             workflow=self._workflow(),
             issue_context=ctx,
+            skill_root="/repo/main/.claude/skills",
         )
         assert "- issue_id: 3" in prompt
         assert "- issue_ref: #3" in prompt
@@ -153,6 +154,7 @@ class TestPromptIssueContextInjection:
             state=_make_state(),
             workflow=self._workflow(),
             issue_context=ctx,
+            skill_root="/repo/main/.claude/skills",
         )
         assert "- provider_type: github" in prompt
         assert "- default_branch: develop" in prompt
@@ -177,6 +179,7 @@ class TestPromptIssueContextInjection:
             state=_make_state(),
             workflow=self._workflow(),
             issue_context=ctx,
+            skill_root="/repo/main/.claude/skills",
         )
         assert "- provider_type: github" in prompt
         assert "- default_branch: main" in prompt

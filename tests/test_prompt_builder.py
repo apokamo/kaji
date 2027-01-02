@@ -18,7 +18,7 @@ import yaml
 from kaji_harness.cli import build_cli_args
 from kaji_harness.deadline import AttemptDeadline
 from kaji_harness.models import CycleDefinition, Step, Verdict, Workflow
-from kaji_harness.prompt import build_prompt, language_rules_path, skill_invocation_line
+from kaji_harness.prompt import build_prompt, skill_invocation_line
 from kaji_harness.providers import PRContext
 from kaji_harness.state import SessionState
 from kaji_harness.verdict import STRICT_PATTERN
@@ -29,6 +29,8 @@ from .conftest import make_issue_context
 # ============================================================
 # Helpers
 # ============================================================
+
+_SKILL_ROOT = "/repo/main/.claude/skills"
 
 
 def _make_step(
@@ -100,6 +102,7 @@ class TestPromptContainsSkillName:
             state=state,
             workflow=workflow,
             issue_context=make_issue_context(issue_id="42"),
+            skill_root=_SKILL_ROOT,
         )
 
         assert "design-skill" in prompt
@@ -125,6 +128,7 @@ class TestPromptContainsIssueNumber:
             state=state,
             workflow=workflow,
             issue_context=make_issue_context(issue_id="123"),
+            skill_root=_SKILL_ROOT,
         )
 
         assert "123" in prompt
@@ -145,6 +149,7 @@ class TestPromptContainsIssueNumber:
             state=state,
             workflow=workflow,
             issue_context=make_issue_context(issue_id="123"),
+            skill_root=_SKILL_ROOT,
         )
 
         assert "- issue_id: 123" in prompt
@@ -172,6 +177,7 @@ class TestPromptContainsStepId:
             state=state,
             workflow=workflow,
             issue_context=make_issue_context(issue_id="42"),
+            skill_root=_SKILL_ROOT,
         )
 
         assert "review-step" in prompt
@@ -197,6 +203,7 @@ class TestPromptContainsValidStatuses:
             state=state,
             workflow=workflow,
             issue_context=make_issue_context(issue_id="42"),
+            skill_root=_SKILL_ROOT,
         )
 
         assert "PASS" in prompt
@@ -224,6 +231,7 @@ class TestPromptContainsVerdictFormat:
             state=state,
             workflow=workflow,
             issue_context=make_issue_context(issue_id="42"),
+            skill_root=_SKILL_ROOT,
         )
 
         assert "---VERDICT---" in prompt
@@ -258,6 +266,7 @@ class TestCycleVariablesInjected:
             state=state,
             workflow=workflow,
             issue_context=make_issue_context(issue_id="42"),
+            skill_root=_SKILL_ROOT,
         )
 
         # Should contain the current iteration count and max
@@ -285,6 +294,7 @@ class TestNoCycleVariablesWhenNotInCycle:
             state=state,
             workflow=workflow,
             issue_context=make_issue_context(issue_id="42"),
+            skill_root=_SKILL_ROOT,
         )
 
         assert "max_iterations" not in prompt.lower()
@@ -317,6 +327,7 @@ class TestPreviousVerdictInjected:
             state=state,
             workflow=workflow,
             issue_context=make_issue_context(issue_id="42"),
+            skill_root=_SKILL_ROOT,
         )
 
         assert "RETRY" in prompt
@@ -349,6 +360,7 @@ class TestNoPreviousVerdictWithoutResume:
             state=state,
             workflow=workflow,
             issue_context=make_issue_context(issue_id="42"),
+            skill_root=_SKILL_ROOT,
         )
 
         # The previous verdict's specific reason should NOT appear
@@ -375,6 +387,7 @@ class TestNoPreviousVerdictWhenStateEmpty:
             state=state,
             workflow=workflow,
             issue_context=make_issue_context(issue_id="42"),
+            skill_root=_SKILL_ROOT,
         )
 
         # Should not contain previous verdict markers
@@ -402,6 +415,7 @@ class TestPrContextInjection:
             state=state,
             workflow=workflow,
             issue_context=make_issue_context(issue_id="42"),
+            skill_root=_SKILL_ROOT,
         )
 
         assert "- pr_id:" not in prompt
@@ -419,6 +433,7 @@ class TestPrContextInjection:
             workflow=workflow,
             issue_context=make_issue_context(issue_id="42"),
             pr_context=PRContext(pr_id="42", pr_ref="gl:42"),
+            skill_root=_SKILL_ROOT,
         )
 
         assert "- pr_id: 42" in prompt
@@ -436,6 +451,7 @@ class TestPrContextInjection:
             state=state,
             workflow=workflow,
             issue_context=make_issue_context(issue_id="42"),
+            skill_root=_SKILL_ROOT,
         )
 
         assert "- issue_id: 42" in prompt
@@ -463,6 +479,7 @@ class TestVerdictPathInjection:
             workflow=workflow,
             issue_context=make_issue_context(issue_id="42"),
             verdict_path=path,
+            skill_root=_SKILL_ROOT,
         )
 
         # context 変数として注入される
@@ -489,6 +506,7 @@ class TestVerdictPathInjection:
             state=state,
             workflow=workflow,
             issue_context=make_issue_context(issue_id="42"),
+            skill_root=_SKILL_ROOT,
         )
 
         # 注入されない（context header に出ない）
@@ -515,6 +533,7 @@ def _prompt_for_example(on: dict[str, str], verdict_path: str | None) -> str:
         workflow=_make_workflow(steps=[step]),
         issue_context=make_issue_context(issue_id="42"),
         verdict_path=verdict_path,
+        skill_root=_SKILL_ROOT,
     )
 
 
@@ -644,6 +663,7 @@ def _prompt_with_deadline(step: Step, deadline: AttemptDeadline | None) -> str:
         issue_context=make_issue_context(issue_id="42"),
         verdict_path="/tmp/v.yaml",
         attempt_deadline=deadline,
+        skill_root=_SKILL_ROOT,
     )
 
 
@@ -727,6 +747,7 @@ def _build(step: Step) -> str:
         state=_make_state(),
         workflow=_make_workflow(steps=[step]),
         issue_context=make_issue_context(issue_id="42"),
+        skill_root=_SKILL_ROOT,
     )
 
 
@@ -784,8 +805,7 @@ _CJK_RE = re.compile(r"[぀-ヿ㐀-鿿＀-￯]")
 
 def _build_full(
     output_language: str | None = None,
-    language_rules_path: str | None = None,
-    skill_root: str | None = "/repo/main/.claude/skills",
+    skill_root: str = _SKILL_ROOT,
     agent: str = "claude",
 ) -> str:
     """deadline・verdict_path・cycle・previous_verdict を含む最大構成の prompt を返す。"""
@@ -798,8 +818,6 @@ def _build_full(
     language_kwargs: dict[str, str] = {}
     if output_language is not None:
         language_kwargs["output_language"] = output_language
-    if language_rules_path is not None:
-        language_kwargs["language_rules_path"] = language_rules_path
     return build_prompt(
         step,
         "42",
@@ -819,20 +837,16 @@ class TestOutputLanguage:
     """``output_language`` 変数と ``## Output language`` 節（Issue #582）。"""
 
     def test_configured_language_is_injected(self) -> None:
-        prompt = _build_full(
-            output_language="ja", language_rules_path=".claude/skills/_shared/output-language.md"
-        )
+        prompt = _build_full(output_language="ja")
         assert "- output_language: ja" in prompt
         section = prompt.split("## Output language")[1].split("## ")[0]
         assert "`ja`" in section
-        assert "`.claude/skills/_shared/output-language.md`" in section
 
     def test_default_language_is_en_and_section_is_present(self) -> None:
         prompt = _build_full()
         assert "- output_language: en" in prompt
         section = prompt.split("## Output language")[1].split("## ")[0]
         assert "`en`" in section
-        assert "`.claude/skills/_shared/output-language.md`" in section
 
     def test_section_precedes_output_requirements(self) -> None:
         prompt = _build_full(output_language="ja")
@@ -843,9 +857,11 @@ class TestOutputLanguage:
         prompt = _build_full(output_language=language)
         assert _CJK_RE.findall(prompt) == []
 
-    def test_language_rules_path_follows_skill_dir(self) -> None:
-        assert language_rules_path(".claude/skills") == ".claude/skills/_shared/output-language.md"
-        assert language_rules_path("skills/") == "skills/_shared/output-language.md"
+    @pytest.mark.parametrize("skill_root", ["/repo/main/.claude/skills", "/repo/main/tools/skills"])
+    def test_heading_rules_are_named_under_the_skill_root(self, skill_root: str) -> None:
+        """見出しの規則を、渡した skill directory の下の絶対パスで示す（Issue #841）。"""
+        section = _build_full(skill_root=skill_root).split("## Output language")[1].split("## ")[0]
+        assert f"Follow `{skill_root}/_shared/output-language.md` for how to write" in section
 
 
 # ============================================================
@@ -905,12 +921,6 @@ class TestSkillSource:
             _build_full(agent="claude")
         )
 
-    def test_none_omits_the_section(self) -> None:
-        prompt = _build_full(skill_root=None)
-
-        assert "## Skill source" not in prompt
-        assert "principles.md" not in prompt
-
 
 @pytest.mark.medium
 @pytest.mark.parametrize("step_id", ["pr", None])
@@ -937,5 +947,6 @@ def test_pr_requires_code_review_follows_the_workflow(
         state=_make_state(),
         workflow=workflow,
         issue_context=make_issue_context(issue_id="42"),
+        skill_root=_SKILL_ROOT,
     )
     assert f"\n- pr_requires_code_review: {expected}\n" in prompt

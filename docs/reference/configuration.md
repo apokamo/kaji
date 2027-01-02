@@ -455,9 +455,9 @@ accepted; the value is not checked against a list of language names. Case is kep
 Behavior:
 
 - The harness adds the context variable `output_language` and an `## Output language` section to every
-  agent step prompt (`prompt.txt`). The section also points to the heading rules
-  `<paths.skill_dir>/_shared/output-language.md`. `exec` / `exec_script` steps have no prompt and are
-  not affected.
+  agent step prompt (`prompt.txt`). The section also gives the absolute path of the heading
+  rules, `<project root>/<paths.skill_dir>/_shared/output-language.md`, whatever the step's `workdir` is.
+  `exec` / `exec_script` steps have no prompt and are not affected.
 - Skills started by hand read the value with `kaji config output-language` (prints the effective value;
   `en` when unset; exit 2 when the config is missing or invalid).
 - Reports the harness writes itself (start report, failure triage, incident Issues, baseline check, and so

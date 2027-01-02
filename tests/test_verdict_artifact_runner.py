@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess as _sp
 from datetime import UTC, datetime, tzinfo
 from pathlib import Path
@@ -28,6 +29,7 @@ from kaji_harness.models import CLIResult, CostInfo, CycleDefinition, Step, Verd
 from kaji_harness.providers.github import GitHubProvider
 from kaji_harness.providers.models import Comment
 from kaji_harness.runner import WorkflowRunner, allocate_attempt_dir, allocate_run_dir
+from kaji_harness.skill import load_skill_metadata, validate_skill_exists
 from kaji_harness.verdict import load_verdict_yaml, write_verdict_yaml
 
 VALID = {"PASS", "RETRY", "BACK", "ABORT"}
@@ -958,45 +960,100 @@ class TestRunnerOutputLanguage:
         ).read_text(encoding="utf-8")
         assert f"- output_language: {expected}\n" in prompt
         assert "## Output language" in prompt
-        assert "`.claude/skills/_shared/output-language.md`" in prompt
+        rules = (tmp_path / ".claude/skills/_shared/output-language.md").resolve()
+        assert f"`{rules}`" in prompt
 
 
 @pytest.mark.medium
 class TestRunnerSkillSource:
-    """Issue #728: prompt.txt が、step の実効 workdir にある skill directory を絶対パスで示す。"""
+    """prompt.txt が、実行前の検査と同じ project root の skill files を絶対パスで示す（#728 / #841）。"""
+
+    _SKILL = "kaji-issue-implement"
+
+    @classmethod
+    def _write_skills(cls, root: Path, owner: str, skill_dir: str = ".claude/skills") -> None:
+        """どの repo の写しかを中身で区別できる skill files を置く。"""
+        skills = root / skill_dir
+        for relative in (
+            f"{cls._SKILL}/SKILL.md",
+            "_shared/principles.md",
+            "_shared/output-language.md",
+        ):
+            path = skills / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(f"{owner}: {relative}\n", encoding="utf-8")
 
     @staticmethod
-    def _prompt(tmp_path: Path, workflow: Workflow, skill_dir: str = ".claude/skills") -> str:
-        runner = _make_runner(tmp_path, workflow)
-        runner.config = _make_config(tmp_path, skill_dir)
+    def _run(root: Path, workflow: Workflow, skill_dir: str = ".claude/skills") -> tuple[str, Path]:
+        """実際の検査を通して runner を動かし、prompt.txt と CLI に渡った workdir を返す。"""
+        runner = _make_runner(root, workflow)
+        runner.config = _make_config(root, skill_dir)
         with (
-            patch("kaji_harness.runner.execute_cli", return_value=_cli_result("PASS")),
-            patch("kaji_harness.runner.validate_skill_exists"),
+            patch(
+                "kaji_harness.runner.execute_cli", return_value=_cli_result("PASS")
+            ) as execute_cli,
+            # conftest の autouse stub を外し、実際の SKILL.md を読ませる
+            patch("kaji_harness.runner.load_skill_metadata", load_skill_metadata),
         ):
             runner.run()
-        attempt = _run_root(tmp_path) / "steps" / "implement" / "attempt-001"
-        return (attempt / "prompt.txt").read_text(encoding="utf-8")
+        attempt = _run_root(root) / "steps" / "implement" / "attempt-001"
+        prompt = (attempt / "prompt.txt").read_text(encoding="utf-8")
+        return prompt, execute_cli.call_args.kwargs["workdir"]
 
-    def test_default_workdir_is_the_project_root(self, tmp_path: Path) -> None:
-        prompt = self._prompt(tmp_path, _single_step_workflow())
-
-        assert "## Skill source" in prompt
-        assert f"`{(tmp_path / '.claude/skills').resolve()}`" in prompt
-
-    def test_step_workdir_takes_precedence(self, tmp_path: Path) -> None:
-        other = tmp_path / "other"
-        other.mkdir()
+    @pytest.mark.parametrize(
+        ("case", "agent"),
+        [
+            ("default", "claude"),
+            ("subdirectory", "claude"),
+            ("other_repo_without_skills", "claude"),
+            ("other_repo_with_skills", "codex"),
+        ],
+    )
+    def test_prompt_names_the_files_that_preflight_checked(
+        self, tmp_path: Path, case: str, agent: str
+    ) -> None:
+        """再現テスト（#841）: workdir がどこでも、案内した場所に検査済みのファイルがある。"""
+        project = tmp_path / "project"
+        self._write_skills(project, "project")
         workflow = _single_step_workflow()
-        workflow.steps[0].workdir = str(other)
+        workflow.steps[0].agent = agent
+        workdir = project
+        if case != "default":
+            workdir = project / "web" if case == "subdirectory" else tmp_path / "other"
+            workdir.mkdir()
+            workflow.steps[0].workdir = str(workdir)
+        if case.startswith("other_repo"):
+            _sp.run(["git", "init", "-q", "--initial-branch=main", str(workdir)], check=True)
+        if case == "other_repo_with_skills":
+            self._write_skills(workdir, "other")
+            self._write_skills(workdir, "other", ".agents/skills")
 
-        prompt = self._prompt(tmp_path, workflow)
+        prompt, cli_workdir = self._run(project, workflow)
 
-        assert f"`{(other / '.claude/skills').resolve()}`" in prompt
-        assert f"`{(tmp_path / '.claude/skills').resolve()}`" not in prompt
+        skill_root = self._named_path(prompt, r"under `([^`]+)`, the checkout that started")
+        checked = validate_skill_exists(self._SKILL, project, ".claude/skills")
+        assert skill_root / self._SKILL / "SKILL.md" == checked
+        for name, pattern in (
+            ("principles.md", r"Read `([^`]+)` first and follow it"),
+            ("output-language.md", r"Follow `([^`]+)` for how to write and read headings"),
+        ):
+            path = self._named_path(prompt, pattern)
+            assert path.is_absolute()
+            assert path.read_text(encoding="utf-8") == f"project: _shared/{name}\n"
+        assert cli_workdir == workdir
 
-    def test_principles_follow_the_configured_skill_dir(self, tmp_path: Path) -> None:
-        """skill の置き場所を変えた repo でも、大方針の文書の正しい場所を示す（Issue #781）。"""
-        prompt = self._prompt(tmp_path, _single_step_workflow(), skill_dir="tools/skills")
+    @staticmethod
+    def _named_path(prompt: str, pattern: str) -> Path:
+        match = re.search(pattern, prompt)
+        assert match is not None, f"{pattern!r} not found in the prompt"
+        return Path(match.group(1))
 
-        principles = (tmp_path / "tools/skills/_shared/principles.md").resolve()
-        assert f"Read `{principles}` first and follow it" in prompt
+    def test_shared_files_follow_the_configured_skill_dir(self, tmp_path: Path) -> None:
+        """skill の置き場所を変えた repo でも、共通文書の正しい場所を示す（#781 / #841）。"""
+        self._write_skills(tmp_path, "project", "tools/skills")
+
+        prompt, _ = self._run(tmp_path, _single_step_workflow(), skill_dir="tools/skills")
+
+        shared = (tmp_path / "tools/skills/_shared").resolve()
+        assert f"Read `{shared / 'principles.md'}` first and follow it" in prompt
+        assert f"Follow `{shared / 'output-language.md'}` for how to write" in prompt

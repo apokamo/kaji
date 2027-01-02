@@ -12,7 +12,7 @@ A skill is a prompt asset that does "the actual work of one step". The harness c
 
 ## File layout
 
-The skill files live in the canonical directory given by `paths.skill_dir` in `.kaji/config.toml`. Directories for other agents (e.g. `.agents/skills/`) are set up as symbolic links to the canonical directory. The harness resolves the path from `skill_dir` and the `skill` field (the `agent` field is not used for path resolution).
+The skill files live in the canonical directory given by `paths.skill_dir` in `.kaji/config.toml`. Directories for other agents (e.g. `.agents/skills/`) are set up as symbolic links to the canonical directory. The harness resolves the path from `skill_dir` and the `skill` field (the `agent` field is not used for path resolution). `skill_dir` is relative to the project root (the directory that holds `.kaji/config.toml`), not to the step's `workdir`.
 
 ```toml
 # .kaji/config.toml
@@ -358,7 +358,7 @@ The following variables are injected automatically into the skill prompt.
 
 A skill does not hardcode the location of the design document as a fixed path; it references the injected `[design_path]` (you can also get only the directory with `kaji config design-dir`).
 
-The prompt of an agent step also contains a `## Skill source` section right after the variables (Issue #728). It gives the absolute path of the skill directory in the checkout that started the step, and tells the agent to follow that copy even after it moves to `worktree_dir`. A skill therefore does not need to say which copy of `_shared/` to read. The section also tells the agent to follow `_shared/principles.md`, the principles shared by every step, so a workflow skill does not need its own reference to it. For the principle and the reason, see [Which version of kaji and the skills runs](../guides/git-worktree.md#which-version-of-kaji-and-the-skills-runs).
+The prompt of an agent step also contains a `## Skill source` section right after the variables (Issue #728). It gives the absolute path of the skill directory in the checkout that started the step, and tells the agent to follow that copy even after it moves to `worktree_dir`. The path is the place that preflight checked, so it stays the same when the step sets `workdir` to a subdirectory or another repository. The `## Output language` section names `_shared/output-language.md` under the same path. A skill therefore does not need to say which copy of `_shared/` to read. The section also tells the agent to follow `_shared/principles.md`, the principles shared by every step, so a workflow skill does not need its own reference to it. For the principle and the reason, see [Which version of kaji and the skills runs](../guides/git-worktree.md#which-version-of-kaji-and-the-skills-runs).
 
 `previous_verdict` is injected into steps with `resume` set. It is not injected into steps that need independent evaluation, such as `review-code`. In fix skills, the detailed review content in Issue comments is the source of truth, and `previous_verdict` is treated as a supplementary summary.
 

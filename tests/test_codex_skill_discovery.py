@@ -330,7 +330,7 @@ class TestCodexDiscoveryWithinGitRepo:
 
         assert len(errors) == 1
         assert "not discoverable by Codex" in errors[0]
-        assert "escapes workdir" in errors[0]
+        assert f"Skill path escapes {root.resolve()}: " in errors[0]
         assert f"inside the Git repo root {root.resolve()}" in errors[0]
 
     def test_escaping_candidate_fails_even_with_a_valid_one(self, tmp_path: Path) -> None:
@@ -347,7 +347,7 @@ class TestCodexDiscoveryWithinGitRepo:
         errors = _preflight(_workflow(step_workdir=str(workdir)), root)
 
         assert len(errors) == 1
-        assert "escapes workdir" in errors[0]
+        assert f"Skill path escapes {root.resolve()}: " in errors[0]
 
 
 @pytest.mark.medium
@@ -382,7 +382,7 @@ class TestCodexDiscoveryOutsideGitRepo:
         errors = _preflight(_workflow(), root)
 
         assert len(errors) == 1
-        assert "escapes workdir" in errors[0]
+        assert f"Skill path escapes {root.resolve()}: " in errors[0]
 
 
 def _make_config(tmp_path: Path) -> KajiConfig:

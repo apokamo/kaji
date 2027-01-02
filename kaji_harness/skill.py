@@ -32,30 +32,31 @@ class SkillMetadata:
     exec_script: str | None
 
 
-def validate_skill_exists(skill_name: str, workdir: Path, skill_dir: str) -> Path:
+def validate_skill_exists(skill_name: str, base_dir: Path, skill_dir: str) -> Path:
     """CLI 起動前のスキル存在確認（pre-flight check）。
 
     Args:
         skill_name: スキル名
-        workdir: プロジェクトルートディレクトリ
-        skill_dir: スキルディレクトリ（workdir からの相対パス）
+        base_dir: ``skill_dir`` の基準にするディレクトリ
+        skill_dir: スキルディレクトリ（``base_dir`` からの相対パス）
 
     Returns:
         Path: 解決済みの SKILL.md 絶対パス（load_skill_metadata で再利用）。
 
     Raises:
         SkillNotFound: スキルファイルが見つからない
-        SecurityError: パストラバーサル検出
+        SecurityError: パストラバーサル、または ``base_dir`` の外を指すシンボリックリンクの検出
     """
     # パストラバーサル防御（resolve 前にチェック）
     if ".." in skill_name.split("/"):
         raise SecurityError(f"Skill name contains path traversal: {skill_name}")
 
-    base = workdir / skill_dir / skill_name / "SKILL.md"
+    base = base_dir / skill_dir / skill_name / "SKILL.md"
     resolved = base.resolve()
 
-    if not resolved.is_relative_to(workdir.resolve()):
-        raise SecurityError(f"Skill path escapes workdir: {resolved}")
+    boundary = base_dir.resolve()
+    if not resolved.is_relative_to(boundary):
+        raise SecurityError(f"Skill path escapes {boundary}: {resolved}")
 
     if not resolved.exists():
         raise SkillNotFound(f"{base} not found")
@@ -63,7 +64,7 @@ def validate_skill_exists(skill_name: str, workdir: Path, skill_dir: str) -> Pat
     return resolved
 
 
-def load_skill_metadata(skill_name: str, workdir: Path, skill_dir: str) -> SkillMetadata:
+def load_skill_metadata(skill_name: str, base_dir: Path, skill_dir: str) -> SkillMetadata:
     """SKILL.md frontmatter を読み込み SkillMetadata を返す。
 
     frontmatter が存在しない / `exec_script` が無い場合は ``exec_script=None``
@@ -73,8 +74,8 @@ def load_skill_metadata(skill_name: str, workdir: Path, skill_dir: str) -> Skill
 
     Args:
         skill_name: スキル名
-        workdir: プロジェクトルートディレクトリ
-        skill_dir: スキルディレクトリ（workdir からの相対パス）
+        base_dir: ``skill_dir`` の基準にするディレクトリ
+        skill_dir: スキルディレクトリ（``base_dir`` からの相対パス）
 
     Returns:
         SkillMetadata
@@ -85,7 +86,7 @@ def load_skill_metadata(skill_name: str, workdir: Path, skill_dir: str) -> Skill
         SkillFrontmatterError: SKILL.md が UTF-8 として読めない（本文だけの破損も含む） /
             frontmatter の YAML parse 失敗 / `exec_script` 形式違反
     """
-    skill_path = validate_skill_exists(skill_name, workdir, skill_dir)
+    skill_path = validate_skill_exists(skill_name, base_dir, skill_dir)
     try:
         content = skill_path.read_text(encoding="utf-8")
     except UnicodeDecodeError as exc:

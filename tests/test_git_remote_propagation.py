@@ -248,7 +248,7 @@ def test_github_provider_resolve_issue_context_flows_git_remote(tmp_path: Path) 
 
 
 # --------------------------------------------------------------------------
-# Medium: build_prompt() injects git_remote
+# Medium: build_prompt(, skill_root="/repo/main/.claude/skills") injects git_remote
 # --------------------------------------------------------------------------
 
 
@@ -299,6 +299,7 @@ def test_build_prompt_injects_git_remote_default() -> None:
         state=_make_state(),
         workflow=_workflow(),
         issue_context=ctx,
+        skill_root="/repo/main/.claude/skills",
     )
     assert "- git_remote: origin" in prompt
 
@@ -324,5 +325,6 @@ def test_build_prompt_injects_git_remote_explicit() -> None:
         state=_make_state(),
         workflow=_workflow(),
         issue_context=ctx,
+        skill_root="/repo/main/.claude/skills",
     )
     assert "- git_remote: upstream" in prompt
