@@ -457,6 +457,7 @@ Behavior:
 - The harness adds the context variable `output_language` and an `## Output language` section to every
   agent step prompt (`prompt.txt`). The section also gives the absolute path of the heading
   rules, `<project root>/<paths.skill_dir>/_shared/output-language.md`, whatever the step's `workdir` is.
+  When that file does not exist, only this line is left out; the language is still given.
   `exec` / `exec_script` steps have no prompt and are not affected.
 - Skills started by hand read the value with `kaji config output-language` (prints the effective value;
   `en` when unset; exit 2 when the config is missing or invalid).

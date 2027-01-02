@@ -18,6 +18,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
     of the project root, not the ones in `workdir`.
   - The prompt names `_shared/output-language.md` by its absolute path, also for a
     workflow without `workdir`.
+- **The prompt no longer tells the agent to follow shared files that do not exist**
+  (#842). In a repository that has only its own skills, without `<skill_dir>/_shared/`,
+  the prompt still named `_shared/principles.md` and `_shared/output-language.md`, and
+  agents reported the missing files in their results. Each file is now named only when
+  it exists. The output language is still given, and a missing `_shared/` is not an error.
 
 ## [0.33.0] - 2026-12-28
 

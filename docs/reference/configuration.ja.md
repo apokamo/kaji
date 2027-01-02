@@ -311,7 +311,7 @@ verdict の `reason` / `evidence` / `suggestion`）の言語。
 
 - harness は agent step の指示文（`prompt.txt`）にコンテキスト変数 `output_language` と `## Output language` 節を
   入れる。節は見出しの規則 `<project root>/<paths.skill_dir>/_shared/output-language.md` を、step の `workdir` によらず
-  絶対パスで示す。`exec` / `exec_script` の step は指示文を持たないため対象外。
+  絶対パスで示す。このファイルがなければその行だけを省き、言語の指定は残す。`exec` / `exec_script` の step は指示文を持たないため対象外。
 - 手動起動の skill は `kaji config output-language` で値を得る（実効値を出力。未設定は `en`。config 不在・不正は exit 2）。
 - harness が自分で書く報告（start 報告、failure triage、incident Issue、baseline check など）は常に英語で、この設定に従わない。
 
