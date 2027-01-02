@@ -518,6 +518,40 @@ class TestCmdValidateSmall:
         assert "✓" in captured.out
 
     @pytest.mark.small
+    @pytest.mark.parametrize("pass_project_root", [True, False])
+    @pytest.mark.parametrize(
+        ("skill_location", "expected_exit"),
+        [(".", 0), ("sub", 1)],
+        ids=["skill-at-config-root", "skill-only-in-subdirectory"],
+    )
+    def test_project_root_below_config_checks_skills_at_config_root(
+        self,
+        tmp_path: Path,
+        capsys: pytest.CaptureFixture[str],
+        skill_location: str,
+        expected_exit: int,
+        pass_project_root: bool,
+    ) -> None:
+        """A directory below the config root gives the same result as no --project-root (#843)."""
+        f = tmp_path / "wf.yaml"
+        f.write_text(VALID_WORKFLOW_YAML)
+        _create_config(tmp_path)
+        subdirectory = tmp_path / "sub"
+        subdirectory.mkdir()
+        _create_skill(tmp_path / skill_location, "test-skill")
+        options = ["--project-root", str(subdirectory)] if pass_project_root else []
+
+        exit_code = _cmd_validate_with_args(str(f), *options)
+
+        captured = capsys.readouterr()
+        assert exit_code == expected_exit
+        if expected_exit == 0:
+            assert "✓" in captured.out
+        else:
+            missing = tmp_path / ".claude" / "skills" / "test-skill" / "SKILL.md"
+            assert f"{missing} not found" in captured.err
+
+    @pytest.mark.small
     def test_broken_config_not_silenced(
         self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
@@ -548,6 +582,22 @@ class TestCmdValidateSmall:
         assert exit_code == 1
         captured = capsys.readouterr()
         assert "✗" in captured.err
+
+    @pytest.mark.small
+    def test_missing_config_fails_without_project_root(
+        self, outside_project_tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """A pyproject.toml above the workflow file does not stand in for the config."""
+        (outside_project_tmp_path / "pyproject.toml").write_text("[project]\nname = 'x'\n")
+        _create_skill(outside_project_tmp_path, "test-skill")
+        f = outside_project_tmp_path / "flows" / "workflow.yaml"
+        f.parent.mkdir()
+        f.write_text(VALID_WORKFLOW_YAML)
+
+        exit_code = _cmd_validate_with_args(str(f))
+
+        assert exit_code == 1
+        assert ".kaji/config.toml not found" in capsys.readouterr().err
 
     @pytest.mark.small
     def test_no_args_exit_2(self) -> None:

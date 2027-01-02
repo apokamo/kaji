@@ -23,6 +23,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   the prompt still named `_shared/principles.md` and `_shared/output-language.md`, and
   agents reported the missing files in their results. Each file is now named only when
   it exists. The output language is still given, and a missing `_shared/` is not an error.
+- **`kaji validate --project-root` checks the skills in the same place as `kaji run`**
+  (#843). With a directory below the one that holds `.kaji/config.toml`, the config was
+  read from the parent but the skills were looked up under the given directory, so a
+  workflow that runs could fail validation, and one that cannot run could pass.
+  `--project-root` is now the starting directory for config discovery, like
+  `kaji run --workdir`, and the skills are checked from the directory that holds the config.
 
 ## [0.33.0] - 2026-12-28
 
